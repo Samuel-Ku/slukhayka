@@ -237,14 +237,31 @@ fun LazyListScope.homeFeedContent(
         }
     }
 
+    // Connect legacy shelf aliases only through explicit, unambiguous Work ownership.
+    val identityClaims = mutableMapOf<String, MutableSet<String>>()
+    fun claimIdentity(result: GlobalSearchResult) {
+        val workId = result.catalogWorkId?.takeIf(String::isNotBlank) ?: return
+        (listOf(workId, result.mergeKey) + result.sources.map { it.url })
+            .filter(String::isNotBlank).forEach { alias -> identityClaims.getOrPut(alias) { mutableSetOf() }.add(workId) }
+    }
+    collections.flatMap { it.books }.forEach(::claimIdentity)
+    peopleNewArrivals.results.forEach(::claimIdentity)
+    newArrivals.forEach { claimIdentity(it.book.discoveryResult()) }
+    (sections.flatMap { it.books } + shortBooks + longBooks).forEach { claimIdentity(it.discoveryResult()) }
+    val canonicalIdentities = identityClaims.mapNotNull { (alias, owners) ->
+        owners.singleOrNull()?.let { alias to it }
+    }.toMap()
+    fun previewIdentity(key: String) = canonicalIdentities[key] ?: key
+    fun eligible(key: String) = !hideFinished ||
+        (key !in completedWorkKeys && previewIdentity(key) !in completedWorkKeys)
     val previewedWorks = mutableSetOf<String>()
     fun <T> preview(books: List<T>, key: (T) -> String): List<T> {
-        val eligible = books.asSequence().filter { !hideFinished || key(it) !in completedWorkKeys }
-        val unseen = eligible.filter { previewedWorks.add(key(it)) }.take(12).toList()
+        val eligible = books.asSequence().filter { eligible(key(it)) }
+        val unseen = eligible.filter { previewedWorks.add(previewIdentity(key(it))) }.take(12).toList()
         return if (onOpenDiscoveryCollection == null) unseen.ifEmpty { eligible.take(3).toList() } else unseen
     }
     fun <T> hasEligible(books: List<T>, key: (T) -> String): Boolean =
-        books.any { !hideFinished || key(it) !in completedWorkKeys }
+        books.any { eligible(key(it)) }
     if (showCollections) {
     // Catalogue navigation — the site's header menu: Рейтинг,
     // Виконавці (narrators) and Автори (authors), plus the spec-28

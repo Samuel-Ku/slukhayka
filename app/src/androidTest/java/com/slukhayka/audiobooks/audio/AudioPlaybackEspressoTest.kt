@@ -326,7 +326,9 @@ class AudioPlaybackEspressoTest {
         }
         assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
         assertTrue("A UK rendition must not continue in a different or unknown language", !currentIsPlaying())
-        assertTrue("The unavailable selected rendition should expose its playback error", vm.playerState.value.lastErrorMsg.isNotBlank())
+        composeTestRule.waitUntilExactlyOneExists(hasTestTag("player_recovery_failed"), timeoutMillis = NAV_TIMEOUT_MS)
+        composeTestRule.onNodeWithTag("player_recovery_failed").assertIsDisplayed()
+        assertTrue("Recovery must preserve the selected rendition", !currentIsPlaying())
         composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
     }
 

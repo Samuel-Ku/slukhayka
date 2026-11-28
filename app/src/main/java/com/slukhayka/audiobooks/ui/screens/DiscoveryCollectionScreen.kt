@@ -3,7 +3,6 @@ package com.slukhayka.audiobooks.ui.screens
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -237,8 +236,7 @@ internal fun DiscoveryCollectionBody(
                     TextButton(
                         onClick = { onSearchAll(query) },
                         modifier = Modifier.testTag("discovery_collection_search_all"),
-                    ) { Text(stringResource(R.string.collection1826_search_all), maxLines = 1, softWrap = false,
-                        modifier = Modifier.horizontalScroll(rememberScrollState())) }
+                    ) { Text(stringResource(R.string.collection1826_search_all), maxLines = 1, softWrap = false) }
                 }
             }
             if (active) {
@@ -251,25 +249,21 @@ internal fun DiscoveryCollectionBody(
                         FilterChip(
                             selected = true, onClick = { genreSelection = genreSelection.toggled(genreId) },
                             label = { Text(genreOptions.firstOrNull { it.id == genreId }?.label
-                                ?: stringResource(R.string.collection1826_genres), maxLines = 1, softWrap = false,
-                                modifier = Modifier.horizontalScroll(rememberScrollState())) },
+                                ?: stringResource(R.string.collection1826_genres), maxLines = 1, softWrap = false) },
                         )
                     }
                     items(languages.toList(), key = { "language_$it" }) { language ->
                         FilterChip(selected = true, onClick = { languageSelection = languageSelection.toggled(language) },
-                            label = { Text(languageLabel(language, locale), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) })
+                            label = { Text(languageLabel(language, locale), maxLines = 1, softWrap = false) })
                     }
                     items(FacetDurationBucket.entries.filter { it.wireName in durations }, key = { it.wireName }) { duration ->
                         FilterChip(selected = true, onClick = { durationSelection = durationSelection.toggled(duration.wireName) },
-                            label = { Text(durationLabel(duration), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) })
+                            label = { Text(durationLabel(duration), maxLines = 1, softWrap = false) })
                     }
                     if (hideCompleted) {
                         item(key = "hide_completed") {
                             FilterChip(selected = true, onClick = { changeHideCompleted(false) },
-                                label = { Text(stringResource(R.string.collection1826_hide_completed), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) })
+                                label = { Text(stringResource(R.string.collection1826_hide_completed), maxLines = 1, softWrap = false) })
                         }
                     }
                 }
@@ -282,8 +276,7 @@ internal fun DiscoveryCollectionBody(
                     Text(stringResource(
                         if (includeUnknown) R.string.collection1826_hide_unknown else R.string.collection1826_show_unknown,
                         unknown.size,
-                    ), maxLines = 1, softWrap = false,
-                        modifier = Modifier.horizontalScroll(rememberScrollState()))
+                    ), maxLines = 1, softWrap = false)
                 }
             }
             LazyColumn(
@@ -394,8 +387,7 @@ internal fun DiscoveryCollectionBody(
                             FilterChip(
                                 selected = genre.id in genres,
                                 onClick = { genreSelection = genreSelection.toggled(genre.id) },
-                                label = { Text(genre.label, maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) },
+                                label = { Text(genre.label, maxLines = 1, softWrap = false) },
                                 modifier = Modifier.testTag("collection_filter_genre_${genre.id}"),
                             )
                         }
@@ -406,8 +398,7 @@ internal fun DiscoveryCollectionBody(
                             FilterChip(
                                 selected = language in languages,
                                 onClick = { languageSelection = languageSelection.toggled(language) },
-                                label = { Text(languageLabel(language, locale), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) },
+                                label = { Text(languageLabel(language, locale), maxLines = 1, softWrap = false) },
                                 modifier = Modifier.testTag("collection_filter_language_$language"),
                             )
                         }
@@ -418,29 +409,25 @@ internal fun DiscoveryCollectionBody(
                             FilterChip(
                                 selected = duration.wireName in durations,
                                 onClick = { durationSelection = durationSelection.toggled(duration.wireName) },
-                                label = { Text(durationLabel(duration), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) },
+                                label = { Text(durationLabel(duration), maxLines = 1, softWrap = false) },
                                 modifier = Modifier.testTag("collection_filter_duration_${duration.wireName}"),
                             )
                         }
                     }
                     FilterChip(
                         selected = hideCompleted, onClick = { changeHideCompleted(!hideCompleted) },
-                        label = { Text(stringResource(R.string.collection1826_hide_completed), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) },
+                        label = { Text(stringResource(R.string.collection1826_hide_completed), maxLines = 1, softWrap = false) },
                         modifier = Modifier.testTag("collection_filter_hide_completed"),
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showFilters = false }, modifier = Modifier.testTag("collection_filter_done")) {
-                    Text(stringResource(R.string.collection1826_done), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()))
+                    Text(stringResource(R.string.collection1826_done), maxLines = 1, softWrap = false)
                 }
             },
             dismissButton = {
-                TextButton(onClick = ::resetFilters) { Text(stringResource(R.string.collection1826_reset), maxLines = 1, softWrap = false,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())) }
+                TextButton(onClick = ::resetFilters) { Text(stringResource(R.string.collection1826_reset), maxLines = 1, softWrap = false) }
             },
         )
     }

@@ -1,8 +1,6 @@
 package com.slukhayka.audiobooks.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -150,8 +148,7 @@ fun CollectionsIndexContent(
                         action = {
                         TextButton(onClick = { selectedCollectionId = collection.id },
                             modifier = Modifier.testTag("collection_see_all_${collection.id}")) {
-                            Text(stringResource(R.string.collection1826_see_all), maxLines = 1, softWrap = false,
-                                modifier = Modifier.horizontalScroll(rememberScrollState()))
+                            Text(stringResource(R.string.collection1826_see_all), maxLines = 1, softWrap = false)
                         }
                     })
                 }

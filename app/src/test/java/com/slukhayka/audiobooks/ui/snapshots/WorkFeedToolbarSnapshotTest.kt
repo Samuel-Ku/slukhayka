@@ -57,7 +57,7 @@ class WorkFeedToolbarSnapshotTest {
         composeTestRule.onNodeWithTag("feed_filters").assertIsDisplayed().assertContentDescriptionEquals("Фільтри")
         composeTestRule.onNodeWithText("Усі джерела").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("feed_sort").assertContentDescriptionEquals("Спочатку нові").performClick()
+        composeTestRule.onNodeWithTag("feed_sort").assertContentDescriptionEquals("Нещодавно додані").performClick()
         composeTestRule.onNodeWithText("За назвою").assertExists().performClick()
         assertEquals(true, selectedSort)
     }

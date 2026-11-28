@@ -37,12 +37,13 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 fun CollectiveBlockRail(
     block: CollectiveFeedBlock,
     onCardClick: (CollectiveBlockCard) -> Unit,
+    onShowAll: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.testTag("collective_block_${block.blockKey}")) {
         // UI: підзаголовок «Джерело: <url>» прибрано — назва джерела вже
         // стоїть у заголовку, а повний URL лише дублював її й займав рядок.
-        AppSectionHeader(title = block.name)
+        OverviewShelfHeader(block.name, onShowAll)
         LazyRow(
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(12.dp)

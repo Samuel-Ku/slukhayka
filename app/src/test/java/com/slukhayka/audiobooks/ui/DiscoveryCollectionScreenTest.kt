@@ -110,7 +110,7 @@ class DiscoveryCollectionScreenTest {
 
     @Test fun `collection search combines title author tokens and finds every edition narrator`() {
         val city = book("city", "Місто").copy(
-            result = book("city", "Місто").result.copy(author = "Валер’ян Підмогильний", narrator = "Перший читач"),
+            result = book("city", "Місто").result.copy(author = "Валер’ян Підмогильний", narrator = "Перший читач", narrators = listOf("Перший читач", "Ще один голос")),
             editions = listOf(
                 DiscoveryCollectionEdition("one", "uk", 3600L, "Перший читач"),
                 DiscoveryCollectionEdition("two", "uk", 4000L, "Другий голос"),
@@ -126,6 +126,9 @@ class DiscoveryCollectionScreenTest {
         rule.onNodeWithText("Місто").assertIsDisplayed()
         rule.onNodeWithText("Тигролови").assertDoesNotExist()
         rule.onNodeWithTag("discovery_collection_search").performTextReplacement("другий голос")
+        rule.onNodeWithText("Місто").assertIsDisplayed()
+        rule.onNodeWithText("Тигролови").assertDoesNotExist()
+        rule.onNodeWithTag("discovery_collection_search").performTextReplacement("ще один голос")
         rule.onNodeWithText("Місто").assertIsDisplayed()
         rule.onNodeWithText("Тигролови").assertDoesNotExist()
     }

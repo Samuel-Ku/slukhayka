@@ -118,7 +118,7 @@ internal fun DiscoveryCollectionBody(
     headerContent: (@Composable () -> Unit)? = null,
     footerContent: (@Composable () -> Unit)? = null,
     emptyContent: (@Composable () -> Unit)? = null,
-    rowContent: (@Composable (DiscoveryCollectionBook, (() -> Unit)?, String?) -> Unit)? = null,
+    rowContent: (@Composable (DiscoveryCollectionBook, (() -> Unit)?, String?, Boolean) -> Unit)? = null,
     frame: @Composable (Int, Int, @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -189,8 +189,8 @@ internal fun DiscoveryCollectionBody(
             // New controls show results, not an old footer position. An
             // unchanged restored page keeps its saved position on Book → Back.
             val firstResult = if (headerContent != null && (query.isNotBlank() || active)) 1 else 0
-            listState.scrollToItem(firstResult)
             previousControls = ArrayList(controls)
+            listState.scrollToItem(firstResult)
         }
     }
     frame(visible.size, allBooks.size) {
@@ -316,8 +316,13 @@ internal fun DiscoveryCollectionBody(
                         else -> null
                     }
                     val detailLabel = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+                    // A Work may own a cached recording in another language.
+                    // Without explicit ownership, do not attach that fact to a
+                    // language/duration-constrained rendition.
+                    val availableOffline = book.libraryBook?.isDownloaded == true &&
+                        languages.isEmpty() && durations.isEmpty()
                     if (rowContent != null) {
-                        rowContent(book, open, detailLabel)
+                        rowContent(book, open, detailLabel, availableOffline)
                     } else {
                         BookRow(
                             title = book.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
@@ -332,6 +337,7 @@ internal fun DiscoveryCollectionBody(
                             stateDescription = if (book.completed) stringResource(R.string.collection1826_completed) else null,
                             onClick = open,
                             footnote = {
+                                CollectionAvailability(availableOffline)
                                 CatalogCardStatus(book.result.key, actionState, onOpenBrowser)
                             },
                             testTag = "discovery_collection_book_${book.key}",

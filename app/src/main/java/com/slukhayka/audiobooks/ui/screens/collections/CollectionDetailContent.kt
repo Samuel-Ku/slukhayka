@@ -28,6 +28,7 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.collections.ListenerCollection
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.ui.components.BookRow
+import com.slukhayka.audiobooks.ui.screens.CollectionAvailability
 import com.slukhayka.audiobooks.ui.components.MetadataChip
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
 import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBody
@@ -93,7 +94,7 @@ fun CollectionDetailContent(
             { Text(stringResource(R.string.collection_detail_empty),
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("collection_empty")) }
         } else null,
-        rowContent = { card, open, details ->
+        rowContent = { card, open, details, availableOffline ->
             BookRow(
                 title = card.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
                 book = card.libraryBook, author = card.result.author,
@@ -113,6 +114,7 @@ fun CollectionDetailContent(
                     }
                 },
                 footnote = {
+                    CollectionAvailability(availableOffline)
                     reasons[card.key]?.takeIf(String::isNotBlank)?.let { Text(it) }
                 },
             )

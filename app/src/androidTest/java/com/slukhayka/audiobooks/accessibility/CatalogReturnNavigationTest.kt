@@ -215,8 +215,9 @@ class CatalogReturnNavigationTest {
         rule.onNodeWithTag("discovery_collection_search").assertTextContains("Маруся")
         rule.onNodeWithTag(memberTag).assertIsDisplayed()
         saveScreen("1826-collection-index-return.png")
-        rule.onNodeWithTag("secondary_action_back").performClick()
-        rule.onNodeWithTag("collections_index_screen").assertExists()
+        rule.onNodeWithContentDescription(rule.activity.getString(com.slukhayka.audiobooks.R.string.secondary_action_back)).performClick()
+        waitForVisible("collections_index_screen")
+        rule.onNodeWithTag("discovery_collection_search").assertDoesNotExist()
     }
 
     @Test fun explicitUkrainianEditionWinsWhileDefaultWorkOpenStillResumesEnglish() {

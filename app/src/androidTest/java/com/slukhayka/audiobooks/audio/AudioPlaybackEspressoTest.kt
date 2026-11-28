@@ -305,6 +305,31 @@ class AudioPlaybackEspressoTest {
         composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
     }
 
+    @Test
+    fun dead_chapter_does_not_switch_to_another_language() {
+        assertSiblingLanguageIsRefused("en")
+    }
+
+    @Test
+    fun dead_chapter_does_not_switch_to_an_unknown_language() {
+        assertSiblingLanguageIsRefused("")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun assertSiblingLanguageIsRefused(language: String) {
+        seedSiblingFallback(language)
+        openFixtureChapterFromLibrary()
+        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
+        composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
+            val state = vm.playerState.value
+            state.isPlaying || state.lastErrorMsg.isNotBlank()
+        }
+        assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
+        assertTrue("A UK rendition must not continue in a different or unknown language", !currentIsPlaying())
+        assertTrue("The unavailable selected rendition should expose its playback error", vm.playerState.value.lastErrorMsg.isNotBlank())
+        composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
+    }
+
     @OptIn(ExperimentalTestApi::class)
     private fun openFixtureChapterFromLibrary() {
         // 1. Switch to the Library tab (default landing tab is Explore).

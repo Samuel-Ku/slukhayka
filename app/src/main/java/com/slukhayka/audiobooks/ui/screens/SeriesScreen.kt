@@ -51,17 +51,28 @@ fun SeriesScreen(
     onBookClick: (String) -> Unit,
     restoreFocusBookId: String? = null,
     onBookFocusRestored: (String) -> Unit = {},
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    onNeighbourClick: (WorkEntity) -> Unit = viewModel::openSeriesNeighbour
 ) {
+    val catalogContext by viewModel.catalogSeriesContext.collectAsState()
+    val positions by viewModel.catalogSeriesPositions.collectAsState()
     val series by viewModel.selectedSeries.collectAsState()
     val books by viewModel.seriesBooks.collectAsState()
-    val isLoading by viewModel.isSeriesLoading.collectAsState()
+    val ownedLoading by viewModel.isSeriesLoading.collectAsState()
+    val neighboursLoading by viewModel.seriesNeighboursLoading.collectAsState()
+    val isLoading = ownedLoading || neighboursLoading
     val loadFailed by viewModel.seriesLoadFailed.collectAsState()
     // Spec-25 (#171): the universe of the opened series (header block).
     val seriesUniverse by viewModel.selectedSeriesUniverse.collectAsState()
     // #734 — the cycle's Дзеркало neighbours (known, not owned).
     val neighbours by viewModel.seriesNeighbours.collectAsState()
 
+    val ownWorks = remember(books) { com.slukhayka.audiobooks.ui.library.workCards(books).map { it.primary } }
+    val totalWorks = remember(ownWorks, neighbours) { (ownWorks.map { it.workId ?: it.mergeKey.ifBlank { it.id } } + neighbours.map { it.id }).distinct().size }
+    val catalogOrder = remember(ownWorks, neighbours, positions) {
+        (ownWorks.map { SeriesDisplayEntry(it, null) } + neighbours.map { SeriesDisplayEntry(null, it) })
+            .distinctBy { it.key }.sortedWith(compareBy<SeriesDisplayEntry> { positions[it.key] ?: it.position ?: Int.MAX_VALUE }.thenBy { it.title }.thenBy { it.key })
+    }
     val currentSeries = series ?: return
     val returnFocusRequester = remember { FocusRequester() }
 
@@ -70,16 +81,19 @@ fun SeriesScreen(
     IndexScreenScaffold(
         title = currentSeries.title,
         onBackClick = onBackClick,
-        subtitle = if (!isLoading && !loadFailed && books.isNotEmpty()) {
-            pluralStringResource(R.plurals.book_in_cycle_count, books.size, books.size)
+        subtitle = if (!isLoading && !loadFailed && totalWorks > 0) {
+            pluralStringResource(R.plurals.book_in_cycle_count, totalWorks, totalWorks)
         } else {
             null
         }
     ) { padding ->
-        LaunchedEffect(restoreFocusBookId, books, isLoading, loadFailed, seriesUniverse) {
+        LaunchedEffect(restoreFocusBookId, ownWorks, neighbours, isLoading, loadFailed, seriesUniverse) {
             val bookId = restoreFocusBookId ?: return@LaunchedEffect
             if (isLoading || loadFailed) return@LaunchedEffect
-            val bookIndex = books.indexOfFirst { it.id == bookId }
+            val ownedIndex = ownWorks.indexOfFirst { it.id == bookId }
+            val neighbourIndex = neighbours.indexOfFirst { it.id == bookId }
+            val bookIndex = if (catalogContext) catalogOrder.indexOfFirst { it.key == bookId || it.book?.id == bookId } else if (ownedIndex >= 0) ownedIndex else if (neighbourIndex >= 0)
+                ownWorks.size + (if (ownWorks.isNotEmpty()) 1 else 0) + neighbourIndex else -1
             if (bookIndex < 0) return@LaunchedEffect
             // The count moved into the scaffold's subtitle (v1.4 E6); only
             // the universe block (when present) precedes the rows now.
@@ -138,7 +152,7 @@ fun SeriesScreen(
                     }
                 }
 
-                books.isEmpty() -> {
+                ownWorks.isEmpty() && neighbours.isEmpty() -> {
                     item {
                         EmptyState(
                             icon = Icons.Filled.Info,
@@ -168,7 +182,18 @@ fun SeriesScreen(
                     // The count lives in the scaffold's subtitle (v1.4 E6,
                     // ADR-0033; spec-27 #186 BUG-005/006 pluralization
                     // preserved).
-                    items(books, key = { it.id }) { book ->
+                    if (catalogContext) {
+                        items(catalogOrder, key = { it.key }) { entry ->
+                            val focusModifier = if (entry.key == restoreFocusBookId || entry.book?.id == restoreFocusBookId)
+                                Modifier.focusRequester(returnFocusRequester) else Modifier
+                            entry.book?.let { book ->
+                                BookRow(book = book, onClick = { onBookClick(book.id) },
+                                    onPlayClick = { viewModel.playAudiobook(book); viewModel.setShowFullPlayer(true) }, modifier = focusModifier)
+                            }
+                            entry.work?.let { work -> SeriesNeighbourRow(work, { onNeighbourClick(work) }, focusModifier) }
+                        }
+                    } else {
+                    items(ownWorks, key = { it.workId ?: it.mergeKey.ifBlank { it.id } }) { book ->
                         BookRow(
                             book = book,
                             onClick = { onBookClick(book.id) },
@@ -186,18 +211,19 @@ fun SeriesScreen(
                     // #734 — neighbours from the Дзеркало: known but not owned
                     // Works of this cycle, marked and imported on tap.
                     if (neighbours.isNotEmpty()) {
-                        item(key = "series_mirror_header") {
-                            AppSectionHeader(
-                                title = stringResource(R.string.series_mirror_neighbours),
-                                level = SectionHeaderLevel.GROUP
-                            )
+                        if (ownWorks.isNotEmpty()) {
+                            item(key = "series_mirror_header") {
+                                AppSectionHeader(title = stringResource(R.string.series_mirror_neighbours), level = SectionHeaderLevel.GROUP)
+                            }
                         }
                         items(neighbours, key = { "mirror-${it.id}" }) { work ->
                             SeriesNeighbourRow(
                                 work = work,
-                                onClick = { viewModel.openSeriesNeighbour(work) }
+                                onClick = { onNeighbourClick(work) },
+                                modifier = if (work.id == restoreFocusBookId) Modifier.focusRequester(returnFocusRequester) else Modifier
                             )
                         }
+                    }
                     }
                 }
             }
@@ -210,31 +236,11 @@ fun SeriesScreen(
  * does not own yet, marked as a find and opened (imported) on tap.
  */
 @Composable
-private fun SeriesNeighbourRow(work: WorkEntity, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("series_neighbour_${work.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                work.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                work.author,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        MetadataChip(text = stringResource(R.string.author_mirror_neighbour))
-    }
+private fun SeriesNeighbourRow(work: WorkEntity, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    BookRow(title = work.title, author = work.author.takeIf { it.isNotBlank() }, coverUrl = work.coverImageUrl,
+        onClick = onClick, modifier = modifier,
+        testTag = "series_neighbour_${work.id}",
+        footnote = { MetadataChip(text = stringResource(R.string.author_mirror_neighbour)) })
 }
 
 /**
@@ -297,4 +303,10 @@ fun SeriesUniverseHeader(
             }
         }
     }
+}
+
+private data class SeriesDisplayEntry(val book: com.slukhayka.audiobooks.data.db.AudiobookEntity?, val work: WorkEntity?) {
+    val key: String get() = work?.id ?: requireNotNull(book).let { owned -> owned.workId ?: owned.mergeKey.ifBlank { owned.id } }
+    val position: Int? get() = work?.seriesIndex ?: book?.seriesIndex
+    val title: String get() = work?.title ?: book!!.title
 }

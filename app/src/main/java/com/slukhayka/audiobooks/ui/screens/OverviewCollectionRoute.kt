@@ -24,7 +24,7 @@ import com.slukhayka.audiobooks.ui.components.AppSectionHeader
 internal data class OverviewCollectionRoute(
     val title: String,
     val books: List<DiscoveryCollectionBook>,
-    val onOpen: (GlobalSearchResult) -> Unit,
+    val onOpen: (DiscoveryCollectionBook) -> Unit,
     val workIds: Map<String, String> = emptyMap()
 )
 
@@ -41,7 +41,7 @@ internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?) {
 
 internal fun CatalogBook.discoveryResult() = GlobalSearchResult(
     title = title, author = author, narrator = narrator,
-    mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author).ifBlank { url } },
+    mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author) },
     coverImageUrl = coverImageUrl, durationSeconds = totalDurationSeconds.takeIf { it > 0 },
     sources = url.takeIf { it.isNotBlank() }?.let { link ->
         val sourceId = sourceIdForUrl(link)
@@ -51,7 +51,7 @@ internal fun CatalogBook.discoveryResult() = GlobalSearchResult(
 
 internal fun AudiobookEntity.discoveryResult() = GlobalSearchResult(
     title = title, author = author, narrator = narrator,
-    mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author).ifBlank { id } },
+    mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author) },
     coverImageUrl = coverImageUrl, durationSeconds = totalDurationSeconds.takeIf { it > 0 },
     catalogWorkId = workId?.takeIf(String::isNotBlank),
     sources = sourceUrl.takeIf { it.isNotBlank() }?.let { link ->
@@ -76,7 +76,7 @@ internal fun rememberCatalogueCollectionBooks(sourceCatalog: SourceCatalog, ids:
                 val local = localByWork[workId].orEmpty().firstOrNull { it.id == id } ?: localByWork[workId].orEmpty().firstOrNull()
                 val card = cards[id] ?: local?.discoveryResult()?.copy(sources = emptyList(), catalogWorkId = workId) ?: return@mapNotNull null
                 val signals = editionsByWork[workId].orEmpty()
-                id to DiscoveryCollectionBook(card, genres = genres[workId].orEmpty(),
+                id to DiscoveryCollectionBook(card, memberKey = id, libraryBook = local, genres = genres[workId].orEmpty(),
                     languages = signals.mapNotNull { it.language?.takeIf(String::isNotBlank) }.toSet(),
                     editions = signals.map { DiscoveryCollectionEdition(it.editionId, it.language, it.durationSeconds, it.narrator) })
             }.toMap()

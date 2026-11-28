@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -28,4 +30,17 @@ class CatalogOverviewModesTest {
         compose.onNodeWithTag("feed_sort").performClick()
         compose.onNodeWithText("Нещодавно додані").assertExists()
     }
+    @Test fun listenerCanReachTheWholeCatalogWithoutScrollingShelves() {
+        compose.setContent {
+            var catalog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            AudiobookTheme {
+                com.slukhayka.audiobooks.ui.screens.CatalogOverviewModeBar(catalog, 12500, { catalog = it })
+                if (catalog) androidx.compose.material3.Text("Каталог відкрито")
+            }
+        }
+        compose.onNodeWithText("Усі книжки · 12500").assertExists()
+        compose.onNodeWithTag("overview_mode_catalog").performClick()
+        compose.onNodeWithText("Каталог відкрито").assertExists()
+    }
+
 }

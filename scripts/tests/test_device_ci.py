@@ -244,7 +244,7 @@ class DeviceCiTest(unittest.TestCase):
 class ApkManifestBoundaryTest(unittest.TestCase):
     def setUp(self):
         self.app_id=device_ci.target_config('oneplus8pro')['applicationId']
-        self.tree=(MODULE.parent/'tests/fixtures/device-ci/oneplus-test-manifest.txt').read_text()
+        self.tree=(MODULE.parent/'tests/fixtures/device-ci/tests/oneplus-test-manifest.txt').read_text()
 
     def replies(self,tree=None,app=None,test=None):
         return [subprocess.CompletedProcess([],0,text,'') for text in

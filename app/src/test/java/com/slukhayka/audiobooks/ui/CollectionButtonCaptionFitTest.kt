@@ -84,7 +84,7 @@ class CollectionButtonCaptionFitTest {
             paintedLeft >= -1f && paintedRight <= visibleBounds.width + 1f)
         assertTrue("Painted caption must fit vertically: $geometry",
             paintedBottom <= visibleBounds.height + 1f)
-        assertFalse("Caption must not exceed its line limit: $geometry", layout.didExceedMaxLines)
+        assertFalse("Caption must not exceed its line limit: $geometry", layout.multiParagraph.didExceedMaxLines)
         assertFalse("Button caption must not ellipsize: $label", layout.isLineEllipsized(0))
     }
 

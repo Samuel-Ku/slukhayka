@@ -26,6 +26,12 @@ OnePlus 8 Pro відведений під поточні перевірки фу
 на API 33 повернув нуль тестів. Це не PASS і не причина пропустити помилки
 інших сюїт. Результати першої перевірки збережені окремо.
 
+Після окремого дозволу користувача пройдено штатні три попередження
+`USB debugging (Security settings)`. MIUI показав `Insert your SIM card` і
+повернув перемикач у OFF. На цій умові зупинилися: авторизацію не обходили,
+інших security settings не змінювали. Поки цей стан не зміниться штатно,
+системні жестові перевірки лишаються справжнім blocker-ом.
+
 GitHub API показав нуль repository runners; їхня реєстрація для цієї схеми
 не потрібна. Без справжнього зеленого device receipt CI не вважається готовим.
 
@@ -77,7 +83,7 @@ provisioning не дозволяє ці дії без людини, device jobs 
      --reports-dir /tmp/slukhayka-poco-ci
    ```
 
-3. Worker вимагає завершений успішний `workflow_dispatch` саме
+3. Worker вимагає завершений успішний `push` чи `workflow_dispatch` саме
    `poco-device.yml`, того самого repository та `main`. GitHub compare API
    має підтвердити, що SHA build-а є предком поточного `main` або ним самим.
    Перед інсталяцією перевіряються source SHA й SHA-256 обох APK.
@@ -223,3 +229,19 @@ Host-тести перевіряють guard-и й відбір build-а; вон
 [GitHub застерігає від загальних self-hosted runners на public repository](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners).
 Тут цю межу тримає pull-worker: він приймає лише готовий перевірений main
 build і не виконує довільних Actions jobs на Omarchy.
+
+## Підтвердження інсталяції MIUI
+
+Окремі встановлення CI app і test APK пройдені стандартною UHID-мишею
+через офіційний scrcpy server v5.0.1. Перевірялися модель, source SHA,
+ідентифікатори й підпис APK, точна системна activity, активна кнопка
+«Zainstaluj» та незмінений прапорець запам'ятовування. Тимчасові jar,
+процеси й forwards прибрані. Ці одноразові provisioning-скрипти не є
+частиною встановленого worker-а.
+
+Постійний UHID installer ще не реалізований у цьому PR. Якщо повторне
+оновлення з тим самим signer знову потребує діалогу, автоматичний worker
+потребуватиме окремого перевіреного локального контролера з pinned server
+і descriptor, єдиним device lock, точними CI/UI guards та обмеженим cleanup.
+Не можна видавати одноразове встановлення чи read-only preflight за
+доказ повного автоматичного device job. Timer лишається вимкненим.

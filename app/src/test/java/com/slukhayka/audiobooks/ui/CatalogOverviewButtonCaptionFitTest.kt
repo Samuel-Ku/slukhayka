@@ -72,7 +72,7 @@ class CatalogOverviewButtonCaptionFitTest {
             useUnmergedTree = true,
         ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, text=${layout.layoutInput.text}"
+        val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, size=${layout.size}, constraints=${layout.layoutInput.constraints}, lineBottom=${layout.getLineBottom(0)}, text=${layout.layoutInput.text}"
         assertEquals(diagnostic, 1, layout.lineCount)
         assertFalse(diagnostic, layout.hasVisualOverflow)
         assertFalse(diagnostic, layout.isLineEllipsized(0))

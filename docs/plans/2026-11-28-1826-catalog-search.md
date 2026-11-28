@@ -383,3 +383,24 @@ EnglishChromeWalk не послаблено, чинні Room/UI assertions по�
 Повторний official record --all: 238 тестів, 55 класів, без failures/errors/skips;
 PNG не змінилися. Архів із RED/GREEN і повним Compose:
 `/private/tmp/spec1826/extra-c754-evidence.tgz`.
+
+## Жанри через заповнені production-фасети
+
+Додатковий аудит знайшов обхід попереднього виправлення: MainActivity
+завжди передає заповнений список фасетів, а його підписи ще надходили
+з canonical dictionary. Резервне відображення без фасетів цього не ловило.
+
+`a77493b1` посилює чинний English UI-сценарій: звичайний writeWorkEdition
+з «Science fiction; Adventure», справжній genresForWork, заповнені фасети,
+перевірка підписів і натискання genre science-fiction. Фактичний RED:
+4 тести, 1 failure через згенероване «Фантастика» в EN-екрані.
+
+`d0ebbcf8` зберігає dictionary, membership і canonical IDs, а detail-підпис
+проєктує з чинних source assertions. Raw-text зміна спостерігається окремо
+від membership; видалені assertions не постачають підпис. Вибір джерела
+детермінований, кілька жанрів у rawText розділяються перед зіставленням ID.
+Обидва незалежні оглядачі перевірили цей production-шлях без нових зауважень.
+
+Фактичний GREEN на виправленні: усі 4 UI-сценарії пройшли, включно
+з canonical genre navigation. Формальна мутація й наступна повна перевірка
+виконуються; актуальні результати зберігаються в Evidence PR.

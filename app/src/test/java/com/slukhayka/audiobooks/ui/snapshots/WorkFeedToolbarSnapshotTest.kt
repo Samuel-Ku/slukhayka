@@ -106,7 +106,7 @@ class WorkFeedToolbarSnapshotTest {
         composeTestRule.onNodeWithTag("feed_filters").performClick()
         composeTestRule.onNodeWithTag("feed_filter_reset").assertTextEquals("Скинути все").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_filter_done").assertTextEquals("Готово").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feed_genre_genre-30").assertTextEquals("Жанр 30").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("feed_genre_genre-30").assertTextEquals("Жанр 30 · 1").performScrollTo().performClick()
         assertEquals(setOf("genre-30"), selectedGenres)
         composeTestRule.onNodeWithTag("feed_filter_reset").assertTextEquals("Скинути все").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_filter_done").assertTextEquals("Готово").assertIsDisplayed()

@@ -27,6 +27,7 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.GenreFacetOption
 import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailCanonicalSummary
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailIdentityHeader
@@ -149,7 +150,9 @@ class BookDetailMetadataSnapshotTest {
 
         composeTestRule.onAllNodesWithText("4read", substring = false).assertCountEquals(1)
         composeTestRule.onAllNodesWithText(book.narrator, substring = true).assertCountEquals(1)
-        composeTestRule.onAllNodesWithText(book.genre, substring = false).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("Пригоди", substring = false).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("Фентезі", substring = false).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText(book.genre, substring = false).assertCountEquals(0)
         composeTestRule.onNodeWithText(realDescription).assertExists()
         composeTestRule.onAllNodesWithText("Що кажуть джерела").assertCountEquals(0)
         composeTestRule.onRoot().captureRoboImage(
@@ -182,7 +185,9 @@ class BookDetailMetadataSnapshotTest {
         composeTestRule.onNodeWithText("Джерела").assertExists()
         composeTestRule.onNodeWithText("Поточна").assertExists()
         composeTestRule.onAllNodesWithText(book.narrator, substring = true).assertCountEquals(1)
-        composeTestRule.onAllNodesWithText(book.genre, substring = false).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("Пригоди", substring = false).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("Фентезі", substring = false).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText(book.genre, substring = false).assertCountEquals(0)
         composeTestRule.onNodeWithText("Інший опис від джерела:", substring = true).assertExists()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/book_detail_metadata_multiple_sources.png"
@@ -197,7 +202,10 @@ class BookDetailMetadataSnapshotTest {
                             .fillMaxWidth()
                             .padding(16.dp)
                     ) {
-                        BookDetailCanonicalSummary(presentation)
+                        BookDetailCanonicalSummary(presentation, genreFacets = listOf(
+                            GenreFacetOption("adventure", "Пригоди", 1),
+                            GenreFacetOption("fantasy", "Фентезі", 1),
+                        ))
                         BookDetailDescription(presentation)
                         BookDetailSourceSection(presentation)
                     }

@@ -6,9 +6,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,49 +39,84 @@ import kotlinx.coroutines.launch
 fun CollectionsIndexScreen(
     viewModel: MainViewModel,
     onBackClick: () -> Unit,
-    onBookClick: (GlobalSearchResult) -> Unit
+    onBookClick: (GlobalSearchResult) -> Unit,
+    collectionScopeId: String = "personal",
+    onSearchAll: ((String) -> Unit)? = null,
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    sourceCatalog: com.slukhayka.audiobooks.data.catalog.SourceCatalog = viewModel.sourceCatalog,
 ) {
     val collections by viewModel.collectionsIndex.collectAsState()
     val scope = rememberCoroutineScope()
+    val cards = rememberCatalogueCollectionBooks(sourceCatalog,
+        collections.flatMap { it.books }.map { it.key }.distinct())
+    val finished by sourceCatalog.finishedCatalogueKeys.collectAsState(initial = emptySet())
+    val actionState by viewModel.catalogCardActionState.collectAsState()
 
-    // spec-28 (#202): the chrome is the shared index scaffold — title, back
-    // arrow, insets and container colour live in one place; only the content
-    // differs per screen.
-    IndexScreenScaffold(
-        title = stringResource(R.string.collections_index_title),
-        onBackClick = onBackClick
-    ) { padding ->
         CollectionsIndexContent(
             collections = collections,
+            collectionScopeId = collectionScopeId,
+            catalogueBooksByKey = cards.mapValues { (_, card) ->
+                val canonicalWorkId = card.result.catalogWorkId?.takeIf(String::isNotBlank)
+                card.copy(completed = if (canonicalWorkId != null) canonicalWorkId in finished
+                    else card.result.key in finished || card.result.mergeKey.takeIf(String::isNotBlank)?.let { it in finished } == true)
+            },
+            onSearchAll = onSearchAll,
+            onOpenEdition = onOpenEdition,
+            onHideCompletedChange = onHideCompletedChange,
+            actionState = actionState,
+            onOpenBrowser = { viewModel.openCatalogBrowserRequired() },
             onBookClick = onBookClick,
             // #1606 — the honest next action for an empty index: the same
             // union refresh the Огляд composition runs.
             onRefreshCatalog = {
                 scope.launch {
-                    com.slukhayka.audiobooks.App.instance.sourceCatalog.refreshUnifiedCatalog()
+                    sourceCatalog.refreshUnifiedCatalog()
                 }
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+            modifier = Modifier.fillMaxSize(),
+            onIndexBackClick = onBackClick
         )
-    }
 }
 
 /**
- * The «Колекції» index body: one header + horizontal cover row per matched
- * collection (the same uniform look as the inline Огляд block), or a
- * no-collections placeholder. Public and stateless (pure `@Composable`
- * inputs — no ViewModel) so the snapshot seam pins both states from fixture
- * data.
+ * The collection index and its complete lists. Each list keeps its search,
+ * filters and scroll state independently; fixture inputs need no ViewModel.
  */
 @Composable
 fun CollectionsIndexContent(
     collections: List<CollectionMatcher.MatchedCollection>,
     onBookClick: (GlobalSearchResult) -> Unit,
     onRefreshCatalog: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    collectionScopeId: String = "personal",
+    catalogueBooksByKey: Map<String, DiscoveryCollectionBook> = emptyMap(),
+    onSearchAll: ((String) -> Unit)? = null,
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    actionState: com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState = com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState.Idle,
+    onOpenBrowser: () -> Unit = {},
+    onIndexBackClick: (() -> Unit)? = null,
 ) {
+    var selectedCollectionId by rememberSaveable(collectionScopeId) { mutableStateOf<String?>(null) }
+    val stateHolder = rememberSaveableStateHolder()
+    val selected = collections.firstOrNull { it.id == selectedCollectionId }
+    if (selected != null) {
+        stateHolder.SaveableStateProvider("${collectionScopeId}_${selected.id}") {
+            DiscoveryCollectionScreen(
+                title = selected.name,
+                books = selected.books.map { catalogueBooksByKey[it.key] ?: DiscoveryCollectionBook(it) },
+                onBackClick = { selectedCollectionId = null }, onBookClick = onBookClick,
+                onSearchAll = onSearchAll, collectionId = "${collectionScopeId}_${selected.id}",
+                onOpenEdition = onOpenEdition, onHideCompletedChange = onHideCompletedChange,
+                actionState = actionState, onOpenBrowser = onOpenBrowser,
+            )
+        }
+        androidx.activity.compose.BackHandler { selectedCollectionId = null }
+        return
+    }
+    stateHolder.SaveableStateProvider("${collectionScopeId}_index") {
+        val indexContent: @Composable (Modifier) -> Unit = content@ { bodyModifier ->
     if (collections.isEmpty()) {
         // No matched collections: the shared index placeholder, never a crash
         // — the union may simply not have synced yet (spec-28 #202). #1606:
@@ -88,24 +126,31 @@ fun CollectionsIndexContent(
             icon = PaperInkIcons.Book,
             title = stringResource(R.string.collections_index_empty),
             body = "",
-            modifier = modifier.testTag("collections_index_screen"),
+            modifier = bodyModifier.testTag("collections_index_screen"),
             actions = {
                 TextButton(onClick = onRefreshCatalog) {
                     Text(stringResource(R.string.collections_index_refresh))
                 }
             }
         )
-        return
+        return@content
     }
 
     LazyColumn(
-        modifier = modifier.testTag("collections_index_screen"),
+        modifier = bodyModifier.testTag("collections_index_screen"),
         contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
     ) {
         collections.forEach { collection ->
             item(key = "header_${collection.id}") {
                 Box(Modifier.semantics(mergeDescendants = true) { heading() }) {
-                    AppSectionHeader(title = collection.name)
+                    AppSectionHeader(title = collection.name,
+                        count = pluralStringResource(R.plurals.collection_book_count, collection.books.size, collection.books.size),
+                        action = {
+                        TextButton(onClick = { selectedCollectionId = collection.id },
+                            modifier = Modifier.testTag("collection_see_all_${collection.id}")) {
+                            Text(stringResource(R.string.collection1826_see_all))
+                        }
+                    })
                 }
             }
             item(key = "row_${collection.id}") {
@@ -126,4 +171,10 @@ fun CollectionsIndexContent(
             }
         }
     }
+        }
+        if (onIndexBackClick == null) indexContent(modifier)
+        else IndexScreenScaffold(title = stringResource(R.string.collections_index_title),
+            onBackClick = onIndexBackClick) { padding -> indexContent(modifier.padding(padding)) }
+
+}
 }

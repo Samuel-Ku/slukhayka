@@ -10,6 +10,7 @@ import com.slukhayka.audiobooks.data.collections.ListenerCollection
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
+import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState
 
 /**
  * Spec-51 (#690) + #1154 — the listener's OWN collection, as a full-screen page.
@@ -49,7 +50,9 @@ fun ListenerCollectionPage(
     completedWorkKeys: Set<String>? = null,
     catalogueBooksById: Map<String, DiscoveryCollectionBook> = emptyMap(),
     onHideCompletedChange: (Boolean) -> Unit = {},
-    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
+    actionState: CatalogCardActionState = CatalogCardActionState.Idle,
+    onOpenBrowser: () -> Unit = {},
 ) {
     val collection = openId?.let { id -> collections.firstOrNull { it.id == id } } ?: return
     // Keyed on the collection: opening another one starts a fresh sheet rather
@@ -73,7 +76,8 @@ fun ListenerCollectionPage(
             completedWorkKeys = completedWorkKeys,
             catalogueBooksById = catalogueBooksById,
             onHideCompletedChange = onHideCompletedChange,
-            onOpenEdition = onOpenEdition
+            onOpenEdition = onOpenEdition,
+            actionState = actionState, onOpenBrowser = onOpenBrowser
         )
     }
 

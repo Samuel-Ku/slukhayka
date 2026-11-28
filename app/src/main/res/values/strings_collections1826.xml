@@ -16,4 +16,5 @@
     <string name="collection1826_hide_unknown">Приховати: %1$d із невідомими даними</string>
     <string name="collection1826_empty">У цій добірці нічого не знайдено</string>
     <string name="collection1826_filters_count">Фільтри (%1$d)</string>
+    <string name="collection1826_see_all">Переглянути всі</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.ui.screens
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -129,6 +130,15 @@ internal fun DiscoveryCollectionBody(
     var durationSelection by rememberSaveable(collectionId) { mutableStateOf("") }
     var hideCompleted by rememberSaveable(collectionId) {
         mutableStateOf(preferences.getBoolean("hide_finished", false))
+    }
+    DisposableEffect(preferences, collectionId) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { current, key ->
+            if (key == "hide_finished") hideCompleted = current.getBoolean("hide_finished", false)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        // The shared choice is authoritative over an older saved page state.
+        hideCompleted = preferences.getBoolean("hide_finished", false)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     var showFilters by rememberSaveable(collectionId) { mutableStateOf(false) }
     var includeUnknown by rememberSaveable(collectionId, genreSelection, languageSelection, durationSelection) {
@@ -307,12 +317,18 @@ internal fun DiscoveryCollectionBody(
                             includeUnknown && collectionEditionMatch(it, languages, durations) == CollectionFactMatch.UNKNOWN
                         }
                     } else null
+                    val openingBook = if (preferredEdition != null) book.copy(result = book.result.copy(
+                        narrator = preferredEdition.narrator.orEmpty(),
+                        narrators = listOfNotNull(preferredEdition.narrator?.takeIf(String::isNotBlank)),
+                        language = preferredEdition.language.orEmpty(),
+                        durationSeconds = preferredEdition.durationSeconds,
+                    )) else book
                     val open: (() -> Unit)? = when {
                         !canOpenBook(book) -> null
-                        onOpenMember != null -> { { onOpenMember(book, preferredEdition?.editionId) } }
+                        onOpenMember != null -> { { onOpenMember(openingBook, preferredEdition?.editionId) } }
                         preferredEdition != null && onOpenEdition != null ->
-                            { { onOpenEdition(book.result, preferredEdition.editionId) } }
-                        onBookClick != null -> { { onBookClick(book) } }
+                            { { onOpenEdition(openingBook.result, preferredEdition.editionId) } }
+                        onBookClick != null -> { { onBookClick(openingBook) } }
                         else -> null
                     }
                     val detailLabel = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")

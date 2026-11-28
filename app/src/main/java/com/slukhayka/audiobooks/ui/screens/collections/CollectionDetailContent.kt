@@ -28,12 +28,15 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.collections.ListenerCollection
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.ui.components.BookRow
-import com.slukhayka.audiobooks.ui.screens.CollectionAvailability
 import com.slukhayka.audiobooks.ui.components.MetadataChip
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
 import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBody
 import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
+import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState
+import com.slukhayka.audiobooks.ui.screens.CatalogCardStatus
+import com.slukhayka.audiobooks.ui.screens.CollectionAvailability
+import com.slukhayka.audiobooks.ui.isBrandPlaceholderAuthor
 
 /**
  * Spec-51 (#690) — one own collection: its composition in INSERTION order with
@@ -66,7 +69,9 @@ fun CollectionDetailContent(
     completedWorkKeys: Set<String>? = null,
     catalogueBooksById: Map<String, DiscoveryCollectionBook> = emptyMap(),
     onHideCompletedChange: (Boolean) -> Unit = {},
-    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
+    actionState: CatalogCardActionState = CatalogCardActionState.Idle,
+    onOpenBrowser: () -> Unit = {},
 ) {
     var confirmingDelete by remember { mutableStateOf(false) }
 
@@ -83,6 +88,7 @@ fun CollectionDetailContent(
         onSearchAll = onSearchAll,
         onHideCompletedChange = onHideCompletedChange,
         onOpenEdition = onOpenEdition,
+        actionState = actionState, onOpenBrowser = onOpenBrowser,
         headerContent = {
             if (collection.description.isNotBlank()) Text(
                 text = collection.description,
@@ -97,7 +103,7 @@ fun CollectionDetailContent(
         rowContent = { card, open, details, availableOffline ->
             BookRow(
                 title = card.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
-                book = card.libraryBook, author = card.result.author,
+                book = card.libraryBook, author = card.result.author.takeUnless(::isBrandPlaceholderAuthor),
                 coverUrl = card.result.coverImageUrl,
                 genre = card.genres.joinToString(" · ").takeIf(String::isNotBlank),
                 stats = details,
@@ -115,6 +121,7 @@ fun CollectionDetailContent(
                 },
                 footnote = {
                     CollectionAvailability(availableOffline)
+                    CatalogCardStatus(card.result.key, actionState, onOpenBrowser)
                     reasons[card.key]?.takeIf(String::isNotBlank)?.let { Text(it) }
                 },
             )

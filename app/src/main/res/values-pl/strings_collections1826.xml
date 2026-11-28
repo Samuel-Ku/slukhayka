@@ -16,4 +16,5 @@
     <string name="collection1826_hide_unknown">Ukryj: %1$d z nieznanymi danymi</string>
     <string name="collection1826_empty">Nic nie znaleziono w tej kolekcji</string>
     <string name="collection1826_filters_count">Filtry (%1$d)</string>
+    <string name="collection1826_see_all">Zobacz wszystkie</string>
 </resources>

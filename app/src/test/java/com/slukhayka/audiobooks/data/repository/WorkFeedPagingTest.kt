@@ -791,6 +791,26 @@ class WorkFeedPagingTest {
         assertEquals(10800L, unfiltered.durationSeconds)
         assertEquals(72000L, unfiltered.durationMaxSeconds)
         assertEquals(1, catalog.filteredWorkCount(english).first())
+        catalog.collectionEditionMetadata(listOf(work.id)).filter { it.editionId !in setOf("uk-long", "en-short") }
+            .forEach { dao.deleteEditionFacet(it.editionId) }
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
+            EditionFacetDelta("uk-unknown-duration", work.id, language = "uk", updatedAt = 2)
+        ))))
+        val optedIn = filter.copy(includeUnknown = true)
+        for (page in listOf(collectAll(catalog.pagedWorkFeedRecent(optedIn)), collectAll(catalog.pagedWorkFeedByTitle(optedIn)))) {
+            assertEquals("uk-unknown-duration", page.single().matchingEditionId)
+        }
+        // Old persisted Editions can predate the facet projection. Explicit unknown
+        // inclusion must still carry the proven eligible Edition through to opening.
+        val facetIds = catalog.collectionEditionMetadata(listOf(work.id)).map { it.editionId }
+        facetIds.forEach { dao.deleteEditionFacet(it) }
+        dao.upsertLibraryEntry(id = "legacy-uk-entry", workId = work.id, isFavorite = false,
+            createdAt = 1, downloadProgress = 0f)
+        dao.insertEdition(EditionEntity(id = "legacy-uk-unknown", workId = "legacy-uk-entry",
+            narrator = "Український голос", language = "uk", totalChapters = 0, totalDurationSeconds = 0))
+        for (page in listOf(collectAll(catalog.pagedWorkFeedRecent(optedIn)), collectAll(catalog.pagedWorkFeedByTitle(optedIn)))) {
+            assertEquals("legacy-uk-unknown", page.single().matchingEditionId)
+        }
     }
 
     @Test

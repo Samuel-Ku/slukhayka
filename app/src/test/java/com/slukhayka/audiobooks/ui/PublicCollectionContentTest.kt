@@ -321,12 +321,14 @@ class PublicCollectionContentTest {
     @Test fun `public full collection searches metadata filters correlated editions and opens the actual member`() {
         var opened: String? = null
         var edition: String? = null
+        var selectedResult: GlobalSearchResult? = null
         val city = AudiobookEntity(id = "a", title = "Місто", author = "Валер’ян Підмогильний",
             narrator = "Читач", description = "", coverDrawableRes = 0, genre = "Романи",
             sourceUrl = "https://example.invalid/city")
         val cards = mapOf(
             "a" to DiscoveryCollectionBook(
-                GlobalSearchResult(title = "Місто", author = "Валер’ян Підмогильний", mergeKey = "місто|підмогильний", catalogWorkId = "work-city",
+                GlobalSearchResult(title = "Місто", author = "Валер’ян Підмогильний", narrator = "English voice",
+                    language = "en", durationSeconds = 72000L, mergeKey = "місто|підмогильний", catalogWorkId = "work-city",
                     sources = listOf(GlobalSearchSource("soundbooks", "Sound-Books", "https://sound-books.net/fixtures/city"))),
                 editions = listOf(DiscoveryCollectionEdition("city-uk", "uk", 3600L, "Читач"),
                     DiscoveryCollectionEdition("city-en", "en", 72000L, "English voice")),
@@ -348,6 +350,7 @@ class PublicCollectionContentTest {
                     onOpenMember = { card, selectedEdition ->
                         opened = card.libraryBook?.id
                         edition = selectedEdition
+                        selectedResult = card.result
                     })
             }
         }
@@ -372,6 +375,11 @@ class PublicCollectionContentTest {
         composeTestRule.onNodeWithTag("public_collection_item_0").performClick()
         assertEquals("a", opened)
         assertEquals("city-uk", edition)
+        assertEquals("Читач", selectedResult?.narrator)
+        assertEquals(listOf("Читач"), selectedResult?.narrators)
+        assertEquals("uk", selectedResult?.language)
+        assertEquals(3600L, selectedResult?.durationSeconds)
+        assertEquals("work-city", selectedResult?.catalogWorkId)
     }
 
     @Test fun `public member journey restores collection query on back from book`() {

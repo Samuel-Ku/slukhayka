@@ -42,7 +42,7 @@ class DeviceCiTest(unittest.TestCase):
 
     def test_another_device_job_is_refused_without_waiting(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.dict('os.environ', {'XDG_RUNTIME_DIR': directory}):
+            with patch.object(Path, 'home', return_value=Path(directory)):
                 with device_ci.device_lock():
                     with self.assertRaisesRegex(device_ci.DeviceError, 'reserved'):
                         with device_ci.device_lock():
@@ -97,6 +97,18 @@ class DeviceCiTest(unittest.TestCase):
         failed = 'INSTRUMENTATION_STATUS_CODE: -2\nFAILURES!!!\nTests run: 1, Failures: 1\nINSTRUMENTATION_CODE: -1\n'
         with self.assertRaisesRegex(device_ci.DeviceError, 'test verdict'):
             device_ci.require_test_success(failed)
+
+    def test_interrupted_suite_stops_only_the_ci_application(self):
+        from unittest.mock import Mock
+        device = Mock()
+        device.preflight.return_value = {'serial': 'poco'}
+        device.adb.side_effect = ['Success', 'Success', '', KeyboardInterrupt(), '']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}):
+                with self.assertRaises(KeyboardInterrupt):
+                    device_ci.run_suites(device, root, root / 'reports')
+        self.assertEqual(device.adb.call_args.args, ('shell', 'am', 'force-stop', device_ci.APP_ID))
 
     def test_zero_test_run_is_not_pass(self):
         with self.assertRaises(device_ci.DeviceError):

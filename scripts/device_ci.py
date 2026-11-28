@@ -136,7 +136,10 @@ def run_suites(device, directory, reports):
 
 @contextmanager
 def device_lock():
-    lock_path = Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp')) / 'slukhayka-poco-f3.lock'
+    # SSH and user-systemd may have different XDG_RUNTIME_DIR values. They
+    # must still reserve the very same physical device with one lock.
+    lock_path = Path.home() / '.local/state/slukhayka-poco-ci/device.lock'
+    lock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600), 'w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

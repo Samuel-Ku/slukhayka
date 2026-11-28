@@ -20,6 +20,8 @@ class TrustedRunTest(unittest.TestCase):
     def test_successful_completed_main_build_is_accepted(self):
         self.assertEqual(poco_ci_worker.trusted_run(self.run, 17, {'status': 'identical'}), 'a' * 40)
         self.assertEqual(poco_ci_worker.trusted_run(self.run, 17, {'status': 'ahead'}), 'a' * 40)
+        self.run['event'] = 'push'
+        self.assertEqual(poco_ci_worker.trusted_run(self.run, 17, {'status': 'identical'}), 'a' * 40)
 
     def test_pull_request_and_other_workflow_artifacts_are_refused(self):
         for key, value in [('event', 'pull_request'), ('workflow_id', 18),
@@ -92,6 +94,63 @@ class StableSignerTest(unittest.TestCase):
                 with self.assertRaisesRegex(device_ci.DeviceError, 'signer is missing'):
                     poco_ci_worker.sign_apks(device, Path(directory), {}, Path(directory) / 'signer')
                 tool.assert_not_called()
+
+
+class ReceiptPublicationTest(unittest.TestCase):
+    def test_lost_status_response_reuses_existing_comment_and_never_repeats_ui(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            receipt = {'runId': 101, 'sourceSha': 'a' * 40, 'state': 'success', 'detail': 'passed'}
+            comment = {'html_url': 'https://github.com/Samuel-Ku/slukhayka/commit/a#commitcomment-1',
+                       'user': {'login': 'owner'}}
+            created = []
+
+            def github(*args):
+                if args == ('api', 'user'):
+                    return json.dumps({'login': 'owner'})
+                if '--slurp' in args:
+                    return json.dumps([[comment] if created else []])
+                if '/statuses/' in args[3]:
+                    raise device_ci.DeviceError('status response lost')
+                comment['body'] = next(value[5:] for value in args if value.startswith('body='))
+                created.append(comment['body'])
+                return json.dumps(comment)
+
+            with patch.object(poco_ci_worker, 'gh', side_effect=github):
+                with self.assertRaisesRegex(device_ci.DeviceError, 'status response lost'):
+                    poco_ci_worker.publish_receipt(receipt, reports)
+                with self.assertRaisesRegex(device_ci.DeviceError, 'status response lost'):
+                    poco_ci_worker.publish_receipt(receipt, reports)
+            self.assertEqual(len(created), 1)
+
+    def test_completed_publication_is_not_sent_twice(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            receipt = {'runId': 101, 'sourceSha': 'a' * 40, 'state': 'success', 'detail': 'passed'}
+            replies = [json.dumps({'login': 'owner'}), '[[]]',
+                       json.dumps({'html_url': 'https://github.com/receipt'}), '{}']
+            with patch.object(poco_ci_worker, 'gh', side_effect=replies) as github:
+                poco_ci_worker.publish_receipt(receipt, reports)
+                self.assertEqual(github.call_count, 4)
+                poco_ci_worker.publish_receipt(receipt, reports)
+                self.assertEqual(github.call_count, 4)
+
+    def test_marker_from_other_author_does_not_replace_own_evidence(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            receipt = {'runId': 101, 'sourceSha': 'a' * 40, 'state': 'success', 'detail': 'passed'}
+            replies = [json.dumps({'login': 'owner'}), json.dumps([[{
+                'body': '<!-- poco-ci:101 -->fake', 'user': {'login': 'other'}, 'html_url': 'fake'}]]),
+                json.dumps({'html_url': 'own-receipt'}), '{}']
+            with patch.object(poco_ci_worker, 'gh', side_effect=replies) as github:
+                poco_ci_worker.publish_receipt(receipt, reports)
+                self.assertIn('POST', github.call_args_list[2].args)
 
 
 if __name__ == '__main__':

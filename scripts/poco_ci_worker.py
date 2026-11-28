@@ -83,7 +83,7 @@ def gh(*args):
 
 def trusted_run(run, workflow_id, comparison):
     sha = run.get('head_sha', '')
-    if (run.get('workflow_id') != workflow_id or run.get('event') != 'workflow_dispatch'
+    if (run.get('workflow_id') != workflow_id or run.get('event') not in ('push', 'workflow_dispatch')
             or run.get('head_branch') != 'main' or run.get('status') != 'completed'
             or run.get('conclusion') != 'success'
             or (run.get('head_repository') or {}).get('full_name') != REPO
@@ -93,11 +93,51 @@ def trusted_run(run, workflow_id, comparison):
     return sha
 
 
+
+def publish_receipt(receipt, reports):
+    publication = reports / 'publication.json'
+    if publication.exists():
+        recorded = json.loads(publication.read_text())
+        if (recorded.get('runId') == receipt['runId'] and recorded.get('sourceSha') == receipt['sourceSha']
+                and recorded.get('state') == receipt['state'] and recorded.get('commentUrl')):
+            return
+        raise device_ci.DeviceError('publication record does not match the Poco receipt')
+    sha, state, detail = receipt['sourceSha'], receipt['state'], receipt['detail']
+    marker = f'<!-- poco-ci:{receipt["runId"]} -->'
+    account = json.loads(gh('api', 'user'))['login']
+    pages = json.loads(gh('api', '--paginate', '--slurp', f'repos/{REPO}/commits/{sha}/comments?per_page=100'))
+    comments = [comment for page in pages for comment in page
+                if (comment.get('body') or '').startswith(marker)
+                and (comment.get('user') or {}).get('login') == account]
+    logs = []
+    for log in sorted(reports.glob('*.log')):
+        logs.append(f'**{log.name}**\n```text\n{log.read_text()[-1800:]}\n```')
+    body = (f'{marker}\nPoco F3 CI: **{state}**\n\n'
+            f'Source: `{sha}`\nHosted run: https://github.com/{REPO}/actions/runs/{receipt["runId"]}\n\n'
+            f'{detail}\n\n' + '\n\n'.join(logs))
+    if len(comments) > 1:
+        raise device_ci.DeviceError('multiple GitHub receipts for one Poco run; inspect before publishing')
+    if comments:
+        comment = comments[0]
+        if comment['body'] != body:
+            raise device_ci.DeviceError('GitHub receipt differs from the local result; inspect before publishing')
+    else:
+        comment = json.loads(gh('api', '--method', 'POST', f'repos/{REPO}/commits/{sha}/comments',
+                                '-f', f'body={body}'))
+    gh('api', '--method', 'POST', f'repos/{REPO}/statuses/{sha}',
+       '-f', f'state={state}', '-f', f'context={CONTEXT}',
+       '-f', f'description=Poco F3: {detail[:110]}', '-f', f'target_url={comment["html_url"]}')
+    publication.write_text(json.dumps({'runId': receipt['runId'], 'sourceSha': sha,
+                                      'commentUrl': comment['html_url'], 'state': state}) + '\n')
+
+
 def execute(args):
     # Identity and real input permission fail fast, before network/downloads.
     device = device_ci.Device(args.serial)
     facts = device.preflight()
     workflow = json.loads(gh('api', f'repos/{REPO}/actions/workflows/{WORKFLOW}'))
+    if getattr(args, 'workflow_id', workflow['id']) != workflow['id']:
+        raise device_ci.DeviceError('pinned Poco workflow ID changed; review configuration')
     run = json.loads(gh('api', f'repos/{REPO}/actions/runs/{args.run_id}'))
     candidate_sha = run.get('head_sha', '')
     if not re.fullmatch(r'[0-9a-f]{40}', candidate_sha):
@@ -128,16 +168,7 @@ def execute(args):
                'deviceSignerSha256': certificate}
     (reports / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     if args.publish:
-        logs = []
-        for log in sorted(reports.glob('*.log')):
-            logs.append(f'**{log.name}**\n```text\n{log.read_text()[-1800:]}\n```')
-        body = (f'<!-- poco-ci:{args.run_id} -->\nPoco F3 CI: **{state}**\n\n'
-                f'Source: `{sha}`\nHosted run: {run["html_url"]}\n\n{detail}\n\n' + '\n\n'.join(logs))
-        comment = json.loads(gh('api', '--method', 'POST', f'repos/{REPO}/commits/{sha}/comments',
-                                '-f', f'body={body}'))
-        gh('api', '--method', 'POST', f'repos/{REPO}/statuses/{sha}',
-           '-f', f'state={state}', '-f', f'context={CONTEXT}',
-           '-f', f'description=Poco F3: {detail[:110]}', '-f', f'target_url={comment["html_url"]}')
+        publish_receipt(receipt, reports)
     print(json.dumps(receipt))
     return 0 if state == 'success' else 1
 

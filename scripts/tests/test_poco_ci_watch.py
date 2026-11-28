@@ -1,0 +1,145 @@
+import copy
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import device_ci
+import poco_ci_watch as watch
+import poco_ci_worker as worker
+
+
+def run(number, **changes):
+    return {'id': number, 'workflow_id': 17, 'event': 'push', 'head_branch': 'main',
+            'status': 'completed', 'conclusion': 'success', 'head_sha': 'a' * 40,
+            'head_repository': {'full_name': worker.REPO}, **changes}
+
+
+class WatchTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.state = Path(self.directory.name)
+        self.config = {'enabled': True, 'serial': 'poco', 'workflowId': 17,
+                       'baselineRunId': 100, 'stateDir': str(self.state), 'publish': False}
+        self.preflight = patch.object(device_ci.Device, 'preflight', return_value={'serial': 'poco'})
+        self.preflight.start()
+        self.addCleanup(self.preflight.stop)
+
+    def github(self, *args):
+        if '/compare/' in args[-1]:
+            return json.dumps({'status': 'identical'})
+        if '/runs?' in args[-1]:
+            return json.dumps({'workflow_runs': [run(103), run(102), run(101)]})
+        return json.dumps({'id': 17})
+
+    def execute(self, args):
+        reports = args.reports_dir / str(args.run_id)
+        reports.mkdir()
+        (reports / 'receipt.json').write_text(json.dumps({'runId': args.run_id, 'sourceSha': 'a' * 40,
+                                                         'state': 'success', 'detail': 'passed'}))
+        return 0
+
+    def test_each_tick_consumes_one_oldest_unprocessed_run(self):
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(worker, 'execute', side_effect=self.execute) as execute:
+                self.assertEqual(watch.tick(self.config), 0)
+                self.assertEqual(execute.call_args.args[0].run_id, 101)
+                self.assertEqual(watch.tick(self.config), 0)
+                self.assertEqual(execute.call_args.args[0].run_id, 102)
+                self.assertEqual(execute.call_count, 2)
+
+    def test_repeated_tick_after_finished_queue_never_runs_ui_again(self):
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(worker, 'execute', side_effect=self.execute) as execute:
+                for _ in range(4):
+                    watch.tick(self.config)
+                self.assertEqual(execute.call_count, 3)
+
+    def test_interrupted_attempt_is_not_retried(self):
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(worker, 'execute', side_effect=device_ci.DeviceError('download interrupted')) as execute:
+                with self.assertRaisesRegex(device_ci.DeviceError, 'download interrupted'):
+                    watch.tick(self.config)
+                with self.assertRaisesRegex(device_ci.DeviceError, 'incomplete Poco attempt'):
+                    watch.tick(self.config)
+                self.assertEqual(execute.call_count, 1)
+
+    def test_service_stop_leaves_an_explicit_incomplete_attempt(self):
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(worker, 'execute', side_effect=KeyboardInterrupt('service stopped')) as execute:
+                with self.assertRaises(KeyboardInterrupt):
+                    watch.tick(self.config)
+                with self.assertRaisesRegex(device_ci.DeviceError, 'incomplete Poco attempt'):
+                    watch.tick(self.config)
+                self.assertEqual(execute.call_count, 1)
+
+    def test_publication_retry_reuses_receipt_without_ui_or_device_preflight(self):
+        attempts = self.state / 'attempts'
+        reports = self.state / 'reports'
+        attempts.mkdir()
+        (reports / '101').mkdir(parents=True)
+        watch.save_attempt(attempts / '101.json', {'runId': 101, 'workflowId': 17,
+                                                 'sourceSha': 'a' * 40, 'state': 'blocked'})
+        (reports / '101/receipt.json').write_text(json.dumps({'runId': 101, 'sourceSha': 'a' * 40}))
+        with patch.object(device_ci.Device, 'preflight', side_effect=AssertionError('must not touch phone')):
+            with patch.object(worker, 'execute', side_effect=AssertionError('must not rerun UI')):
+                with patch.object(worker, 'publish_receipt') as publish:
+                    self.assertEqual(watch.tick({**self.config, 'publish': True}), 0)
+                    publish.assert_called_once()
+
+    def test_mismatched_local_receipt_cannot_be_published(self):
+        attempts = self.state / 'attempts'
+        reports = self.state / 'reports'
+        attempts.mkdir()
+        (reports / '101').mkdir(parents=True)
+        watch.save_attempt(attempts / '101.json', {'runId': 101, 'workflowId': 17,
+                                                 'sourceSha': 'a' * 40, 'state': 'blocked'})
+        (reports / '101/receipt.json').write_text(json.dumps({'runId': 101, 'sourceSha': 'b' * 40}))
+        with patch.object(worker, 'publish_receipt') as publish:
+            with self.assertRaisesRegex(device_ci.DeviceError, 'does not match'):
+                watch.tick({**self.config, 'publish': True})
+            publish.assert_not_called()
+
+    def test_wrong_pinned_workflow_never_executes(self):
+        with patch.object(worker, 'gh', return_value=json.dumps({'id': 18})):
+            with patch.object(worker, 'execute') as execute:
+                with self.assertRaisesRegex(device_ci.DeviceError, 'workflow ID changed'):
+                    watch.tick(self.config)
+                execute.assert_not_called()
+
+    def test_unprovisioned_device_stops_before_network(self):
+        with patch.object(device_ci.Device, 'preflight', side_effect=device_ci.DeviceError('INJECT_EVENTS')):
+            with patch.object(worker, 'gh') as github:
+                with self.assertRaisesRegex(device_ci.DeviceError, 'INJECT_EVENTS'):
+                    watch.tick(self.config)
+                github.assert_not_called()
+
+    def test_configuration_disabled_before_any_job(self):
+        config = self.state / 'config.json'
+        config.write_text(json.dumps({**self.config, 'enabled': False}))
+        with self.assertRaisesRegex(device_ci.DeviceError, 'disabled'):
+            watch.configuration(config)
+        self.assertEqual(watch.configuration(config, check=True)['serial'], 'poco')
+
+    def test_completed_main_push_and_dispatch_only_after_baseline(self):
+        records = [run(100), run(101), run(102, event='workflow_dispatch'), run(103, event='pull_request'),
+                   run(104, head_branch='feature'), run(105, workflow_id=18), run(106, conclusion='failure'),
+                   run(107, head_repository={'full_name': 'fork/slukhayka'})]
+        with patch.object(worker, 'gh', return_value=json.dumps({'workflow_runs': records})):
+            self.assertEqual([r['id'] for r in watch.successful_runs(17, 100)], [101, 102])
+
+    def test_scan_limit_is_blocked_instead_of_dropping_backlog(self):
+        records = [run(n) for n in range(200, 300)]
+        with patch.object(worker, 'gh', return_value=json.dumps({'workflow_runs': records})) as github:
+            with self.assertRaisesRegex(device_ci.DeviceError, 'backlog exceeds'):
+                watch.successful_runs(17, 100)
+            self.assertEqual(github.call_count, watch.MAX_PAGES)
+
+
+if __name__ == '__main__':
+    unittest.main()

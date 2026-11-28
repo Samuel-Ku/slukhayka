@@ -1,9 +1,10 @@
 # Poco F3 у CI
 
-Це додаткова ручна перевірка п'яти наявних інструментованих сюїт на
+Це доріжка автоматичних UI-перевірок п'яти наявних інструментованих сюїт на
 Poco F3 (API 33). Основний API 35 emulator job лишається у CI.
 
-GitHub-hosted runner збирає APK із перевіреного `main`. Фіксований
+GitHub-hosted runner збирає APK після Android-змін у перевіреному `main`
+і на ручний `workflow_dispatch`. Фіксований
 pull-worker на Omarchy перевіряє походження build-а, бере готові APK і
 запускає їх на Poco. Загальний self-hosted Actions runner не потрібен:
 на Omarchy не виконується checkout чи скрипт із PR або artifact-а.
@@ -33,8 +34,8 @@ GitHub API показав нуль repository runners; їхня реєстрац
 python3 scripts/device_ci.py --serial 192.168.2.121:43045
 ```
 
-Скрипт бере неблокуючий lock `slukhayka-poco-f3.lock` у `XDG_RUNTIME_DIR`
-(або `/tmp`), перевіряє ADB state, модель, product, завантаження і штатне
+Скрипт бере неблокуючий lock
+`~/.local/state/slukhayka-poco-ci/device.lock`, спільний для SSH і systemd, перевіряє ADB state, модель, product, завантаження і штатне
 право вводу через no-op. Неправильна модель чи відмова MIUI зупиняють його
 до інсталяції. Таймаути команд обмежені.
 
@@ -77,8 +78,82 @@ provisioning не дозволяє ці дії без людини, device jobs 
 командою після завершення hosted job. Постійний GitHub runner чи відкритий
 мережевий listener на Omarchy не потрібні. Реальна активація й перший
 успішний job ще попереду: поточний MIUI preflight завершується до GitHub API.
-Автоматичного polling service/timer ще немає. Його можна вмикати лише після
-першого справжнього зеленого device job; поточний етап готує ручну доріжку.
+Підготовлені `poco_ci_watch.py`, user-systemd service і timer. Вони ще не
+активні. Timer можна вмикати лише після першого справжнього зеленого device
+job і merge перевіреного workflow; поточний MIUI blocker цього не дозволяє.
+
+
+## Автоматичне опитування через Omarchy
+
+`poco_ci_watch.py` — один обмежений tick, а не загальний Actions runner.
+Кожен tick виконує щонайбільше один найстаріший непройдений main build.
+Приймаються тільки `push` і `workflow_dispatch` успішного закріпленого
+workflow ID. Source SHA ще раз перевіряється через main ancestry та APK
+manifest. PR events, інші workflows/repositories і довільні refs відхиляються.
+
+Конфігурація — `scripts/systemd/slukhayka-poco-ci.example.json`. Для активації
+потрібно зберегти її як `~/.config/slukhayka-poco-ci/config.json`:
+
+- `enabled`: лишається `false`, доки всі activation gates нижче не виконані;
+- `serial`: актуальна адреса саме Poco F3;
+- `workflowId`: справжній позитивний ID workflow після merge, отриманий через
+  `gh api repos/Samuel-Ku/slukhayka/actions/workflows/poco-device.yml`;
+- `baselineRunId`: погоджена нижня межа; старі run IDs не відтворюються;
+- `stateDir`: постійна тека signer, attempts і reports;
+- `publish`: дозволяє автоматичні receipt/status writes через чинний `gh`.
+
+Прапорець `--check` не читає чергу й не запускає CI jobs, навіть коли
+конфігурація disabled. Він перевіряє тільки реальну готовність Poco:
+
+```sh
+python3 scripts/poco_ci_watch.py   --config scripts/systemd/slukhayka-poco-ci.example.json --check
+```
+
+Автоматичний worker тримає той самий lock, що й ручний. Перед виконанням
+він зберігає `attempts/<run-id>.json`. Після завершення лишаються receipt і
+стан complete. Повторний tick не запускає UI для цього run ID знову. Після
+обриву без receipt наступний tick зупиняється з точним incomplete-attempt
+blocker, а не вгадує, чи можна повторити інсталяцію. Координатор спершу
+перевіряє attempt, Android-процес і наявні логи; для свідомого повтору
+створює новий hosted run або явно розв'язує незавершений локальний стан.
+
+Якщо збережений device receipt уже є, але GitHub write перервався, наступний
+tick повторює лише публікацію. Телефон і UI не запускаються повторно.
+Comment знаходиться за run marker та поточним автором; інший receipt із
+тим самим marker не підміняє докази. Закінчена publication також зберігається
+локально, щоб не надсилати її щохвилини.
+
+Черга сканується сторінками по 100 runs, щонайбільше 10 сторінок за tick.
+Якщо baseline не досягнутий за цю межу, це явний backlog blocker, а не
+мовчазне відкидання старих jobs. Неуспішний hosted build не дає device job.
+
+Service запускає тільки три фіксовані локальні Python-файли з
+`~/.local/lib/slukhayka-poco-ci/`. Він не оновлює їх із main чи artifact-а.
+Оновлення цих файлів — окрема перевірена установка. Готові unit files:
+
+```text
+scripts/systemd/slukhayka-poco-ci.service
+scripts/systemd/slukhayka-poco-ci.timer
+```
+
+Встановлення копіює їх у `~/.config/systemd/user/`, без перезапису інших
+служб і без credentials. Timer має 60-секундну паузу після завершення job,
+тому не накладає ticks; service має 90-хвилинну верхню межу. SIGTERM дає
+інструментації штатний cleanup власного CI-пакета, а attempt лишається
+видимим для перевірки. User-manager має бути активним; системні налаштування
+linger цей рецепт не змінює.
+
+**Активація ще не виконана.** Потрібні незалежний огляд/merge workflow,
+зафіксований реальний workflow ID та baseline, штатний зелений preflight,
+усі п'ять справжніх UI-сюїт і перевірена публікація receipt. Лише після цього
+конфігурація стає enabled і виконується:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now slukhayka-poco-ci.timer
+```
+
+Це рецепт наступного етапу, не твердження, що timer уже ввімкнений.
 
 ## Дані й межі
 

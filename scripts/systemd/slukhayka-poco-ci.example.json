@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "serial": "192.168.2.121:43045",
+  "workflowId": 0,
+  "baselineRunId": 0,
+  "stateDir": "~/.local/state/slukhayka-poco-ci",
+  "publish": false
+}

@@ -1,8 +1,24 @@
 name: Poco F3 device CI
 
-# Opt-in, trusted main only. This workflow never accepts a PR or a source ref.
+# Trusted main only. This workflow never accepts a PR or a source ref.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'sources.json'
+      - '.github/gradle/poco-ci.init.gradle'
+      - '.github/workflows/poco-device.yml'
+      - '.github/scripts/run-accessibility-test.sh'
+      - 'scripts/device_ci.py'
+      - 'scripts/poco_ci*'
 
 permissions:
   contents: read
@@ -80,5 +96,5 @@ jobs:
 
       - name: Device worker handoff
         run: |
-          echo 'Run the fixed Omarchy pull worker with this run ID; hosted build success is not a device verdict.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The fixed Omarchy watcher consumes this trusted artifact when activated; hosted build success is not a device verdict.' >> "$GITHUB_STEP_SUMMARY"
           echo "Run ID: $GITHUB_RUN_ID; source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

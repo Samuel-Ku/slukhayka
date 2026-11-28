@@ -4399,6 +4399,8 @@ class MainViewModel @JvmOverloads constructor(
             }
         } catch (e: Exception) {
             null
+        } catch (e: LinkageError) {
+            null
         }
         if (fromFiles != null) return fromFiles
         val fromAssets = try {
@@ -4409,6 +4411,8 @@ class MainViewModel @JvmOverloads constructor(
                 ai.onnxruntime.OrtEnvironment.getEnvironment(), model, tokenizer
             )
         } catch (e: Exception) {
+            null
+        } catch (e: LinkageError) {
             null
         }
         return fromAssets ?: com.slukhayka.audiobooks.data.recommend.KeywordEmbedder()

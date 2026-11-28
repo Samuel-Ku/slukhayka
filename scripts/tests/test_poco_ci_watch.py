@@ -71,6 +71,16 @@ class WatchTest(unittest.TestCase):
                     watch.tick(self.config)
                 self.assertEqual(execute.call_count, 3)
 
+    def test_completed_frontier_does_not_replay_old_hosted_run_ids(self):
+        attempts = self.state / 'attempts'
+        attempts.mkdir()
+        watch.save_attempt(attempts / '102.json', {'runId': 102, 'workflowId': 17,
+                                                 'sourceSha': 'a' * 40, 'state': 'complete'})
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(worker, 'execute', side_effect=self.execute) as execute:
+                self.assertEqual(watch.tick(self.config), 0)
+                self.assertEqual(execute.call_args.args[0].run_id, 103)
+
     def test_interrupted_attempt_is_not_retried(self):
         with patch.object(worker, 'gh', side_effect=self.github):
             with patch.object(worker, 'execute', side_effect=device_ci.DeviceError('download interrupted')) as execute:

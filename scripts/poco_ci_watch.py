@@ -91,7 +91,15 @@ def tick(config):
     workflow = json.loads(worker.gh('api', f'repos/{worker.REPO}/actions/workflows/{worker.WORKFLOW}'))
     if workflow['id'] != config['workflowId']:
         raise device_ci.DeviceError('pinned Poco workflow ID changed; review configuration')
-    candidates = successful_runs(config['workflowId'], config['baselineRunId'])
+    # Automatic jobs consume the oldest eligible run first. Completed claims
+    # therefore form a durable frontier, keeping old processed history out of
+    # the bounded scan. A rerun of an older hosted ID needs an explicit new job.
+    baseline = config['baselineRunId']
+    for path in attempts.glob('*.json'):
+        attempt = json.loads(path.read_text())
+        if attempt['state'] == 'complete' and attempt['workflowId'] == config['workflowId']:
+            baseline = max(baseline, attempt['runId'])
+    candidates = successful_runs(config['workflowId'], baseline)
     for run in candidates:
         attempt_path = attempts / f'{run["id"]}.json'
         if attempt_path.exists() or (reports / str(run['id'])).exists():

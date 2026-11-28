@@ -106,6 +106,8 @@ class CatalogReturnNavigationTest {
         rule.onNodeWithTag("series_neighbour_$workId").assertIsDisplayed().performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         androidx.test.espresso.Espresso.pressBack()
+        saveScreen("1826-series-return-before-settled.png")
+        waitForVisible("series_neighbour_$workId")
         rule.onNodeWithTag("series_neighbour_$workId").assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
         androidx.test.espresso.Espresso.pressBack()
@@ -116,6 +118,7 @@ class CatalogReturnNavigationTest {
         rule.onNodeWithTag("person_work_$workId").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         androidx.test.espresso.Espresso.pressBack()
+        waitForVisible("person_work_$workId")
         rule.onNodeWithTag("person_work_$workId").assertIsDisplayed()
         saveScreen("1826-catalog-author-return.png")
     }
@@ -160,8 +163,8 @@ class CatalogReturnNavigationTest {
             } }.first { !it.id.startsWith("genre:") && it.books.any { book -> book.title == "Маруся Чурай" } }
         }
         rule.runOnUiThread { vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(false); vm.resetCatalogFilters() }
-        rule.onNodeWithTag("home_screen").performScrollToNode(hasText(rule.activity.getString(com.slukhayka.audiobooks.R.string.collections_index_title)))
-        rule.onNodeWithText(rule.activity.getString(com.slukhayka.audiobooks.R.string.collections_index_title)).performClick()
+        val indexChip = "navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.collections_index_title)}"
+        rule.onNodeWithTag(indexChip).performScrollTo().performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("collections_index_screen").fetchSemanticsNodes().isNotEmpty() }
         val entry = "collection_see_all_${collection.id}"
         val memberTag = "discovery_collection_book_${collection.books.first { it.title == "Маруся Чурай" }.key}"
@@ -251,6 +254,12 @@ class CatalogReturnNavigationTest {
         rule.waitUntil(15000) { vm.selectedBook.value?.id == fixture.first && rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         org.junit.Assert.assertEquals(fixture.first, vm.selectedBookId.value)
         saveScreen("1826-unknown-duration-uk-edition.png")
+    }
+
+    private fun waitForVisible(tag: String) {
+        rule.waitUntil(15000) {
+            runCatching { rule.onNodeWithTag(tag).assertIsDisplayed() }.isSuccess
+        }
     }
 
     private fun saveScreen(name: String) {

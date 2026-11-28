@@ -95,3 +95,19 @@ replace і fsync каталогу. Receipt стає доступним для п
 цілим файлом після цього запису. Якщо interruption лишив тільки temporary
 receipt, незавершений claim блокує повторний UI job. Якщо завершений receipt
 є, retry повторює тільки GitHub publication, без нової інсталяції чи тестів.
+
+## Перевірка виправлень незалежного огляду
+
+Runtime `75f3869d29929b17bc09f8f61bd1b20ff14ebdb0` повторно перевірено на
+тих самих APK source `5127347c`: actual manifest checks виконані перед
+signing та першою інсталяцією, усі п'ять сюїт знову дали 11 PASS. Після
+цього другий signing/update обох APK завершився Success із тим самим
+захищеним key/certificate, перевіреними installed hashes і збереженим
+firstInstallTime. Final acceptance receipts записані атомарно.
+
+115 script CI tests пройшли. Сім цільових мутацій — actual package,
+runner/target, пропуск перевірки перед sign, пропуск перед install,
+API pin, final receipt write та recovery sync — killed з нулем test errors
+і exact rollback. Це локальний runtime/device доказ. Встановлена неактивна
+копія лишається на `15ebed5b` до наступного огляду та окремого оновлення;
+trusted hosted job і timer activation ще не виконані.

@@ -307,12 +307,18 @@ internal fun DiscoveryCollectionBody(
                             includeUnknown && collectionEditionMatch(it, languages, durations) == CollectionFactMatch.UNKNOWN
                         }
                     } else null
+                    val openingBook = if (preferredEdition != null) book.copy(result = book.result.copy(
+                        narrator = preferredEdition.narrator.orEmpty(),
+                        narrators = listOfNotNull(preferredEdition.narrator?.takeIf(String::isNotBlank)),
+                        language = preferredEdition.language.orEmpty(),
+                        durationSeconds = preferredEdition.durationSeconds,
+                    )) else book
                     val open: (() -> Unit)? = when {
                         !canOpenBook(book) -> null
-                        onOpenMember != null -> { { onOpenMember(book, preferredEdition?.editionId) } }
+                        onOpenMember != null -> { { onOpenMember(openingBook, preferredEdition?.editionId) } }
                         preferredEdition != null && onOpenEdition != null ->
-                            { { onOpenEdition(book.result, preferredEdition.editionId) } }
-                        onBookClick != null -> { { onBookClick(book) } }
+                            { { onOpenEdition(openingBook.result, preferredEdition.editionId) } }
+                        onBookClick != null -> { { onBookClick(openingBook) } }
                         else -> null
                     }
                     val detailLabel = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")

@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -163,7 +164,7 @@ fun HomeScreen(
     // Spec-19 Track A: the on-device «Рекомендовано для вас» row — semantic
     // similarity of catalogue descriptions to favourite/completed/recent
     // signals, computed locally, with a per-card reason chip.
-    val recommendedBooks by viewModel.recommendedBooks.collectAsState()
+    val recommendedBooks by viewModel.recommendedBooks.collectAsStateWithLifecycle()
     val recommendationsReady by viewModel.recommendationsReady.collectAsState()
     val recommendationSettings by viewModel.recommendationSettings.collectAsState()
     var showRecommendationDisclosure by rememberSaveable { mutableStateOf(false) }
@@ -255,6 +256,7 @@ fun HomeScreen(
         // #522 — one bounded cursor delta of the collective catalogue: cards
         // other installs verified land in the local mirror, no source request.
         launch { App.instance.collectiveDeltaSync.syncOnce() }
+        viewModel.refreshRecommendationGraph()
         // #523 — collective blocks: instant from the persisted snapshot, then
         // one leased stale-while-revalidate pass per source.
         launch { viewModel.refreshCollectiveBlocks() }
@@ -267,7 +269,6 @@ fun HomeScreen(
         sourceCatalog.refreshUnifiedCatalog()
         com.slukhayka.audiobooks.data.personbookmarks.PeopleNewArrivalWorker.notifyIfNeeded(App.instance)
         sourceCatalog.refreshSourceFeeds()
-        viewModel.refreshEmbeddingVectors()
         // spec-18 T2: one throttled, bounded duration-enrichment pass is
         // detached so it never delays browsing or catalogue completion. The
         // module's own atomic throttle collapses overlapping triggers.
@@ -286,7 +287,7 @@ fun HomeScreen(
     // «Ваші цикли» tiers are projected in the ViewModel on Dispatchers.Default
     // (#1743); the screen only draws the already-projected lists.
     val durationBooks by viewModel.homeDurationBooks.collectAsState()
-    val cycleShelves by viewModel.homeCycleShelves.collectAsState()
+    val cycleShelves by viewModel.homeCycleShelves.collectAsStateWithLifecycle()
 
     // IA §4 «Огляд» / expressive «Основні екрани»: the search is permanently
     // visible — finding new content belongs to this tab — so there is no
@@ -1067,8 +1068,10 @@ fun RecommendedBookCard(
     var feedbackExpanded by remember { mutableStateOf(false) }
     val reasonLine = if (rec.isExploration && rec.sourceLabel != null) {
         stringResource(R.string.home_recommendation_source_badge, rec.sourceLabel)
-    } else {
+    } else if (rec.reasonTitle.isNotBlank()) {
         stringResource(R.string.home_cycle_similar, rec.reasonTitle)
+    } else {
+        null
     }
     com.slukhayka.audiobooks.ui.components.PosterCard(
         title = rec.candidate.title,

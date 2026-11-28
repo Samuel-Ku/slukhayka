@@ -43,8 +43,19 @@ python3 scripts/device_ci.py --target oneplus8pro --serial 2e7073f4
 Початкова фактична оцінка показала API 34, штатні `INJECT_EVENTS` і
 `GRANT_RUNTIME_PERMISSIONS` для Android shell. No-op input завершився
 exit 0 без виводу. Налаштування безпеки телефону не змінювалися.
-Це ще не результат CI: потрібні exact-source APK, справжній запуск усіх
-п'яти сюїт і повторне оновлення з тим самим окремим signer.
+На exact source `5127347c83861aaa965ee5ab61568f8388b2026e` віддалена
+quiet/shared-lock збірка обох CI APK завершилася exit 0. На OnePlus
+пройшли всі п'ять сюїт: accessibility tracer — 1 тест, audio — 1,
+UI audit — 4, SettingsNavigation — 4, large text — 1. Разом 11 справжніх
+тестів; жодних несумісних чи порожніх запусків. Після першого встановлення
+надано тільки CI-пакету штатний POST_NOTIFICATIONS; security settings
+OnePlus не змінювалися.
+
+Другий signing job повторно використав той самий захищений OnePlus key
+та certificate. Нормальне оновлення обох APK завершилося exit 0/Success.
+Installed hashes збіглися з підписаними APK; firstInstallTime збережений,
+lastUpdateTime оновився. Це локальний пристрійний доказ, а не hosted
+workflow receipt: повний main build → pull-worker job ще попереду.
 
 Локальний worker викликається з явно вибраним профілем:
 
@@ -62,3 +73,7 @@ python3 scripts/poco_ci_worker.py --target oneplus8pro --serial 2e7073f4 \
 огляду, merge workflow, закріплення справжнього ID/baseline та першого
 успішного trusted hosted-build → device → receipt job. Сам merge не
 вмикає user timer. До цього ні service, ні timer запускати не слід.
+
+Ручні перевірки після активації мають поважати той самий OnePlus device
+lock і reservation. Поточний CI-пристрій не слід паралельно віддавати
+іншим інструментованим запускам.

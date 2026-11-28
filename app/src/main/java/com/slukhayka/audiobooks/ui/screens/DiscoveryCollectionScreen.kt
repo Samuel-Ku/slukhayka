@@ -119,7 +119,7 @@ internal fun DiscoveryCollectionBody(
     headerContent: (@Composable () -> Unit)? = null,
     footerContent: (@Composable () -> Unit)? = null,
     emptyContent: (@Composable () -> Unit)? = null,
-    rowContent: (@Composable (DiscoveryCollectionBook, (() -> Unit)?, String?, Boolean) -> Unit)? = null,
+    rowContent: (@Composable (DiscoveryCollectionBook, (() -> Unit)?, String?, Boolean, CatalogCardActionState) -> Unit)? = null,
     frame: @Composable (Int, Int, @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -331,6 +331,17 @@ internal fun DiscoveryCollectionBody(
                         onBookClick != null -> { { onBookClick(openingBook) } }
                         else -> null
                     }
+                    val actionTarget = when (actionState) {
+                        is CatalogCardActionState.Checking -> actionState.target
+                        is CatalogCardActionState.Completed -> actionState.target
+                        is CatalogCardActionState.BrowserRequired -> actionState.target
+                        is CatalogCardActionState.Failed -> actionState.target
+                        is CatalogCardActionState.Cancelled -> actionState.target
+                        CatalogCardActionState.Idle -> null
+                    }
+                    val rowActionState = if (actionTarget != null && actionTarget.cardKey == book.result.key &&
+                        actionTarget.selectedEditionId == preferredEdition?.editionId) actionState
+                        else CatalogCardActionState.Idle
                     val detailLabel = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")
                     // A Work may own a cached recording in another language.
                     // Without explicit ownership, do not attach that fact to a
@@ -338,7 +349,7 @@ internal fun DiscoveryCollectionBody(
                     val availableOffline = book.libraryBook?.isDownloaded == true &&
                         languages.isEmpty() && durations.isEmpty()
                     if (rowContent != null) {
-                        rowContent(book, open, detailLabel, availableOffline)
+                        rowContent(book, open, detailLabel, availableOffline, rowActionState)
                     } else {
                         BookRow(
                             title = book.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
@@ -354,7 +365,7 @@ internal fun DiscoveryCollectionBody(
                             onClick = open,
                             footnote = {
                                 CollectionAvailability(availableOffline)
-                                CatalogCardStatus(book.result.key, actionState, onOpenBrowser)
+                                CatalogCardStatus(book.result.key, rowActionState, onOpenBrowser)
                             },
                             testTag = "discovery_collection_book_${book.key}",
                         )

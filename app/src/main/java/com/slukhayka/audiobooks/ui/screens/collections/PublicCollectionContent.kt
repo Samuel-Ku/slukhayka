@@ -135,7 +135,7 @@ fun PublicCollectionContent(
                 .testTag("public_collection_count")
         )
         },
-        rowContent = { card, open, details, availableOffline ->
+        rowContent = { card, open, details, availableOffline, rowActionState ->
             val index = positions.getValue(card.key)
             val item = composition[index]
             val displayAuthor = card.result.author.takeUnless(::isBrandPlaceholderAuthor).orEmpty()
@@ -192,7 +192,7 @@ fun PublicCollectionContent(
                         details?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (card.completed) MetadataChip(text = stringResource(R.string.collection1826_completed))
                         CollectionAvailability(availableOffline)
-                        CatalogCardStatus(card.result.key, actionState, onOpenBrowser)
+                        CatalogCardStatus(card.result.key, rowActionState, onOpenBrowser)
                         if (item.reason.isNotBlank()) {
                             Text(
                                 text = item.reason,

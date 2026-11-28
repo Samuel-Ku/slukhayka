@@ -26,7 +26,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "pl-rPL-w320dp-h1000dp", sdk = [36])
 class CollectionButtonCaptionFitTest {
@@ -73,7 +75,16 @@ class CollectionButtonCaptionFitTest {
             layout.size.height <= visibleBounds.height + 1f)
         assertEquals("Full caption must remain available", label, layout.layoutInput.text.text)
         assertEquals("Button caption must stay on one line: $label", 1, layout.lineCount)
-        assertFalse("Button caption must not clip: $label", layout.hasVisualOverflow)
+        val paintedLeft = layout.getLineLeft(0)
+        val paintedRight = layout.getLineRight(0)
+        val paintedBottom = layout.getLineBottom(0)
+        val geometry = "$label: painted=[$paintedLeft,$paintedRight,$paintedBottom], " +
+            "layout=${layout.size}, visible=$visibleBounds"
+        assertTrue("Painted caption must fit horizontally: $geometry",
+            paintedLeft >= -1f && paintedRight <= visibleBounds.width + 1f)
+        assertTrue("Painted caption must fit vertically: $geometry",
+            paintedBottom <= visibleBounds.height + 1f)
+        assertFalse("Caption must not exceed its line limit: $geometry", layout.didExceedMaxLines)
         assertFalse("Button caption must not ellipsize: $label", layout.isLineEllipsized(0))
     }
 

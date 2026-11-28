@@ -123,6 +123,44 @@ class CatalogReturnNavigationTest {
         saveScreen("1826-catalog-author-return.png")
     }
 
+    @Test fun collectionsQuickAuthorRouteIncludesTechnicalOnlyCatalogWork() {
+        val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        val author = "Абрам Швидкий"
+        val workId = seedTechnicalQuickNavWork(vm, "Технічна книжка авторського переходу", author, "quick-author")
+        rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(false) }
+        waitForVisible("home_chips_row")
+        val tag = "navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.author_index_title)}"
+        rule.onNodeWithTag("home_chips_row").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performClick()
+        waitForIndexText("authors_index", author)
+        rule.onNodeWithText(author).performClick()
+        waitForVisible("person_work_$workId")
+        rule.onNodeWithTag("person_work_$workId").performClick()
+        waitForVisible("book_detail_screen")
+        androidx.test.espresso.Espresso.pressBack()
+        waitForVisible("person_work_$workId")
+        saveScreen("1826-quick-author-mirror-return.png")
+    }
+
+    @Test fun collectionsQuickSeriesRouteIncludesTechnicalOnlyCatalogWork() {
+        val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        val series = "Абетка технічної серії"
+        val workId = seedTechnicalQuickNavWork(vm, "Технічний том швидкого циклу", "Агата Технічна", "quick-series", series)
+        rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(false) }
+        waitForVisible("home_chips_row")
+        val tag = "navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.series_index_title)}"
+        rule.onNodeWithTag("home_chips_row").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performClick()
+        waitForIndexText("series_index_screen", series)
+        rule.onNodeWithText(series).performClick()
+        waitForVisible("series_neighbour_$workId")
+        rule.onNodeWithTag("series_neighbour_$workId").performClick()
+        waitForVisible("book_detail_screen")
+        androidx.test.espresso.Espresso.pressBack()
+        waitForVisible("series_neighbour_$workId")
+        saveScreen("1826-quick-series-mirror-return.png")
+    }
+
     @Test fun fullCatalogSeriesOrdersOwnedAndMirrorVolumesTogether() {
         val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
         runBlocking(Dispatchers.IO) {
@@ -254,6 +292,29 @@ class CatalogReturnNavigationTest {
         rule.waitUntil(15000) { vm.selectedBook.value?.id == fixture.first && rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         org.junit.Assert.assertEquals(fixture.first, vm.selectedBookId.value)
         saveScreen("1826-unknown-duration-uk-edition.png")
+    }
+
+    private fun seedTechnicalQuickNavWork(
+        vm: MainViewModel, title: String, author: String, fileStem: String, series: String? = null
+    ): String = runBlocking(Dispatchers.IO) {
+        val uri = java.io.File(rule.activity.cacheDir, "$fileStem.wav").apply { writeBytes(ByteArray(44)) }.toURI().toString()
+        vm.libraryImport.importBookFromSource("local", SourceBookDetail(
+            title = title, author = author, narrator = "Оповідач", url = uri,
+            language = "uk", chapters = listOf(SourceChapter(title, uri, 1800)), totalDurationSeconds = 1800,
+            series = series?.let { com.slukhayka.audiobooks.data.source.SeriesRef(it, 1) }
+        ), writeBackProfile = false, origin = LibraryEntryOrigin.TECHNICAL_OPEN)
+        vm.sourceCatalog.writeWorkEdition("local", title, author, "Оповідач", uri,
+            durationSeconds = 1800, language = "uk", genreTexts = listOf("Фентезі"),
+            seriesTitle = series, seriesIndex = series?.let { 1 }).work.id
+    }
+
+    private fun waitForIndexText(indexTag: String, text: String) {
+        rule.waitUntil(15000) {
+            runCatching {
+                rule.onNodeWithTag(indexTag).performScrollToNode(hasText(text))
+                rule.onNodeWithText(text).assertIsDisplayed()
+            }.isSuccess
+        }
     }
 
     private fun waitForVisible(tag: String) {

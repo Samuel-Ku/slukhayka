@@ -1254,7 +1254,8 @@ class AudioPlayerManager(
      * Spec-32 T4 (#234): re-resolves the failed chapter's source page through
      * the healer seam and re-prepares ONCE with the fresh URL. Runs off the
      * player thread (the re-fetch is a suspend network call). A heal that
-     * yields nothing surfaces the honest unavailable state.
+     * yields nothing tries the bounded compatible-source fallback before
+     * surfacing the unavailable state.
      */
     private fun attemptSelfHeal(responseCode: Int?, errorCodeName: String, blockedNotice: Boolean = false) {
         val requestId = prepareRequestId

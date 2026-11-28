@@ -71,17 +71,18 @@ class CatalogReturnNavigationTest {
                 .first { row -> row.books.any { it.title == "Маруся Чурай" } }
         }
         val allTag = "overview_see_all_${collection.name}"
+        val memberTag = "discovery_collection_book_${collection.books.first { it.title == "Маруся Чурай" }.key}"
         rule.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(allTag))
         rule.onNodeWithTag(allTag).performClick()
         rule.waitUntil(10000) { rule.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("discovery_collection_search").performTextInput("Маруся")
-        rule.onNodeWithText("Маруся Чурай").assertIsDisplayed()
+        rule.onNodeWithTag(memberTag).assertIsDisplayed()
         saveScreen("1826-full-collection.png")
-        rule.onNodeWithText("Маруся Чурай").performClick()
+        rule.onNodeWithTag(memberTag).performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         androidx.test.espresso.Espresso.pressBack()
         rule.onNodeWithTag("discovery_collection_search").assertTextContains("Маруся")
-        rule.onNodeWithText("Маруся Чурай").assertIsDisplayed()
+        rule.onNodeWithTag(memberTag).assertIsDisplayed()
     }
 
     @Test fun catalogIndexesOpenWorksWithNoPersonalLibraryEntry() {
@@ -145,7 +146,7 @@ class CatalogReturnNavigationTest {
 
     @Test fun collectionIndexBookBackRetainsTheFullPageQuery() {
         val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
-        val collectionId = runBlocking(Dispatchers.IO) {
+        val collection = runBlocking(Dispatchers.IO) {
             val uri = java.io.File(rule.activity.cacheDir, "collection-index-return.wav").apply { writeBytes(ByteArray(44)) }.toURI().toString()
             vm.libraryImport.importBookFromSource("local", SourceBookDetail(
                 title = "Маруся Чурай", author = "Ліна Костенко", narrator = "Оповідач", url = uri,
@@ -156,21 +157,22 @@ class CatalogReturnNavigationTest {
             vm.sourceCatalog.refreshCuratedCollections()
             withTimeout(15000) { vm.sourceCatalog.discoveryCollections.first { rows ->
                 rows.any { !it.id.startsWith("genre:") && it.books.any { book -> book.title == "Маруся Чурай" } }
-            } }.first { !it.id.startsWith("genre:") && it.books.any { book -> book.title == "Маруся Чурай" } }.id
+            } }.first { !it.id.startsWith("genre:") && it.books.any { book -> book.title == "Маруся Чурай" } }
         }
         rule.runOnUiThread { vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(false); vm.resetCatalogFilters() }
         rule.onNodeWithTag("home_screen").performScrollToNode(hasText(rule.activity.getString(com.slukhayka.audiobooks.R.string.collections_index_title)))
         rule.onNodeWithText(rule.activity.getString(com.slukhayka.audiobooks.R.string.collections_index_title)).performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("collections_index_screen").fetchSemanticsNodes().isNotEmpty() }
-        val entry = "collection_see_all_$collectionId"
+        val entry = "collection_see_all_${collection.id}"
+        val memberTag = "discovery_collection_book_${collection.books.first { it.title == "Маруся Чурай" }.key}"
         rule.onNodeWithTag("collections_index_screen").performScrollToNode(hasTestTag(entry))
         rule.onNodeWithTag(entry).performClick()
         rule.onNodeWithTag("discovery_collection_search").performTextInput("Маруся")
-        rule.onNodeWithText("Маруся Чурай").performClick()
+        rule.onNodeWithTag(memberTag).performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         androidx.test.espresso.Espresso.pressBack()
         rule.onNodeWithTag("discovery_collection_search").assertTextContains("Маруся")
-        rule.onNodeWithText("Маруся Чурай").assertIsDisplayed()
+        rule.onNodeWithTag(memberTag).assertIsDisplayed()
         saveScreen("1826-collection-index-return.png")
         rule.onNodeWithTag("secondary_action_back").performClick()
         rule.onNodeWithTag("collections_index_screen").assertExists()

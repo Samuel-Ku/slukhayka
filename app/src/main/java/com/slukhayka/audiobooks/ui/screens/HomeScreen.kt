@@ -154,7 +154,7 @@ fun HomeScreen(
     val feedDurationFilters by viewModel.feedDurationFilters.collectAsState()
     val feedSortByTitle by viewModel.feedSortByTitle.collectAsState()
     val catalogMode by viewModel.catalogOverviewMode.collectAsState()
-    val catalogCount by viewModel.catalogWorkCount.collectAsState(initial = null)
+    val catalogCount by sourceCatalog.catalogWorkCount.collectAsState(initial = null)
     val catalogLanguageOptions by sourceCatalog.catalogLanguages.collectAsState(initial = emptyList())
     val filteredCount by viewModel.filteredCatalogWorkCount.collectAsState(initial = null)
     val unknownCount by viewModel.unknownCatalogWorkCount.collectAsState(initial = 0)

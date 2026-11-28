@@ -41,6 +41,7 @@ internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?) {
 
 internal fun CatalogBook.discoveryResult() = GlobalSearchResult(
     title = title, author = author, narrator = narrator,
+    catalogWorkId = workId?.takeIf(String::isNotBlank),
     mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author) },
     coverImageUrl = coverImageUrl, durationSeconds = totalDurationSeconds.takeIf { it > 0 },
     sources = url.takeIf { it.isNotBlank() }?.let { link ->

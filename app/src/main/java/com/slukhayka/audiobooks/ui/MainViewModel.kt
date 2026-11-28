@@ -3829,7 +3829,6 @@ class MainViewModel @JvmOverloads constructor(
             hideFinished = hideFinished, includeUnknown = includeUnknown)
     }.distinctUntilChanged()
 
-    val catalogWorkCount = sourceCatalog.catalogWorkCount
     val filteredCatalogWorkCount = feedFilter.flatMapLatest { sourceCatalog.filteredWorkCount(it) }
     val unknownCatalogWorkCount = feedFilter.flatMapLatest { filter ->
         combine(sourceCatalog.filteredWorkCount(filter.copy(includeUnknown = true)),

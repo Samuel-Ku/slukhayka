@@ -100,7 +100,7 @@ fun CollectionDetailContent(
             { Text(stringResource(R.string.collection_detail_empty),
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("collection_empty")) }
         } else null,
-        rowContent = { card, open, details, availableOffline ->
+        rowContent = { card, open, details, availableOffline, rowActionState ->
             BookRow(
                 title = card.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
                 book = card.libraryBook, author = card.result.author.takeUnless(::isBrandPlaceholderAuthor),
@@ -121,7 +121,7 @@ fun CollectionDetailContent(
                 },
                 footnote = {
                     CollectionAvailability(availableOffline)
-                    CatalogCardStatus(card.result.key, actionState, onOpenBrowser)
+                    CatalogCardStatus(card.result.key, rowActionState, onOpenBrowser)
                     reasons[card.key]?.takeIf(String::isNotBlank)?.let { Text(it) }
                 },
             )

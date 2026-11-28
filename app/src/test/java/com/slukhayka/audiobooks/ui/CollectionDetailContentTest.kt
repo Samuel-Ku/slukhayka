@@ -6,6 +6,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.collections.ListenerCollection
@@ -171,4 +175,29 @@ class CollectionDetailContentTest {
         composeTestRule.onNodeWithTag("collection_delete_confirm").performClick()
         assertEquals(true, deleted)
     }
+    @Test fun `own collection search narrows full membership while retaining remove and global search`() {
+        var removed: String? = null
+        var query: String? = null
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = false) {
+                CollectionDetailContent(
+                    collection = collection("a" to "Улюблена", "b" to ""),
+                    booksById = mapOf("a" to localBook("a", "Місто"), "b" to localBook("b", "Тигролови")),
+                    onRemoveBook = { removed = it }, onDelete = {}, onSearchAll = { query = it },
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("discovery_collection_search").performTextInput("тигр")
+        composeTestRule.onNodeWithText("Місто").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Тигролови").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("collection_item_remove_b").performClick()
+        assertEquals("b", removed)
+        composeTestRule.onNodeWithTag("discovery_collection_search_all").performClick()
+        assertEquals("тигр", query)
+        composeTestRule.onNodeWithTag("discovery_collection_search").performTextClearance()
+        composeTestRule.onNodeWithTag("discovery_collection_list")
+            .performScrollToNode(hasTestTag("collection_item_a"))
+        composeTestRule.onNodeWithText("Місто").assertIsDisplayed()
+    }
+
 }

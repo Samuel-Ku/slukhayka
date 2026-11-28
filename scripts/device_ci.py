@@ -180,6 +180,22 @@ def validate_apk_manifests(directory, target_id):
             'runner': expected['name'], 'targetPackage': app_id}
 
 
+def sync_directory(path):
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def durable_directory(path):
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Commit the entry in every ancestor too, including paths left visible by
+    # an earlier process interruption before its parent directory was synced.
+    for directory in [path, *path.parents]:
+        sync_directory(directory)
+
+
 def atomic_json(path, value):
     """Expose a complete synced JSON file, then sync its directory before returning."""
     temporary = path.with_suffix('.tmp')
@@ -188,11 +204,7 @@ def atomic_json(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)
-    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    sync_directory(path.parent)
 
 
 def require_test_success(output):

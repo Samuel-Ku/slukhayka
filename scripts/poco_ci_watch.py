@@ -79,6 +79,7 @@ def resume_publication(config, attempts, reports):
             raise device_ci.DeviceError('receipt belongs to another device target')
         if receipt.get('runId') != attempt['runId'] or receipt.get('sourceSha') != attempt['sourceSha']:
             raise device_ci.DeviceError('device receipt does not match its attempt')
+        device_ci.durable_directory(report_dir)
         # A completed file recovered after interruption is synced again before
         # publishing or completing the claim; this never reruns device work.
         device_ci.atomic_json(receipt_path, receipt)
@@ -96,8 +97,8 @@ def tick(config):
     if target_id == 'oneplus8pro' and state != (Path.home() / '.local/state' / profile['stateName']).resolve():
         raise device_ci.DeviceError('OnePlus state must use its dedicated directory')
     attempts, reports = state / 'attempts', state / 'reports'
-    attempts.mkdir(parents=True, exist_ok=True, mode=0o700)
-    reports.mkdir(parents=True, exist_ok=True, mode=0o700)
+    device_ci.durable_directory(attempts)
+    device_ci.durable_directory(reports)
     if resume_publication(config, attempts, reports):
         return 0
     device_ci.Device(config['serial'], target_id).preflight()

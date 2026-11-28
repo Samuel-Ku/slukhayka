@@ -111,3 +111,11 @@ API pin, final receipt write та recovery sync — killed з нулем test er
 і exact rollback. Це локальний runtime/device доказ. Встановлена неактивна
 копія лишається на `15ebed5b` до наступного огляду та окремого оновлення;
 trusted hosted job і timer activation ще не виконані.
+
+Фінальний durability delta окремо перевірено 117 host CI tests. Маркер
+`publication.json` також має atomic write і повторну синхронізацію при
+recovery. Каталоги journal roots і кожного run синхронізуються разом з
+усіма батьківськими entries до зовнішніх ефектів. Fault injection показує:
+перерваний temporary publication marker не повторює UI й не дублює commit
+comment; відмова parent sync зупиняє роботу до зовнішніх викликів. Ці зміни
+стосуються тільки file I/O; пристрійний guard proof лишається runtime75.

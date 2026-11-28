@@ -118,6 +118,7 @@ def publish_receipt(receipt, reports):
         if (recorded.get('runId') == receipt['runId'] and recorded.get('sourceSha') == receipt['sourceSha']
                 and recorded.get('state') == receipt['state'] and recorded.get('commentUrl')
                 and recorded.get('targetId', 'pocof3') == receipt.get('targetId', 'pocof3')):
+            device_ci.atomic_json(publication, recorded)
             return
         raise device_ci.DeviceError('publication record does not match the dedicated device receipt')
     sha, state, detail = receipt['sourceSha'], receipt['state'], receipt['detail']
@@ -145,8 +146,9 @@ def publish_receipt(receipt, reports):
     gh('api', '--method', 'POST', f'repos/{REPO}/statuses/{sha}',
        '-f', f'state={state}', '-f', f'context={profile["context"]}',
        '-f', f'description={receipt.get("targetId", "pocof3")}: {detail[:100]}', '-f', f'target_url={comment["html_url"]}')
-    publication.write_text(json.dumps({'targetId': receipt.get('targetId', 'pocof3'), 'runId': receipt['runId'], 'sourceSha': sha,
-                                      'commentUrl': comment['html_url'], 'state': state}) + '\n')
+    device_ci.atomic_json(publication, {'targetId': receipt.get('targetId', 'pocof3'),
+                                       'runId': receipt['runId'], 'sourceSha': sha,
+                                       'commentUrl': comment['html_url'], 'state': state})
 
 
 def execute(args):
@@ -167,7 +169,7 @@ def execute(args):
     reports = args.reports_dir.resolve() / str(args.run_id)
     if reports.exists():
         raise device_ci.DeviceError(f'receipt directory already exists; inspect before retry: {reports}')
-    reports.mkdir(parents=True)
+    device_ci.durable_directory(reports)
     plan = device_ci.suite_plan(facts['apiLevel'])
     state, detail = 'success', f'{len(plan["applicable"])} applicable instrumented suites passed'
     suite_results = None

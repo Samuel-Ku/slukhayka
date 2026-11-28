@@ -174,12 +174,56 @@ class WatchTest(unittest.TestCase):
         attempts=self.state/'attempts';attempts.mkdir();reports=self.state/'reports/101';reports.mkdir(parents=True)
         watch.save_attempt(attempts/'101.json',{'runId':101,'workflowId':17,'sourceSha':'a'*40,'state':'blocked'})
         (reports/'receipt.json').write_text(json.dumps({'runId':101,'sourceSha':'a'*40}))
+        atomic_write=device_ci.atomic_json
+        def receipt_sync_failure(path,value):
+            if path.name=='receipt.json':raise OSError('receipt sync failed')
+            return atomic_write(path,value)
         with patch.object(worker,'execute') as execute,patch.object(worker,'publish_receipt') as publish:
-            with patch.object(device_ci.os,'fsync',side_effect=OSError('receipt sync failed')):
+            with patch.object(device_ci,'atomic_json',side_effect=receipt_sync_failure):
                 with self.assertRaisesRegex(OSError,'receipt sync failed'):watch.tick({**self.config,'publish':True})
             execute.assert_not_called();publish.assert_not_called()
             self.assertEqual(watch.tick({**self.config,'publish':True}),0)
             execute.assert_not_called();publish.assert_called_once()
+
+    def test_interrupted_publication_marker_recovers_without_ui_replay(self):
+        attempts=self.state/'attempts';attempts.mkdir();reports=self.state/'reports/101';reports.mkdir(parents=True)
+        receipt={'runId':101,'sourceSha':'a'*40,'state':'success','detail':'passed'}
+        watch.save_attempt(attempts/'101.json',{'runId':101,'workflowId':17,'sourceSha':'a'*40,'state':'blocked'})
+        device_ci.atomic_json(reports/'receipt.json',receipt)
+        comments=[];statuses=[];replace=Path.replace
+        def github(*args):
+            if args==('api','user'):return json.dumps({'login':'owner'})
+            if '--slurp' in args:return json.dumps([comments])
+            if '/statuses/' in args[3]:statuses.append(args);return '{}'
+            comment={'body':next(x[5:] for x in args if x.startswith('body=')),
+                     'user':{'login':'owner'},'html_url':'https://github.com/receipt'}
+            comments.append(comment);return json.dumps(comment)
+        def interrupted_marker(temp,target):
+            if target.name=='publication.json':raise KeyboardInterrupt('marker interrupted before commit')
+            return replace(temp,target)
+        with patch.object(worker,'gh',side_effect=github):
+            with patch.object(Path,'replace',new=interrupted_marker):
+                with self.assertRaises(KeyboardInterrupt):worker.publish_receipt(receipt,reports)
+            self.assertFalse((reports/'publication.json').exists())
+            (reports/'publication.tmp').write_text('{')  # A partial temporary marker is not a committed result.
+            with patch.object(worker,'execute') as execute,patch.object(device_ci.Device,'preflight',side_effect=AssertionError('UI replay')):
+                self.assertEqual(watch.tick({**self.config,'publish':True}),0)
+                execute.assert_not_called()
+        self.assertEqual(len(comments),1);self.assertEqual(len(statuses),2)
+        self.assertEqual(json.loads((reports/'publication.json').read_text())['runId'],101)
+        self.assertEqual(json.loads((attempts/'101.json').read_text())['state'],'complete')
+
+    def test_journal_parent_sync_failure_stops_before_external_work(self):
+        sync=device_ci.sync_directory
+        def parent_failure(path):
+            if path.resolve()==self.state.resolve():raise OSError('journal parent sync failed')
+            sync(path)
+        with patch.object(device_ci,'sync_directory',side_effect=parent_failure), \
+             patch.object(worker,'gh',side_effect=lambda *args:self.fail('external work before journal ancestry sync')), \
+             patch.object(worker,'execute') as execute:
+            with self.assertRaisesRegex(OSError,'journal parent sync failed'):watch.tick(self.config)
+            execute.assert_not_called()
+        self.assertFalse(any((self.state/'attempts').glob('*.json')))
 
     def test_mismatched_local_receipt_cannot_be_published(self):
         attempts = self.state / 'attempts'

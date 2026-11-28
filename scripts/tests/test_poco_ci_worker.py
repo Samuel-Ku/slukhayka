@@ -97,9 +97,13 @@ class ApiReceiptTest(unittest.TestCase):
         profile = device_ci.target_config('oneplus8pro')
         manifest = {'sourceSha':'a'*40,'targetId':'oneplus8pro','applicationId':profile['applicationId'],'sha256':{}}
         calls=[]
+        synced_directories=[]
         def github(*args):
             calls.append(args)
-            if args[:2]==('run','download'): return ''
+            if args[:2]==('run','download'):
+                self.assertIn(root.resolve(),synced_directories)
+                self.assertIn((root/'41').resolve(),synced_directories)
+                return ''
             path=args[1]
             if path.endswith('/actions/workflows/oneplus-device.yml'):return json.dumps({'id':37})
             if '/actions/runs/' in path:return json.dumps({'head_sha':'a'*40,'workflow_id':37,'event':'push',
@@ -118,9 +122,13 @@ class ApiReceiptTest(unittest.TestCase):
                 events.append('directory-sync' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file-sync');real_sync(fd)
             def replace(temp,target):
                 events.append('replace');return real_replace(temp,target)
+            real_directory_sync=device_ci.sync_directory
+            def directory_sync(path):
+                synced_directories.append(path);real_directory_sync(path)
             def publish(receipt,reports):
                 events.append('publish');self.assertEqual(json.loads((reports/'receipt.json').read_text()),receipt)
-            with patch.object(device_ci.os,'fsync',side_effect=sync),patch.object(Path,'replace',new=replace), \
+            with patch.object(device_ci,'sync_directory',side_effect=directory_sync), \
+                 patch.object(device_ci.os,'fsync',side_effect=sync),patch.object(Path,'replace',new=replace), \
                  patch.object(poco_ci_worker,'publish_receipt',side_effect=publish), \
                  patch.object(device_ci,'Device',return_value=device) as constructor,patch.object(poco_ci_worker,'gh',side_effect=github), \
                  patch.object(device_ci,'verify_artifacts',return_value=manifest),patch.object(poco_ci_worker,'sign_apks',side_effect=sign), \
@@ -130,7 +138,8 @@ class ApiReceiptTest(unittest.TestCase):
             receipt=json.loads((root/'41/receipt.json').read_text())
         download=next(x for x in calls if x[:2]==('run','download'))
         self.assertEqual(download[download.index('--name')+1],'oneplus-ci-apks-41')
-        self.assertEqual(events,['file-sync','replace','directory-sync','publish'])
+        self.assertEqual(events[-4:],['file-sync','replace','directory-sync','publish'])
+        self.assertTrue(events[:-4] and all(e=='directory-sync' for e in events[:-4]))
         self.assertEqual(receipt['context'],'device/oneplus8pro')
         self.assertEqual(receipt['incompatibleSuites'],[])
         self.assertEqual(receipt['suites'],list(device_ci.SUITES))

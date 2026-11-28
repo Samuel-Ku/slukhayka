@@ -40,6 +40,46 @@ class DeviceCiTest(unittest.TestCase):
         existing = re.findall(r'^  (com\.slukhayka\.audiobooks\.[A-Za-z.]+)$', script.read_text(), re.MULTILINE)
         self.assertEqual(list(device_ci.SUITES), existing)
 
+    def test_oneplus_has_exact_serial_model_and_product_pins(self):
+        with self.assertRaisesRegex(device_ci.DeviceError, 'serial'):
+            device_ci.Device('another-oneplus', 'oneplus8pro')
+        for replies in [['device', 'M2012K11AG'], ['device', 'IN2023', 'wrong-product']]:
+            device = device_ci.Device('2e7073f4', 'oneplus8pro')
+            with patch.object(device, 'adb', side_effect=replies) as adb:
+                with self.assertRaises(device_ci.DeviceError): device.preflight()
+                self.assertTrue(all('install' not in call.args and 'input' not in call.args for call in adb.call_args_list))
+        device = device_ci.Device('2e7073f4', 'oneplus8pro')
+        with patch.object(device, 'adb', side_effect=['device', 'IN2023', 'OnePlus8Pro', '1', '34']):
+            facts = device.preflight()
+        self.assertEqual(facts['targetId'], 'oneplus8pro')
+        self.assertEqual(device_ci.suite_plan(facts['apiLevel'])['applicable'], list(device_ci.SUITES))
+        with self.assertRaisesRegex(device_ci.DeviceError, 'unknown'):
+            device_ci.Device('2e7073f4', 'arbitrary-model')
+
+    def test_artifact_target_cannot_select_a_different_phone_package(self):
+        import hashlib
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in device_ci.APK_NAMES: (root/name).write_bytes(b'apk')
+            manifest = {'sourceSha': 'a'*40, 'targetId': 'oneplus8pro',
+                        'applicationId': device_ci.target_config('oneplus8pro')['applicationId'],
+                        'sha256': {n: hashlib.sha256(b'apk').hexdigest() for n in device_ci.APK_NAMES}}
+            (root/'manifest.json').write_text(json.dumps(manifest))
+            self.assertEqual(device_ci.verify_artifacts(root, 'oneplus8pro')['targetId'], 'oneplus8pro')
+            with self.assertRaises(device_ci.DeviceError): device_ci.verify_artifacts(root, 'pocof3')
+            for key,value in [('targetId','pocof3'), ('applicationId',device_ci.APP_ID)]:
+                changed={**manifest,key:value}; (root/'manifest.json').write_text(json.dumps(changed))
+                with self.assertRaises(device_ci.DeviceError): device_ci.verify_artifacts(root, 'oneplus8pro')
+
+    def test_poco_and_oneplus_have_separate_canonical_device_locks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(Path, 'home', return_value=Path(directory)):
+                with device_ci.device_lock('pocof3'):
+                    with device_ci.device_lock('oneplus8pro'):
+                        with self.assertRaises(device_ci.DeviceError):
+                            with device_ci.device_lock('oneplus8pro'): pass
+
     def test_another_device_job_is_refused_without_waiting(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(Path, 'home', return_value=Path(directory)):
@@ -74,7 +114,7 @@ class DeviceCiTest(unittest.TestCase):
         completed = [subprocess.CompletedProcess([], 0, text, '') for text in replies]
         with patch.object(subprocess, 'run', side_effect=completed) as run:
             facts = device_ci.Device('poco').preflight()
-        self.assertEqual(facts, {'model': 'M2012K11AG', 'product': 'alioth', 'serial': 'poco', 'apiLevel': 33})
+        self.assertEqual(facts, {'model': 'M2012K11AG', 'product': 'alioth', 'serial': 'poco', 'apiLevel': 33, 'targetId': 'pocof3'})
         for call in run.call_args_list:
             self.assertEqual(call.args[0][:3], ['adb', '-s', 'poco'])
             self.assertNotIn('input', call.args[0])
@@ -97,7 +137,7 @@ class DeviceCiTest(unittest.TestCase):
     def test_applicable_settings_failure_is_recorded_and_never_dropped(self):
         import json
         from unittest.mock import Mock
-        device = Mock()
+        device = Mock(); device.target_id = 'pocof3'; device.app_id = device_ci.APP_ID
         device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
         attempted = []
         def adb(*args, **kwargs):
@@ -142,7 +182,7 @@ class DeviceCiTest(unittest.TestCase):
 
     def test_interrupted_suite_stops_only_the_ci_application(self):
         from unittest.mock import Mock
-        device = Mock()
+        device = Mock(); device.target_id = 'pocof3'; device.app_id = device_ci.APP_ID
         device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
         device.adb.side_effect = ['Success', 'Success', 'android.permission.POST_NOTIFICATIONS: granted=true', KeyboardInterrupt(), '']
         with tempfile.TemporaryDirectory() as directory:
@@ -185,7 +225,7 @@ class DeviceCiTest(unittest.TestCase):
 class WorkflowAdmissionTest(unittest.TestCase):
     def setUp(self):
         import textwrap
-        workflow = MODULE.parents[1] / '.github/workflows/poco-device.yml'
+        workflow = MODULE.parents[1] / '.github/workflows/oneplus-device.yml'
         raw = workflow.read_text().split('        run: |\n', 1)[1].split('\n\n', 1)[0]
         self.guard_script = textwrap.dedent(raw)
 

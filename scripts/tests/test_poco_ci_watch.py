@@ -120,7 +120,7 @@ class WatchTest(unittest.TestCase):
             with patch.object(worker, 'execute', side_effect=device_ci.DeviceError('download interrupted')) as execute:
                 with self.assertRaisesRegex(device_ci.DeviceError, 'download interrupted'):
                     watch.tick(self.config)
-                with self.assertRaisesRegex(device_ci.DeviceError, 'incomplete Poco attempt'):
+                with self.assertRaisesRegex(device_ci.DeviceError, 'incomplete device attempt'):
                     watch.tick(self.config)
                 self.assertEqual(execute.call_count, 1)
 
@@ -129,7 +129,7 @@ class WatchTest(unittest.TestCase):
             with patch.object(worker, 'execute', side_effect=KeyboardInterrupt('service stopped')) as execute:
                 with self.assertRaises(KeyboardInterrupt):
                     watch.tick(self.config)
-                with self.assertRaisesRegex(device_ci.DeviceError, 'incomplete Poco attempt'):
+                with self.assertRaisesRegex(device_ci.DeviceError, 'incomplete device attempt'):
                     watch.tick(self.config)
                 self.assertEqual(execute.call_count, 1)
 
@@ -198,6 +198,24 @@ class WatchTest(unittest.TestCase):
                 watch.successful_runs(17, 100)
             self.assertEqual(github.call_count, watch.MAX_PAGES)
 
+
+
+class DedicatedTargetStateTest(unittest.TestCase):
+    def test_oneplus_cannot_process_the_poco_state_directory(self):
+        config = {'targetId': 'oneplus8pro', 'serial': '2e7073f4',
+                  'stateDir': '~/.local/state/slukhayka-poco-ci'}
+        with patch.object(device_ci, 'Device') as device:
+            with self.assertRaisesRegex(device_ci.DeviceError, 'dedicated directory'):
+                watch.tick(config)
+            device.assert_not_called()
+
+    def test_publication_cannot_cross_device_targets(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);attempts=root/'attempts';attempts.mkdir();reports=root/'reports';reports.mkdir()
+            (attempts/'7.json').write_text(json.dumps({'targetId':'pocof3','state':'started','runId':7,'workflowId':17}))
+            with self.assertRaisesRegex(device_ci.DeviceError, 'another device target'):
+                watch.resume_publication({'targetId':'oneplus8pro','workflowId':17},attempts,reports)
 
 if __name__ == '__main__':
     unittest.main()

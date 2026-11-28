@@ -1,0 +1,64 @@
+# OnePlus 8 Pro у CI через Omarchy
+
+Постійна ціль — OnePlus 8 Pro, USB serial `2e7073f4`, model `IN2023`,
+product `OnePlus8Pro`, Android 14 / API 34. Усі п'ять чинних UI-сюїт
+застосовні до цього API. Реєстр і перевірка непорожнього verdict спільні
+з Poco; помилки окремої сюїти не можна приховати виключенням.
+
+`device_ci.py` має лише два закриті профілі. `--target oneplus8pro` вимагає
+саме цей serial, model і product. Немає довільних expected-model чи
+applicationId параметрів. APK manifest мусить мати `targetId=oneplus8pro`
+та `com.slukhayka.audiobooks.ci.oneplus8pro`; test APK має суфікс `.test`.
+Source SHA і hashes перевіряються до інсталяції.
+
+Workflow `oneplus-device.yml` збирає APK тільки з перевіреного `main` після
+Android-змін і через `workflow_dispatch`. Init script приймає лише закриті
+`deviceCiTarget` значення. Artifact — `oneplus-ci-apks-RUN_ID`; worker
+перевіряє його workflow ID, main ancestry та source SHA. PR або довільний
+ref не виконується на Omarchy. Загального Actions runner немає.
+
+## Ізоляція
+
+- Пакет: `com.slukhayka.audiobooks.ci.oneplus8pro`.
+- Signer, claims, reports і lock: `~/.local/state/slukhayka-oneplus-ci/`.
+- Signer metadata `signer-target.json` прив'язує key до target і package;
+  key іншого чи незаписаного target відхиляється до signing.
+- Runtime: `~/.local/lib/slukhayka-oneplus-ci/`; config:
+  `~/.config/slukhayka-oneplus-ci/config.json`.
+- User units: `slukhayka-oneplus-ci.service` та `.timer`.
+- GitHub context: `device/oneplus8pro`; receipts містять target і всі
+  фактичні suite results/counts.
+
+Poco config, key, units і докази збережені окремо; його timer залишається
+вимкненим. Історія та SIM-умова — [poco-device-ci.md](poco-device-ci.md).
+
+## Підготовка й перевірка
+
+Read-only identity/boot/API preflight:
+
+```sh
+python3 scripts/device_ci.py --target oneplus8pro --serial 2e7073f4
+```
+
+Початкова фактична оцінка показала API 34, штатні `INJECT_EVENTS` і
+`GRANT_RUNTIME_PERMISSIONS` для Android shell. No-op input завершився
+exit 0 без виводу. Налаштування безпеки телефону не змінювалися.
+Це ще не результат CI: потрібні exact-source APK, справжній запуск усіх
+п'яти сюїт і повторне оновлення з тим самим окремим signer.
+
+Локальний worker викликається з явно вибраним профілем:
+
+```sh
+python3 scripts/poco_ci_worker.py --target oneplus8pro --serial 2e7073f4 \
+  --run-id RUN_ID --reports-dir ~/.local/state/slukhayka-oneplus-ci/reports
+```
+
+Історична назва Python-файлів збережена для попередньої неактивної Poco
+інсталяції. Ціль, package, workflow, context, key і lock беруться з
+закритого профілю; назва файла не обирає телефон.
+
+Конфігурація — `scripts/systemd/slukhayka-oneplus-ci.example.json`.
+`enabled=false`, `workflowId=0`, `publish=false` залишаються до незалежного
+огляду, merge workflow, закріплення справжнього ID/baseline та першого
+успішного trusted hosted-build → device → receipt job. Сам merge не
+вмикає user timer. До цього ні service, ні timer запускати не слід.

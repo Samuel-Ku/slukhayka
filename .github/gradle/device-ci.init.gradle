@@ -1,0 +1,14 @@
+// Closed device profiles own separate app packages. Neither developer builds nor release data
+// may be replaced when APKs are installed on the physical Poco F3.
+gradle.beforeProject { project ->
+    project.plugins.withId('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { androidDsl ->
+            def target = project.findProperty('deviceCiTarget')
+            def suffixes = ['pocof3': '.ci.pocof3', 'oneplus8pro': '.ci.oneplus8pro']
+            if (!suffixes.containsKey(target)) {
+                throw new GradleException('An explicit supported deviceCiTarget is required')
+            }
+            androidDsl.buildTypes.getByName('debug').applicationIdSuffix = suffixes[target]
+        }
+    }
+}

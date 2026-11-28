@@ -1,0 +1,17 @@
+[Unit]
+Description=Execute one trusted Slukhayka main build on the dedicated OnePlus 8 Pro
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/lib/slukhayka-oneplus-ci
+ExecStart=/usr/bin/python3 %h/.local/lib/slukhayka-oneplus-ci/poco_ci_watch.py --config %h/.config/slukhayka-oneplus-ci/config.json
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+Nice=19
+TimeoutStartSec=90min
+TimeoutStopSec=30s
+KillMode=control-group

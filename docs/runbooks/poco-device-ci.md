@@ -252,3 +252,9 @@ exit 1, бо чекав цей діалог; цей false-negative збереж�
 server і descriptor, єдиного device lock, точних CI/UI guards та обмеженого cleanup.
 Не можна видавати одноразове встановлення чи read-only preflight за
 доказ повного автоматичного device job. Timer лишається вимкненим.
+
+## Поточна CI-ціль
+
+Для постійного CI обрано [OnePlus 8 Pro](oneplus-device-ci.md), який має
+API 34 та штатні debugger permissions. Цей Poco лишається неактивним;
+його попередні результати й SIM-умова не переписуються.

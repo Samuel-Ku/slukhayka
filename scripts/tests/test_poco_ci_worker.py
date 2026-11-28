@@ -78,7 +78,7 @@ class ApiReceiptTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args = SimpleNamespace(serial='poco', run_id=29, reports_dir=root, signer_dir=root/'signer', publish=False)
-            device = Mock(); device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
+            device = Mock(); device.target_id = 'pocof3'; device.app_id = device_ci.APP_ID; device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
             with patch.object(device_ci, 'Device', return_value=device), patch.object(poco_ci_worker, 'gh', side_effect=github), \
                  patch.object(device_ci, 'verify_artifacts', return_value=manifest), patch.object(poco_ci_worker, 'sign_apks', side_effect=sign), \
                  patch.object(device_ci, 'run_suites', side_effect=failed_suites):
@@ -89,6 +89,41 @@ class ApiReceiptTest(unittest.TestCase):
         self.assertEqual(receipt['incompatibleSuites'][0]['requiredMinSdk'], 34)
         self.assertEqual(receipt['suiteResults']['results'][0]['status'], 'failure')
         self.assertIn('SettingsNavigationTest failed', receipt['detail'])
+
+    def test_oneplus_job_uses_only_its_pinned_workflow_artifact_and_all_five_results(self):
+        import tempfile
+        import json
+        from unittest.mock import Mock
+        profile = device_ci.target_config('oneplus8pro')
+        manifest = {'sourceSha':'a'*40,'targetId':'oneplus8pro','applicationId':profile['applicationId'],'sha256':{}}
+        calls=[]
+        def github(*args):
+            calls.append(args)
+            if args[:2]==('run','download'): return ''
+            path=args[1]
+            if path.endswith('/actions/workflows/oneplus-device.yml'):return json.dumps({'id':37})
+            if '/actions/runs/' in path:return json.dumps({'head_sha':'a'*40,'workflow_id':37,'event':'push',
+                'head_branch':'main','status':'completed','conclusion':'success','head_repository':{'full_name':poco_ci_worker.REPO}})
+            if '/compare/' in path:return json.dumps({'status':'identical'})
+            self.fail(f'unexpected workflow/artifact request {args}')
+        def sign(device,artifacts,incoming,signer):
+            signed=artifacts/'signed';signed.mkdir();(signed/'manifest.json').write_text(json.dumps(manifest));return signed,'c'*64
+        results={**device_ci.suite_plan(34),'apiLevel':34,'results':[{'suite':x,'status':'success','tests':1} for x in device_ci.SUITES]}
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);args=SimpleNamespace(target='oneplus8pro',serial='2e7073f4',run_id=41,reports_dir=root,signer_dir=root/'signer',publish=False)
+            device=Mock();device.preflight.return_value={'targetId':'oneplus8pro','apiLevel':34}
+            with patch.object(device_ci,'Device',return_value=device) as constructor,patch.object(poco_ci_worker,'gh',side_effect=github), \
+                 patch.object(device_ci,'verify_artifacts',return_value=manifest),patch.object(poco_ci_worker,'sign_apks',side_effect=sign), \
+                 patch.object(device_ci,'run_suites',return_value=results):
+                self.assertEqual(poco_ci_worker.execute(args),0)
+                constructor.assert_called_once_with('2e7073f4','oneplus8pro')
+            receipt=json.loads((root/'41/receipt.json').read_text())
+        download=next(x for x in calls if x[:2]==('run','download'))
+        self.assertEqual(download[download.index('--name')+1],'oneplus-ci-apks-41')
+        self.assertEqual(receipt['context'],'device/oneplus8pro')
+        self.assertEqual(receipt['incompatibleSuites'],[])
+        self.assertEqual(receipt['suites'],list(device_ci.SUITES))
+        self.assertEqual(len(receipt['suiteResults']['results']),5)
 
 
 class StableSignerTest(unittest.TestCase):
@@ -110,13 +145,13 @@ class StableSignerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             signer = root / 'signer'
-            device = Mock()
+            device = Mock(); device.target_id = 'pocof3'; device.app_id = device_ci.APP_ID
             device.ci_package_installed.return_value = False
             with patch.object(poco_ci_worker, 'signing_command', side_effect=tool):
                 for number in range(2):
                     artifacts = root / str(number)
                     artifacts.mkdir()
-                    _, cert = poco_ci_worker.sign_apks(device, artifacts, {}, signer)
+                    _, cert = poco_ci_worker.sign_apks(device, artifacts, {'applicationId': device_ci.APP_ID}, signer)
                     self.assertEqual(cert, 'a' * 64)
             self.assertEqual(sum(c[0] == 'keytool' for c in calls), 1)
             signs = [c for c in calls if c[1] == 'sign']
@@ -128,15 +163,38 @@ class StableSignerTest(unittest.TestCase):
         import tempfile
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as directory:
-            device = Mock()
+            device = Mock(); device.target_id = 'pocof3'; device.app_id = device_ci.APP_ID
             device.ci_package_installed.return_value = True
             with patch.object(poco_ci_worker, 'signing_command') as tool:
                 with self.assertRaisesRegex(device_ci.DeviceError, 'signer is missing'):
-                    poco_ci_worker.sign_apks(device, Path(directory), {}, Path(directory) / 'signer')
+                    poco_ci_worker.sign_apks(device, Path(directory), {'applicationId': device_ci.APP_ID}, Path(directory) / 'signer')
                 tool.assert_not_called()
+
+    def test_oneplus_cannot_reuse_poco_signer_even_with_valid_oneplus_artifacts(self):
+        import tempfile
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); (root/'debug.keystore').write_bytes(b'Poco key')
+            (root/'signer-target.json').write_text(json.dumps({'targetId': 'pocof3', 'applicationId': device_ci.APP_ID}))
+            device = device_ci.Device('2e7073f4', 'oneplus8pro')
+            manifest = {'targetId': 'oneplus8pro', 'applicationId': device.app_id}
+            with patch.object(poco_ci_worker, 'signing_command') as tool:
+                with self.assertRaisesRegex(device_ci.DeviceError, 'another or unrecorded target'):
+                    poco_ci_worker.sign_apks(device, root, manifest, root)
+                tool.assert_not_called()
+            self.assertEqual((root/'debug.keystore').read_bytes(), b'Poco key')
 
 
 class ReceiptPublicationTest(unittest.TestCase):
+    def test_oneplus_receipt_cannot_publish_the_poco_context(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = {'targetId':'oneplus8pro','context':'device/poco-f3'}
+            with patch.object(poco_ci_worker, 'gh') as github:
+                with self.assertRaisesRegex(device_ci.DeviceError, 'context'):
+                    poco_ci_worker.publish_receipt(receipt, Path(directory))
+                github.assert_not_called()
+
     def test_lost_status_response_reuses_existing_comment_and_never_repeats_ui(self):
         import json
         import tempfile
@@ -186,7 +244,7 @@ class ReceiptPublicationTest(unittest.TestCase):
             reports = Path(directory)
             receipt = {'runId': 101, 'sourceSha': 'a' * 40, 'state': 'success', 'detail': 'passed'}
             replies = [json.dumps({'login': 'owner'}), json.dumps([[{
-                'body': '<!-- poco-ci:101 -->fake', 'user': {'login': 'other'}, 'html_url': 'fake'}]]),
+                'body': '<!-- android-device-ci:pocof3:101 -->fake', 'user': {'login': 'other'}, 'html_url': 'fake'}]]),
                 json.dumps({'html_url': 'own-receipt'}), '{}']
             with patch.object(poco_ci_worker, 'gh', side_effect=replies) as github:
                 poco_ci_worker.publish_receipt(receipt, reports)

@@ -1,4 +1,4 @@
-name: Poco F3 device CI
+name: OnePlus 8 Pro device CI
 
 # Trusted main only. This workflow never accepts a PR or a source ref.
 on:
@@ -14,8 +14,8 @@ on:
       - 'gradlew'
       - 'gradlew.bat'
       - 'sources.json'
-      - '.github/gradle/poco-ci.init.gradle'
-      - '.github/workflows/poco-device.yml'
+      - '.github/gradle/device-ci.init.gradle'
+      - '.github/workflows/oneplus-device.yml'
       - '.github/scripts/run-accessibility-test.sh'
       - 'scripts/device_ci.py'
       - 'scripts/poco_ci*'
@@ -24,19 +24,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: poco-f3-device
+  group: oneplus-8pro-device
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build trusted Poco APKs
+    name: Build trusted OnePlus APKs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Require reviewed main
         run: |
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo '::error::Poco device CI only runs the reviewed main branch.'
+            echo '::error::OnePlus device CI only runs the reviewed main branch.'
             exit 1
           fi
 
@@ -60,21 +60,21 @@ jobs:
       - name: Build isolated test application
         run: >-
           ./gradlew --no-daemon --max-workers=1
-          --init-script .github/gradle/poco-ci.init.gradle
+          --init-script .github/gradle/device-ci.init.gradle -PdeviceCiTarget=oneplus8pro
           :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Package APKs and provenance
         run: |
-          mkdir poco-ci-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk poco-ci-artifacts/
-          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk poco-ci-artifacts/
+          mkdir oneplus-ci-artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk oneplus-ci-artifacts/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk oneplus-ci-artifacts/
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          [[ "$("$aapt" dump packagename poco-ci-artifacts/app-debug.apk)" == com.slukhayka.audiobooks.ci.pocof3 ]]
-          [[ "$("$aapt" dump packagename poco-ci-artifacts/app-debug-androidTest.apk)" == com.slukhayka.audiobooks.ci.pocof3.test ]]
+          [[ "$("$aapt" dump packagename oneplus-ci-artifacts/app-debug.apk)" == com.slukhayka.audiobooks.ci.oneplus8pro ]]
+          [[ "$("$aapt" dump packagename oneplus-ci-artifacts/app-debug-androidTest.apk)" == com.slukhayka.audiobooks.ci.oneplus8pro.test ]]
           python3 - <<'PY'
           import hashlib, json, os
           from pathlib import Path
-          root = Path('poco-ci-artifacts')
+          root = Path('oneplus-ci-artifacts')
           names = ('app-debug.apk', 'app-debug-androidTest.apk')
           hashes = {}
           for name in names:
@@ -82,15 +82,16 @@ jobs:
                   hashes[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
           (root / 'manifest.json').write_text(json.dumps({
               'sourceSha': os.environ['GITHUB_SHA'],
-              'applicationId': 'com.slukhayka.audiobooks.ci.pocof3',
+              'targetId': 'oneplus8pro',
+              'applicationId': 'com.slukhayka.audiobooks.ci.oneplus8pro',
               'sha256': hashes,
           }, indent=2) + '\n')
           PY
 
       - uses: actions/upload-artifact@v7
         with:
-          name: poco-ci-apks-${{ github.run_id }}
-          path: poco-ci-artifacts/
+          name: oneplus-ci-apks-${{ github.run_id }}
+          path: oneplus-ci-artifacts/
           retention-days: 7
           if-no-files-found: error
 

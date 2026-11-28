@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run prebuilt, trusted CI APKs only on the dedicated Poco F3.
+"""Run prebuilt, trusted CI APKs only on a pinned dedicated Android device.
 
 No Gradle, uninstall, ADB-server restart, device settings or permission bypass.
 The default command is a preflight; --artifacts-dir explicitly opts into a run.
@@ -35,10 +35,15 @@ class DeviceError(Exception):
 
 
 class Device:
-    def __init__(self, serial):
+    def __init__(self, serial, target_id='pocof3'):
         if not serial or serial.startswith('-') or any(c.isspace() for c in serial):
             raise DeviceError('an explicit ADB serial is required')
+        self.profile = target_config(target_id)
+        if self.profile['serial'] is not None and serial != self.profile['serial']:
+            raise DeviceError('wrong dedicated device serial for selected target')
         self.serial = serial
+        self.target_id = target_id
+        self.app_id = self.profile['applicationId']
 
     def adb(self, *args, timeout=20):
         try:
@@ -55,19 +60,20 @@ class Device:
 
     def preflight(self):
         if self.adb('get-state') != 'device':
-            raise DeviceError('Poco is not in ADB device state')
+            raise DeviceError('device is not in ADB device state')
         model = self.adb('shell', 'getprop', 'ro.product.model')
-        if model != 'M2012K11AG':
-            raise DeviceError(f'wrong device model: {model}; expected Poco F3 M2012K11AG')
+        if model != self.profile['model']:
+            raise DeviceError(f'wrong device model: {model}; expected {self.profile["model"]}')
         product = self.adb('shell', 'getprop', 'ro.product.device')
-        if product != 'alioth':
-            raise DeviceError(f'wrong device product: {product}; expected alioth')
+        if product != self.profile['product']:
+            raise DeviceError(f'wrong device product: {product}; expected {self.profile["product"]}')
         if self.adb('shell', 'getprop', 'sys.boot_completed') != '1':
-            raise DeviceError('Poco boot is incomplete')
+            raise DeviceError('device boot is incomplete')
         raw_api = self.adb('shell', 'getprop', 'ro.build.version.sdk')
         if not re.fullmatch(r'[0-9]+', raw_api) or int(raw_api) < 24:
             raise DeviceError(f'unsupported Android API: {raw_api}')
-        return {'serial': self.serial, 'model': model, 'product': product, 'apiLevel': int(raw_api)}
+        return {'serial': self.serial, 'model': model, 'product': product, 'apiLevel': int(raw_api),
+                'targetId': self.target_id}
 
     def input_diagnostic(self):
         # Some app-local instrumentation works even when shell input is denied.
@@ -78,11 +84,28 @@ class Device:
     def ci_package_installed(self):
         # `pm path` uses exit 1 for an absent package on MIUI. A successful
         # exact package-list query distinguishes absence from ADB failure.
-        output = self.adb('shell', 'pm', 'list', 'packages', '--user', 'current', APP_ID)
+        output = self.adb('shell', 'pm', 'list', 'packages', '--user', 'current', self.app_id)
         lines = output.splitlines()
         if any(not line.startswith('package:') for line in lines):
             raise DeviceError(f'could not determine CI package presence: {output}')
-        return f'package:{APP_ID}' in lines
+        return f'package:{self.app_id}' in lines
+
+
+TARGETS = {
+    'pocof3': {'model': 'M2012K11AG', 'product': 'alioth', 'serial': None,
+               'applicationId': APP_ID, 'stateName': 'slukhayka-poco-ci',
+               'workflow': 'poco-device.yml', 'artifactPrefix': 'poco-ci-apks', 'context': 'device/poco-f3'},
+    'oneplus8pro': {'model': 'IN2023', 'product': 'OnePlus8Pro', 'serial': '2e7073f4',
+                   'applicationId': 'com.slukhayka.audiobooks.ci.oneplus8pro',
+                   'stateName': 'slukhayka-oneplus-ci', 'workflow': 'oneplus-device.yml',
+                   'artifactPrefix': 'oneplus-ci-apks', 'context': 'device/oneplus8pro'},
+}
+
+
+def target_config(target_id):
+    if target_id not in TARGETS:
+        raise DeviceError(f'unknown dedicated CI target: {target_id}')
+    return dict(TARGETS[target_id])
 
 
 def suite_plan(api_level):
@@ -99,10 +122,12 @@ def suite_plan(api_level):
     return {'applicable': applicable, 'incompatible': incompatible}
 
 
-def verify_artifacts(directory):
+def verify_artifacts(directory, target_id='pocof3'):
+    profile = target_config(target_id)
     try:
         manifest = json.loads((directory / 'manifest.json').read_text())
-        if manifest['applicationId'] != APP_ID or not re.fullmatch(r'[0-9a-f]{40}', manifest['sourceSha']):
+        if (manifest.get('targetId', 'pocof3') != target_id
+                or manifest['applicationId'] != profile['applicationId'] or not re.fullmatch(r'[0-9a-f]{40}', manifest['sourceSha'])):
             raise DeviceError('unexpected artifact applicationId or sourceSha')
         for name in APK_NAMES:
             with (directory / name).open('rb') as stream:
@@ -123,7 +148,8 @@ def require_test_success(output):
 
 
 def run_suites(device, directory, reports):
-    manifest = verify_artifacts(directory)
+    manifest = verify_artifacts(directory, device.target_id)
+    app_id = device.app_id
     facts = device.preflight()
     reports.mkdir(parents=True, exist_ok=True)
     (reports / 'source.json').write_text(json.dumps({**facts, 'sourceSha': manifest['sourceSha']}, indent=2) + '\n')
@@ -131,7 +157,7 @@ def run_suites(device, directory, reports):
         output = device.adb('install', '-r', '-t', str(directory / name), timeout=45)
         if not re.search(r'^Success\s*$', output, re.MULTILINE):
             raise DeviceError(f'APK installation did not succeed: {output}')
-    package = device.adb('shell', 'dumpsys', 'package', APP_ID)
+    package = device.adb('shell', 'dumpsys', 'package', app_id)
     if 'android.permission.POST_NOTIFICATIONS: granted=true' not in package:
         raise DeviceError('CI notification permission needs normal per-app UI provisioning')
     plan = suite_plan(facts['apiLevel'])
@@ -145,7 +171,7 @@ def run_suites(device, directory, reports):
             entry = {'suite': suite, 'status': 'failure'}
             try:
                 output = device.adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', suite,
-                                    f'{APP_ID}.test/com.slukhayka.audiobooks.IsolatedDatabaseTestRunner', timeout=600)
+                                    f'{app_id}.test/com.slukhayka.audiobooks.IsolatedDatabaseTestRunner', timeout=600)
                 log.write_text(output + '\n')
                 entry['tests'] = require_test_success(output)
                 entry['status'] = 'success'
@@ -156,40 +182,41 @@ def run_suites(device, directory, reports):
                 entry['error'] = str(error)
                 failed.append(suite)
                 print(f'FAIL {suite}: {error}', flush=True)
-                device.adb('shell', 'am', 'force-stop', APP_ID)
+                device.adb('shell', 'am', 'force-stop', app_id)
             finally:
                 result['results'].append(entry)
                 result_path.write_text(json.dumps(result, indent=2) + '\n')
     finally:
-        device.adb('shell', 'am', 'force-stop', APP_ID)
+        device.adb('shell', 'am', 'force-stop', app_id)
     if failed:
         raise DeviceError(f'{len(failed)} of {len(plan["applicable"])} applicable suites failed; reports: {reports}')
     return result
 
 
 @contextmanager
-def device_lock():
+def device_lock(target_id='pocof3'):
     # SSH and user-systemd may have different XDG_RUNTIME_DIR values. They
     # must still reserve the very same physical device with one lock.
-    lock_path = Path.home() / '.local/state/slukhayka-poco-ci/device.lock'
+    lock_path = Path.home() / '.local/state' / target_config(target_id)['stateName'] / 'device.lock'
     lock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600), 'w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise DeviceError('Poco F3 is reserved by another device job') from error
+            raise DeviceError(f'{target_id} is reserved by another device job') from error
         yield
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True)
+    parser.add_argument('--target', choices=tuple(TARGETS), default='pocof3')
     parser.add_argument('--artifacts-dir', type=Path)
     parser.add_argument('--reports-dir', type=Path, default=Path('device-ci-reports'))
     args = parser.parse_args()
     try:
-        with device_lock():
-            device = Device(args.serial)
+        with device_lock(args.target):
+            device = Device(args.serial, args.target)
             if args.artifacts_dir:
                 run_suites(device, args.artifacts_dir.resolve(), args.reports_dir.resolve())
             else:

@@ -491,13 +491,13 @@ fun HomeScreen(
                     onOpenTop100 = { viewModel.openTop100() },
                     onOpenPeople = { kind ->
                         if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
-                            viewModel.openAuthorsIndex()
+                            viewModel.openCatalogAuthorsIndex()
                         } else {
                             viewModel.openPeople(kind)
                         }
                     },
-                    onOpenSeriesIndex = { viewModel.openSeriesIndex() },
-                    onOpenCollectionsIndex = { viewModel.openCollectionsIndex() },
+                    onOpenSeriesIndex = { viewModel.openCatalogSeriesIndex() },
+                    onOpenCollectionsIndex = { viewModel.openCatalogCollectionsIndex() },
                     onOpenSeries = { title, url -> viewModel.openSeries(title, url) },
                     onOpenGlobalSearchResult = { viewModel.openGlobalSearchResult(it) },
                     onMarkPeopleNewArrivalsSeen = {

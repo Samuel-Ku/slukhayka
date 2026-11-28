@@ -53,30 +53,30 @@ fun CollectionsIndexScreen(
     val finished by sourceCatalog.finishedCatalogueKeys.collectAsState(initial = emptySet())
     val actionState by viewModel.catalogCardActionState.collectAsState()
 
-        CollectionsIndexContent(
-            collections = collections,
-            collectionScopeId = collectionScopeId,
-            catalogueBooksByKey = cards.mapValues { (_, card) ->
-                val canonicalWorkId = card.result.catalogWorkId?.takeIf(String::isNotBlank)
-                card.copy(completed = if (canonicalWorkId != null) canonicalWorkId in finished
-                    else card.result.key in finished || card.result.mergeKey.takeIf(String::isNotBlank)?.let { it in finished } == true)
-            },
-            onSearchAll = onSearchAll,
-            onOpenEdition = onOpenEdition,
-            onHideCompletedChange = onHideCompletedChange,
-            actionState = actionState,
-            onOpenBrowser = { viewModel.openCatalogBrowserRequired() },
-            onBookClick = onBookClick,
-            // #1606 — the honest next action for an empty index: the same
-            // union refresh the Огляд composition runs.
-            onRefreshCatalog = {
-                scope.launch {
-                    sourceCatalog.refreshUnifiedCatalog()
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            onIndexBackClick = onBackClick
-        )
+    CollectionsIndexContent(
+        collections = collections,
+        collectionScopeId = collectionScopeId,
+        catalogueBooksByKey = cards.mapValues { (_, card) ->
+            val canonicalWorkId = card.result.catalogWorkId?.takeIf(String::isNotBlank)
+            card.copy(completed = if (canonicalWorkId != null) canonicalWorkId in finished
+                else card.result.key in finished || card.result.mergeKey.takeIf(String::isNotBlank)?.let { it in finished } == true)
+        },
+        onSearchAll = onSearchAll,
+        onOpenEdition = onOpenEdition,
+        onHideCompletedChange = onHideCompletedChange,
+        actionState = actionState,
+        onOpenBrowser = { viewModel.openCatalogBrowserRequired() },
+        onBookClick = onBookClick,
+        // #1606 — the honest next action for an empty index: the same
+        // union refresh the Огляд composition runs.
+        onRefreshCatalog = {
+            scope.launch {
+                sourceCatalog.refreshUnifiedCatalog()
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        onIndexBackClick = onBackClick
+    )
 }
 
 /**

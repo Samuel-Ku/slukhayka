@@ -17,9 +17,17 @@
   },
   "final_verification": {
     "run_id": 46117072384,
-    "status": "pending",
+    "status": "success",
     "workflow_commit": "3679cb60c09623bba2000c63ad41475ce85963f2",
-    "source_commit": "b0cba66b7c8fe6b78db2da3aefe8780e659b02fd"
+    "source_commit": "b0cba66b7c8fe6b78db2da3aefe8780e659b02fd",
+    "artifact_id": 15254418384,
+    "full_partition_tests": 5451,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 23,
+    "canonical_mutations_killed_restored": 4,
+    "evidence_receipt": "https://github.com/Samuel-Ku/slukhayka/pull/1827#issuecomment-7236724883",
+    "scope": "Pinned child runtime b0 only; not combined candidate proof"
   },
   "independent_review": {
     "spec": "CODE PASS",
@@ -129,5 +137,11 @@
     "exit_code": 0,
     "elapsed_test_seconds": 0.026,
     "scope": "Local host Python domain tests; does not replace Android partitions or canonical mutations"
+  },
+  "combined_verification": {
+    "runtime_commit": "e9fa976236242897e71dcd70a5d2dfa6f36c497b",
+    "verification_pr": 1853,
+    "status": "pending",
+    "scope": "Child+parent+main integration; independent Spec and Standards CODE PASS, runtime checks still in progress"
   }
 }

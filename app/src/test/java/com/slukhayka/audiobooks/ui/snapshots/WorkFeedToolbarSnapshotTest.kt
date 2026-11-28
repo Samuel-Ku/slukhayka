@@ -57,7 +57,7 @@ class WorkFeedToolbarSnapshotTest {
         composeTestRule.onNodeWithTag("feed_filters").assertIsDisplayed().assertContentDescriptionEquals("Фільтри")
         composeTestRule.onNodeWithText("Усі джерела").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("feed_sort").assertContentDescriptionEquals("Спочатку нові").performClick()
+        composeTestRule.onNodeWithTag("feed_sort").assertContentDescriptionEquals("Нещодавно додані").performClick()
         composeTestRule.onNodeWithText("За назвою").assertExists().performClick()
         assertEquals(true, selectedSort)
     }
@@ -73,11 +73,11 @@ class WorkFeedToolbarSnapshotTest {
 
         composeTestRule.onNodeWithTag("feed_filters").performClick()
         composeTestRule.onNodeWithText("Жанри").assertExists()
-        composeTestRule.onNodeWithTag("feed_genre_fantasy").assertTextEquals("Фентезі").assertIsNotSelected().performClick().assertIsSelected()
-        composeTestRule.onNodeWithTag("feed_genre_detective").assertTextEquals("Детективи").assertIsNotSelected().performClick().assertIsSelected()
+        composeTestRule.onNodeWithTag("feed_genre_fantasy").assertTextEquals("Фентезі · 1").assertIsNotSelected().performClick().assertIsSelected()
+        composeTestRule.onNodeWithTag("feed_genre_detective").assertTextEquals("Детективи · 1").assertIsNotSelected().performClick().assertIsSelected()
         assertEquals(setOf("fantasy", "detective"), genres)
 
-        composeTestRule.onNodeWithTag("feed_genre_fantasy").assertTextEquals("Фентезі").performClick().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("feed_genre_fantasy").assertTextEquals("Фентезі · 1").performClick().assertIsNotSelected()
         assertEquals(setOf("detective"), genres)
 
         composeTestRule.onRoot().captureRoboImage(
@@ -106,7 +106,7 @@ class WorkFeedToolbarSnapshotTest {
         composeTestRule.onNodeWithTag("feed_filters").performClick()
         composeTestRule.onNodeWithTag("feed_filter_reset").assertTextEquals("Скинути все").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_filter_done").assertTextEquals("Готово").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feed_genre_genre-30").assertTextEquals("Жанр 30").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("feed_genre_genre-30").assertTextEquals("Жанр 30 · 1").performScrollTo().performClick()
         assertEquals(setOf("genre-30"), selectedGenres)
         composeTestRule.onNodeWithTag("feed_filter_reset").assertTextEquals("Скинути все").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_filter_done").assertTextEquals("Готово").assertIsDisplayed()
@@ -136,7 +136,7 @@ class WorkFeedToolbarSnapshotTest {
             selectedDurations
         )
         assertEquals(setOf("fantasy"), selectedGenres)
-        composeTestRule.onNodeWithTag("feed_genre_fantasy").assertTextEquals("Фентезі").assertIsSelected()
+        composeTestRule.onNodeWithTag("feed_genre_fantasy").assertTextEquals("Фентезі · 1").assertIsSelected()
 
         composeTestRule.onNodeWithTag("feed_filter_reset").assertTextEquals("Скинути все").performClick()
         assertEquals(emptySet<String>(), selectedGenres)

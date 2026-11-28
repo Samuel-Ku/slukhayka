@@ -53,9 +53,11 @@ fun PersonBooksScreen(
     onBookClick: (String) -> Unit,
     restoreFocusBookId: String? = null,
     onBookFocusRestored: (String) -> Unit = {},
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    onOpenCatalogueWork: (PersonWorkRow) -> Unit = viewModel::openCataloguePersonWork
 ) {
     val person by viewModel.selectedPerson.collectAsState()
+    val catalogActionState by viewModel.catalogCardActionState.collectAsState()
     val works by viewModel.personWorks.collectAsState()
     val isLoading by viewModel.isPersonLoading.collectAsState()
     val loadFailed by viewModel.personLoadFailed.collectAsState()
@@ -101,6 +103,9 @@ fun PersonBooksScreen(
             isLoading = isLoading,
             loadFailed = loadFailed,
             onBookClick = onBookClick,
+            onOpenCatalogueWork = onOpenCatalogueWork,
+            actionState = catalogActionState,
+            onOpenBrowser = viewModel::openCatalogBrowserRequired,
             listState = listState,
             modifier = Modifier.padding(padding)
         )
@@ -124,7 +129,10 @@ fun PersonWorksContent(
     loadFailed: Boolean,
     onBookClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    onOpenCatalogueWork: ((PersonWorkRow) -> Unit)? = null,
+    actionState: com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState = com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState.Idle,
+    onOpenBrowser: () -> Unit = {}
 ) {
     Box(
         modifier = modifier
@@ -205,7 +213,8 @@ fun PersonWorksContent(
                         // and simply is not tappable.
                         onClick = row.narrations.firstOrNull()?.let { narration ->
                             { onBookClick(narration.id) }
-                        },
+                        } ?: onOpenCatalogueWork?.takeIf { row.workId.isNotBlank() }?.let { open -> { open(row) } },
+                        footnote = { CatalogCardStatus(row.workId, actionState, onOpenBrowser) },
                         testTag = "person_work_${row.workId}"
                     )
                 }

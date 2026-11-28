@@ -26,7 +26,8 @@ data class CatalogCardTarget(
     val mergeKey: String = "",
     val sources: List<CatalogCardSource> = emptyList(),
     val cardKey: String = workId,
-    val fromGlobalSearch: Boolean = false
+    val fromGlobalSearch: Boolean = false,
+    val selectedEditionId: String? = null
 )
 
 data class CatalogCardSource(

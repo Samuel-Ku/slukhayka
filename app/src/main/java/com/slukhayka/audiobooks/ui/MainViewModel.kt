@@ -1202,12 +1202,7 @@ class MainViewModel @JvmOverloads constructor(
     private val catalogCardCoordinator = CatalogCardActionCoordinator(
         scope = viewModelScope,
         gateway = object : CatalogCardActionGateway<AudiobookEntity> {
-            override suspend fun savedBook(target: CatalogCardTarget): AudiobookEntity? =
-                sourceCatalog.resumableLibraryBookForWork(
-                    target.workId,
-                    target.preferredEditionId,
-                    target.mergeKey
-                )
+            override suspend fun savedBook(target: CatalogCardTarget): AudiobookEntity? = savedCatalogBook(target)
 
             override suspend fun sourceCandidates(target: CatalogCardTarget) =
                 catalogSourceCandidates(target)
@@ -1216,7 +1211,7 @@ class MainViewModel @JvmOverloads constructor(
                 target: CatalogCardTarget,
                 savedBook: AudiobookEntity?
             ): List<SourceSelectionCoordinator.SourceCandidate> {
-                val savedEditionId = savedBook?.let { editionIdForBook(it.id) }
+                val savedEditionId = if (target.selectedEditionId == null) savedBook?.let { editionIdForBook(it.id) } else null
                 return catalogSourceCandidates(
                     if (savedEditionId.isNullOrBlank()) target
                     else target.copy(preferredEditionId = savedEditionId)
@@ -1226,7 +1221,8 @@ class MainViewModel @JvmOverloads constructor(
             override suspend fun import(
                 target: CatalogCardTarget,
                 source: SourceEntity
-            ): AudiobookEntity? = libraryImport.importFromSourceUrl(
+            ): AudiobookEntity? {
+                val imported = libraryImport.importFromSourceUrl(
                 source.type,
                 source.url,
                 KnownBookIdentity(
@@ -1239,6 +1235,8 @@ class MainViewModel @JvmOverloads constructor(
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                 }) else null
             )
+                return validateSelectedCatalogImport(target, imported)
+            }
 
             override fun preparationBudgetMs(source: SourceEntity): Long? =
                 libraryImport.resolutionBudgetMs(source.type)
@@ -1329,7 +1327,8 @@ class MainViewModel @JvmOverloads constructor(
             override suspend fun importBrowserSourceDirect(
                 target: CatalogCardTarget,
                 source: SourceEntity
-            ): AudiobookEntity? = libraryImport.importBrowserSourceDirectPage(
+            ): AudiobookEntity? {
+                val imported = libraryImport.importBrowserSourceDirectPage(
                 source.type,
                 source.url,
                 KnownBookIdentity(
@@ -1342,6 +1341,9 @@ class MainViewModel @JvmOverloads constructor(
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                 }) else null
             )
+                return validateSelectedCatalogImport(target, imported)
+            }
+
         },
         sourceProbe = SourceSelectionCoordinator.SourceProbe { source, remainingMs ->
             // A book-page 2xx proves only that HTML was returned (a challenge
@@ -1358,7 +1360,7 @@ class MainViewModel @JvmOverloads constructor(
         refusedSourceIds = { App.instance.sourceAudioRefusal.refusedSources.value }
     )
     val catalogCardActionState: StateFlow<CatalogCardActionState> = catalogCardCoordinator.state
-    private val catalogPreflightKeys = ConcurrentHashMap.newKeySet<String>()
+    private val catalogPreflightKeys = ConcurrentHashMap.newKeySet<Pair<String, String?>>()
     private val catalogPreflightSlots = Semaphore(
         CatalogAvailabilityPolicy.MAX_PARALLEL_SOURCES
     )
@@ -2368,6 +2370,8 @@ class MainViewModel @JvmOverloads constructor(
     private val _seriesNeighbours = MutableStateFlow<List<WorkEntity>>(emptyList())
     val seriesNeighbours: StateFlow<List<WorkEntity>> = _seriesNeighbours.asStateFlow()
     private var seriesNeighboursJob: Job? = null
+    private val _seriesNeighboursLoading = MutableStateFlow(false)
+    val seriesNeighboursLoading = _seriesNeighboursLoading.asStateFlow()
 
     // Spec-25 (#171): the resolved universe context of the CURRENT series
     // page (the header block: universe name, position, precedes/follows
@@ -2384,11 +2388,18 @@ class MainViewModel @JvmOverloads constructor(
         // #734 — the Дзеркало neighbours of the cycle, loaded beside the
         // owned books so the page can offer finds without a source render.
         _seriesNeighbours.value = emptyList()
+        _catalogSeriesPositions.value = emptyMap()
         seriesNeighboursJob?.cancel()
+        _seriesNeighboursLoading.value = true
         seriesNeighboursJob = viewModelScope.launch(Dispatchers.IO) {
-            val neighbours = runCatching { sourceCatalog.mirrorNeighboursForSeries(title) }
-                .getOrDefault(emptyList())
-            if (_selectedSeries.value == selected) _seriesNeighbours.value = neighbours
+            try {
+                val positions = if (_catalogSeriesContext.value) sourceCatalog.catalogSeriesPositions(title) else emptyMap()
+                if (_selectedSeries.value == selected) _catalogSeriesPositions.value = positions
+                val neighbours = sourceCatalog.mirrorNeighboursForSeries(title)
+                if (_selectedSeries.value == selected) _seriesNeighbours.value = neighbours
+            } finally {
+                if (_selectedSeries.value == selected) _seriesNeighboursLoading.value = false
+            }
         }
         seriesUniverseJob?.cancel()
         seriesUniverseJob = viewModelScope.launch(Dispatchers.IO) {
@@ -2415,6 +2426,7 @@ class MainViewModel @JvmOverloads constructor(
         seriesNeighboursJob?.cancel()
         seriesNeighboursJob = null
         _seriesNeighbours.value = emptyList()
+        _seriesNeighboursLoading.value = false
     }
 
     /**
@@ -2443,10 +2455,24 @@ class MainViewModel @JvmOverloads constructor(
     private val _seriesIndexOpen = MutableStateFlow(false)
     val seriesIndexOpen: StateFlow<Boolean> = _seriesIndexOpen.asStateFlow()
 
+    private val _catalogSeriesPositions = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val catalogSeriesPositions = _catalogSeriesPositions.asStateFlow()
+    private val _catalogSeriesContext = MutableStateFlow(false)
+    val catalogSeriesContext = _catalogSeriesContext.asStateFlow()
+    private val _seriesShelfTitle = MutableStateFlow<String?>(null)
+    val seriesShelfTitle = _seriesShelfTitle.asStateFlow()
+    fun openSeriesShelf(title: String, series: List<CatalogSeries>) {
+        _catalogSeriesContext.value = true
+        _seriesShelfTitle.value = title
+        _seriesIndex.value = series
+        _seriesIndexOpen.value = true
+    }
     private val _seriesIndex = MutableStateFlow<List<CatalogSeries>>(emptyList())
     val seriesIndex: StateFlow<List<CatalogSeries>> = _seriesIndex.asStateFlow()
 
     fun openSeriesIndex() {
+        _catalogSeriesContext.value = false
+        _seriesShelfTitle.value = null
         // #734 / ADR-0041 — the index lists only cycles the listener has a
         // book in; a source section never contributes a series.
         _seriesIndex.value = emptyList()
@@ -2457,7 +2483,20 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openCatalogSeriesIndex() {
+        _catalogSeriesContext.value = true
+        _seriesShelfTitle.value = null
+        _seriesIndex.value = emptyList()
+        _seriesIndexOpen.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val rows = sourceCatalog.catalogSeriesIndex()
+            if (_seriesIndexOpen.value) _seriesIndex.value = rows
+        }
+    }
+
     fun closeSeriesIndex() {
+        _catalogSeriesContext.value = false
+        _seriesShelfTitle.value = null
         _seriesIndexOpen.value = false
         _seriesIndex.value = emptyList()
     }
@@ -2467,6 +2506,8 @@ class MainViewModel @JvmOverloads constructor(
     // since #1606 the list is LIVE while the screen is open (the Огляд already
     // collects the same flow), instead of a snapshot frozen at open time.
     // Tapping a book resolves-and-plays exactly like the inline Огляд cards.
+    private val _catalogCollectionsIndex = MutableStateFlow(false)
+    val catalogCollectionsIndex = _catalogCollectionsIndex.asStateFlow()
     private val collectionsIndexModule by lazy {
         com.slukhayka.audiobooks.ui.collections.CollectionsIndexModule(
             matchedCollections = sourceCatalog.smartCollections,
@@ -2479,7 +2520,13 @@ class MainViewModel @JvmOverloads constructor(
         get() = collectionsIndexModule.collections
 
     fun openCollectionsIndex() {
+        _catalogCollectionsIndex.value = false
         collectionsIndexModule.open()
+    }
+
+    fun openCatalogCollectionsIndex() {
+        _catalogCollectionsIndex.value = true
+        collectionsIndexModule.open(sourceCatalog.discoveryCollections)
     }
 
     fun closeCollectionsIndex() {
@@ -3217,7 +3264,16 @@ class MainViewModel @JvmOverloads constructor(
     private val _authorsIndexScrollIndex = MutableStateFlow(0)
     val authorsIndexScrollIndex: StateFlow<Int> = _authorsIndexScrollIndex.asStateFlow()
 
+    private val _catalogAuthorsIndex = MutableStateFlow(false)
+    val catalogAuthorsIndex = _catalogAuthorsIndex.asStateFlow()
+    fun openCatalogAuthorsIndex() {
+        _catalogAuthorsIndex.value = true
+        _authorsIndexResults.value = null
+        _authorsIndexOpen.value = true
+    }
+
     fun openAuthorsIndex() {
+        _catalogAuthorsIndex.value = false
         _authorsIndexResults.value = null
         _authorsIndexOpen.value = true
     }
@@ -3237,6 +3293,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     fun closeAuthorsIndex() {
+        _catalogAuthorsIndex.value = false
         _authorsIndexOpen.value = false
         _authorsIndexResults.value = null
     }
@@ -3346,11 +3403,12 @@ class MainViewModel @JvmOverloads constructor(
         if (person == null) return emptyList()
         val dao = App.instance.audiobookDao
         return if (person.role == PersonRole.AUTHOR && person.authorId != null) {
-            val works = dao.worksForAuthor(person.authorId)
+            val works = if (_catalogAuthorsIndex.value) sourceCatalog.catalogueAuthorWorks(person.authorId) else dao.worksForAuthor(person.authorId)
+            val owned = dao.ownedWorkIdsForAuthor(person.authorId).toSet()
             com.slukhayka.audiobooks.ui.library.personWorkRows(
                 works = works,
-                ownedWorkIds = dao.ownedWorkIdsForAuthor(person.authorId).toSet(),
-                narrationsByWork = works.associate { work -> work.id to dao.narrationsForWork(work.id) }
+                ownedWorkIds = owned,
+                narrationsByWork = sourceCatalog.narrationsForWorks(works.filter { it.id in owned }.map { it.id })
             )
         } else {
             com.slukhayka.audiobooks.ui.library.personWorkRowsFromCards(
@@ -3403,6 +3461,12 @@ class MainViewModel @JvmOverloads constructor(
         personLoader.open(selected)
     }
 
+    fun openCataloguePersonWork(row: com.slukhayka.audiobooks.ui.library.PersonWorkRow) {
+        catalogCardCoordinator.start(CatalogCardTarget(workId = row.workId, title = row.title,
+            author = row.author.orEmpty(), narrator = row.narrator.orEmpty(), coverImageUrl = row.coverUrl,
+            cardKey = row.workId), CatalogCardAction.OPEN)
+    }
+
     fun closePersonBooks() {
         _selectedPerson.value = null
         personLoader.close()
@@ -3442,6 +3506,9 @@ class MainViewModel @JvmOverloads constructor(
     fun selectTab(tab: SelectedTab) {
         if (_selectedWebSource.value != null) closeWebSource()
         selectBook(null)
+        closeOverviewCollection()
+        closePublicCollection()
+        closeCuratorProfile()
         closeSeries()
         closeSeriesIndex()
         closeCollectionsIndex()
@@ -3554,6 +3621,13 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openCollectionEdition(result: GlobalSearchResult, editionId: String) {
+        if (editionId.isBlank()) return
+        withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
+            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(selectedEditionId = editionId), CatalogCardAction.OPEN)
+        }
+    }
+
     fun playGlobalSearchResult(result: GlobalSearchResult) {
         withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
             catalogCardCoordinator.start(result.asCatalogCardTarget(), CatalogCardAction.PLAY)
@@ -3565,7 +3639,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun GlobalSearchResult.asCatalogCardTarget() = CatalogCardTarget(
-        workId = mergeKey.ifBlank { key },
+        workId = catalogWorkId?.takeIf(String::isNotBlank) ?: mergeKey.ifBlank { key },
         title = title,
         author = author,
         narrator = narrator,
@@ -3716,80 +3790,79 @@ class MainViewModel @JvmOverloads constructor(
     // committed filter set or sort changes. Empty genre set = all genres;
     // selected ids compose with OR.
 
+    private val _overviewCollectionRoute = MutableStateFlow<com.slukhayka.audiobooks.ui.screens.OverviewCollectionRoute?>(null)
+    internal val overviewCollectionRoute = _overviewCollectionRoute.asStateFlow()
+    internal fun openOverviewCollection(route: com.slukhayka.audiobooks.ui.screens.OverviewCollectionRoute) { _overviewCollectionRoute.value = route }
+    fun closeOverviewCollection() { _overviewCollectionRoute.value = null }
+
+    private val catalogOverviewPrefs = getApplication<Application>()
+        .getSharedPreferences("catalog_overview", android.content.Context.MODE_PRIVATE)
+    private val _catalogOverviewMode = MutableStateFlow(catalogOverviewPrefs.getBoolean("catalog_mode", false))
+    val catalogOverviewMode = _catalogOverviewMode.asStateFlow()
+    fun setCatalogOverviewMode(catalog: Boolean) {
+        _catalogOverviewMode.value = catalog
+        catalogOverviewPrefs.edit().putBoolean("catalog_mode", catalog).apply()
+    }
+
     private val _feedGenreFilters = MutableStateFlow<Set<String>>(emptySet())
-    val feedGenreFilters: StateFlow<Set<String>> = _feedGenreFilters.asStateFlow()
-
+    val feedGenreFilters = _feedGenreFilters.asStateFlow()
     private val _feedDurationFilters = MutableStateFlow<Set<String>>(emptySet())
-    val feedDurationFilters: StateFlow<Set<String>> = _feedDurationFilters.asStateFlow()
-
+    val feedDurationFilters = _feedDurationFilters.asStateFlow()
     private val _feedSortByTitle = MutableStateFlow(false)
-    val feedSortByTitle: StateFlow<Boolean> = _feedSortByTitle.asStateFlow()
-
-    /**
-     * #831 AC3 — «Лише зі спільної бібліотеки». A narrowing of the SAME feed,
-     * not a second rail: the ticket is explicit that no second shelf is
-     * created and the «Слухати» ninth block is untouched (ADR-0015).
-     */
+    val feedSortByTitle = _feedSortByTitle.asStateFlow()
     private val _feedSharedLibraryOnly = MutableStateFlow(false)
-    val feedSharedLibraryOnly: StateFlow<Boolean> = _feedSharedLibraryOnly.asStateFlow()
+    val feedSharedLibraryOnly = _feedSharedLibraryOnly.asStateFlow()
+    private val _feedCatalogLanguages = MutableStateFlow<Set<String>>(emptySet())
+    val feedCatalogLanguages = _feedCatalogLanguages.asStateFlow()
+    private val _feedHideFinished = MutableStateFlow(catalogOverviewPrefs.getBoolean("hide_finished", false))
+    val feedHideFinished = _feedHideFinished.asStateFlow()
+    private val _feedIncludeUnknown = MutableStateFlow(false)
+    val feedIncludeUnknown = _feedIncludeUnknown.asStateFlow()
 
-    val workFeed: Flow<PagingData<WorkFeedRow>> =
-        // Spec-45 (#405) T4/T6: the content-language dimension rides the
-        // SAME persisted preference flow as every other surface — a change
-        // (⚙️ destination or the Огляд chip) rebuilds the Pager live, no
-        // restart. Both on = «Усі» behaves exactly like an inactive filter.
-        combine(
-            _feedGenreFilters,
-            _feedDurationFilters,
-            _feedSortByTitle,
-            App.instance.contentLanguagePrefs.languages,
-            _feedSharedLibraryOnly
-        ) { genres, durations, byTitle, languages, sharedOnly ->
-            FilterKey(genres, durations, byTitle, languages, sharedOnly)
+    private val feedFilter = combine(
+        combine(_feedGenreFilters, _feedDurationFilters, _feedSharedLibraryOnly) { genres, durations, shared ->
+            WorkFacetFilter(genreIds = genres, durationBucketIds = durations, sharedLibraryOnly = shared)
+        },
+        _feedCatalogLanguages, _feedHideFinished, _feedIncludeUnknown
+    ) { filter, catalogLanguages, hideFinished, includeUnknown ->
+        filter.copy(languages = emptySet(), catalogLanguages = catalogLanguages,
+            hideFinished = hideFinished, includeUnknown = includeUnknown)
+    }.distinctUntilChanged()
+
+    val catalogWorkCount = sourceCatalog.catalogWorkCount
+    val filteredCatalogWorkCount = feedFilter.flatMapLatest { sourceCatalog.filteredWorkCount(it) }
+    val unknownCatalogWorkCount = feedFilter.flatMapLatest { filter ->
+        combine(sourceCatalog.filteredWorkCount(filter.copy(includeUnknown = true)),
+            sourceCatalog.filteredWorkCount(filter.copy(includeUnknown = false))) { including, known ->
+            (including - known).coerceAtLeast(0)
         }
-        .distinctUntilChanged()
-        .flatMapLatest { key ->
-            val filter = WorkFacetFilter(
-                genreIds = key.genres,
-                durationBucketIds = key.durations,
-                languages = key.languages,
-                sharedLibraryOnly = key.sharedOnly
-            )
-            Pager(
-                config = PagingConfig(pageSize = 30, prefetchDistance = 15, enablePlaceholders = false)
-            ) {
-                if (key.byTitle) {
-                    sourceCatalog.pagedWorkFeedByTitle(filter)
-                } else {
-                    sourceCatalog.pagedWorkFeedRecent(filter)
-                }
-            }.flow
-        }.cachedIn(viewModelScope)
-
-    fun setFeedGenreFilters(genres: Set<String>) {
-        _feedGenreFilters.value = genres
     }
 
-    /** Immutable combine key so flatMapLatest restarts only on a real change. */
-    private data class FilterKey(
-        val genres: Set<String>,
-        val durations: Set<String>,
-        val byTitle: Boolean,
-        val languages: Set<String>,
-        val sharedOnly: Boolean
-    )
+    val workFeed: Flow<PagingData<WorkFeedRow>> = combine(feedFilter, _feedSortByTitle) { filter, byTitle ->
+        filter to byTitle
+    }.distinctUntilChanged().flatMapLatest { (filter, byTitle) ->
+        Pager(config = PagingConfig(pageSize = 30, prefetchDistance = 15, enablePlaceholders = false)) {
+            if (byTitle) sourceCatalog.pagedWorkFeedByTitle(filter) else sourceCatalog.pagedWorkFeedRecent(filter)
+        }.flow
+    }.cachedIn(viewModelScope)
 
-    fun setFeedDurationFilters(durationBucketIds: Set<String>) {
-        _feedDurationFilters.value = durationBucketIds
+    fun setFeedGenreFilters(genres: Set<String>) { _feedGenreFilters.value = genres }
+    fun setFeedDurationFilters(durationBucketIds: Set<String>) { _feedDurationFilters.value = durationBucketIds }
+    fun setFeedSortByTitle(byTitle: Boolean) { _feedSortByTitle.value = byTitle }
+    fun setFeedSharedLibraryOnly(only: Boolean) { _feedSharedLibraryOnly.value = only }
+    fun setFeedCatalogLanguages(languages: Set<String>) { _feedCatalogLanguages.value = languages }
+    fun setFeedHideFinished(hide: Boolean) {
+        _feedHideFinished.value = hide
+        catalogOverviewPrefs.edit().putBoolean("hide_finished", hide).apply()
     }
-
-    fun setFeedSortByTitle(byTitle: Boolean) {
-        _feedSortByTitle.value = byTitle
-    }
-
-    /** #831 AC3 — the «Лише зі спільної бібліотеки» narrowing of the feed. */
-    fun setFeedSharedLibraryOnly(only: Boolean) {
-        _feedSharedLibraryOnly.value = only
+    fun setFeedIncludeUnknown(include: Boolean) { _feedIncludeUnknown.value = include }
+    fun resetCatalogFilters() {
+        setFeedGenreFilters(emptySet())
+        setFeedDurationFilters(emptySet())
+        setFeedCatalogLanguages(emptySet())
+        setFeedSharedLibraryOnly(false)
+        setFeedHideFinished(false)
+        setFeedIncludeUnknown(false)
     }
 
     /** #453 — the body opens details. It never starts playback. */
@@ -3816,21 +3889,43 @@ class MainViewModel @JvmOverloads constructor(
         author = author,
         coverImageUrl = coverImageUrl,
         preferredEditionId = matchingEditionId,
+        selectedEditionId = matchingEditionId,
         mergeKey = mergeKey,
         cardKey = workId
     )
 
+    private suspend fun selectedCatalogBook(target: CatalogCardTarget): AudiobookEntity? {
+        val selected = target.selectedEditionId ?: return null
+        val book = sourceCatalog.libraryBookForEdition(selected) ?: return null
+        if (editionIdForBook(book.id) != selected) return null
+        if (book.workId == target.workId) return book
+        val provenIds = sourceCatalog.collectionWorkIds(listOf(target.workId, target.mergeKey).filter(String::isNotBlank))
+        val owner = provenIds[target.workId] ?: provenIds[target.mergeKey]
+        return book.takeIf { owner != null && it.workId == owner }
+    }
+
+    private suspend fun savedCatalogBook(target: CatalogCardTarget): AudiobookEntity? =
+        if (target.selectedEditionId != null) selectedCatalogBook(target)
+        else sourceCatalog.resumableLibraryBookForWork(target.workId, target.preferredEditionId, target.mergeKey)
+
+    private suspend fun validateSelectedCatalogImport(target: CatalogCardTarget, imported: AudiobookEntity?): AudiobookEntity? {
+        if (target.selectedEditionId == null) return imported
+        if (imported == null) return null
+        return selectedCatalogBook(target)?.takeIf { it.id == imported.id }
+    }
+
     private suspend fun catalogSourceCandidates(
         target: CatalogCardTarget
     ): List<SourceSelectionCoordinator.SourceCandidate> {
-        val persistedEditionSources = target.preferredEditionId
+        val requestedEditionId = target.selectedEditionId ?: target.preferredEditionId
+        val persistedEditionSources = requestedEditionId
             ?.takeIf(String::isNotBlank)
             ?.let { sourceCatalog.editionSources(it) }
             .orEmpty()
         val entities = when {
             persistedEditionSources.isNotEmpty() -> persistedEditionSources
             else -> editionScopedCatalogSources(
-                target.preferredEditionId,
+                requestedEditionId,
                 if (target.sources.isNotEmpty()) {
                     target.sources
                 } else {
@@ -3841,6 +3936,8 @@ class MainViewModel @JvmOverloads constructor(
                             streamOnly = source.streamOnly
                         )
                     }
+                }.let { sources ->
+                    if (target.selectedEditionId == null) sources else sources.filter { it.editionId.isNullOrBlank() || it.editionId == target.selectedEditionId }
                 }
             ).mapIndexed { index, source ->
                 SourceEntity(
@@ -3882,13 +3979,9 @@ class MainViewModel @JvmOverloads constructor(
      * process-wide semaphore keeps all cards to two in-flight Sources total.
      */
     private fun startCatalogPreflight(target: CatalogCardTarget) {
-        if (!catalogPreflightKeys.add(target.cardKey)) return
+        if (!catalogPreflightKeys.add(target.cardKey to target.selectedEditionId)) return
         viewModelScope.launch(Dispatchers.IO) {
-            val saved = sourceCatalog.resumableLibraryBookForWork(
-                target.workId,
-                target.preferredEditionId,
-                target.mergeKey
-            )
+            val saved = savedCatalogBook(target)
             if (saved != null) {
                 catalogPreflightSlots.withPermit { preflightCatalogMedia(saved, null) }
                 return@launch
@@ -3896,6 +3989,7 @@ class MainViewModel @JvmOverloads constructor(
             val refused = App.instance.sourceAudioRefusal.refusedSources.value
             coroutineScope {
                 catalogSourceCandidates(target)
+                    .filter { target.selectedEditionId == null || it.source.editionId == target.selectedEditionId }
                     .filter { candidate ->
                         // ADR-0037 — the refusal is absolute: a refused source
                         // is never probed as a preflight side effect either.
@@ -4305,6 +4399,8 @@ class MainViewModel @JvmOverloads constructor(
             }
         } catch (e: Exception) {
             null
+        } catch (e: LinkageError) {
+            null
         }
         if (fromFiles != null) return fromFiles
         val fromAssets = try {
@@ -4315,6 +4411,8 @@ class MainViewModel @JvmOverloads constructor(
                 ai.onnxruntime.OrtEnvironment.getEnvironment(), model, tokenizer
             )
         } catch (e: Exception) {
+            null
+        } catch (e: LinkageError) {
             null
         }
         return fromAssets ?: com.slukhayka.audiobooks.data.recommend.KeywordEmbedder()

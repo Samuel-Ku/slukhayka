@@ -108,4 +108,26 @@ class DiscoveryCollectionScreenTest {
         rule.onNodeWithText("Прослухана").assertDoesNotExist()
     }
 
+    @Test fun `collection search combines title author tokens and finds every edition narrator`() {
+        val city = book("city", "Місто").copy(
+            result = book("city", "Місто").result.copy(author = "Валер’ян Підмогильний", narrator = "Перший читач"),
+            editions = listOf(
+                DiscoveryCollectionEdition("one", "uk", 3600L, "Перший читач"),
+                DiscoveryCollectionEdition("two", "uk", 4000L, "Другий голос"),
+            ),
+        )
+        rule.setContent {
+            AudiobookTheme(darkTheme = false) {
+                DiscoveryCollectionScreen(title = "Класика", books = listOf(city, book("other", "Тигролови")),
+                    onBackClick = {}, onBookClick = {}, onSearchAll = {})
+            }
+        }
+        rule.onNodeWithTag("discovery_collection_search").performTextInput("місто підмогильний")
+        rule.onNodeWithText("Місто").assertIsDisplayed()
+        rule.onNodeWithText("Тигролови").assertDoesNotExist()
+        rule.onNodeWithTag("discovery_collection_search").performTextReplacement("другий голос")
+        rule.onNodeWithText("Місто").assertIsDisplayed()
+        rule.onNodeWithText("Тигролови").assertDoesNotExist()
+    }
+
 }

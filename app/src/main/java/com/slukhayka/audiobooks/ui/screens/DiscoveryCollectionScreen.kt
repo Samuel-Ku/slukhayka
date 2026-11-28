@@ -90,8 +90,12 @@ fun DiscoveryCollectionScreen(
     val candidates = remember(allBooks, normalizedQuery, hideCompleted) {
         allBooks.filter { book ->
             (!hideCompleted || !book.completed) &&
-                (normalizedQuery.isBlank() || listOf(book.result.title, book.result.author, book.result.narrator)
-                    .any { FacetIdentity.normalizedText(it).orEmpty().contains(normalizedQuery) })
+                (normalizedQuery.isBlank() || run {
+                    val searchable = FacetIdentity.normalizedText((listOf(book.result.title,
+                        book.result.author, book.result.narrator) + book.editions.mapNotNull { it.narrator })
+                        .joinToString(" ")).orEmpty()
+                    normalizedQuery.split(Regex("\\s+")).all { it in searchable }
+                })
         }
     }
     val matches = remember(candidates, genreSelection, languageSelection, durationSelection) {

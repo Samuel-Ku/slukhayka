@@ -969,12 +969,19 @@ interface AudiobookDao {
                          't.me/slukhayka'
                      )
                ) AS fromSharedLibrary,
-               CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 THEN (
+               CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 THEN COALESCE((
                    SELECT ef.editionId FROM edition_facets ef
-                   WHERE ef.workId=w.id AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds))
+                   WHERE ef.workId=w.id AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
                      AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
                    ORDER BY ef.updatedAt DESC, ef.editionId ASC LIMIT 1
-               ) ELSE NULL END AS matchingEditionId
+               ), (
+                   SELECT e.id FROM editions e
+                   WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id))
+                     AND NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)
+                     AND (:durationActive=0 OR :includeUnknown=1)
+                     AND (:catalogLanguageActive=0 OR e.language IN (:catalogLanguages) OR (:includeUnknown=1 AND (e.language IS NULL OR e.language='')))
+                   ORDER BY e.id ASC LIMIT 1
+               )) ELSE NULL END AS matchingEditionId
         FROM works w
         -- ADR-0041: the endless feed is a discovery surface of the Catalog
         -- Mirror — a Work whose every Source claim was removed (scam purge,
@@ -1075,12 +1082,19 @@ interface AudiobookDao {
                          't.me/slukhayka'
                      )
                ) AS fromSharedLibrary,
-               CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 THEN (
+               CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 THEN COALESCE((
                    SELECT ef.editionId FROM edition_facets ef
-                   WHERE ef.workId=w.id AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds))
+                   WHERE ef.workId=w.id AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
                      AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
                    ORDER BY ef.updatedAt DESC, ef.editionId ASC LIMIT 1
-               ) ELSE NULL END AS matchingEditionId
+               ), (
+                   SELECT e.id FROM editions e
+                   WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id))
+                     AND NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)
+                     AND (:durationActive=0 OR :includeUnknown=1)
+                     AND (:catalogLanguageActive=0 OR e.language IN (:catalogLanguages) OR (:includeUnknown=1 AND (e.language IS NULL OR e.language='')))
+                   ORDER BY e.id ASC LIMIT 1
+               )) ELSE NULL END AS matchingEditionId
         FROM works w
         -- ADR-0041: the endless feed is a discovery surface of the Catalog
         -- Mirror — a Work whose every Source claim was removed (scam purge,

@@ -3,6 +3,8 @@ package com.slukhayka.audiobooks.ui.snapshots
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -79,17 +81,38 @@ class CatalogOverviewPhoneSnapshotTest {
     }
     @Test fun catalogKeepsSearchAndModeVisibleAfterScrollingBooks() {
         content(true, extraBooks = 30)
+        val searchBefore = compose.onNodeWithTag("home_search_surface").fetchSemanticsNode().boundsInRoot
+        val modeBefore = compose.onNodeWithTag("overview_mode_catalog").fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Книжка 20"))
+        compose.onNodeWithTag("home_screen").performTouchInput { swipeUp() }
+        val scroll = compose.onNodeWithTag("home_screen").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        org.junit.Assert.assertTrue("The ordinary list gesture must scroll books", scroll.value() > 0f)
+        compose.onNodeWithTag("home_search_surface").assertIsDisplayed().assertHeightIsEqualTo(52.dp)
+        org.junit.Assert.assertEquals(searchBefore, compose.onNodeWithTag("home_search_surface").fetchSemanticsNode().boundsInRoot)
+        org.junit.Assert.assertEquals(modeBefore, compose.onNodeWithTag("overview_mode_catalog").fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithTag("home_search_input").assertIsDisplayed()
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_scrolled_phone.png")
+    }
+
+    @Test fun catalogSheetResetClearsItsExplicitLanguageDurationAndSharedHideChoice() {
+        content(true)
+        compose.onNodeWithTag("feed_filters").performClick()
+        compose.onNodeWithTag("catalog_language_uk").performClick().assertIsSelected()
+        compose.onNodeWithTag("feed_duration_under_5h").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("catalog_hide_finished").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithTag("feed_filter_reset").performScrollTo().performClick()
+        compose.onNodeWithTag("catalog_language_uk").assertIsNotSelected()
+        compose.onNodeWithTag("feed_duration_under_5h").assertIsNotSelected()
+        compose.onNodeWithTag("catalog_hide_finished").assertIsOff()
     }
 
     @Test fun fullyOverlappingGenreShelfKeepsItsCompleteListDoor() {
         val workId = content(false)
         compose.onAllNodesWithTag("discovery_collection_list").assertCountEquals(0)
         val tag = "overview_see_all_Історична проза"
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("collection_book_${workId.hashCode()}").assertCountEquals(1)
         compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }

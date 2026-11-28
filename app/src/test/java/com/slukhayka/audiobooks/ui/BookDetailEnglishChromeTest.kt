@@ -5,6 +5,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
@@ -101,12 +108,21 @@ class BookDetailEnglishChromeTest {
 
     @Test
     fun summarySourceRowsAndIdentityChromeSpeakEnglish() {
+        val app = ApplicationProvider.getApplicationContext<com.slukhayka.audiobooks.App>()
+        val catalog = SourceCatalog(app.audiobookDao, emptyList(),
+            com.slukhayka.audiobooks.data.imports.LibraryImport(app.audiobookDao, null, emptyList()))
+        val facets = runBlocking(Dispatchers.IO) {
+            val written = catalog.writeWorkEdition("4read", book.title, book.author, book.narrator,
+                book.sourceUrl, genreTexts = listOf("Science fiction; Adventure"), language = "en")
+            catalog.genresForWork(written.work.id).first { it.size == 2 }
+        }
+        var selectedGenre: String? = null
         val presentation = bookDetailPresentation(book, listOf(profile), listOf(source))
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Column {
-                        BookDetailCanonicalSummary(presentation = presentation)
+                        BookDetailCanonicalSummary(presentation = presentation, genreFacets = facets, onGenreClick = { selectedGenre = it })
                         BookDetailSourceSection(presentation = presentation)
                         WorkSourceRowCard(source = richSource, workTitle = "Dune")
                         NarrationRowCard(
@@ -129,6 +145,9 @@ class BookDetailEnglishChromeTest {
 
         assertChromeHasNoCyrillic()
         assertTextExists("Science fiction")
+        assertTextExists("Adventure")
+        composeTestRule.onNodeWithTag("book_detail_genre_science-fiction").performClick()
+        assertEquals("science-fiction", selectedGenre)
         assertTextExists("Author: Frank Herbert")
         assertTextExists("Narrated by: Frank Muller")
         // Two source rows are on screen (the section's row and the rich one),

@@ -61,10 +61,12 @@ data class GlobalSearchResult(
      * a Work with a matching Edition shows). Rendered nowhere today — it
      * feeds the content-language filter (T5) and the EN/UA badges (T7).
      */
-    val language: String = ""
+    val language: String = "",
+    /** Proven persisted catalogue identity; absent on adapter-only search cards. */
+    val catalogWorkId: String? = null
 ) {
-    /** Stable identity for list keys: the merge key, else the first source url. */
-    val key: String get() = mergeKey.ifBlank { sources.firstOrNull()?.url ?: title }
+    /** Stable identity for list keys: proven Work id, otherwise the merge key or source url. */
+    val key: String get() = catalogWorkId?.takeIf { it.isNotBlank() } ?: mergeKey.ifBlank { sources.firstOrNull()?.url ?: title }
 }
 
 /**

@@ -7,7 +7,7 @@
     <string name="catalog1826_authors">Authors</string>
     <string name="catalog1826_series">Series</string>
     <string name="catalog1826_languages">Languages</string>
-    <string name="catalog1826_work_count">%1$d works in catalog</string>
+    <string name="catalog1826_work_count">Works in catalog: %1$d</string>
     <string name="catalog1826_growing">Catalog is growing</string>
     <string name="catalog1826_result_count">Results: %1$d</string>
     <string name="catalog1826_unknown_count">Unknown metadata: %1$d</string>

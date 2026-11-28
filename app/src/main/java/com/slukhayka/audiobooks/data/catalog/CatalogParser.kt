@@ -101,8 +101,11 @@ data class CatalogPerson(
 data class CatalogSeries(
     val title: String,
     val url: String,
-    val coverImageUrl: String?
-)
+    val coverImageUrl: String?,
+    val workCount: Int? = null
+) {
+    val key: String get() = url.ifBlank { title }
+}
 
 /** One genre (category) chip from the homepage sidebar ("Аудіокниги жанру:"). */
 data class CatalogGenre(

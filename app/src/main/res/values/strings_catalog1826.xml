@@ -7,7 +7,7 @@
     <string name="catalog1826_authors">Автори</string>
     <string name="catalog1826_series">Серії</string>
     <string name="catalog1826_languages">Мови</string>
-    <string name="catalog1826_work_count">%1$d творів у каталозі</string>
+    <string name="catalog1826_work_count">Творів у каталозі: %1$d</string>
     <string name="catalog1826_growing">Каталог поповнюється</string>
     <string name="catalog1826_result_count">Знайдено: %1$d</string>
     <string name="catalog1826_unknown_count">Невідомі дані: %1$d</string>

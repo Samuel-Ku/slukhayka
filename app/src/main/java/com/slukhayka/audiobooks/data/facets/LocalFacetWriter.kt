@@ -89,8 +89,8 @@ data class LocalFacetDelta(
  * seam: the language + narrator claims ride exactly the delta shape the
  * shared sync lane materializes, guarded to the writer's bounds. The facet
  * row is keyed by the DOMAIN Work id (the Works row id) — the anchor the
- * feed and the shared sync read. Blank language AND narrator writes nothing
- * (an unknown Edition needs no projection row).
+ * feed and the shared sync read. Known language, narrator, chapters and duration describe this exact Edition.
+ * A positive duration can populate the projection even without a language claim.
  */
 suspend fun LocalFacetWriter.applyEditionFacet(
     editionId: String,
@@ -98,9 +98,10 @@ suspend fun LocalFacetWriter.applyEditionFacet(
     narrator: String = "",
     language: String = "",
     chapterCount: Int = 0,
-    updatedAt: Long = System.currentTimeMillis()
+    updatedAt: Long = System.currentTimeMillis(),
+    durationSeconds: Long? = null
 ) {
-    if (language.isBlank() && narrator.isBlank()) return
+    if (language.isBlank() && narrator.isBlank() && (durationSeconds == null || durationSeconds <= 0)) return
     apply(
         listOf(
             LocalFacetDelta(
@@ -112,6 +113,7 @@ suspend fun LocalFacetWriter.applyEditionFacet(
                         narratorId = narrator.takeIf { it.isNotBlank() && it.length <= 80 },
                         language = language.takeIf { it.isNotBlank() && it.length <= 24 },
                         chapterCount = chapterCount.takeIf { it > 0 },
+                        durationSeconds = durationSeconds?.takeIf { it > 0 },
                         updatedAt = updatedAt
                     )
                 )

@@ -7,7 +7,7 @@
     <string name="catalog1826_authors">Autorzy</string>
     <string name="catalog1826_series">Serie</string>
     <string name="catalog1826_languages">Języki</string>
-    <string name="catalog1826_work_count">%1$d utworów w katalogu</string>
+    <string name="catalog1826_work_count">Utwory w katalogu: %1$d</string>
     <string name="catalog1826_growing">Katalog się powiększa</string>
     <string name="catalog1826_result_count">Wyniki: %1$d</string>
     <string name="catalog1826_unknown_count">Nieznane dane: %1$d</string>

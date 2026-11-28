@@ -1,0 +1,86 @@
+package com.slukhayka.audiobooks.ui.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.slukhayka.audiobooks.data.catalog.SourceCatalog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.data.catalog.CatalogBook
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.merge.MergeKey
+import com.slukhayka.audiobooks.data.source.GlobalSearchResult
+import com.slukhayka.audiobooks.data.source.GlobalSearchSource
+import com.slukhayka.audiobooks.data.source.sourceDisplayName
+import com.slukhayka.audiobooks.data.source.sourceIdForUrl
+import com.slukhayka.audiobooks.ui.components.AppSectionHeader
+
+internal data class OverviewCollectionRoute(
+    val title: String,
+    val books: List<DiscoveryCollectionBook>,
+    val onOpen: (GlobalSearchResult) -> Unit,
+    val workIds: Map<String, String> = emptyMap()
+)
+
+@Composable
+internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?) {
+    if (onShowAll == null) {
+        AppSectionHeader(title = title)
+    } else {
+        AppSectionHeader(title = title, action = {
+            TextButton(onClick = onShowAll, modifier = Modifier.testTag("overview_see_all_$title")) { Text(stringResource(R.string.catalog1826_see_all)) }
+        })
+    }
+}
+
+internal fun CatalogBook.discoveryResult() = GlobalSearchResult(
+    title = title, author = author, narrator = narrator,
+    mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author).ifBlank { url } },
+    coverImageUrl = coverImageUrl, durationSeconds = totalDurationSeconds.takeIf { it > 0 },
+    sources = url.takeIf { it.isNotBlank() }?.let { link ->
+        val sourceId = sourceIdForUrl(link)
+        listOf(GlobalSearchSource(sourceId, sourceDisplayName(sourceId), link))
+    }.orEmpty()
+)
+
+internal fun AudiobookEntity.discoveryResult() = GlobalSearchResult(
+    title = title, author = author, narrator = narrator,
+    mergeKey = mergeKey.ifBlank { MergeKey.keyFor(title, author).ifBlank { id } },
+    coverImageUrl = coverImageUrl, durationSeconds = totalDurationSeconds.takeIf { it > 0 },
+    catalogWorkId = workId?.takeIf(String::isNotBlank),
+    sources = sourceUrl.takeIf { it.isNotBlank() }?.let { link ->
+        val sourceId = sourceIdForUrl(link)
+        listOf(GlobalSearchSource(sourceId, sourceDisplayName(sourceId), link, language = language))
+    }.orEmpty(), language = language
+)
+
+@Composable
+internal fun rememberCatalogueCollectionBooks(sourceCatalog: SourceCatalog, ids: List<String>): Map<String, DiscoveryCollectionBook> {
+    val books by produceState<Map<String, DiscoveryCollectionBook>>(emptyMap(), sourceCatalog, ids) {
+        val workIds = sourceCatalog.collectionWorkIds(ids)
+        val cards = sourceCatalog.collectionCards(ids)
+        val localByWork = sourceCatalog.narrationsForWorks(workIds.values.distinct())
+        val keys = (ids + workIds.values).distinct()
+        val genres = sourceCatalog.genresForCollection(keys)
+        val editions = sourceCatalog.collectionEditionMetadata(keys)
+        value = withContext(Dispatchers.Default) {
+            val editionsByWork = editions.groupBy { it.workId }
+            ids.mapNotNull { id ->
+                val workId = workIds[id] ?: cards[id]?.catalogWorkId ?: return@mapNotNull null
+                val local = localByWork[workId].orEmpty().firstOrNull { it.id == id } ?: localByWork[workId].orEmpty().firstOrNull()
+                val card = cards[id] ?: local?.discoveryResult()?.copy(sources = emptyList(), catalogWorkId = workId) ?: return@mapNotNull null
+                val signals = editionsByWork[workId].orEmpty()
+                id to DiscoveryCollectionBook(card, genres = genres[workId].orEmpty(),
+                    languages = signals.mapNotNull { it.language?.takeIf(String::isNotBlank) }.toSet(),
+                    editions = signals.map { DiscoveryCollectionEdition(it.editionId, it.language, it.durationSeconds, it.narrator) })
+            }.toMap()
+        }
+    }
+    return books
+}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog1826_collections">Collections</string>
+    <string name="catalog1826_all_books">All books</string>
+    <string name="catalog1826_all_books_count">All books · %1$d</string>
+    <string name="catalog1826_genres">Genres</string>
+    <string name="catalog1826_authors">Authors</string>
+    <string name="catalog1826_series">Series</string>
+    <string name="catalog1826_languages">Languages</string>
+    <string name="catalog1826_work_count">%1$d works in catalog</string>
+    <string name="catalog1826_growing">Catalog is growing</string>
+    <string name="catalog1826_result_count">Results: %1$d</string>
+    <string name="catalog1826_unknown_count">Unknown metadata: %1$d</string>
+    <string name="catalog1826_include_unknown">Include these</string>
+    <string name="catalog1826_hide_finished">Hide completed</string>
+    <string name="catalog1826_book_language">Book language</string>
+    <string name="catalog1826_all_languages">All languages</string>
+    <string name="catalog1826_recently_added">Recently added</string>
+    <string name="catalog1826_see_all">See all</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog1826_collections">Добірки</string>
+    <string name="catalog1826_all_books">Усі книжки</string>
+    <string name="catalog1826_all_books_count">Усі книжки · %1$d</string>
+    <string name="catalog1826_genres">Жанри</string>
+    <string name="catalog1826_authors">Автори</string>
+    <string name="catalog1826_series">Серії</string>
+    <string name="catalog1826_languages">Мови</string>
+    <string name="catalog1826_work_count">%1$d творів у каталозі</string>
+    <string name="catalog1826_growing">Каталог поповнюється</string>
+    <string name="catalog1826_result_count">Знайдено: %1$d</string>
+    <string name="catalog1826_unknown_count">Невідомі дані: %1$d</string>
+    <string name="catalog1826_include_unknown">Показати також</string>
+    <string name="catalog1826_hide_finished">Приховати прослухані</string>
+    <string name="catalog1826_book_language">Мова книжки</string>
+    <string name="catalog1826_all_languages">Усі мови</string>
+    <string name="catalog1826_recently_added">Нещодавно додані</string>
+    <string name="catalog1826_see_all">Переглянути всі</string>
+</resources>

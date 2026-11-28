@@ -1305,7 +1305,7 @@ fun WorkFeedFilters(
     BoxWithConstraints {
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val compact = maxWidth < 400.dp * fontScale.coerceAtLeast(1f) || fontScale > 1.3f
-        val sortLabel = stringResource(if (sortByTitle) R.string.feed_sort_title else R.string.feed_sort_newest)
+        val sortLabel = stringResource(if (sortByTitle) R.string.feed_sort_title else R.string.catalog1826_recently_added)
         val filtersLabel = stringResource(R.string.feed_filters)
         Surface(
             color = if (paperInk) {
@@ -1360,7 +1360,7 @@ fun WorkFeedFilters(
                             onDismissRequest = { sortExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.feed_sort_newest)) },
+                                text = { Text(stringResource(R.string.catalog1826_recently_added)) },
                                 onClick = {
                                     if (sortByTitle) onSortChange(false)
                                     sortExpanded = false

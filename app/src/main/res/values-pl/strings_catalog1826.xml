@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog1826_collections">Kolekcje</string>
+    <string name="catalog1826_all_books">Wszystkie książki</string>
+    <string name="catalog1826_all_books_count">Wszystkie książki · %1$d</string>
+    <string name="catalog1826_genres">Gatunki</string>
+    <string name="catalog1826_authors">Autorzy</string>
+    <string name="catalog1826_series">Serie</string>
+    <string name="catalog1826_languages">Języki</string>
+    <string name="catalog1826_work_count">%1$d utworów w katalogu</string>
+    <string name="catalog1826_growing">Katalog się powiększa</string>
+    <string name="catalog1826_result_count">Wyniki: %1$d</string>
+    <string name="catalog1826_unknown_count">Nieznane dane: %1$d</string>
+    <string name="catalog1826_include_unknown">Pokaż także</string>
+    <string name="catalog1826_hide_finished">Ukryj ukończone</string>
+    <string name="catalog1826_book_language">Język książki</string>
+    <string name="catalog1826_all_languages">Wszystkie języki</string>
+    <string name="catalog1826_recently_added">Ostatnio dodane</string>
+    <string name="catalog1826_see_all">Zobacz wszystkie</string>
+</resources>

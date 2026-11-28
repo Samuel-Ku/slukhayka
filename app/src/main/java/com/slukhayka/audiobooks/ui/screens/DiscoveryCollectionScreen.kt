@@ -27,6 +27,8 @@ import com.slukhayka.audiobooks.data.metadata.EditionDurationSummary
 import com.slukhayka.audiobooks.data.metadata.FacetDurationBucket
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState
+import com.slukhayka.audiobooks.ui.isRealPersonName
+import com.slukhayka.audiobooks.ui.isBrandPlaceholderAuthor
 import com.slukhayka.audiobooks.ui.components.BookRow
 import com.slukhayka.audiobooks.ui.components.EmptyState
 import com.slukhayka.audiobooks.ui.components.IndexScreenScaffold
@@ -73,6 +75,7 @@ fun DiscoveryCollectionScreen(
     onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
+    onOpenMember: ((DiscoveryCollectionBook, String?) -> Unit)? = null,
 ) {
     DiscoveryCollectionBody(
         title = title,
@@ -84,6 +87,7 @@ fun DiscoveryCollectionScreen(
         onOpenEdition = onOpenEdition,
         actionState = actionState,
         onOpenBrowser = onOpenBrowser,
+        onOpenMember = onOpenMember,
         frame = { shown, total, content ->
             IndexScreenScaffold(
                 title = title, onBackClick = onBackClick,
@@ -109,6 +113,7 @@ internal fun DiscoveryCollectionBody(
     onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
+    onOpenMember: ((DiscoveryCollectionBook, String?) -> Unit)? = null,
     canOpenBook: (DiscoveryCollectionBook) -> Boolean = { true },
     headerContent: (@Composable () -> Unit)? = null,
     footerContent: (@Composable () -> Unit)? = null,
@@ -138,8 +143,10 @@ internal fun DiscoveryCollectionBody(
         allBooks.filter { book ->
             (!hideCompleted || !book.completed) &&
                 (normalizedQuery.isBlank() || run {
+                    val narrators = (listOf(book.result.narrator) + book.result.narrators +
+                        book.editions.mapNotNull { it.narrator }).filter(::isRealPersonName)
                     val searchable = FacetIdentity.normalizedText((listOf(book.result.title,
-                        book.result.author, book.result.narrator) + book.editions.mapNotNull { it.narrator })
+                        book.result.author.takeUnless(::isBrandPlaceholderAuthor).orEmpty()) + narrators)
                         .joinToString(" ")).orEmpty()
                     normalizedQuery.split(Regex("\\s+")).all { it in searchable }
                 })
@@ -174,6 +181,18 @@ internal fun DiscoveryCollectionBody(
     }
     val active = genres.isNotEmpty() || languages.isNotEmpty() || durations.isNotEmpty() || hideCompleted
     val listState = rememberLazyListState()
+    val controls = listOf(query, genreSelection, languageSelection, durationSelection,
+        hideCompleted.toString(), includeUnknown.toString())
+    var previousControls by rememberSaveable(collectionId) { mutableStateOf(ArrayList(controls)) }
+    LaunchedEffect(controls) {
+        if (previousControls != controls) {
+            // New controls show results, not an old footer position. An
+            // unchanged restored page keeps its saved position on Book → Back.
+            val firstResult = if (headerContent != null && (query.isNotBlank() || active)) 1 else 0
+            listState.scrollToItem(firstResult)
+            previousControls = ArrayList(controls)
+        }
+    }
     frame(visible.size, allBooks.size) {
         Column(modifier.fillMaxSize()) {
             OutlinedTextField(
@@ -271,11 +290,12 @@ internal fun DiscoveryCollectionBody(
                             val match = collectionEditionMatch(it, languages, durations)
                             match == CollectionFactMatch.MATCH ||
                                 (includeUnknown && match == CollectionFactMatch.UNKNOWN)
-                        }.mapNotNull { it.narrator?.takeIf(String::isNotBlank) }.distinct()
+                        }.mapNotNull { it.narrator?.takeIf(::isRealPersonName) }.distinct()
                             .joinToString(" · ").ifBlank {
-                                book.result.narrator.takeIf {
-                                    languages.isEmpty() && durations.isEmpty()
-                                }.orEmpty()
+                                if (languages.isEmpty() && durations.isEmpty()) {
+                                    (listOf(book.result.narrator) + book.result.narrators)
+                                        .filter(::isRealPersonName).distinct().joinToString(" · ")
+                                } else ""
                             }.takeIf(String::isNotBlank),
                         collectionDurationLabel(book, languages, durations, includeUnknown),
                     )
@@ -289,6 +309,7 @@ internal fun DiscoveryCollectionBody(
                     } else null
                     val open: (() -> Unit)? = when {
                         !canOpenBook(book) -> null
+                        onOpenMember != null -> { { onOpenMember(book, preferredEdition?.editionId) } }
                         preferredEdition != null && onOpenEdition != null ->
                             { { onOpenEdition(book.result, preferredEdition.editionId) } }
                         onBookClick != null -> { { onBookClick(book) } }
@@ -301,7 +322,7 @@ internal fun DiscoveryCollectionBody(
                         BookRow(
                             title = book.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
                             book = book.libraryBook,
-                            author = book.result.author,
+                            author = book.result.author.takeUnless(::isBrandPlaceholderAuthor),
                             coverUrl = book.result.coverImageUrl,
                             genre = book.genres.takeIf { it.isNotEmpty() }?.joinToString(" · "),
                             stats = detailLabel,
@@ -414,16 +435,11 @@ private fun collectionMatch(
 
 private fun collectionEditions(book: DiscoveryCollectionBook): List<DiscoveryCollectionEdition> =
     if (book.editions.isNotEmpty()) book.editions else {
-        val language = LanguageCode.normalize(book.result.language)
-        if (language != null) {
-            listOf(DiscoveryCollectionEdition("", language, book.result.durationSeconds))
-        } else {
-            // A duration without Edition ownership cannot be paired with a
-            // language from a different source. Keep those facts separate.
-            listOf(DiscoveryCollectionEdition("", null, book.result.durationSeconds)) +
-                book.languages.mapNotNull(LanguageCode::normalize).distinct()
-                    .map { DiscoveryCollectionEdition("", it, null) }
-        }
+        // Work-level scalars do not prove that language and duration belong
+        // to the same Edition. Explicit rendition tuples above are the proof.
+        listOf(DiscoveryCollectionEdition("", null, book.result.durationSeconds)) +
+            (book.languages + book.result.language).mapNotNull(LanguageCode::normalize).distinct()
+                .map { DiscoveryCollectionEdition("", it, null) }
     }
 
 private fun collectionEditionMatch(

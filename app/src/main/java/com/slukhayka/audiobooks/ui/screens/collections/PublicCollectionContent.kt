@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.ui.screens.collections
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,6 +35,16 @@ import com.slukhayka.audiobooks.data.collections.CollectionRating
 import com.slukhayka.audiobooks.data.collections.PublishedCollection
 import com.slukhayka.audiobooks.data.collections.PublishedCollectionItem
 import com.slukhayka.audiobooks.ui.screens.ReviewStarsRow
+import com.slukhayka.audiobooks.ui.isBrandPlaceholderAuthor
+import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBody
+import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook
+import com.slukhayka.audiobooks.ui.components.compactGenreLabel
+import com.slukhayka.audiobooks.ui.components.MetadataChip
+import com.slukhayka.audiobooks.ui.components.accessibilityPane
+import com.slukhayka.audiobooks.ui.screens.CatalogCardStatus
+import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 
 /**
  * Spec-51 (#692/#694) — someone else's VISIBLE collection, as a listener reads
@@ -57,22 +70,40 @@ fun PublicCollectionContent(
     /** #696 — complain about someone else's collection; null hides the action. */
     onReport: (() -> Unit)? = null,
     /** #696 — the author's only action on a HIDDEN own collection. */
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    availableBooks: List<AudiobookEntity> = emptyList(),
+    completedWorkKeys: Set<String>? = null,
+    catalogueBooksById: Map<String, DiscoveryCollectionBook> = emptyMap(),
+    onSearchAll: ((String) -> Unit)? = null,
+    onOpenBook: ((String) -> Unit)? = null,
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
+    actionState: CatalogCardActionState = CatalogCardActionState.Idle,
+    onOpenBrowser: () -> Unit = {},
+    onOpenMember: ((DiscoveryCollectionBook, String?) -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .testTag("public_collection_content")
-    ) {
-        Text(
-            text = collection.title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .semantics { heading() }
-                .testTag("public_collection_title")
-        )
+    val composition = collection.items.ifEmpty {
+        collection.bookIds.mapIndexed { index, bookId ->
+            PublishedCollectionItem(bookId = bookId, reason = collection.reasons.getOrElse(index) { "" })
+        }
+    }
+    val positions = composition.mapIndexed { index, item -> item.bookId to index }.toMap()
+    val availableById = availableBooks.associateBy { it.id }
+    val displayBooks = composition.map { item ->
+        collectionDisplayBook(item.bookId, availableById, catalogueBooksById, completedWorkKeys,
+            item.title, item.author, item.coverUrl)
+    }
+    DiscoveryCollectionBody(
+        title = collection.title, books = displayBooks,
+        collectionId = "public_${collection.authorId}_${collection.collectionId}",
+        onBookClick = onOpenBook?.let { open -> { card -> open(card.key) } },
+        onOpenMember = onOpenMember,
+        canOpenBook = { it.libraryBook != null || it.result.sources.isNotEmpty() },
+        onSearchAll = onSearchAll,
+        onHideCompletedChange = onHideCompletedChange,
+        onOpenEdition = onOpenEdition,
+        actionState = actionState, onOpenBrowser = onOpenBrowser,
+        headerContent = {
         Text(
             text = stringResource(R.string.collection_by_pseudonym, collection.pseudonym),
             style = MaterialTheme.typography.bodyMedium,
@@ -102,30 +133,23 @@ fun PublicCollectionContent(
                 .padding(horizontal = 16.dp)
                 .testTag("public_collection_count")
         )
-        // #692 — the composition in the curator's own order: the frozen
-        // display snapshot when present, else the honest book id with the
-        // reason (a legacy document carries no titles).
-        val composition: List<PublishedCollectionItem> = collection.items.ifEmpty {
-            collection.bookIds.mapIndexed { index, bookId ->
-                PublishedCollectionItem(
-                    bookId = bookId,
-                    reason = collection.reasons.getOrElse(index) { "" }
-                )
-            }
-        }
-        if (composition.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            composition.forEachIndexed { index, item ->
+        },
+        rowContent = { card, open, details ->
+            val index = positions.getValue(card.key)
+            val item = composition[index]
+            val displayAuthor = card.result.author.takeUnless(::isBrandPlaceholderAuthor).orEmpty()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("public_collection_item_$index"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // #692 — the frozen cover snapshot, when the curator's book
                     // had a real one; nothing is drawn otherwise.
-                    item.coverUrl?.let { url ->
+                    card.result.coverImageUrl?.let { url ->
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -142,9 +166,9 @@ fun PublicCollectionContent(
                         Spacer(Modifier.width(8.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        if (item.title.isNotBlank()) {
+                        if (card.result.title.isNotBlank()) {
                             Text(
-                                text = item.title,
+                                text = card.result.title,
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.testTag("public_collection_item_title_$index")
                             )
@@ -156,13 +180,17 @@ fun PublicCollectionContent(
                                 modifier = Modifier.testTag("public_collection_item_title_$index")
                             )
                         }
-                        if (item.author.isNotBlank()) {
+                        if (displayAuthor.isNotBlank()) {
                             Text(
-                                text = item.author,
+                                text = displayAuthor,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (card.genres.isNotEmpty()) Text(compactGenreLabel(card.genres.joinToString(" · ")))
+                        details?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (card.completed) MetadataChip(text = stringResource(R.string.collection1826_completed))
+                        CatalogCardStatus(card.result.key, actionState, onOpenBrowser)
                         if (item.reason.isNotBlank()) {
                             Text(
                                 text = item.reason,
@@ -171,8 +199,8 @@ fun PublicCollectionContent(
                         }
                     }
                 }
-            }
-        }
+        },
+        footerContent = {
         // #694 — the real average with its vote count, or an honest absence:
         // nobody rated it, so nobody is shown a fabricated zero.
         val average = CollectionRating.average(collection.ratingSum, collection.ratingCount)
@@ -251,5 +279,16 @@ fun PublicCollectionContent(
             )
         }
         Spacer(Modifier.height(12.dp))
-    }
+        },
+        frame = { shown, total, content ->
+            Column(modifier.fillMaxWidth().accessibilityPane(collection.title).testTag("public_collection_content")) {
+                Text(collection.title, style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp)
+                        .semantics { heading() }.testTag("public_collection_title"))
+                Text(stringResource(R.string.collection1826_results, shown, total),
+                    modifier = Modifier.padding(horizontal = 16.dp))
+                content()
+            }
+        },
+    )
 }

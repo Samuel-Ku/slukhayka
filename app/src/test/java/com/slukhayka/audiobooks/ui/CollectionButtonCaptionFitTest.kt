@@ -63,9 +63,14 @@ class CollectionButtonCaptionFitTest {
 
     private fun assertCaptionFits(label: String) {
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText(label, useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val caption = rule.onNodeWithText(label, useUnmergedTree = true)
+        caption.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
+        val visibleBounds = caption.fetchSemanticsNode().boundsInRoot
+        assertTrue("Full caption width must be visible without scrolling: $label",
+            layout.size.width <= visibleBounds.width + 1f)
+        assertTrue("Full caption height must be visible without scrolling: $label",
+            layout.size.height <= visibleBounds.height + 1f)
         assertEquals("Full caption must remain available", label, layout.layoutInput.text.text)
         assertEquals("Button caption must stay on one line: $label", 1, layout.lineCount)
         assertFalse("Button caption must not clip: $label", layout.hasVisualOverflow)

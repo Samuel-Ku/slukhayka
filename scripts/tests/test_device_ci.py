@@ -43,7 +43,7 @@ class DeviceCiTest(unittest.TestCase):
     def test_oneplus_has_exact_serial_model_and_product_pins(self):
         with self.assertRaisesRegex(device_ci.DeviceError, 'serial'):
             device_ci.Device('another-oneplus', 'oneplus8pro')
-        for replies in [['device', 'M2012K11AG'], ['device', 'IN2023', 'wrong-product']]:
+        for replies in [['device', 'M2012K11AG', 'OnePlus8Pro', '1', '34'], ['device', 'IN2023', 'wrong-product', '1', '34']]:
             device = device_ci.Device('2e7073f4', 'oneplus8pro')
             with patch.object(device, 'adb', side_effect=replies) as adb:
                 with self.assertRaises(device_ci.DeviceError): device.preflight()
@@ -95,7 +95,7 @@ class DeviceCiTest(unittest.TestCase):
             calls.append(args)
             return {'get-state': 'device', 'ro.product.model': 'IN2023',
                     'ro.product.device': 'alioth', 'sys.boot_completed': '1',
-                    'KEYCODE_UNKNOWN': ''}[args[-1]]
+                    'KEYCODE_UNKNOWN': '', 'ro.build.version.sdk': '33'}[args[-1]]
 
         device = device_ci.Device('reserved-poco')
         with patch.object(device, 'adb', side_effect=adb):

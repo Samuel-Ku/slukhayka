@@ -178,7 +178,7 @@ class StableSignerTest(unittest.TestCase):
             (root/'signer-target.json').write_text(json.dumps({'targetId': 'pocof3', 'applicationId': device_ci.APP_ID}))
             device = device_ci.Device('2e7073f4', 'oneplus8pro')
             manifest = {'targetId': 'oneplus8pro', 'applicationId': device.app_id}
-            with patch.object(poco_ci_worker, 'signing_command') as tool:
+            with patch.object(poco_ci_worker, 'signing_command', side_effect=lambda *args: self.fail('wrong-target key reached signing')) as tool:
                 with self.assertRaisesRegex(device_ci.DeviceError, 'another or unrecorded target'):
                     poco_ci_worker.sign_apks(device, root, manifest, root)
                 tool.assert_not_called()

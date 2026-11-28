@@ -204,7 +204,10 @@ class DedicatedTargetStateTest(unittest.TestCase):
     def test_oneplus_cannot_process_the_poco_state_directory(self):
         config = {'targetId': 'oneplus8pro', 'serial': '2e7073f4',
                   'stateDir': '~/.local/state/slukhayka-poco-ci'}
-        with patch.object(device_ci, 'Device') as device:
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory, patch.object(Path, 'home', return_value=Path(directory)), \
+             patch.object(worker, 'gh', side_effect=lambda *args: self.fail('cross-target state reached GitHub')), \
+             patch.object(device_ci, 'Device') as device:
             with self.assertRaisesRegex(device_ci.DeviceError, 'dedicated directory'):
                 watch.tick(config)
             device.assert_not_called()

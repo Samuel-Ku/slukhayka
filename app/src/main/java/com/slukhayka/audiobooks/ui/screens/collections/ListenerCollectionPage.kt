@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.slukhayka.audiobooks.data.collections.ListenerCollection
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook
+import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 
 /**
  * Spec-51 (#690) + #1154 — the listener's OWN collection, as a full-screen page.
@@ -42,7 +44,12 @@ fun ListenerCollectionPage(
     /** #1505 — local books for the stored ids, and the tap that opens one. */
     booksById: Map<String, AudiobookEntity> = emptyMap(),
     onOpenBook: (bookId: String) -> Unit = {},
-    onPublish: (collectionId: String, pseudonym: String) -> Unit = { _, _ -> }
+    onPublish: (collectionId: String, pseudonym: String) -> Unit = { _, _ -> },
+    onSearchAll: ((String) -> Unit)? = null,
+    completedWorkKeys: Set<String>? = null,
+    catalogueBooksById: Map<String, DiscoveryCollectionBook> = emptyMap(),
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null
 ) {
     val collection = openId?.let { id -> collections.firstOrNull { it.id == id } } ?: return
     // Keyed on the collection: opening another one starts a fresh sheet rather
@@ -61,7 +68,12 @@ fun ListenerCollectionPage(
             onDelete = { onDelete(collection.id) },
             booksById = booksById,
             onOpenBook = onOpenBook,
-            onPublish = { publishing = true }
+            onPublish = { publishing = true },
+            onSearchAll = onSearchAll,
+            completedWorkKeys = completedWorkKeys,
+            catalogueBooksById = catalogueBooksById,
+            onHideCompletedChange = onHideCompletedChange,
+            onOpenEdition = onOpenEdition
         )
     }
 

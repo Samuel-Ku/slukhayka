@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.LanguageCode
 import com.slukhayka.audiobooks.data.facets.FacetIdentity
 import com.slukhayka.audiobooks.data.facets.GenreIdentity
@@ -51,7 +52,11 @@ data class DiscoveryCollectionBook(
         .filter(String::isNotBlank).toSet(),
     val completed: Boolean = false,
     val editions: List<DiscoveryCollectionEdition> = emptyList(),
-)
+    val memberKey: String? = null,
+    val libraryBook: AudiobookEntity? = null,
+) {
+    val key: String get() = memberKey ?: result.key
+}
 
 /** Full membership; shortened overview previews never feed this page. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -61,13 +66,55 @@ fun DiscoveryCollectionScreen(
     books: List<DiscoveryCollectionBook>,
     onBackClick: () -> Unit,
     onBookClick: (GlobalSearchResult) -> Unit,
-    onSearchAll: (String) -> Unit,
+    onSearchAll: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
     collectionId: String = title,
     onHideCompletedChange: (Boolean) -> Unit = {},
     onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
+) {
+    DiscoveryCollectionBody(
+        title = title,
+        books = books,
+        onBookClick = { onBookClick(it.result) },
+        onSearchAll = onSearchAll,
+        collectionId = collectionId,
+        onHideCompletedChange = onHideCompletedChange,
+        onOpenEdition = onOpenEdition,
+        actionState = actionState,
+        onOpenBrowser = onOpenBrowser,
+        frame = { shown, total, content ->
+            IndexScreenScaffold(
+                title = title, onBackClick = onBackClick,
+                subtitle = stringResource(R.string.collection1826_results, shown, total),
+            ) { padding ->
+                Box(modifier.fillMaxSize().padding(padding)) { content() }
+            }
+        },
+    )
+}
+
+/** Shared membership controls; each host retains its own title and collection actions. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DiscoveryCollectionBody(
+    title: String,
+    books: List<DiscoveryCollectionBook>,
+    onBookClick: ((DiscoveryCollectionBook) -> Unit)?,
+    onSearchAll: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
+    collectionId: String = title,
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null,
+    actionState: CatalogCardActionState = CatalogCardActionState.Idle,
+    onOpenBrowser: () -> Unit = {},
+    canOpenBook: (DiscoveryCollectionBook) -> Boolean = { true },
+    headerContent: (@Composable () -> Unit)? = null,
+    footerContent: (@Composable () -> Unit)? = null,
+    emptyContent: (@Composable () -> Unit)? = null,
+    rowContent: (@Composable (DiscoveryCollectionBook, (() -> Unit)?, String?) -> Unit)? = null,
+    frame: @Composable (Int, Int, @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("catalog_overview", Context.MODE_PRIVATE) }
@@ -85,7 +132,7 @@ fun DiscoveryCollectionScreen(
     val genres = genreSelection.toSelection()
     val languages = languageSelection.toSelection()
     val durations = durationSelection.toSelection()
-    val allBooks = remember(books) { books.distinctBy { it.result.key } }
+    val allBooks = remember(books) { books.distinctBy { it.key } }
     val normalizedQuery = remember(query) { FacetIdentity.normalizedText(query).orEmpty() }
     val candidates = remember(allBooks, normalizedQuery, hideCompleted) {
         allBooks.filter { book ->
@@ -127,12 +174,8 @@ fun DiscoveryCollectionScreen(
     }
     val active = genres.isNotEmpty() || languages.isNotEmpty() || durations.isNotEmpty() || hideCompleted
     val listState = rememberLazyListState()
-    IndexScreenScaffold(
-        title = title,
-        onBackClick = onBackClick,
-        subtitle = stringResource(R.string.collection1826_results, visible.size, allBooks.size),
-    ) { padding ->
-        Column(modifier.fillMaxSize().padding(padding)) {
+    frame(visible.size, allBooks.size) {
+        Column(modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text(stringResource(R.string.collection1826_search_within)) },
@@ -160,10 +203,12 @@ fun DiscoveryCollectionScreen(
                         Icon(PaperInkIcons.FilterOff, contentDescription = stringResource(R.string.collection1826_reset))
                     }
                 }
-                TextButton(
-                    onClick = { onSearchAll(query) },
-                    modifier = Modifier.weight(1f).testTag("discovery_collection_search_all"),
-                ) { Text(stringResource(R.string.collection1826_search_all)) }
+                if (onSearchAll != null) {
+                    TextButton(
+                        onClick = { onSearchAll(query) },
+                        modifier = Modifier.weight(1f).testTag("discovery_collection_search_all"),
+                    ) { Text(stringResource(R.string.collection1826_search_all)) }
+                }
             }
             if (active) {
                 LazyRow(
@@ -210,16 +255,17 @@ fun DiscoveryCollectionScreen(
                 modifier = Modifier.weight(1f).testTag("discovery_collection_list"),
                 contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer),
             ) {
+                if (headerContent != null) item(key = "collection_header") { headerContent() }
                 if (visible.isEmpty()) {
                     item {
-                        EmptyState(
+                        if (emptyContent != null) emptyContent() else EmptyState(
                             icon = PaperInkIcons.Search,
                             title = stringResource(R.string.collection1826_empty), body = "",
                             modifier = Modifier.fillMaxWidth().padding(24.dp),
                         )
                     }
                 }
-                items(visible, key = { it.result.key }) { book ->
+                items(visible, key = { it.key }) { book ->
                     val details = listOfNotNull(
                         book.editions.filter {
                             val match = collectionEditionMatch(it, languages, durations)
@@ -233,35 +279,45 @@ fun DiscoveryCollectionScreen(
                             }.takeIf(String::isNotBlank),
                         collectionDurationLabel(book, languages, durations, includeUnknown),
                     )
-                    BookRow(
-                        title = book.result.title,
-                        author = book.result.author,
-                        coverUrl = book.result.coverImageUrl,
-                        genre = book.genres.takeIf { it.isNotEmpty() }?.joinToString(" · "),
-                        stats = details.takeIf { it.isNotEmpty() }?.joinToString(" · "),
-                        badges = if (book.completed) {
-                            { MetadataChip(text = stringResource(R.string.collection1826_completed)) }
-                        } else null,
-                        stateDescription = if (book.completed) stringResource(R.string.collection1826_completed) else null,
-                        onClick = {
-                            val preferredEdition = if (languages.isNotEmpty() || durations.isNotEmpty()) {
-                                val knownEditions = book.editions.filter { it.editionId.isNotBlank() }
-                                knownEditions.firstOrNull {
-                                    collectionEditionMatch(it, languages, durations) == CollectionFactMatch.MATCH
-                                } ?: knownEditions.firstOrNull {
-                                    includeUnknown && collectionEditionMatch(it, languages, durations) == CollectionFactMatch.UNKNOWN
-                                }
-                            } else null
-                            if (preferredEdition != null && onOpenEdition != null) {
-                                onOpenEdition(book.result, preferredEdition.editionId)
-                            } else {
-                                onBookClick(book.result)
-                            }
-                        },
-                        footnote = { CatalogCardStatus(book.result.key, actionState, onOpenBrowser) },
-                        testTag = "discovery_collection_book_${book.result.key}",
-                    )
+                    val preferredEdition = if (languages.isNotEmpty() || durations.isNotEmpty()) {
+                        val knownEditions = book.editions.filter { it.editionId.isNotBlank() }
+                        knownEditions.firstOrNull {
+                            collectionEditionMatch(it, languages, durations) == CollectionFactMatch.MATCH
+                        } ?: knownEditions.firstOrNull {
+                            includeUnknown && collectionEditionMatch(it, languages, durations) == CollectionFactMatch.UNKNOWN
+                        }
+                    } else null
+                    val open: (() -> Unit)? = when {
+                        !canOpenBook(book) -> null
+                        preferredEdition != null && onOpenEdition != null ->
+                            { { onOpenEdition(book.result, preferredEdition.editionId) } }
+                        onBookClick != null -> { { onBookClick(book) } }
+                        else -> null
+                    }
+                    val detailLabel = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+                    if (rowContent != null) {
+                        rowContent(book, open, detailLabel)
+                    } else {
+                        BookRow(
+                            title = book.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
+                            book = book.libraryBook,
+                            author = book.result.author,
+                            coverUrl = book.result.coverImageUrl,
+                            genre = book.genres.takeIf { it.isNotEmpty() }?.joinToString(" · "),
+                            stats = detailLabel,
+                            badges = if (book.completed) {
+                                { MetadataChip(text = stringResource(R.string.collection1826_completed)) }
+                            } else null,
+                            stateDescription = if (book.completed) stringResource(R.string.collection1826_completed) else null,
+                            onClick = open,
+                            footnote = {
+                                CatalogCardStatus(book.result.key, actionState, onOpenBrowser)
+                            },
+                            testTag = "discovery_collection_book_${book.key}",
+                        )
+                    }
                 }
+                if (footerContent != null) item(key = "collection_footer") { footerContent() }
             }
         }
     }

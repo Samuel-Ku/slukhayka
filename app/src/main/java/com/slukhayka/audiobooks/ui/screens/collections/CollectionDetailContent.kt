@@ -28,7 +28,11 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.collections.ListenerCollection
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.ui.components.BookRow
+import com.slukhayka.audiobooks.ui.components.MetadataChip
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
+import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBody
+import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook
+import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 
 /**
  * Spec-51 (#690) — one own collection: its composition in INSERTION order with
@@ -56,73 +60,64 @@ fun CollectionDetailContent(
      * the caller, so this stays a presenter: it never publishes anything by
      * being rendered.
      */
-    onPublish: () -> Unit = {}
+    onPublish: () -> Unit = {},
+    onSearchAll: ((String) -> Unit)? = null,
+    completedWorkKeys: Set<String>? = null,
+    catalogueBooksById: Map<String, DiscoveryCollectionBook> = emptyMap(),
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    onOpenEdition: ((GlobalSearchResult, String) -> Unit)? = null
 ) {
     var confirmingDelete by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            // A real pane contract: a screen reader announces the collection
-            // as a pane named after it, not as a loose pile of nodes.
-            .accessibilityPane(collection.title)
-            .testTag("collection_detail")
-    ) {
-        Text(
-            text = collection.title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .semantics { heading() }
-                .testTag("collection_title")
-        )
-        if (collection.description.isNotBlank()) {
-            Text(
+    val displayBooks = collection.items.map { item ->
+        collectionDisplayBook(item.bookId, booksById, catalogueBooksById, completedWorkKeys)
+    }
+    val reasons = collection.items.associate { it.bookId to it.reason }
+    DiscoveryCollectionBody(
+        title = collection.title,
+        books = displayBooks,
+        collectionId = "own_${collection.id}",
+        onBookClick = { onOpenBook(it.key) },
+        canOpenBook = { it.libraryBook != null || it.result.sources.isNotEmpty() },
+        onSearchAll = onSearchAll,
+        onHideCompletedChange = onHideCompletedChange,
+        onOpenEdition = onOpenEdition,
+        headerContent = {
+            if (collection.description.isNotBlank()) Text(
                 text = collection.description,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .testTag("collection_description")
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("collection_description"),
             )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        if (collection.items.isEmpty()) {
-            Text(
-                text = stringResource(R.string.collection_detail_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .testTag("collection_empty")
+        },
+        emptyContent = if (collection.items.isEmpty()) {
+            { Text(stringResource(R.string.collection_detail_empty),
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("collection_empty")) }
+        } else null,
+        rowContent = { card, open, details ->
+            BookRow(
+                title = card.result.title.ifBlank { stringResource(R.string.collection_item_unknown) },
+                book = card.libraryBook, author = card.result.author,
+                coverUrl = card.result.coverImageUrl,
+                genre = card.genres.joinToString(" · ").takeIf(String::isNotBlank),
+                stats = details,
+                badges = if (card.completed) {
+                    { MetadataChip(text = stringResource(R.string.collection1826_completed)) }
+                } else null,
+                stateDescription = if (card.completed) stringResource(R.string.collection1826_completed) else null,
+                onClick = open,
+                testTag = "collection_item_${card.key}",
+                trailing = {
+                    TextButton(onClick = { onRemoveBook(card.key) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("collection_item_remove_${card.key}")) {
+                        Text(stringResource(R.string.collection_remove_book))
+                    }
+                },
+                footnote = {
+                    reasons[card.key]?.takeIf(String::isNotBlank)?.let { Text(it) }
+                },
             )
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(collection.items, key = { it.bookId }) { item ->
-                    val book = booksById[item.bookId]
-                    // ADR-0033: the collection item IS the canonical BookRow —
-                    // the stored fact is a bookId, the rendered fact is a book.
-                    BookRow(
-                        title = book?.title ?: stringResource(R.string.collection_item_unknown),
-                        book = book,
-                        coverUrl = book?.coverImageUrl,
-                        author = book?.author?.takeIf { it.isNotBlank() },
-                        stats = item.reason.takeIf { it.isNotBlank() },
-                        onClick = book?.let { resolved -> { onOpenBook(resolved.id) } },
-                        testTag = "collection_item_${item.bookId}",
-                        trailing = {
-                            TextButton(
-                                onClick = { onRemoveBook(item.bookId) },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("collection_item_remove_${item.bookId}")
-                            ) { Text(stringResource(R.string.collection_remove_book)) }
-                        }
-                    )
-                }
-            }
-        }
-
+        },
+        footerContent = {
         Spacer(Modifier.height(12.dp))
         // #1154 — publishing is the point of a collection being public, and
         // until now there was no way to reach it: the sheet, the preview model
@@ -141,7 +136,18 @@ fun CollectionDetailContent(
                 .heightIn(min = 48.dp)
                 .testTag("collection_delete")
         ) { Text(stringResource(R.string.collection_delete)) }
-    }
+        },
+        frame = { shown, total, content ->
+            Column(modifier.fillMaxWidth().accessibilityPane(collection.title).testTag("collection_detail")) {
+                Text(collection.title, style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp)
+                        .semantics { heading() }.testTag("collection_title"))
+                Text(stringResource(R.string.collection1826_results, shown, total),
+                    modifier = Modifier.padding(horizontal = 16.dp))
+                content()
+            }
+        },
+    )
 
     if (confirmingDelete) {
         AlertDialog(

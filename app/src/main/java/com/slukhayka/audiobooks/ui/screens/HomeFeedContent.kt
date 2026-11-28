@@ -241,8 +241,10 @@ fun LazyListScope.homeFeedContent(
     fun <T> preview(books: List<T>, key: (T) -> String): List<T> {
         val eligible = books.asSequence().filter { !hideFinished || key(it) !in completedWorkKeys }
         val unseen = eligible.filter { previewedWorks.add(key(it)) }.take(12).toList()
-        return unseen.ifEmpty { eligible.take(3).toList() }
+        return if (onOpenDiscoveryCollection == null) unseen.ifEmpty { eligible.take(3).toList() } else unseen
     }
+    fun <T> hasEligible(books: List<T>, key: (T) -> String): Boolean =
+        books.any { !hideFinished || key(it) !in completedWorkKeys }
     if (showCollections) {
     // Catalogue navigation — the site's header menu: Рейтинг,
     // Виконавці (narrators) and Автори (authors), plus the spec-28
@@ -356,7 +358,7 @@ fun LazyListScope.homeFeedContent(
     // opens the book page through the same identity resolution as
     // any other Огляд row (import the Work, then the native page).
     val recommendedPreview = preview(recommendedBooks) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.candidate.title, it.candidate.author).ifBlank { it.candidate.id } }
-    if (recommendedPreview.isNotEmpty()) {
+    if (hasEligible(recommendedBooks) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.candidate.title, it.candidate.author).ifBlank { it.candidate.id } }) {
         item {
             val title = stringResource(R.string.feed_recommended_for_you)
             OverviewShelfHeader(title, onOpenDiscoveryCollection?.let { open -> {
@@ -435,7 +437,7 @@ fun LazyListScope.homeFeedContent(
     }
 
     val peoplePreview = preview(peopleNewArrivals.results) { it.key }
-    if (peoplePreview.isNotEmpty()) {
+    if (hasEligible(peopleNewArrivals.results) { it.key }) {
         item {
             PeopleNewArrivalsRail(
                 results = peoplePreview,
@@ -457,7 +459,7 @@ fun LazyListScope.homeFeedContent(
     // no live source is rendered here (the «Новинки» catalogue section below
     // is still skipped so nothing duplicates the rail).
     val arrivalsPreview = preview(newArrivals) { it.book.discoveryResult().key }
-    if (arrivalsPreview.isNotEmpty()) {
+    if (hasEligible(newArrivals) { it.book.discoveryResult().key }) {
         item {
             NewArrivalsRail(
                 arrivals = arrivalsPreview,
@@ -529,7 +531,7 @@ fun LazyListScope.homeFeedContent(
         // 4read «Цикли» row is noise — skipped by typed id, same doctrine.
         if (section.id == CatalogSectionId.SERIES && personalCycles.isNotEmpty()) return@forEach
         val sectionPreview = preview(section.books) { it.discoveryResult().key }
-        if (sectionPreview.isNotEmpty()) {
+        if (hasEligible(section.books) { it.discoveryResult().key }) {
             item {
                 OverviewShelfHeader(section.title, onOpenDiscoveryCollection?.let { open -> {
                     open(section.title, section.books.map { DiscoveryCollectionBook(it.discoveryResult()) }, { member -> onOpenGlobalSearchResult(member.result) })
@@ -598,8 +600,9 @@ fun LazyListScope.homeFeedContent(
     // whole block disappears.
     if (collections.isNotEmpty()) {
         collections.forEach { collection ->
-            val collectionPreview = preview(collection.books.visibleInContentLanguages(previewLanguages)) { it.key }
-            if (collectionPreview.isEmpty()) return@forEach
+            val eligibleBooks = collection.books.visibleInContentLanguages(previewLanguages)
+            val collectionPreview = preview(eligibleBooks) { it.key }
+            if (!hasEligible(eligibleBooks) { it.key }) return@forEach
             item {
                 OverviewShelfHeader(collection.name, onOpenDiscoveryCollection?.let { open -> {
                     open(collection.name, collection.books.map { DiscoveryCollectionBook(it) }, { member -> onOpenGlobalSearchResult(member.result) })

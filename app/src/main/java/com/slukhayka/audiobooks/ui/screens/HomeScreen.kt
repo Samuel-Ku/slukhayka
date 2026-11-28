@@ -720,11 +720,14 @@ fun HomeScreen(
             onDismiss = { showWorkFeedFilters = false },
             selectedDurationBucketIds = feedDurationFilters,
             onDurationBucketsChange = { viewModel.setFeedDurationFilters(it) },
+            sharedLibraryOnly = feedSharedLibraryOnly,
+            onSharedLibraryOnlyChange = viewModel::setFeedSharedLibraryOnly,
             selectedCatalogLanguages = catalogLanguages,
             catalogLanguageOptions = catalogLanguageOptions,
             onCatalogLanguagesChange = viewModel::setFeedCatalogLanguages,
             hideFinished = hideFinished,
-            onHideFinishedChange = viewModel::setFeedHideFinished
+            onHideFinishedChange = viewModel::setFeedHideFinished,
+            onResetAll = viewModel::resetCatalogFilters
         )
     }
     RecommendationDisclosureDialog(
@@ -1676,7 +1679,8 @@ fun WorkFeedFilterSheet(
     catalogLanguageOptions: List<com.slukhayka.audiobooks.data.db.CatalogLanguageOption> = emptyList(),
     onCatalogLanguagesChange: ((Set<String>) -> Unit)? = null,
     hideFinished: Boolean = false,
-    onHideFinishedChange: ((Boolean) -> Unit)? = null
+    onHideFinishedChange: ((Boolean) -> Unit)? = null,
+    onResetAll: (() -> Unit)? = null
 ) {
     val paneTitle = stringResource(R.string.a11y_work_feed_filter_pane)
     val headingFocusRequester = remember { FocusRequester() }
@@ -1886,9 +1890,13 @@ fun WorkFeedFilterSheet(
                 ) {
                     TextButton(
                         onClick = {
-                            onGenresChange(emptySet())
-                            onDurationBucketsChange(emptySet())
-                            onSharedLibraryOnlyChange(false)
+                            if (onResetAll != null) onResetAll() else {
+                                onGenresChange(emptySet())
+                                onDurationBucketsChange(emptySet())
+                                onSharedLibraryOnlyChange(false)
+                                onCatalogLanguagesChange?.invoke(emptySet())
+                                onHideFinishedChange?.invoke(false)
+                            }
                         },
                         modifier = Modifier
                             .heightIn(min = 48.dp)

@@ -101,10 +101,12 @@ class CatalogOverviewPhoneSnapshotTest {
         compose.onNodeWithTag("catalog_language_uk").performClick().assertIsSelected()
         compose.onNodeWithTag("feed_duration_under_5h").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("catalog_hide_finished").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithTag("feed_origin_only_shared").performScrollTo().performClick().assertIsOn()
         compose.onNodeWithTag("feed_filter_reset").performScrollTo().performClick()
         compose.onNodeWithTag("catalog_language_uk").assertIsNotSelected()
         compose.onNodeWithTag("feed_duration_under_5h").assertIsNotSelected()
         compose.onNodeWithTag("catalog_hide_finished").assertIsOff()
+        compose.onNodeWithTag("feed_origin_only_shared").assertIsOff()
     }
 
     @Test fun fullyOverlappingGenreShelfKeepsItsCompleteListDoor() {

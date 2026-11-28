@@ -418,7 +418,7 @@ fun HomeScreen(
                             if (unknownCount > 0) {
                                 Text(stringResource(R.string.catalog1826_unknown_count, unknownCount), style = PaperInkType.Meta)
                                 FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = includeUnknown, onClick = { viewModel.setFeedIncludeUnknown(!includeUnknown) },
-                                    label = { Text(stringResource(R.string.catalog1826_include_unknown)) }, modifier = Modifier.heightIn(min = 48.dp))
+                                    label = { Text(stringResource(R.string.catalog1826_include_unknown), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp))
                             }
                         }
                     }
@@ -1172,7 +1172,7 @@ fun PeopleNewArrivalsRail(
             title = stringResource(R.string.home_people_new_arrivals),
             count = pluralStringResource(R.plurals.home_people_new_count, newCount, newCount),
             action = {
-                onShowAll?.let { TextButton(onClick = it) { Text(stringResource(R.string.catalog1826_see_all)) } }
+                onShowAll?.let { TextButton(onClick = it) { Text(stringResource(R.string.catalog1826_see_all), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
                 IconButton(
                     onClick = onMarkSeen,
                     modifier = Modifier.testTag("people_new_arrivals_badge")
@@ -1630,7 +1630,7 @@ fun WorkFeedFilters(
                                 }
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("feed_active_filters_reset")
-                        ) { Text(stringResource(R.string.feed_reset_all)) }
+                        ) { Text(stringResource(R.string.feed_reset_all), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -1736,13 +1736,13 @@ fun WorkFeedFilterSheet(
                     Text(stringResource(R.string.catalog1826_book_language), style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = selectedCatalogLanguages.isEmpty(), onClick = { changeLanguages(emptySet()) },
-                            label = { Text(stringResource(R.string.catalog1826_all_languages)) }, modifier = Modifier.heightIn(min = 48.dp))
+                            label = { Text(stringResource(R.string.catalog1826_all_languages), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp))
                         catalogLanguageOptions.forEach { option ->
                             val language = option.code
                             FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = language in selectedCatalogLanguages,
                                 enabled = language in selectedCatalogLanguages || selectedCatalogLanguages.size < com.slukhayka.audiobooks.data.facets.WorkFacetFilter.MAX_VALUES_PER_DIMENSION,
                                 onClick = { changeLanguages(if (language in selectedCatalogLanguages) selectedCatalogLanguages - language else selectedCatalogLanguages + language) },
-                                label = { Text("${catalogLanguageLabel(language)} · ${option.workCount}") }, modifier = Modifier.heightIn(min = 48.dp).testTag("catalog_language_$language"))
+                                label = { Text("${catalogLanguageLabel(language)} · ${option.workCount}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp).testTag("catalog_language_$language"))
                         }
                     }
                 }
@@ -1771,7 +1771,7 @@ fun WorkFeedFilterSheet(
                         shape = RoundedCornerShape(AppDimens.RadiusPill),
                         selected = selectedGenreIds.isEmpty(),
                         onClick = { onGenresChange(emptySet()) },
-                        label = { Text(stringResource(R.string.feed_all_genres)) },
+                        label = { Text(stringResource(R.string.feed_all_genres), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("feed_genre_all")
@@ -1791,7 +1791,7 @@ fun WorkFeedFilterSheet(
                                     else selectedGenreIds + genre.id
                                 )
                             },
-                            label = { Text("${genre.label} · ${genre.workCount}") },
+                            label = { Text("${genre.label} · ${genre.workCount}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("feed_genre_${genre.id}")
@@ -1875,7 +1875,7 @@ fun WorkFeedFilterSheet(
                                     }
                                 )
                             },
-                            label = { Text(discoveryDurationLabel(bucket)) },
+                            label = { Text(discoveryDurationLabel(bucket), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("feed_duration_${bucket.wireName}")
@@ -1883,10 +1883,10 @@ fun WorkFeedFilterSheet(
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TextButton(
                         onClick = {
@@ -1901,13 +1901,13 @@ fun WorkFeedFilterSheet(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("feed_filter_reset")
-                    ) { Text(stringResource(R.string.feed_reset_all)) }
+                    ) { Text(stringResource(R.string.feed_reset_all), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("feed_filter_done")
-                    ) { Text(stringResource(R.string.feed_done)) }
+                    ) { Text(stringResource(R.string.feed_done), maxLines = 1, softWrap = false) }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }

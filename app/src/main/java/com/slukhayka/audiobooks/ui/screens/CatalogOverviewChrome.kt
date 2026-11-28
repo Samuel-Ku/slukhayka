@@ -10,6 +10,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
@@ -17,15 +21,53 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 
 @Composable
 fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean) -> Unit) {
+    val collectionsCaption = stringResource(R.string.catalog1826_collections)
+    val catalogCaption = if (workCount == null) stringResource(R.string.catalog1826_all_books)
+        else stringResource(R.string.catalog1826_all_books_count, workCount)
+    val compactCatalogCaption = if (workCount == null) stringResource(R.string.catalog1826_catalog_short)
+        else stringResource(R.string.catalog1826_catalog_short_count, workCount)
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelStyle = MaterialTheme.typography.labelLarge
     Surface(color = MaterialTheme.colorScheme.background) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = !catalog, onClick = { onSelect(false) },
-                label = { Text(stringResource(R.string.catalog1826_collections), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("overview_mode_collections"))
-            FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = catalog, onClick = { onSelect(true) },
-                label = { Text(if (workCount == null) stringResource(R.string.catalog1826_all_books)
-                    else stringResource(R.string.catalog1826_all_books_count, workCount), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("overview_mode_catalog"))
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage)) {
+            // Include chip padding and a small rounding allowance in the measured widths.
+            fun captionWidth(caption: String) = with(density) {
+                textMeasurer.measure(caption, style = labelStyle, maxLines = 1, softWrap = false).size.width.toDp()
+            } + 36.dp
+            val collectionsWidth = captionWidth(collectionsCaption)
+            val catalogWidth = captionWidth(catalogCaption)
+            val useRow = collectionsWidth + catalogWidth + 8.dp <= maxWidth
+            val visibleCatalogCaption = if (catalogWidth <= maxWidth) catalogCaption else compactCatalogCaption
+            @Composable
+            fun modeChip(selected: Boolean, caption: String, fullCaption: String, tag: String,
+                         modifier: Modifier, action: () -> Unit) {
+                FilterChip(
+                    shape = RoundedCornerShape(AppDimens.RadiusPill),
+                    selected = selected,
+                    onClick = action,
+                    label = { Text(caption, style = labelStyle, maxLines = 1, softWrap = false) },
+                    modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics {
+                        if (caption != fullCaption) contentDescription = fullCaption
+                    },
+                )
+            }
+            if (useRow) {
+                val extra = (maxWidth - collectionsWidth - catalogWidth - 8.dp) / 2
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modeChip(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
+                        Modifier.width(collectionsWidth + extra)) { onSelect(false) }
+                    modeChip(catalog, catalogCaption, catalogCaption, "overview_mode_catalog",
+                        Modifier.width(catalogWidth + extra)) { onSelect(true) }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    modeChip(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
+                        Modifier.fillMaxWidth()) { onSelect(false) }
+                    modeChip(catalog, visibleCatalogCaption, catalogCaption, "overview_mode_catalog",
+                        Modifier.fillMaxWidth()) { onSelect(true) }
+                }
+            }
         }
     }
 }

@@ -53,6 +53,17 @@ class WatchTest(unittest.TestCase):
                 self.assertEqual(execute.call_args.args[0].run_id, 102)
                 self.assertEqual(execute.call_count, 2)
 
+    def test_durable_claim_exists_before_the_worker_can_install_anything(self):
+        def execute(args):
+            path = self.state / 'attempts' / f'{args.run_id}.json'
+            self.assertTrue(path.exists(), 'worker started before its durable claim')
+            self.assertEqual(json.loads(path.read_text())['state'], 'started')
+            return self.execute(args)
+
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(worker, 'execute', side_effect=execute):
+                self.assertEqual(watch.tick(self.config), 0)
+
     def test_repeated_tick_after_finished_queue_never_runs_ui_again(self):
         with patch.object(worker, 'gh', side_effect=self.github):
             with patch.object(worker, 'execute', side_effect=self.execute) as execute:
@@ -106,7 +117,10 @@ class WatchTest(unittest.TestCase):
             publish.assert_not_called()
 
     def test_wrong_pinned_workflow_never_executes(self):
-        with patch.object(worker, 'gh', return_value=json.dumps({'id': 18})):
+        def wrong_workflow(*args):
+            return json.dumps({'workflow_runs': []} if '/runs?' in args[-1] else {'id': 18})
+
+        with patch.object(worker, 'gh', side_effect=wrong_workflow):
             with patch.object(worker, 'execute') as execute:
                 with self.assertRaisesRegex(device_ci.DeviceError, 'workflow ID changed'):
                     watch.tick(self.config)

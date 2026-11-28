@@ -133,7 +133,7 @@ class ReceiptPublicationTest(unittest.TestCase):
             receipt = {'runId': 101, 'sourceSha': 'a' * 40, 'state': 'success', 'detail': 'passed'}
             replies = [json.dumps({'login': 'owner'}), '[[]]',
                        json.dumps({'html_url': 'https://github.com/receipt'}), '{}']
-            with patch.object(poco_ci_worker, 'gh', side_effect=replies) as github:
+            with patch.object(poco_ci_worker, 'gh', side_effect=replies * 2) as github:
                 poco_ci_worker.publish_receipt(receipt, reports)
                 self.assertEqual(github.call_count, 4)
                 poco_ci_worker.publish_receipt(receipt, reports)

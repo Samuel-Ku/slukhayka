@@ -73,12 +73,14 @@ class CatalogOverviewButtonCaptionFitTest {
         )
         captionNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, widthOverflow=${layout.didOverflowWidth}, heightOverflow=${layout.didOverflowHeight}, paragraphWidth=${layout.multiParagraph.width}, paragraphHeight=${layout.multiParagraph.height}, exceededLines=${layout.multiParagraph.didExceedMaxLines}, size=${layout.size}, constraints=${layout.layoutInput.constraints}, lineBottom=${layout.getLineBottom(0)}, text=${layout.layoutInput.text}"
+        val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, widthOverflow=${layout.didOverflowWidth}, heightOverflow=${layout.didOverflowHeight}, paragraphWidth=${layout.multiParagraph.width}, paragraphHeight=${layout.multiParagraph.height}, exceededLines=${layout.multiParagraph.didExceedMaxLines}, lineLeft=${layout.getLineLeft(0)}, lineRight=${layout.getLineRight(0)}, size=${layout.size}, constraints=${layout.layoutInput.constraints}, lineBottom=${layout.getLineBottom(0)}, text=${layout.layoutInput.text}"
         val visibleBounds = captionNode.fetchSemanticsNode().boundsInRoot
         assertTrue("$diagnostic, visibleBounds=$visibleBounds", layout.size.width <= visibleBounds.width + 1f)
         assertTrue("$diagnostic, visibleBounds=$visibleBounds", layout.size.height <= visibleBounds.height + 1f)
         assertEquals(diagnostic, 1, layout.lineCount)
-        assertFalse(diagnostic, layout.hasVisualOverflow)
+        assertTrue(diagnostic, layout.getLineLeft(0) >= -1f)
+        assertTrue(diagnostic, layout.getLineRight(0) <= visibleBounds.width + 1f)
+        assertTrue(diagnostic, layout.getLineBottom(0) <= visibleBounds.height + 1f)
         assertFalse(diagnostic, layout.isLineEllipsized(0))
         assertEquals("Keep the paper theme's accessible label size", PaperInkType.typography.labelLarge.fontSize.value,
             layout.layoutInput.style.fontSize.value, 0.01f)

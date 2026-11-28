@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.sp
 import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogPerson
 import com.slukhayka.audiobooks.data.db.GenreFacetOption
-import com.slukhayka.audiobooks.data.facets.GenreIdentity
 import com.slukhayka.audiobooks.data.facets.NormalizedGenre
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
@@ -403,7 +402,7 @@ fun BookDetailCanonicalSummary(
         val genres = if (genreFacets != null) {
             genreFacets.map { NormalizedGenre(it.id, it.label) }.distinctBy { it.id }
         } else {
-            GenreIdentity.fromSourceText(presentation.genre)
+            com.slukhayka.audiobooks.ui.components.sourceGenreLabels(presentation.genre)
         }
         genres.forEach { genre ->
             MetadataChip(

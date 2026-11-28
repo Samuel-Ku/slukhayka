@@ -121,6 +121,7 @@ class LibrarySeriesIndexRoomTest {
             listOf("Кров ельфів"),
             dao.mirrorNeighboursForSeries("Відьмак").map { it.title }
         )
+        assertEquals(emptyList<WorkEntity>(), dao.mirrorNeighboursForSeries("Відьмак", requireSource = true))
     }
 
     @Test

@@ -1217,11 +1217,11 @@ class FakeAudiobookDao(
         }.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
     }
 
-    override suspend fun mirrorNeighboursForSeries(title: String): List<WorkEntity> {
+    override suspend fun mirrorNeighboursForSeries(title: String, requireSource: Boolean): List<WorkEntity> {
         val owned = libraryEntriesState.value.filter { it.origin in PERSONAL_ORIGINS }.map { it.workId }.toSet()
         val seriesIds = seriesState.value.filter { it.title == title }.map { it.id }.toSet()
         val memberWorkIds = seriesMembersState.value.filter { it.seriesId in seriesIds }.map { it.workId }.toSet()
-        return worksState.value.filter { (it.seriesTitle == title || it.id in memberWorkIds) && it.id !in owned && workSourcesState.value.any { source -> source.workId == it.id } && tombstonesState.value.none { tombstone -> tombstone.bookId == it.id } }
+        return worksState.value.filter { (it.seriesTitle == title || it.id in memberWorkIds) && it.id !in owned && (!requireSource || workSourcesState.value.any { source -> source.workId == it.id }) && tombstonesState.value.none { tombstone -> tombstone.bookId == it.id } }
             .sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
     }
 

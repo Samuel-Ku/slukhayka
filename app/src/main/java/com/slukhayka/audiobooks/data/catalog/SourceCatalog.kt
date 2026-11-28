@@ -2964,8 +2964,8 @@ class SourceCatalog(
         withContext(Dispatchers.IO) { dao.libraryBooksForSeries(title).map { it.toAudiobookEntity() } }
 
     /** #734 — the series' known but not-owned Works (Дзеркало neighbours). */
-    suspend fun mirrorNeighboursForSeries(title: String): List<WorkEntity> =
-        withContext(Dispatchers.IO) { dao.mirrorNeighboursForSeries(title) }
+    suspend fun mirrorNeighboursForSeries(title: String, requireSource: Boolean = false): List<WorkEntity> =
+        withContext(Dispatchers.IO) { dao.mirrorNeighboursForSeries(title, requireSource) }
 
     /**
      * #738 / ADR-0022 — the library rating read from LOCAL evidence only:

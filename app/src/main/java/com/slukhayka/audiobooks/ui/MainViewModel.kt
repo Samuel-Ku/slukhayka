@@ -2395,7 +2395,7 @@ class MainViewModel @JvmOverloads constructor(
             try {
                 val positions = if (_catalogSeriesContext.value) sourceCatalog.catalogSeriesPositions(title) else emptyMap()
                 if (_selectedSeries.value == selected) _catalogSeriesPositions.value = positions
-                val neighbours = sourceCatalog.mirrorNeighboursForSeries(title)
+                val neighbours = sourceCatalog.mirrorNeighboursForSeries(title, requireSource = _catalogSeriesContext.value)
                 if (_selectedSeries.value == selected) _seriesNeighbours.value = neighbours
             } finally {
                 if (_selectedSeries.value == selected) _seriesNeighboursLoading.value = false

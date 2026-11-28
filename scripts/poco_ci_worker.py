@@ -132,7 +132,7 @@ def publish_receipt(receipt, reports):
 
 
 def execute(args):
-    # Identity and real input permission fail fast, before network/downloads.
+    # Read-only identity/boot/API facts fail fast, before network/downloads.
     device = device_ci.Device(args.serial)
     facts = device.preflight()
     workflow = json.loads(gh('api', f'repos/{REPO}/actions/workflows/{WORKFLOW}'))
@@ -148,7 +148,9 @@ def execute(args):
     if reports.exists():
         raise device_ci.DeviceError(f'receipt directory already exists; inspect before retry: {reports}')
     reports.mkdir(parents=True)
-    state, detail = 'success', 'All five instrumented suites passed'
+    plan = device_ci.suite_plan(facts['apiLevel'])
+    state, detail = 'success', f'{len(plan["applicable"])} applicable instrumented suites passed'
+    suite_results = None
     with tempfile.TemporaryDirectory(prefix='slukhayka-poco-apks-') as temporary:
         artifacts = Path(temporary)
         gh('run', 'download', str(args.run_id), '--repo', REPO,
@@ -159,11 +161,15 @@ def execute(args):
         signed, certificate = sign_apks(device, artifacts, manifest, args.signer_dir)
         signed_hashes = json.loads((signed / 'manifest.json').read_text())['sha256']
         try:
-            device_ci.run_suites(device, signed, reports)
+            suite_results = device_ci.run_suites(device, signed, reports)
         except device_ci.DeviceError as error:
             state, detail = 'failure', str(error)
+        result_path = reports / 'suite-results.json'
+        if suite_results is None and result_path.exists():
+            suite_results = json.loads(result_path.read_text())
     receipt = {'runId': args.run_id, 'sourceSha': sha, 'device': facts,
-               'state': state, 'detail': detail, 'suites': list(device_ci.SUITES),
+               'state': state, 'detail': detail, 'suites': plan['applicable'], 'incompatibleSuites': plan['incompatible'],
+               'suiteResults': suite_results,
                'hostedApkSha256': manifest['sha256'], 'deviceApkSha256': signed_hashes,
                'deviceSignerSha256': certificate}
     (reports / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')

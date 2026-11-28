@@ -1,7 +1,8 @@
 # Poco F3 у CI
 
-Це доріжка автоматичних UI-перевірок п'яти наявних інструментованих сюїт на
-Poco F3 (API 33). Основний API 35 emulator job лишається у CI.
+Це доріжка автоматичних UI-перевірок на Poco F3 (API 33). Реєстр містить
+п'ять наявних сюїт; чотири застосовні на API 33. Основний API 35 emulator
+job лишається у CI.
 
 GitHub-hosted runner збирає APK після Android-змін у перевіреному `main`
 і на ручний `workflow_dispatch`. Фіксований
@@ -16,12 +17,14 @@ pull-worker на Omarchy перевіряє походження build-а, бе�
 може змінитися; serial задається явно, модель перевіряється кожним запуском.
 OnePlus 8 Pro відведений під поточні перевірки функціональності.
 
-**Пристрійний CI ще заблокований.** Readiness probe повернув код 2:
-`INJECT_EVENTS permission`. MIUI відхиляє навіть порожню подію
-`KEYCODE_UNKNOWN`, яка не змінює екран. Раніше цей самий телефон відхилив
-`GrantPermissionRule` з `GRANT_RUNTIME_PERMISSIONS`, а USB-інсталяція чекала
-фізичного підтвердження. Це перешкода unattended-запуску, не падіння
-функціональності Слухайки. Захист і security settings не змінювалися.
+**Автоматичний CI ще не активований.** Початкова перевірка shell input
+повертала `INJECT_EVENTS`, а надання дозволів — `GRANT_RUNTIME_PERMISSIONS`.
+Штатний UHID-контролер дозволив підтвердити інсталяцію окремих CI APK і
+сповіщення без фізичних натискань. На точному `293f8a37` три сюїти пройшли
+шість тестів; `SettingsNavigationTest` мав чотири справжні помилки системного
+вводу. `MainActivityAccessibilityTest` має чинний `minSdkVersion=34`, тому
+на API 33 повернув нуль тестів. Це не PASS і не причина пропустити помилки
+інших сюїт. Результати першої перевірки збережені окремо.
 
 GitHub API показав нуль repository runners; їхня реєстрація для цієї схеми
 не потрібна. Без справжнього зеленого device receipt CI не вважається готовим.
@@ -45,12 +48,16 @@ python3 scripts/device_ci.py --serial 192.168.2.121:43045
 ```
 
 Скрипт бере неблокуючий lock
-`~/.local/state/slukhayka-poco-ci/device.lock`, спільний для SSH і systemd, перевіряє ADB state, модель, product, завантаження і штатне
-право вводу через no-op. Неправильна модель чи відмова MIUI зупиняють його
-до інсталяції. Таймаути команд обмежені.
+`~/.local/state/slukhayka-poco-ci/device.lock`, спільний для SSH і systemd, перевіряє ADB state, модель, product, завантаження та Android API без
+подій вводу. Неправильна модель чи непідтримуваний API зупиняють його до
+інсталяції. Shell input no-op є окремою діагностикою системних жестів,
+а не доказом готовності всіх UI-тестів. Таймаути команд обмежені.
 
 Готовність також потребує штатної unattended-інсталяції CI-пакета,
-надання йому `POST_NOTIFICATIONS` і зеленого запуску всіх п'яти сюїт.
+наявного `POST_NOTIFICATIONS` і зеленого запуску всіх застосовних сюїт.
+На API 33 tracer з вимогою API 34 записується в `incompatibleSuites` з причиною;
+`SettingsNavigationTest` залишається обов'язковим. `suite-results.json` містить
+кожен фактичний результат і кількість тестів. Нуль тестів не приймається.
 Наявність `device` в `adb devices` цього не доводить. Доки штатне
 provisioning не дозволяє ці дії без людини, device jobs не виконуються.
 
@@ -87,10 +94,11 @@ provisioning не дозволяє ці дії без людини, device jobs 
 При автоматичному виклику координатор передає worker-у run ID тією самою
 командою після завершення hosted job. Постійний GitHub runner чи відкритий
 мережевий listener на Omarchy не потрібні. Реальна активація й перший
-успішний job ще попереду: поточний MIUI preflight завершується до GitHub API.
+успішний job ще попереду: саме реальний device receipt, а не read-only
+preflight, має підтвердити всі застосовні сюїти.
 Підготовлені `poco_ci_watch.py`, user-systemd service і timer. Вони ще не
 активні. Timer можна вмикати лише після першого справжнього зеленого device
-job і merge перевіреного workflow; поточний MIUI blocker цього не дозволяє.
+job і merge перевіреного workflow.
 
 
 ## Автоматичне опитування через Omarchy
@@ -113,7 +121,7 @@ manifest. PR events, інші workflows/repositories і довільні refs в
 - `publish`: дозволяє автоматичні receipt/status writes через чинний `gh`.
 
 Прапорець `--check` не читає чергу й не запускає CI jobs, навіть коли
-конфігурація disabled. Він перевіряє тільки реальну готовність Poco:
+конфігурація disabled. Він перевіряє тільки ідентичність, boot та API Poco; це не пристрійний job:
 
 ```sh
 python3 scripts/poco_ci_watch.py   --config scripts/systemd/slukhayka-poco-ci.example.json --check

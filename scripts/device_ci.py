@@ -26,6 +26,10 @@ SUITES = (
 )
 
 
+# This existing tracer uses Compose accessibility checks available from API 34.
+SUITE_MIN_SDK = {SUITES[0]: 34}
+
+
 class DeviceError(Exception):
     pass
 
@@ -60,12 +64,16 @@ class Device:
             raise DeviceError(f'wrong device product: {product}; expected alioth')
         if self.adb('shell', 'getprop', 'sys.boot_completed') != '1':
             raise DeviceError('Poco boot is incomplete')
-        # UNKNOWN is a no-op, but still crosses Android's real input permission
-        # boundary. MIUI may print SecurityException even when adb exits zero.
-        probe = self.adb('shell', 'input', 'keyevent', 'KEYCODE_UNKNOWN')
-        if probe:
-            raise DeviceError(f'unattended input unavailable: {probe}')
-        return {'serial': self.serial, 'model': model, 'product': product}
+        raw_api = self.adb('shell', 'getprop', 'ro.build.version.sdk')
+        if not re.fullmatch(r'[0-9]+', raw_api) or int(raw_api) < 24:
+            raise DeviceError(f'unsupported Android API: {raw_api}')
+        return {'serial': self.serial, 'model': model, 'product': product, 'apiLevel': int(raw_api)}
+
+    def input_diagnostic(self):
+        # Some app-local instrumentation works even when shell input is denied.
+        # This diagnostic describes the system-gesture capability, not readiness.
+        output = self.adb('shell', 'input', 'keyevent', 'KEYCODE_UNKNOWN')
+        return {'systemInputAvailable': not output, 'detail': output}
 
     def ci_package_installed(self):
         # `pm path` uses exit 1 for an absent package on MIUI. A successful
@@ -75,6 +83,20 @@ class Device:
         if any(not line.startswith('package:') for line in lines):
             raise DeviceError(f'could not determine CI package presence: {output}')
         return f'package:{APP_ID}' in lines
+
+
+def suite_plan(api_level):
+    if isinstance(api_level, bool) or not isinstance(api_level, int) or api_level < 24:
+        raise DeviceError(f'unsupported Android API: {api_level}')
+    applicable, incompatible = [], []
+    for suite in SUITES:
+        minimum = SUITE_MIN_SDK.get(suite, 24)
+        if api_level >= minimum:
+            applicable.append(suite)
+        else:
+            incompatible.append({'suite': suite, 'requiredMinSdk': minimum, 'deviceSdk': api_level,
+                                 'reason': f'existing suite requires Android API {minimum}'})
+    return {'applicable': applicable, 'incompatible': incompatible}
 
 
 def verify_artifacts(directory):
@@ -97,6 +119,7 @@ def require_test_success(output):
     finished = re.search(r'^INSTRUMENTATION_CODE: -1\s*$', output, re.MULTILINE)
     if not verdict or not finished or re.search(r'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|INSTRUMENTATION_STATUS_CODE: -[12]', output):
         raise DeviceError('instrumentation has no successful non-empty test verdict')
+    return int(verdict.group(1))
 
 
 def run_suites(device, directory, reports):
@@ -108,30 +131,40 @@ def run_suites(device, directory, reports):
         output = device.adb('install', '-r', '-t', str(directory / name), timeout=45)
         if not re.search(r'^Success\s*$', output, re.MULTILINE):
             raise DeviceError(f'APK installation did not succeed: {output}')
-    permission = device.adb('shell', 'pm', 'grant', APP_ID, 'android.permission.POST_NOTIFICATIONS')
-    if permission:
-        raise DeviceError(f'notification permission unavailable: {permission}')
+    package = device.adb('shell', 'dumpsys', 'package', APP_ID)
+    if 'android.permission.POST_NOTIFICATIONS: granted=true' not in package:
+        raise DeviceError('CI notification permission needs normal per-app UI provisioning')
+    plan = suite_plan(facts['apiLevel'])
+    result = {**plan, 'apiLevel': facts['apiLevel'], 'results': []}
+    result_path = reports / 'suite-results.json'
+    result_path.write_text(json.dumps(result, indent=2) + '\n')
     failed = []
     try:
-        for suite in SUITES:
+        for suite in plan['applicable']:
             log = reports / f'{suite.rsplit(".", 1)[-1]}.log'
+            entry = {'suite': suite, 'status': 'failure'}
             try:
                 output = device.adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', suite,
                                     f'{APP_ID}.test/com.slukhayka.audiobooks.IsolatedDatabaseTestRunner', timeout=600)
                 log.write_text(output + '\n')
-                require_test_success(output)
+                entry['tests'] = require_test_success(output)
+                entry['status'] = 'success'
                 print(f'PASS {suite}', flush=True)
             except DeviceError as error:
                 with log.open('a') as stream:
                     stream.write(f'\nERROR: {error}\n')
+                entry['error'] = str(error)
                 failed.append(suite)
                 print(f'FAIL {suite}: {error}', flush=True)
-                # A client timeout must not leave the instrumentation alive.
                 device.adb('shell', 'am', 'force-stop', APP_ID)
+            finally:
+                result['results'].append(entry)
+                result_path.write_text(json.dumps(result, indent=2) + '\n')
     finally:
         device.adb('shell', 'am', 'force-stop', APP_ID)
     if failed:
-        raise DeviceError(f'{len(failed)} of {len(SUITES)} suites failed; reports: {reports}')
+        raise DeviceError(f'{len(failed)} of {len(plan["applicable"])} applicable suites failed; reports: {reports}')
+    return result
 
 
 @contextmanager

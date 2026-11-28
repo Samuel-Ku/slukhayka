@@ -63,24 +63,66 @@ class DeviceCiTest(unittest.TestCase):
                 device.preflight()
         self.assertEqual(calls, [('get-state',), ('shell', 'getprop', 'ro.product.model')])
 
-    def test_miui_injection_denial_is_not_ready(self):
+    def test_miui_input_denial_is_a_diagnostic_not_blanket_readiness(self):
         device = device_ci.Device('poco')
-        replies = ['device', 'M2012K11AG', 'alioth', '1',
-                   'java.lang.SecurityException: Injecting input events requires INJECT_EVENTS permission']
-        with patch.object(device, 'adb', side_effect=replies):
-            with self.assertRaisesRegex(device_ci.DeviceError, 'INJECT_EVENTS'):
-                device.preflight()
+        denied = 'java.lang.SecurityException: INJECT_EVENTS permission'
+        with patch.object(device, 'adb', return_value=denied):
+            self.assertEqual(device.input_diagnostic(), {'systemInputAvailable': False, 'detail': denied})
 
-    def test_ready_preflight_targets_every_command_to_one_serial(self):
-        replies = ['device', 'M2012K11AG', 'alioth', '1', '']
+    def test_readonly_preflight_targets_one_serial_without_injecting_input(self):
+        replies = ['device', 'M2012K11AG', 'alioth', '1', '33']
         completed = [subprocess.CompletedProcess([], 0, text, '') for text in replies]
         with patch.object(subprocess, 'run', side_effect=completed) as run:
             facts = device_ci.Device('poco').preflight()
-        self.assertEqual(facts['model'], 'M2012K11AG')
-        self.assertEqual(facts['serial'], 'poco')
+        self.assertEqual(facts, {'model': 'M2012K11AG', 'product': 'alioth', 'serial': 'poco', 'apiLevel': 33})
         for call in run.call_args_list:
             self.assertEqual(call.args[0][:3], ['adb', '-s', 'poco'])
-        self.assertEqual(run.call_args.args[0][-3:], ['input', 'keyevent', 'KEYCODE_UNKNOWN'])
+            self.assertNotIn('input', call.args[0])
+        self.assertEqual(run.call_args.args[0][-1], 'ro.build.version.sdk')
+
+    def test_api33_excludes_only_existing_api34_tracer_and_keeps_settings(self):
+        plan = device_ci.suite_plan(33)
+        self.assertEqual(plan['applicable'], list(device_ci.SUITES[1:]))
+        self.assertEqual(plan['incompatible'], [{'suite': device_ci.SUITES[0], 'requiredMinSdk': 34,
+                         'deviceSdk': 33, 'reason': 'existing suite requires Android API 34'}])
+        source = MODULE.parents[1] / 'app/src/androidTest/java/com/slukhayka/audiobooks/accessibility/MainActivityAccessibilityTest.kt'
+        self.assertIn('@SdkSuppress(minSdkVersion = 34)', source.read_text())
+
+    def test_api34_runs_all_five_and_invalid_api_is_not_applicability(self):
+        self.assertEqual(device_ci.suite_plan(34), {'applicable': list(device_ci.SUITES), 'incompatible': []})
+        for value in [0, 23, '33', True, None]:
+            with self.subTest(value=value), self.assertRaises(device_ci.DeviceError):
+                device_ci.suite_plan(value)
+
+    def test_applicable_settings_failure_is_recorded_and_never_dropped(self):
+        import json
+        from unittest.mock import Mock
+        device = Mock()
+        device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
+        attempted = []
+        def adb(*args, **kwargs):
+            if args[0] == 'install': return 'Success'
+            if args[:3] == ('shell', 'dumpsys', 'package'):
+                return 'android.permission.POST_NOTIFICATIONS: granted=true'
+            if args[:3] == ('shell', 'am', 'instrument'):
+                suite = args[args.index('class') + 1]; attempted.append(suite)
+                if suite.endswith('SettingsNavigationTest'):
+                    return 'FAILURES!!!\nTests run: 4, Failures: 4\nINSTRUMENTATION_CODE: -1\n'
+                return 'OK (1 test)\nINSTRUMENTATION_CODE: -1\n'
+            if args[:3] == ('shell', 'am', 'force-stop'): return ''
+            self.fail(f'unexpected device operation: {args}')
+        device.adb.side_effect = adb
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}):
+                with self.assertRaisesRegex(device_ci.DeviceError, '1 of 4 applicable'):
+                    device_ci.run_suites(device, root, root / 'reports')
+            receipt = json.loads((root / 'reports/suite-results.json').read_text())
+        self.assertEqual(attempted, list(device_ci.SUITES[1:]))
+        self.assertEqual([x['status'] for x in receipt['results']], ['success', 'success', 'failure', 'success'])
+        self.assertEqual(receipt['incompatible'][0]['suite'], device_ci.SUITES[0])
+        self.assertEqual(receipt['results'][2]['suite'], device_ci.SUITES[3])
+        self.assertEqual(receipt['results'][0]['tests'], 1)
 
     def test_adb_nonzero_is_a_failure(self):
         result = subprocess.CompletedProcess([], 1, '', 'device offline')
@@ -101,8 +143,8 @@ class DeviceCiTest(unittest.TestCase):
     def test_interrupted_suite_stops_only_the_ci_application(self):
         from unittest.mock import Mock
         device = Mock()
-        device.preflight.return_value = {'serial': 'poco'}
-        device.adb.side_effect = ['Success', 'Success', '', KeyboardInterrupt(), '']
+        device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
+        device.adb.side_effect = ['Success', 'Success', 'android.permission.POST_NOTIFICATIONS: granted=true', KeyboardInterrupt(), '']
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}):

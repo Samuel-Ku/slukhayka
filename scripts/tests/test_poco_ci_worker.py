@@ -51,6 +51,46 @@ class TrustedRunTest(unittest.TestCase):
                 github.assert_not_called()
 
 
+class ApiReceiptTest(unittest.TestCase):
+    def test_api33_receipt_retains_incompatible_tracer_and_applicable_settings_failure(self):
+        import tempfile
+        import json
+        from unittest.mock import Mock
+        manifest = {'sourceSha': 'a' * 40, 'sha256': {'app-debug.apk': 'b' * 64}}
+        def github(*args):
+            if args[:2] == ('run', 'download'): return ''
+            path = args[1]
+            if '/actions/workflows/' in path: return json.dumps({'id': 17})
+            if '/actions/runs/' in path:
+                return json.dumps({'head_sha': 'a' * 40, 'workflow_id': 17, 'event': 'push',
+                                   'head_branch': 'main', 'status': 'completed', 'conclusion': 'success',
+                                   'head_repository': {'full_name': poco_ci_worker.REPO}})
+            if '/compare/' in path: return json.dumps({'status': 'identical'})
+            self.fail(f'unexpected GitHub request {args}')
+        def sign(device, artifacts, incoming, signer):
+            signed = artifacts / 'signed'; signed.mkdir()
+            (signed / 'manifest.json').write_text(json.dumps(manifest))
+            return signed, 'c' * 64
+        def failed_suites(device, signed, reports):
+            result = {**device_ci.suite_plan(33), 'results': [{'suite': device_ci.SUITES[3], 'status': 'failure'}]}
+            (reports / 'suite-results.json').write_text(json.dumps(result))
+            raise device_ci.DeviceError('SettingsNavigationTest failed')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(serial='poco', run_id=29, reports_dir=root, signer_dir=root/'signer', publish=False)
+            device = Mock(); device.preflight.return_value = {'serial': 'poco', 'apiLevel': 33}
+            with patch.object(device_ci, 'Device', return_value=device), patch.object(poco_ci_worker, 'gh', side_effect=github), \
+                 patch.object(device_ci, 'verify_artifacts', return_value=manifest), patch.object(poco_ci_worker, 'sign_apks', side_effect=sign), \
+                 patch.object(device_ci, 'run_suites', side_effect=failed_suites):
+                self.assertEqual(poco_ci_worker.execute(args), 1)
+            receipt = json.loads((root/'29/receipt.json').read_text())
+        self.assertEqual(receipt['state'], 'failure')
+        self.assertEqual(receipt['suites'], list(device_ci.SUITES[1:]))
+        self.assertEqual(receipt['incompatibleSuites'][0]['requiredMinSdk'], 34)
+        self.assertEqual(receipt['suiteResults']['results'][0]['status'], 'failure')
+        self.assertIn('SettingsNavigationTest failed', receipt['detail'])
+
+
 class StableSignerTest(unittest.TestCase):
     def test_two_jobs_reuse_one_key_and_sign_both_apks_with_it(self):
         import tempfile

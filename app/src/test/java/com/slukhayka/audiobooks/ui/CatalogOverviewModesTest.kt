@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import com.slukhayka.audiobooks.ui.screens.WorkFeedFilters
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
@@ -23,6 +25,7 @@ class CatalogOverviewModesTest {
                     genres = emptyList(), onGenresChange = {}, onSortChange = {})
             }
         }
+        compose.onNodeWithTag("feed_sort").performClick()
         compose.onNodeWithText("Нещодавно додані").assertExists()
     }
 }

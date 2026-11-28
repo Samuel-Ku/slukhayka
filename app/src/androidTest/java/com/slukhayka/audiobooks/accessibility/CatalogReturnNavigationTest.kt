@@ -2,6 +2,11 @@ package com.slukhayka.audiobooks.accessibility
 
 import android.Manifest
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.rule.GrantPermissionRule
@@ -51,6 +56,7 @@ class CatalogReturnNavigationTest {
         rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectBook(null); vm.selectTab(SelectedTab.EXPLORE) }
         rule.onNodeWithTag("overview_mode_catalog").performClick()
         rule.waitForIdle()
+        assertLoadedCatalogCaptionFits()
         saveScreen("1826-catalog-phone.png")
         rule.onNodeWithTag("feed_filters").performClick()
         rule.onNodeWithTag("feed_genre_fantasy").performClick()
@@ -307,6 +313,31 @@ class CatalogReturnNavigationTest {
         vm.sourceCatalog.writeWorkEdition("local", title, author, "Оповідач", uri,
             durationSeconds = 1800, language = "uk", genreTexts = listOf("Фентезі"),
             seriesTitle = series, seriesIndex = series?.let { 1 }).work.id
+    }
+
+    private fun assertLoadedCatalogCaptionFits() {
+        val caption = rule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and
+                hasAnyAncestor(hasTestTag("overview_mode_catalog")),
+            useUnmergedTree = true,
+        )
+        rule.waitUntil(15000) {
+            runCatching {
+                val layouts = mutableListOf<TextLayoutResult>()
+                caption.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                layouts.single().layoutInput.text.text.any(Char::isDigit)
+            }.getOrDefault(false)
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        caption.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        val bounds = caption.fetchSemanticsNode().boundsInRoot
+        val diagnostic = "caption=${layout.layoutInput.text}, lines=${layout.lineCount}, size=${layout.size}, bounds=$bounds"
+        assertEquals(diagnostic, 1, layout.lineCount)
+        assertFalse(diagnostic, layout.isLineEllipsized(0))
+        assertEquals(diagnostic, layout.layoutInput.text.length, layout.getLineEnd(0, visibleEnd = true))
+        assertTrue(diagnostic, layout.size.width <= bounds.width + 1f)
+        assertTrue(diagnostic, layout.size.height <= bounds.height + 1f)
     }
 
     private fun waitForIndexText(indexTag: String, text: String) {

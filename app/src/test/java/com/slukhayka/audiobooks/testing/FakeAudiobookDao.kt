@@ -1781,6 +1781,12 @@ class FakeAudiobookDao(
     override suspend fun genreAssertionsForWork(workId: String): List<GenreAssertionEntity> =
         genreAssertionsState.value.filter { it.workId == workId }.sortedBy { it.id }
 
+    override fun observeGenreAssertionsForWork(workId: String): Flow<List<GenreAssertionEntity>> =
+        genreAssertionsState.map { rows -> rows.filter { it.workId == workId }.sortedWith(
+            compareByDescending<GenreAssertionEntity> { it.observedAt }.thenBy { it.sourceId }
+                .thenBy { it.assertionId }.thenBy { it.id }
+        ) }
+
     // --- Person Bookmarks (#399) ------------------------------------------
 
     override fun getPersonBookmarksByKind(kind: String): Flow<List<PersonBookmarkEntity>> =

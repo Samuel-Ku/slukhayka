@@ -2251,6 +2251,9 @@ interface AudiobookDao {
     @Query("SELECT * FROM genre_assertions WHERE workId=:workId ORDER BY id ASC")
     suspend fun genreAssertionsForWork(workId: String): List<GenreAssertionEntity>
 
+    @Query("SELECT * FROM genre_assertions WHERE workId=:workId ORDER BY observedAt DESC, sourceId ASC, assertionId ASC, id ASC")
+    fun observeGenreAssertionsForWork(workId: String): Flow<List<GenreAssertionEntity>>
+
     // --- Person Bookmarks (#399) ------------------------------------------
 
     /** Every bookmark of a given kind, newest first. */

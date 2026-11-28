@@ -2476,7 +2476,22 @@ class SourceCatalog(
 
     val catalogWorkCount = dao.observeCatalogWorkCount()
     val catalogLanguages = dao.observeCatalogLanguages()
-    fun genresForWork(workId: String) = dao.observeWorkGenreFacets(workId)
+    fun genresForWork(workId: String) = combine(
+        dao.observeWorkGenreFacets(workId), dao.observeGenreAssertionsForWork(workId)
+    ) { memberships, assertions ->
+        // Membership and navigation stay canonical; a source owns its display wording.
+        val sourceLabels = linkedMapOf<String, String>()
+        assertions.forEach { assertion ->
+            assertion.rawText.split(Regex("[·,/;|]+")).forEach { raw ->
+                com.slukhayka.audiobooks.data.facets.GenreIdentity.fromSourceText(raw)
+                    .firstOrNull { it.id == assertion.genreId }?.let { genre ->
+                        sourceLabels.putIfAbsent(genre.id, raw.trim())
+                    }
+            }
+        }
+        memberships.map { genre -> genre.copy(label = sourceLabels[genre.id] ?: genre.label) }
+            .sortedWith(compareBy({ it.label }, { it.id }))
+    }
 
     fun filteredWorkCount(filter: WorkFacetFilter) = dao.observeFilteredWorkCount(
         filter.genreIds.toList(), if (filter.genreIds.isEmpty()) 0 else 1,

@@ -64,6 +64,40 @@ class WatchTest(unittest.TestCase):
             with patch.object(worker, 'execute', side_effect=execute):
                 self.assertEqual(watch.tick(self.config), 0)
 
+    def test_claim_flush_and_file_sync_precede_replace_and_directory_sync(self):
+        import os
+        import stat
+        path = self.state / '101.json'
+        events = []
+        fsync, replace = os.fsync, Path.replace
+
+        def sync(descriptor):
+            if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                events.append('directory-sync')
+                self.assertTrue(path.exists())
+            else:
+                events.append('file-sync')
+                self.assertFalse(path.exists())
+                self.assertEqual(json.loads(path.with_suffix('.tmp').read_text()), {'state': 'started'})
+            fsync(descriptor)
+
+        def atomic_replace(temporary, target):
+            events.append('replace')
+            return replace(temporary, target)
+
+        with patch.object(watch.os, 'fsync', side_effect=sync):
+            with patch.object(Path, 'replace', new=atomic_replace):
+                watch.save_attempt(path, {'state': 'started'})
+        self.assertEqual(events, ['file-sync', 'replace', 'directory-sync'])
+
+    def test_sync_failure_stops_before_worker_execution(self):
+        with patch.object(worker, 'gh', side_effect=self.github):
+            with patch.object(watch.os, 'fsync', side_effect=OSError('fsync unavailable')):
+                with patch.object(worker, 'execute') as execute:
+                    with self.assertRaisesRegex(OSError, 'fsync unavailable'):
+                        watch.tick(self.config)
+                    execute.assert_not_called()
+
     def test_repeated_tick_after_finished_queue_never_runs_ui_again(self):
         with patch.object(worker, 'gh', side_effect=self.github):
             with patch.object(worker, 'execute', side_effect=self.execute) as execute:

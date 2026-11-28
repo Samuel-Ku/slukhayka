@@ -6,6 +6,7 @@ attempt is blocked for inspection rather than silently running UI a second time.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import signal
@@ -55,8 +56,16 @@ def successful_runs(workflow_id, baseline):
 
 def save_attempt(path, value):
     temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(value, indent=2) + '\n')
+    with temporary.open('w') as stream:
+        stream.write(json.dumps(value, indent=2) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
     temporary.replace(path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def resume_publication(config, attempts, reports):

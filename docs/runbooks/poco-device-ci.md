@@ -26,6 +26,16 @@ OnePlus 8 Pro відведений під поточні перевірки фу
 GitHub API показав нуль repository runners; їхня реєстрація для цієї схеми
 не потрібна. Без справжнього зеленого device receipt CI не вважається готовим.
 
+Після локального огляду байти `ebd702c5` встановлено на Omarchy у
+`~/.local/lib/slukhayka-poco-ci/`; `version.json` містить source commit і
+SHA-256 кожного файла. Конфігурація у
+`~/.config/slukhayka-poco-ci/config.json`: `enabled=false`, `workflowId=0`,
+`publish=false`. User units встановлені й перевірені через
+`systemd-analyze --user verify`, але timer disabled/inactive, service inactive.
+LastTrigger та ExecMainStartTimestamp порожні: запуску служб не було.
+Виконано лише `daemon-reload` і readiness-команду встановленого watcher-а;
+вона теж повернула exit 2 з MIUI `INJECT_EVENTS`. Вхідні staging-копії прибрані.
+
 ## Readiness без інсталяцій
 
 На Omarchy потрібні Python 3.11+, `adb` і вже авторизований Poco:
@@ -116,6 +126,9 @@ python3 scripts/poco_ci_watch.py   --config scripts/systemd/slukhayka-poco-ci.ex
 blocker, а не вгадує, чи можна повторити інсталяцію. Координатор спершу
 перевіряє attempt, Android-процес і наявні логи; для свідомого повтору
 створює новий hosted run або явно розв'язує незавершений локальний стан.
+Claim flush/fsync виконується перед atomic replace, потім синхронізується
+каталог. Невдалий fsync зупиняє job до запуску worker-а. State-каталоги
+попередньо створені й синхронізовані під час неактивного встановлення.
 
 Якщо збережений device receipt уже є, але GitHub write перервався, наступний
 tick повторює лише публікацію. Телефон і UI не запускаються повторно.

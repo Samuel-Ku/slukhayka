@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 class CatalogOverviewPhoneSnapshotTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun content(isCatalog: Boolean) {
+    private fun content(isCatalog: Boolean, extraBooks: Int = 0): String {
         val app = ApplicationProvider.getApplicationContext<App>()
         app.getSharedPreferences("catalog_overview", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         // The fixed corpus is installed below; avoid adding the bundled cold-start corpus mid-capture.
@@ -35,11 +35,16 @@ class CatalogOverviewPhoneSnapshotTest {
         val catalog = com.slukhayka.audiobooks.data.catalog.SourceCatalog(app.audiobookDao, emptyList(), viewModel.libraryImport,
             collectionLists = listOf(com.slukhayka.audiobooks.data.collections.CollectionList("fixture-classics", "Класика",
                 entries = listOf(com.slukhayka.audiobooks.data.collections.CollectionEntry("Ліна Костенко")))))
-        runBlocking(Dispatchers.IO) {
-            catalog.writeWorkEdition("local", "Маруся Чурай", "Ліна Костенко", "",
+        val workId = runBlocking(Dispatchers.IO) {
+            val written = catalog.writeWorkEdition("local", "Маруся Чурай", "Ліна Костенко", "",
                 "file:///snapshot-marusya.wav", language = "uk", durationSeconds = 10800,
                 genreTexts = listOf("Роман", "Історична проза"))
+            (1..extraBooks).forEach { index ->
+                catalog.writeWorkEdition("local", "Книжка ${index.toString().padStart(2, '0')}", "Автор прокручування", "",
+                    "file:///snapshot-scroll-$index.wav", language = "uk", durationSeconds = 10800)
+            }
             catalog.refreshCuratedCollections()
+            written.work.id
         }
         viewModel.setCatalogOverviewMode(isCatalog)
         compose.setContent {
@@ -51,7 +56,8 @@ class CatalogOverviewPhoneSnapshotTest {
                 }
             }
         }
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Усі книжки · 1").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithText("Усі книжки · ${extraBooks + 1}").fetchSemanticsNodes().isNotEmpty() }
+        return workId
     }
 
     @Test fun catalogHasRoutesAndFirstBookOnPhoneFold() {
@@ -71,14 +77,24 @@ class CatalogOverviewPhoneSnapshotTest {
         compose.onAllNodesWithText("Маруся Чурай").onFirst().assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_collections_phone.png")
     }
+    @Test fun catalogKeepsSearchAndModeVisibleAfterScrollingBooks() {
+        content(true, extraBooks = 30)
+        compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Книжка 20"))
+        compose.onNodeWithTag("home_search_input").assertIsDisplayed()
+        compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_scrolled_phone.png")
+    }
+
     @Test fun fullyOverlappingGenreShelfKeepsItsCompleteListDoor() {
-        content(false)
+        val workId = content(false)
+        compose.onAllNodesWithTag("discovery_collection_list").assertCountEquals(0)
         val tag = "overview_see_all_Історична проза"
         compose.waitUntil(15000) { compose.onAllNodesWithText("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Маруся Чурай").assertIsDisplayed()
+        compose.onNodeWithTag("discovery_collection_list").assertIsDisplayed()
+        compose.onNodeWithTag("discovery_collection_book_$workId").assertIsDisplayed().assertTextContains("Маруся Чурай")
     }
 
     @Test

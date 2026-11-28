@@ -29,6 +29,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -258,15 +260,17 @@ class ExploreAccessibilityTest {
             }
         }
 
+        compose.onAllNodesWithTag("global_search_status").assertCountEquals(1)
         compose.onNodeWithTag("global_search_status")
-            .assertTextContains("Не вдалося виконати пошук. Перевірте з’єднання й спробуйте ще раз.")
+            .assertIsDisplayed()
+            .assertTextEquals("Результати неповні")
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.LiveRegion,
                     LiveRegionMode.Polite
                 )
             )
-        compose.onNodeWithText("В інших джерелах нічого не знайдено")
+        compose.onNodeWithText("За цим запитом нічого не знайдено")
             .assertDoesNotExist()
     }
 
@@ -282,8 +286,11 @@ class ExploreAccessibilityTest {
             }
         }
 
+        compose.onAllNodesWithTag("global_search_status").assertCountEquals(1)
         compose.onNodeWithTag("global_search_status")
-            .assertTextContains("Шукаємо в усіх джерелах")
+            .assertIsDisplayed()
+            .assertTextEquals("Ще шукаємо")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test
@@ -298,8 +305,11 @@ class ExploreAccessibilityTest {
             }
         }
 
+        compose.onAllNodesWithTag("global_search_status").assertCountEquals(1)
         compose.onNodeWithTag("global_search_status")
-            .assertTextContains("В інших джерелах нічого не знайдено")
+            .assertIsDisplayed()
+            .assertTextEquals("За цим запитом нічого не знайдено")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test

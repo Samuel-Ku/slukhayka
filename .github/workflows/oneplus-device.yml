@@ -68,13 +68,13 @@ jobs:
           mkdir oneplus-ci-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk oneplus-ci-artifacts/
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk oneplus-ci-artifacts/
-          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          [[ "$("$aapt" dump packagename oneplus-ci-artifacts/app-debug.apk)" == com.slukhayka.audiobooks.ci.oneplus8pro ]]
-          [[ "$("$aapt" dump packagename oneplus-ci-artifacts/app-debug-androidTest.apk)" == com.slukhayka.audiobooks.ci.oneplus8pro.test ]]
           python3 - <<'PY'
-          import hashlib, json, os
+          import hashlib, json, os, sys
           from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import device_ci
           root = Path('oneplus-ci-artifacts')
+          apk_facts = device_ci.validate_apk_manifests(root, 'oneplus8pro')
           names = ('app-debug.apk', 'app-debug-androidTest.apk')
           hashes = {}
           for name in names:
@@ -83,6 +83,7 @@ jobs:
           (root / 'manifest.json').write_text(json.dumps({
               'sourceSha': os.environ['GITHUB_SHA'],
               'targetId': 'oneplus8pro',
+              'apkManifests': apk_facts,
               'applicationId': 'com.slukhayka.audiobooks.ci.oneplus8pro',
               'sha256': hashes,
           }, indent=2) + '\n')

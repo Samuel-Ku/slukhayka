@@ -41,6 +41,7 @@ def sign_apks(device, artifacts, manifest, signer_dir):
     if keystore.exists():
         if not identity_path.exists() or json.loads(identity_path.read_text()) != expected_identity:
             raise device_ci.DeviceError('existing CI signer belongs to another or unrecorded target')
+    device_ci.validate_apk_manifests(artifacts, device.target_id)
     if not keystore.exists():
         if identity_path.exists():
             raise device_ci.DeviceError('CI signer metadata exists but its key is missing; inspect state')
@@ -191,7 +192,7 @@ def execute(args):
                'suiteResults': suite_results,
                'hostedApkSha256': manifest['sha256'], 'deviceApkSha256': signed_hashes,
                'deviceSignerSha256': certificate}
-    (reports / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    device_ci.atomic_json(reports / 'receipt.json', receipt)
     if args.publish:
         publish_receipt(receipt, reports)
     print(json.dumps(receipt))

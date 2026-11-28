@@ -110,9 +110,19 @@ class ApiReceiptTest(unittest.TestCase):
             signed=artifacts/'signed';signed.mkdir();(signed/'manifest.json').write_text(json.dumps(manifest));return signed,'c'*64
         results={**device_ci.suite_plan(34),'apiLevel':34,'results':[{'suite':x,'status':'success','tests':1} for x in device_ci.SUITES]}
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);args=SimpleNamespace(target='oneplus8pro',serial='2e7073f4',run_id=41,reports_dir=root,signer_dir=root/'signer',publish=False)
+            root=Path(directory);args=SimpleNamespace(target='oneplus8pro',serial='2e7073f4',run_id=41,reports_dir=root,signer_dir=root/'signer',publish=True)
             device=Mock();device.preflight.return_value={'targetId':'oneplus8pro','apiLevel':34}
-            with patch.object(device_ci,'Device',return_value=device) as constructor,patch.object(poco_ci_worker,'gh',side_effect=github), \
+            import os,stat
+            events=[];real_sync=os.fsync;real_replace=Path.replace
+            def sync(fd):
+                events.append('directory-sync' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file-sync');real_sync(fd)
+            def replace(temp,target):
+                events.append('replace');return real_replace(temp,target)
+            def publish(receipt,reports):
+                events.append('publish');self.assertEqual(json.loads((reports/'receipt.json').read_text()),receipt)
+            with patch.object(device_ci.os,'fsync',side_effect=sync),patch.object(Path,'replace',new=replace), \
+                 patch.object(poco_ci_worker,'publish_receipt',side_effect=publish), \
+                 patch.object(device_ci,'Device',return_value=device) as constructor,patch.object(poco_ci_worker,'gh',side_effect=github), \
                  patch.object(device_ci,'verify_artifacts',return_value=manifest),patch.object(poco_ci_worker,'sign_apks',side_effect=sign), \
                  patch.object(device_ci,'run_suites',return_value=results):
                 self.assertEqual(poco_ci_worker.execute(args),0)
@@ -120,6 +130,7 @@ class ApiReceiptTest(unittest.TestCase):
             receipt=json.loads((root/'41/receipt.json').read_text())
         download=next(x for x in calls if x[:2]==('run','download'))
         self.assertEqual(download[download.index('--name')+1],'oneplus-ci-apks-41')
+        self.assertEqual(events,['file-sync','replace','directory-sync','publish'])
         self.assertEqual(receipt['context'],'device/oneplus8pro')
         self.assertEqual(receipt['incompatibleSuites'],[])
         self.assertEqual(receipt['suites'],list(device_ci.SUITES))
@@ -127,6 +138,10 @@ class ApiReceiptTest(unittest.TestCase):
 
 
 class StableSignerTest(unittest.TestCase):
+    def setUp(self):
+        patcher=patch.object(device_ci,'validate_apk_manifests',return_value={})
+        patcher.start();self.addCleanup(patcher.stop)
+
     def test_two_jobs_reuse_one_key_and_sign_both_apks_with_it(self):
         import tempfile
         from unittest.mock import Mock

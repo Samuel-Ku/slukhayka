@@ -115,6 +115,29 @@ class WatchTest(unittest.TestCase):
                 self.assertEqual(watch.tick(self.config), 0)
                 self.assertEqual(execute.call_args.args[0].run_id, 103)
 
+    def test_late_first_completion_is_superseded_by_newer_processed_run(self):
+        completed=[run(103)]
+        def github(*args):
+            if '/runs?' in args[-1]:return json.dumps({'workflow_runs':completed})
+            return self.github(*args)
+        with patch.object(worker,'gh',side_effect=github),patch.object(worker,'execute',side_effect=self.execute) as execute:
+            self.assertEqual(watch.tick(self.config),0)
+            completed.append(run(102))  # The older build finishes for the first time later.
+            self.assertEqual(watch.tick(self.config),0)
+            self.assertEqual([c.args[0].run_id for c in execute.call_args_list],[103])
+        self.assertFalse((self.state/'attempts/102.json').exists())
+
+    def test_interrupted_final_receipt_without_atomic_commit_never_replays_ui(self):
+        attempts=self.state/'attempts';attempts.mkdir();reports=self.state/'reports/101';reports.mkdir(parents=True)
+        watch.save_attempt(attempts/'101.json',{'runId':101,'workflowId':17,'sourceSha':'a'*40,'state':'started'})
+        path=reports/'receipt.json'
+        with patch.object(Path,'replace',side_effect=KeyboardInterrupt('receipt interrupted')):
+            with self.assertRaises(KeyboardInterrupt):device_ci.atomic_json(path,{'runId':101,'sourceSha':'a'*40})
+        self.assertFalse(path.exists());self.assertTrue(path.with_suffix('.tmp').exists())
+        with patch.object(worker,'execute') as execute,patch.object(worker,'publish_receipt') as publish:
+            with self.assertRaisesRegex(device_ci.DeviceError,'incomplete device attempt'):watch.tick({**self.config,'publish':True})
+            execute.assert_not_called();publish.assert_not_called()
+
     def test_interrupted_attempt_is_not_retried(self):
         with patch.object(worker, 'gh', side_effect=self.github):
             with patch.object(worker, 'execute', side_effect=device_ci.DeviceError('download interrupted')) as execute:
@@ -146,6 +169,17 @@ class WatchTest(unittest.TestCase):
                 with patch.object(worker, 'publish_receipt') as publish:
                     self.assertEqual(watch.tick({**self.config, 'publish': True}), 0)
                     publish.assert_called_once()
+
+    def test_recovered_receipt_must_sync_before_publication_without_ui(self):
+        attempts=self.state/'attempts';attempts.mkdir();reports=self.state/'reports/101';reports.mkdir(parents=True)
+        watch.save_attempt(attempts/'101.json',{'runId':101,'workflowId':17,'sourceSha':'a'*40,'state':'blocked'})
+        (reports/'receipt.json').write_text(json.dumps({'runId':101,'sourceSha':'a'*40}))
+        with patch.object(worker,'execute') as execute,patch.object(worker,'publish_receipt') as publish:
+            with patch.object(device_ci.os,'fsync',side_effect=OSError('receipt sync failed')):
+                with self.assertRaisesRegex(OSError,'receipt sync failed'):watch.tick({**self.config,'publish':True})
+            execute.assert_not_called();publish.assert_not_called()
+            self.assertEqual(watch.tick({**self.config,'publish':True}),0)
+            execute.assert_not_called();publish.assert_called_once()
 
     def test_mismatched_local_receipt_cannot_be_published(self):
         attempts = self.state / 'attempts'

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run prebuilt, trusted CI APKs only on a pinned dedicated Android device.
+"""Read-only preflight and internal execution for pinned dedicated Android CI devices.
 
 No Gradle, uninstall, ADB-server restart, device settings or permission bypass.
-The default command is a preflight; --artifacts-dir explicitly opts into a run.
+The public command is read-only. Installation belongs to the provenance-verifying worker.
 """
 import argparse
 from contextlib import contextmanager
@@ -72,6 +72,8 @@ class Device:
         raw_api = self.adb('shell', 'getprop', 'ro.build.version.sdk')
         if not re.fullmatch(r'[0-9]+', raw_api) or int(raw_api) < 24:
             raise DeviceError(f'unsupported Android API: {raw_api}')
+        if self.profile['apiLevel'] is not None and int(raw_api) != self.profile['apiLevel']:
+            raise DeviceError(f'wrong Android API: {raw_api}; expected {self.profile["apiLevel"]}')
         return {'serial': self.serial, 'model': model, 'product': product, 'apiLevel': int(raw_api),
                 'targetId': self.target_id}
 
@@ -92,10 +94,10 @@ class Device:
 
 
 TARGETS = {
-    'pocof3': {'model': 'M2012K11AG', 'product': 'alioth', 'serial': None,
+    'pocof3': {'model': 'M2012K11AG', 'product': 'alioth', 'serial': None, 'apiLevel': None,
                'applicationId': APP_ID, 'stateName': 'slukhayka-poco-ci',
                'workflow': 'poco-device.yml', 'artifactPrefix': 'poco-ci-apks', 'context': 'device/poco-f3'},
-    'oneplus8pro': {'model': 'IN2023', 'product': 'OnePlus8Pro', 'serial': '2e7073f4',
+    'oneplus8pro': {'model': 'IN2023', 'product': 'OnePlus8Pro', 'serial': '2e7073f4', 'apiLevel': 34,
                    'applicationId': 'com.slukhayka.audiobooks.ci.oneplus8pro',
                    'stateName': 'slukhayka-oneplus-ci', 'workflow': 'oneplus-device.yml',
                    'artifactPrefix': 'oneplus-ci-apks', 'context': 'device/oneplus8pro'},
@@ -139,6 +141,60 @@ def verify_artifacts(directory, target_id='pocof3'):
         raise DeviceError(f'invalid artifact manifest: {error}') from error
 
 
+def validate_apk_manifests(directory, target_id):
+    """Read APK bytes, independently of the artifact's JSON claims."""
+    app_id = target_config(target_id)['applicationId']
+    sdk = Path(os.environ.get('ANDROID_HOME', str(Path.home() / 'android-sdk')))
+    tool = str(sdk / 'build-tools/36.0.0/aapt2')
+    def dump(*args):
+        try:
+            result = subprocess.run([tool, 'dump', *args], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise DeviceError(f'APK manifest validation unavailable: {error}') from error
+        if result.returncode:
+            raise DeviceError(f'APK manifest validation failed: {result.stderr.strip()[:500]}')
+        return result.stdout.strip()
+    for name, expected in zip(APK_NAMES, [app_id, app_id + '.test']):
+        if dump('packagename', str(directory / name)) != expected:
+            raise DeviceError(f'actual APK package mismatch: {name}')
+    tree = dump('xmltree', str(directory / APK_NAMES[1]), '--file', 'AndroidManifest.xml')
+    lines = tree.splitlines()
+    indexes = [i for i, line in enumerate(lines) if re.match(r'\s*E: instrumentation(?:\s|\()', line)]
+    if len(indexes) != 1:
+        raise DeviceError('test APK must declare exactly one instrumentation')
+    index = indexes[0]
+    indent = len(lines[index]) - len(lines[index].lstrip())
+    attributes = {}
+    for line in lines[index + 1:]:
+        if re.match(r'\s*E:', line) and len(line) - len(line.lstrip()) <= indent:
+            break
+        match = re.search(r'A:\s+\S*android:(name|targetPackage)(?:\([^)]*\))?="([^"]+)"', line)
+        if match:
+            if match.group(1) in attributes:
+                raise DeviceError('ambiguous test APK instrumentation')
+            attributes[match.group(1)] = match.group(2)
+    expected = {'name': 'com.slukhayka.audiobooks.IsolatedDatabaseTestRunner', 'targetPackage': app_id}
+    if attributes != expected:
+        raise DeviceError('actual APK instrumentation runner or target mismatch')
+    return {'applicationId': app_id, 'testApplicationId': app_id + '.test',
+            'runner': expected['name'], 'targetPackage': app_id}
+
+
+def atomic_json(path, value):
+    """Expose a complete synced JSON file, then sync its directory before returning."""
+    temporary = path.with_suffix('.tmp')
+    with temporary.open('w') as stream:
+        stream.write(json.dumps(value, indent=2) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def require_test_success(output):
     verdict = re.search(r'^OK \(([1-9][0-9]*) tests?\)\s*$', output, re.MULTILINE)
     finished = re.search(r'^INSTRUMENTATION_CODE: -1\s*$', output, re.MULTILINE)
@@ -149,10 +205,11 @@ def require_test_success(output):
 
 def run_suites(device, directory, reports):
     manifest = verify_artifacts(directory, device.target_id)
+    apk_facts = validate_apk_manifests(directory, device.target_id)
     app_id = device.app_id
     facts = device.preflight()
     reports.mkdir(parents=True, exist_ok=True)
-    (reports / 'source.json').write_text(json.dumps({**facts, 'sourceSha': manifest['sourceSha']}, indent=2) + '\n')
+    (reports / 'source.json').write_text(json.dumps({**facts, 'sourceSha': manifest['sourceSha'], 'apkManifests': apk_facts}, indent=2) + '\n')
     for name in APK_NAMES:
         output = device.adb('install', '-r', '-t', str(directory / name), timeout=45)
         if not re.search(r'^Success\s*$', output, re.MULTILINE):
@@ -161,7 +218,7 @@ def run_suites(device, directory, reports):
     if 'android.permission.POST_NOTIFICATIONS: granted=true' not in package:
         raise DeviceError('CI notification permission needs normal per-app UI provisioning')
     plan = suite_plan(facts['apiLevel'])
-    result = {**plan, 'apiLevel': facts['apiLevel'], 'results': []}
+    result = {**plan, 'apiLevel': facts['apiLevel'], 'apkManifests': apk_facts, 'results': []}
     result_path = reports / 'suite-results.json'
     result_path.write_text(json.dumps(result, indent=2) + '\n')
     failed = []
@@ -211,16 +268,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--target', choices=tuple(TARGETS), default='pocof3')
-    parser.add_argument('--artifacts-dir', type=Path)
-    parser.add_argument('--reports-dir', type=Path, default=Path('device-ci-reports'))
     args = parser.parse_args()
     try:
         with device_lock(args.target):
             device = Device(args.serial, args.target)
-            if args.artifacts_dir:
-                run_suites(device, args.artifacts_dir.resolve(), args.reports_dir.resolve())
-            else:
-                print(json.dumps(device.preflight()))
+            print(json.dumps(device.preflight()))
         return 0
     except (DeviceError, OSError) as error:
         print(f'BLOCKED: {error}', file=sys.stderr)

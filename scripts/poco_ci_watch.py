@@ -59,18 +59,7 @@ def successful_runs(workflow_id, baseline):
 
 
 def save_attempt(path, value):
-    temporary = path.with_suffix('.tmp')
-    with temporary.open('w') as stream:
-        stream.write(json.dumps(value, indent=2) + '\n')
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.replace(path)
-    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
-
+    device_ci.atomic_json(path, value)
 
 def resume_publication(config, attempts, reports):
     for path in sorted(attempts.glob('*.json')):
@@ -90,6 +79,9 @@ def resume_publication(config, attempts, reports):
             raise device_ci.DeviceError('receipt belongs to another device target')
         if receipt.get('runId') != attempt['runId'] or receipt.get('sourceSha') != attempt['sourceSha']:
             raise device_ci.DeviceError('device receipt does not match its attempt')
+        # A completed file recovered after interruption is synced again before
+        # publishing or completing the claim; this never reruns device work.
+        device_ci.atomic_json(receipt_path, receipt)
         if config['publish']:
             worker.publish_receipt(receipt, report_dir)
         save_attempt(path, {**attempt, 'state': 'complete'})
@@ -112,9 +104,10 @@ def tick(config):
     workflow = json.loads(worker.gh('api', f'repos/{worker.REPO}/actions/workflows/{profile["workflow"]}'))
     if workflow['id'] != config['workflowId']:
         raise device_ci.DeviceError('pinned device workflow ID changed; review configuration')
-    # Automatic jobs consume the oldest eligible run first. Completed claims
-    # therefore form a durable frontier, keeping old processed history out of
-    # the bounded scan. A rerun of an older hosted ID needs an explicit new job.
+    # Choose the oldest currently completed eligible run. Once a newer run is
+    # processed, it supersedes older IDs, including builds completing for the
+    # first time later. This checks recent main, not every historical build.
+    # An intentional recheck needs a new hosted run ID.
     baseline = config['baselineRunId']
     for path in attempts.glob('*.json'):
         attempt = json.loads(path.read_text())

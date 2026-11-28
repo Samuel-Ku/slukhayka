@@ -56,6 +56,23 @@ class DeviceCiTest(unittest.TestCase):
         with self.assertRaisesRegex(device_ci.DeviceError, 'unknown'):
             device_ci.Device('2e7073f4', 'arbitrary-model')
 
+    def test_oneplus_rejects_api_drift_before_install(self):
+        for api in ['33', '35']:
+            device=device_ci.Device('2e7073f4','oneplus8pro')
+            with patch.object(device,'adb',side_effect=['device','IN2023','OnePlus8Pro','1',api]) as adb:
+                with self.assertRaisesRegex(device_ci.DeviceError,'wrong Android API'): device.preflight()
+                self.assertTrue(all('install' not in c.args for c in adb.call_args_list))
+
+    def test_public_cli_cannot_install_caller_supplied_artifacts(self):
+        import sys
+        import contextlib
+        import io
+        with patch.object(sys,'argv',['device_ci.py','--serial','2e7073f4','--target','oneplus8pro','--artifacts-dir','/tmp/fake']), \
+             patch.object(device_ci,'Device') as device,contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error: device_ci.main()
+            self.assertEqual(error.exception.code,2)
+            device.assert_not_called()
+
     def test_artifact_target_cannot_select_a_different_phone_package(self):
         import hashlib
         import json
@@ -154,7 +171,8 @@ class DeviceCiTest(unittest.TestCase):
         device.adb.side_effect = adb
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}):
+            with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}), \
+                 patch.object(device_ci, 'validate_apk_manifests', return_value={}):
                 with self.assertRaisesRegex(device_ci.DeviceError, '1 of 4 applicable'):
                     device_ci.run_suites(device, root, root / 'reports')
             receipt = json.loads((root / 'reports/suite-results.json').read_text())
@@ -187,7 +205,8 @@ class DeviceCiTest(unittest.TestCase):
         device.adb.side_effect = ['Success', 'Success', 'android.permission.POST_NOTIFICATIONS: granted=true', KeyboardInterrupt(), '']
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}):
+            with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}), \
+                 patch.object(device_ci, 'validate_apk_manifests', return_value={}):
                 with self.assertRaises(KeyboardInterrupt):
                     device_ci.run_suites(device, root, root / 'reports')
         self.assertEqual(device.adb.call_args.args, ('shell', 'am', 'force-stop', device_ci.APP_ID))
@@ -220,6 +239,58 @@ class DeviceCiTest(unittest.TestCase):
             }))
             with self.assertRaisesRegex(device_ci.DeviceError, 'hash'):
                 device_ci.verify_artifacts(root)
+
+
+class ApkManifestBoundaryTest(unittest.TestCase):
+    def setUp(self):
+        self.app_id=device_ci.target_config('oneplus8pro')['applicationId']
+        self.tree=(MODULE.parent/'tests/fixtures/device-ci/oneplus-test-manifest.txt').read_text()
+
+    def replies(self,tree=None,app=None,test=None):
+        return [subprocess.CompletedProcess([],0,text,'') for text in
+                [app or self.app_id,test or self.app_id+'.test',tree or self.tree]]
+
+    def test_captured_real_aapt2_tree_proves_exact_package_runner_and_target(self):
+        with patch.object(subprocess,'run',side_effect=self.replies()) as run:
+            actual=device_ci.validate_apk_manifests(Path('/artifacts'),'oneplus8pro')
+        self.assertEqual(actual,{'applicationId':self.app_id,'testApplicationId':self.app_id+'.test',
+            'runner':'com.slukhayka.audiobooks.IsolatedDatabaseTestRunner','targetPackage':self.app_id})
+        self.assertEqual(run.call_args.args[0][1:],['dump','xmltree','/artifacts/app-debug-androidTest.apk','--file','AndroidManifest.xml'])
+
+    def test_runner_target_and_multiple_instrumentations_are_rejected(self):
+        bad=[self.tree.replace('com.slukhayka.audiobooks.IsolatedDatabaseTestRunner','other.Runner'),
+             self.tree.replace('android:targetPackage(0x01010021)="'+self.app_id+'"','android:targetPackage(0x01010021)="com.slukhayka.audiobooks"'),
+             self.tree+'\n      E: instrumentation (line=100)\n']
+        for tree in bad:
+            with self.subTest(tree=tree[-70:]),patch.object(subprocess,'run',side_effect=self.replies(tree=tree)):
+                with self.assertRaises(device_ci.DeviceError):device_ci.validate_apk_manifests(Path('/artifacts'),'oneplus8pro')
+
+    def test_matching_json_claims_cannot_install_an_apk_for_another_package(self):
+        import hashlib,json
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            for name in device_ci.APK_NAMES:(root/name).write_bytes(b'wrong APK bytes')
+            manifest={'targetId':'oneplus8pro','applicationId':self.app_id,'sourceSha':'a'*40,
+                'sha256':{n:hashlib.sha256(b'wrong APK bytes').hexdigest() for n in device_ci.APK_NAMES}}
+            (root/'manifest.json').write_text(json.dumps(manifest))
+            device=Mock();device.target_id='oneplus8pro';device.app_id=self.app_id
+            device.preflight.side_effect=lambda: self.fail('invalid APK reached phone preflight')
+            device.adb.side_effect=lambda *args,**kwargs:self.fail('invalid APK reached ADB')
+            with patch.object(subprocess,'run',side_effect=self.replies(app='com.slukhayka.audiobooks')):
+                with self.assertRaisesRegex(device_ci.DeviceError,'actual APK package'):device_ci.run_suites(device,root,root/'reports')
+            device.adb.assert_not_called();device.preflight.assert_not_called()
+
+    def test_wrong_actual_apk_cannot_reach_key_generation_or_signing(self):
+        import poco_ci_worker
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);device=device_ci.Device('2e7073f4','oneplus8pro')
+            with patch.object(subprocess,'run',side_effect=self.replies(app='com.slukhayka.audiobooks')), \
+                 patch.object(poco_ci_worker,'signing_command') as signer,patch.object(device,'adb',side_effect=lambda *args,**kwargs:self.fail('invalid APK reached ADB')) as adb:
+                with self.assertRaisesRegex(poco_ci_worker.device_ci.DeviceError,'actual APK package'):
+                    poco_ci_worker.sign_apks(device,root,{'targetId':'oneplus8pro','applicationId':self.app_id},root/'key')
+                signer.assert_not_called();adb.assert_not_called()
+
 
 
 class WorkflowAdmissionTest(unittest.TestCase):

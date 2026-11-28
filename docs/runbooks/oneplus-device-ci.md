@@ -6,10 +6,14 @@ product `OnePlus8Pro`, Android 14 / API 34. Усі п'ять чинних UI-с�
 з Poco; помилки окремої сюїти не можна приховати виключенням.
 
 `device_ci.py` має лише два закриті профілі. `--target oneplus8pro` вимагає
-саме цей serial, model і product. Немає довільних expected-model чи
+саме цей serial, model, product і API 34; інша API відхиляється до інсталяції. Немає довільних expected-model чи
 applicationId параметрів. APK manifest мусить мати `targetId=oneplus8pro`
 та `com.slukhayka.audiobooks.ci.oneplus8pro`; test APK має суфікс `.test`.
-Source SHA і hashes перевіряються до інсталяції.
+Source SHA і hashes перевіряються до інсталяції. Actual APK manifests
+перевіряються окремо від JSON claims: обидва package IDs, exact isolated
+runner і instrumentation target — до signing та першої інсталяції.
+Публічний device_ci.py має лише read-only preflight; install належить
+provenance-verifying worker-у та внутрішній контрольованій acceptance.
 
 Workflow `oneplus-device.yml` збирає APK тільки з перевіреного `main` після
 Android-змін і через `workflow_dispatch`. Init script приймає лише закриті
@@ -77,3 +81,17 @@ python3 scripts/poco_ci_worker.py --target oneplus8pro --serial 2e7073f4 \
 Ручні перевірки після активації мають поважати той самий OnePlus device
 lock і reservation. Поточний CI-пристрій не слід паралельно віддавати
 іншим інструментованим запускам.
+
+## Черга й журнал
+
+За один tick береться найстаріший серед уже завершених придатних builds.
+Після обробки новішого run його номер стає межею: старіші IDs вважаються
+заміщеними, навіть якщо старіший build уперше завершився пізніше. Це
+доріжка останніх придатних збірок main, а не обіцянка прогнати кожен історичний commit.
+Для свідомої повторної перевірки потрібен новий hosted run ID.
+
+Claim і завершений receipt записуються через file flush/fsync, atomic
+replace і fsync каталогу. Receipt стає доступним для публікації лише
+цілим файлом після цього запису. Якщо interruption лишив тільки temporary
+receipt, незавершений claim блокує повторний UI job. Якщо завершений receipt
+є, retry повторює тільки GitHub publication, без нової інсталяції чи тестів.

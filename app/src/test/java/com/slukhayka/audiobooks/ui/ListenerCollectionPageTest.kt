@@ -5,6 +5,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.slukhayka.audiobooks.data.collections.ListenerCollection
 import com.slukhayka.audiobooks.data.collections.ListenerCollectionItem
@@ -39,6 +42,11 @@ class ListenerCollectionPageTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    private fun scrollToAction(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        composeTestRule.onNodeWithTag("discovery_collection_list").performScrollToNode(hasTestTag(tag))
+        return composeTestRule.onNodeWithTag(tag).performScrollTo()
+    }
 
     private fun collection(id: String) = ListenerCollection(
         id = id,
@@ -161,13 +169,13 @@ class ListenerCollectionPageTest {
             onDelete = { deleted = it }
         )
 
-        composeTestRule.onNodeWithTag("collection_delete").performClick()
+        scrollToAction("collection_delete").performClick()
         assertNull("opening the confirmation must destroy nothing", deleted)
 
         composeTestRule.onNodeWithTag("collection_delete_cancel").performClick()
         assertNull("cancelling must destroy nothing", deleted)
 
-        composeTestRule.onNodeWithTag("collection_delete").performClick()
+        scrollToAction("collection_delete").performClick()
         composeTestRule.onNodeWithTag("collection_delete_confirm").performClick()
         assertEquals("c1", deleted)
     }
@@ -187,14 +195,14 @@ class ListenerCollectionPageTest {
             onPublish = { collectionId, pseudonym -> published = collectionId to pseudonym }
         )
 
-        composeTestRule.onNodeWithTag("collection_publish").performClick()
+        scrollToAction("collection_publish").performClick()
         composeTestRule.onNodeWithTag("publish_collection_sheet").assertIsDisplayed()
         assertNull("opening the sheet must publish nothing", published)
 
         composeTestRule.onNodeWithTag("publish_collection_cancel").performClick()
         assertNull("cancelling must publish nothing", published)
 
-        composeTestRule.onNodeWithTag("collection_publish").performClick()
+        scrollToAction("collection_publish").performClick()
         composeTestRule
             .onNodeWithTag("publish_collection_pseudonym")
             .performTextInput("Слухач")
@@ -212,7 +220,7 @@ class ListenerCollectionPageTest {
             onPublish = { collectionId, pseudonym -> published = collectionId to pseudonym }
         )
 
-        composeTestRule.onNodeWithTag("collection_publish").performClick()
+        scrollToAction("collection_publish").performClick()
         composeTestRule.onNodeWithTag("publish_collection_impossible").assertIsDisplayed()
         composeTestRule.onNodeWithTag("publish_collection_confirm").performClick()
 

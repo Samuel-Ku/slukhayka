@@ -73,7 +73,7 @@ class CatalogOverviewButtonCaptionFitTest {
         )
         captionNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, size=${layout.size}, constraints=${layout.layoutInput.constraints}, lineBottom=${layout.getLineBottom(0)}, text=${layout.layoutInput.text}"
+        val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, widthOverflow=${layout.didOverflowWidth}, heightOverflow=${layout.didOverflowHeight}, paragraphWidth=${layout.multiParagraph.width}, paragraphHeight=${layout.multiParagraph.height}, exceededLines=${layout.multiParagraph.didExceedMaxLines}, size=${layout.size}, constraints=${layout.layoutInput.constraints}, lineBottom=${layout.getLineBottom(0)}, text=${layout.layoutInput.text}"
         val visibleBounds = captionNode.fetchSemanticsNode().boundsInRoot
         assertTrue("$diagnostic, visibleBounds=$visibleBounds", layout.size.width <= visibleBounds.width + 1f)
         assertTrue("$diagnostic, visibleBounds=$visibleBounds", layout.size.height <= visibleBounds.height + 1f)

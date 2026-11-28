@@ -71,6 +71,8 @@ import com.slukhayka.audiobooks.ui.screens.CrashReportingConsentDialog
 import com.slukhayka.audiobooks.ui.screens.GenreScreen
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
 import com.slukhayka.audiobooks.ui.screens.SettingsScreen
+import com.slukhayka.audiobooks.ui.screens.openSystemNotificationSettings
+import com.slukhayka.audiobooks.ui.screens.rememberSystemNotificationsEnabled
 import com.slukhayka.audiobooks.ui.screens.SettingsDestination
 import com.slukhayka.audiobooks.ui.screens.LibraryScreen
 import com.slukhayka.audiobooks.ui.screens.ListenScreen
@@ -290,7 +292,7 @@ class MainActivity : FragmentActivity() {
         // on API < 33 that choice is pinned on the Activity's context: rebuild
         // it after every (re)create so a language switch is reflected.
         androidx.lifecycle.ViewModelProvider(this)[com.slukhayka.audiobooks.ui.MainViewModel::class.java]
-            .onUiLocaleApplied()
+            .listenShelves.onUiLocaleApplied()
         // #532 — the cold-start seed MUST run at APP startup, not from a
         // screen's composition: a clean install opens on Слухати, so a
         // HomeScreen-only trigger left the bundled seed unimported (measured
@@ -366,6 +368,12 @@ fun AudiobookApp(
     val context = LocalContext.current
     val appearanceStore = appearance ?: remember { AppearancePreferencesStore(context) }
     val playerAlwaysInk by appearanceStore.playerAlwaysInk.collectAsState()
+    // ADR-0052 — the two event families' app-level mutes, read by the notifiers
+    // at their posting seam and by the settings section.
+    val notificationPreferences = remember { App.instance.notificationPreferences }
+    val notificationSourceAppearance by notificationPreferences.sourceAppearanceEnabled.collectAsState()
+    val notificationPeopleNewArrivals by notificationPreferences.peopleNewArrivalsEnabled.collectAsState()
+    val systemNotificationsEnabled = rememberSystemNotificationsEnabled()
     // #900 — the window's own width decides the navigation surface and (from
     // here on) which screens show a list with its detail beside it.
     val windowLayout = rememberWindowLayout()
@@ -380,6 +388,13 @@ fun AudiobookApp(
     // #860 — Settings left the bottom bar: the gear opens it from a root, and
     // BACK must return to THAT root, not to the first one.
     var settingsReturnTab by rememberSaveable { mutableStateOf(SelectedTab.EXPLORE) }
+    // #1812 — a gear is a FRESH entry: clear the row to restore, so the
+    // one-shot return focus cannot steal the heading from the next visit.
+    val openSettings: (SelectedTab) -> Unit = { tab ->
+        settingsReturnTab = tab
+        settingsReturnDestination = null
+        viewModel.selectTab(SelectedTab.SETTINGS)
+    }
     // #871 — every tab renders inside TabSaveableHost (see its KDoc): a tab
     // leaves the composition when another is selected, so its rememberSaveable
     // state (scroll, filters, search) is kept keyed by the tab.
@@ -479,8 +494,8 @@ fun AudiobookApp(
             scope = rootScope,
             message = listenDismissedMessage,
             actionLabel = listenUndoLabel,
-            onDismiss = viewModel::dismissListenBook,
-            onUndo = viewModel::undismissListenBook,
+            onDismiss = viewModel.listenShelves::dismissBook,
+            onUndo = viewModel.listenShelves::undismissBook,
         )
     }
     val allowAchievementNotices = !crashReportingState.shouldShowPrompt && !firstChoiceVisible &&
@@ -820,10 +835,7 @@ fun AudiobookApp(
         PaperInkThemedContent {
         LibraryScreen(
             // #860 — the gear opens Settings from THIS root.
-            onOpenSettings = {
-                settingsReturnTab = SelectedTab.LIBRARY
-                viewModel.selectTab(SelectedTab.SETTINGS)
-            },
+            onOpenSettings = { openSettings(SelectedTab.LIBRARY) },
             viewModel = viewModel,
             // ADR-0008 batch 1 (#154): the screen receives the
             // modules it reads from as parameters, wired here
@@ -1591,16 +1603,9 @@ fun AudiobookApp(
                                 // place on EVERY root). Without it the header
                                 // button fell through to ListenScreen's
                                 // `onOpenSettings = {}` default and did nothing.
-                                onOpenSettings = {
-                                    settingsReturnTab = SelectedTab.LISTEN
-                                    viewModel.selectTab(SelectedTab.SETTINGS)
-                                },
-                                viewModel = viewModel,
-                                // ADR-0008 batch 3 (#158): the modules come in as
-                                // parameters from the composition root. spec-28
-                                // (#192): discovery left the tab, so only the
-                                // library module is read here.
-                                libraryEntries = viewModel.libraryEntries,
+                                onOpenSettings = { openSettings(SelectedTab.LISTEN) },
+                                shelves = viewModel.listenShelves,
+                                onHeroChanged = viewModel::loadNextInSeries,
                                 onBookClick = { id -> viewModel.selectBook(id) },
                                 onPlayClick = { book ->
                                     viewModel.playAudiobook(book)
@@ -1621,10 +1626,7 @@ fun AudiobookApp(
                             // the rails follow while they keep their layout.
                             SelectedTab.EXPLORE -> PaperInkThemedContent { HomeScreen(
                                 // #860 — the gear opens Settings from THIS root.
-                                onOpenSettings = {
-                                    settingsReturnTab = SelectedTab.EXPLORE
-                                    viewModel.selectTab(SelectedTab.SETTINGS)
-                                },
+                                onOpenSettings = { openSettings(SelectedTab.EXPLORE) },
                                 durationEnrichment = viewModel.durationEnrichment,
                                 chapterDurationProbe = viewModel.chapterDurationProbe,
                                 updateChecker = viewModel.updateChecker,
@@ -1678,10 +1680,7 @@ fun AudiobookApp(
                                 onOpenBook = { id -> viewModel.selectBook(id) },
                                 // ADR-0049 — the gear sits in the SAME place on
                                 // every root.
-                                onOpenSettings = {
-                                    settingsReturnTab = SelectedTab.FRIENDS
-                                    viewModel.selectTab(SelectedTab.SETTINGS)
-                                }
+                                onOpenSettings = { openSettings(SelectedTab.FRIENDS) }
                             )
                             SelectedTab.SETTINGS -> SettingsScreen(
                                 returnDestination = settingsReturnDestination,
@@ -1689,6 +1688,16 @@ fun AudiobookApp(
                                 onThemeModeChange = appearanceStore::setThemeMode,
                                 playerAlwaysInk = playerAlwaysInk,
                                 onPlayerAlwaysInkChange = appearanceStore::setPlayerAlwaysInk,
+                                notificationSourceAppearance = notificationSourceAppearance,
+                                onNotificationSourceAppearanceChange =
+                                    notificationPreferences::setSourceAppearanceEnabled,
+                                notificationPeopleNewArrivals = notificationPeopleNewArrivals,
+                                onNotificationPeopleNewArrivalsChange =
+                                    notificationPreferences::setPeopleNewArrivalsEnabled,
+                                systemNotificationsEnabled = systemNotificationsEnabled,
+                                onOpenNotificationSettings = { channelId ->
+                                    openSystemNotificationSettings(context, channelId)
+                                },
                                 density = appearanceStore.density.collectAsState().value,
                                 onDensityChange = appearanceStore::setDensity,
                                 onBackClick = { viewModel.selectTab(settingsReturnTab) },

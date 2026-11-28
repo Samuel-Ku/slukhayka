@@ -120,6 +120,33 @@
     <string name="browser_got_it">Зрозуміло</string>
     <string name="browser_in_browser">В браузері</string>
     <string name="browser_refresh">Оновити</string>
+    <!-- #1774 — the source browser's own status and recovery chrome. -->
+    <string name="a11y_browser_close">Закрити браузер джерела</string>
+    <string name="browser_importing">Додаю…</string>
+    <string name="browser_import_action">Додати до медіатеки</string>
+    <string name="browser_import_updated">Книгу оновлено</string>
+    <string name="browser_import_added">Книгу додано до медіатеки</string>
+    <string name="browser_import_audio_not_found">Аудіо ще не знайдено. Відкрийте книгу та запустіть її на сайті, потім спробуйте ще раз.</string>
+    <string name="browser_captured_audio_hint">Захоплено %1$d аудіо-файл(и) — натисни «Додати до медіатеки»</string>
+    <string name="browser_not_source_category">Це не сторінка %1$s — категорія доступна лише з джерела</string>
+    <string name="browser_not_source_import">Це не сторінка %1$s — додавання доступне лише з книг джерела</string>
+    <string name="browser_category_adding">Додаю категорію до Огляду…</string>
+    <string name="browser_category_next_page">Відкриваю наступну сторінку категорії…</string>
+    <string name="browser_navigation_blocked">Перехід за межі %1$s заблоковано</string>
+    <string name="browser_page_unreadable">Сторінку не вдалося прочитати</string>
+    <string name="browser_page_load_failed">Сторінка не завантажилася</string>
+    <string name="browser_page_load_failed_body">Перевірте з\'єднання й повторіть. Обраний мережевий маршрут не буде змінено.</string>
+    <string name="browser_repair_needed">Не оновлено: у збереженій книзі %1$d розділ(и), на сайті зараз %2$d. Прогрес не змінено.</string>
+    <string name="browser_repair_consequence">Розділів було %1$d, стане %2$d. Будуть очищені локальні файли цієї структури, прогрес по розділах і закладки. Назва книги, медіатека та джерело залишаться.</string>
+    <string name="browser_repair_success">Структуру книги виправлено</string>
+    <string name="browser_repair_error">Не вдалося підтвердити нову структуру. Дані не змінено.</string>
+    <string name="browser_retry">Повторити</string>
+    <string name="browser_route_failure_reassurance">Жоден запит не було надіслано повз обраний проксі або Tor.</string>
+    <string name="browser_route_prepare_failed">Не вдалося підготувати мережевий маршрут</string>
+    <string name="browser_route_preparing">Готуємо захищене з\'єднання…</string>
+    <string name="browser_route_refused_title">Браузер джерела вимкнено маршрутом приватності</string>
+    <string name="browser_route_refusal_proxy_unsupported">Системний WebView цього пристрою не підтримує проксі-маршрут. Щоб не з’єднуватися напряму повз обраний маршрут, браузер джерела вимкнено — оновіть Android System WebView або поверніть маршрут «прямо».</string>
+    <string name="browser_route_refusal_relay">Маршрут реле переписує адреси лише для фонового транспорту — браузер джерела ним їхати не може. Оберіть прямий маршрут або проксі.</string>
     <string name="player_return_to">Повернутися до %1$s</string>
     <string name="listen_book">Книга</string>
     <string name="listen_chapter">Розділ</string>
@@ -373,6 +400,7 @@
     <string name="people_new_notification_some_people">ваших авторів</string>
     <string name="people_new_notification_action">Переглянути</string>
     <string name="people_new_notification_channel_name">Новинки від людей</string>
+    <string name="people_new_notification_channel_description">Сповіщення про новинки від людей, за якими ви стежите.</string>
     <string name="a11y_people_new_mark_seen">Позначити новинки переглянутими</string>
     <string name="home_search_no_results">Нічого не знайдено</string>
     <string name="home_search_no_results_hint">Спробуйте змінити запит або фільтр.</string>
@@ -638,6 +666,20 @@
     <string name="settings_desc_app_locale">Окремо від мови книг</string>
     <string name="settings_group_data">Дані та памʼять</string>
     <string name="settings_group_network">Мережа й приватність</string>
+    <string name="settings_group_notifications">Сповіщення</string>
+    <string name="settings_notifications_source_appearance">Поява джерела</string>
+    <string name="settings_notifications_source_appearance_desc">Коли для відстежуваного твору зʼявляється джерело аудіо.</string>
+    <string name="settings_notifications_people_new_arrivals">Новинки від людей</string>
+    <string name="settings_notifications_people_new_arrivals_desc">Коли у збережених авторів або дикторів є нові книжки.</string>
+    <string name="settings_notifications_open_channel">Системний канал</string>
+    <string name="settings_notifications_playback_title">Службове програвання</string>
+    <string name="settings_notifications_playback_desc">Поки грає звук, Android показує керування відтворенням — вимкнути його окремо не можна.</string>
+    <string name="settings_notifications_downloads_title">Завантаження</string>
+    <string name="settings_notifications_downloads_desc">Поступ завантажень, поки вони йдуть; вимкнути його окремо не можна.</string>
+    <string name="settings_notifications_disabled_title">Системні сповіщення вимкнено</string>
+    <string name="settings_notifications_disabled_desc">Android не показує сповіщення застосунку. Увімкніть їх у системних налаштуваннях — тоді тут зʼявляться перемикачі.</string>
+    <string name="settings_notifications_open_system">Системні налаштування</string>
+
     <string name="settings_group_recommendations">Рекомендації</string>
     <string name="settings_group_language">Мова й доступність</string>
     <string name="library_empty_title">Мої книги порожні</string>
@@ -912,6 +954,12 @@
     <string name="achievements_title">Досягнення</string>
     <string name="settings_desc_achievements">Нагороди за прослухане</string>
     <string name="achievements_tier">Титул: %1$s</string>
+    <!-- #1824 — титул слухача живе в ресурсах, а не в enum, тож його бачить App Locale. -->
+    <string name="achievement_title_listener">Слухач</string>
+    <string name="achievement_title_page_traveller">Мандрівник сторінками</string>
+    <string name="achievement_title_storyteller">Оповідач</string>
+    <string name="achievement_title_story_keeper">Хранитель історій</string>
+    <string name="achievement_title_library_voice">Голос бібліотеки</string>
     <string name="achievements_showcase">Вітрина</string>
     <string name="achievements_earned">Здобуті</string>
     <string name="achievements_upcoming">Попереду</string>
@@ -993,6 +1041,8 @@
          Appended at the end so existing lint-baseline line numbers stay put. -->
     <string name="player_cast_ended">Трансляцію завершено. Можна слухати далі на телефоні.</string>
     <string name="player_cast_lost">Зв’язок із пристроєм втрачено. Можна слухати далі на телефоні.</string>
+    <!-- #1751: the receiver stayed connected but could not play the chapter. -->
+    <string name="player_cast_failed">Пристрій не зміг відтворити цю главу. Можна слухати далі на телефоні.</string>
     <string name="lib_reset_status_filter">Скинути фільтр</string>
     <string name="lib_filtered_results">%1$s · %2$s</string>
     <plurals name="lib_result_books">

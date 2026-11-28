@@ -126,6 +126,33 @@
     <string name="browser_got_it">Got it</string>
     <string name="browser_in_browser">In browser</string>
     <string name="browser_refresh">Refresh</string>
+    <!-- #1774 — the source browser's own status and recovery chrome. -->
+    <string name="a11y_browser_close">Close the source browser</string>
+    <string name="browser_importing">Adding…</string>
+    <string name="browser_import_action">Add to library</string>
+    <string name="browser_import_updated">Book updated</string>
+    <string name="browser_import_added">Book added to the library</string>
+    <string name="browser_import_audio_not_found">Audio not found yet. Open the book and start it on the site, then try again.</string>
+    <string name="browser_captured_audio_hint">Captured %1$d audio file(s) — tap “Add to library”</string>
+    <string name="browser_not_source_category">This is not a %1$s page — the category is available only from the source</string>
+    <string name="browser_not_source_import">This is not a %1$s page — adding is available only from the source\'s books</string>
+    <string name="browser_category_adding">Adding the category to Explore…</string>
+    <string name="browser_category_next_page">Opening the next category page…</string>
+    <string name="browser_navigation_blocked">Navigation outside %1$s is blocked</string>
+    <string name="browser_page_unreadable">Couldn\'t read the page</string>
+    <string name="browser_page_load_failed">The page didn\'t load</string>
+    <string name="browser_page_load_failed_body">Check the connection and try again. The chosen network route will not be changed.</string>
+    <string name="browser_repair_needed">Not updated: the saved book has %1$d chapter(s), the site now has %2$d. Progress is unchanged.</string>
+    <string name="browser_repair_consequence">Chapters were %1$d, will become %2$d. Local files of this structure, chapter progress and bookmarks will be cleared. The book title, library and source will stay.</string>
+    <string name="browser_repair_success">Book structure fixed</string>
+    <string name="browser_repair_error">Couldn\'t confirm the new structure. No data was changed.</string>
+    <string name="browser_retry">Retry</string>
+    <string name="browser_route_failure_reassurance">No request was sent past the chosen proxy or Tor.</string>
+    <string name="browser_route_prepare_failed">Couldn\'t prepare the network route</string>
+    <string name="browser_route_preparing">Preparing a secure connection…</string>
+    <string name="browser_route_refused_title">The source browser is disabled by the privacy route</string>
+    <string name="browser_route_refusal_proxy_unsupported">This device’s system WebView does not support the proxy route. To avoid connecting directly past the chosen route, the source browser is disabled — update Android System WebView or switch the route back to Direct.</string>
+    <string name="browser_route_refusal_relay">The relay route rewrites addresses only for background transport — the source browser cannot use it. Choose a direct route or a proxy.</string>
     <string name="player_return_to">Return to %1$s</string>
     <string name="listen_book">Book</string>
     <string name="listen_chapter">Chapter</string>
@@ -346,6 +373,7 @@
     <string name="people_new_notification_some_people">your authors</string>
     <string name="people_new_notification_action">View</string>
     <string name="people_new_notification_channel_name">New arrivals from people</string>
+    <string name="people_new_notification_channel_description">New arrivals from people you follow.</string>
     <string name="a11y_people_new_mark_seen">Mark new arrivals as seen</string>
     <string name="home_search_no_results">Nothing found</string>
     <string name="home_search_no_results_hint">Try a different query or filter.</string>
@@ -568,6 +596,20 @@
     <string name="settings_desc_app_locale">Separate from the books’ language</string>
     <string name="settings_group_data">Data and storage</string>
     <string name="settings_group_network">Network and privacy</string>
+    <string name="settings_group_notifications">Notifications</string>
+    <string name="settings_notifications_source_appearance">Source appearance</string>
+    <string name="settings_notifications_source_appearance_desc">When a source appears for a watched work.</string>
+    <string name="settings_notifications_people_new_arrivals">New arrivals from people</string>
+    <string name="settings_notifications_people_new_arrivals_desc">When saved authors or narrators have new books.</string>
+    <string name="settings_notifications_open_channel">System channel</string>
+    <string name="settings_notifications_playback_title">Playback service</string>
+    <string name="settings_notifications_playback_desc">Android shows playback controls while audio plays; they cannot be turned off separately.</string>
+    <string name="settings_notifications_downloads_title">Downloads</string>
+    <string name="settings_notifications_downloads_desc">Download progress while downloads run; it cannot be turned off separately.</string>
+    <string name="settings_notifications_disabled_title">System notifications are off</string>
+    <string name="settings_notifications_disabled_desc">Android is not showing this app’s notifications. Turn them on in system settings and the switches will appear here.</string>
+    <string name="settings_notifications_open_system">System settings</string>
+
     <string name="settings_group_recommendations">Recommendations</string>
     <string name="settings_group_language">Language and accessibility</string>
     <string name="library_empty_title">Your books are empty</string>
@@ -835,6 +877,12 @@
     <string name="achievements_title">Achievements</string>
     <string name="settings_desc_achievements">Awards for what you have listened to</string>
     <string name="achievements_tier">Title: %1$s</string>
+    <!-- #1824 — the listener title, so an EN interface never shows «Title: Слухач». -->
+    <string name="achievement_title_listener">Listener</string>
+    <string name="achievement_title_page_traveller">Page traveller</string>
+    <string name="achievement_title_storyteller">Storyteller</string>
+    <string name="achievement_title_story_keeper">Story keeper</string>
+    <string name="achievement_title_library_voice">Voice of the library</string>
     <string name="achievements_showcase">Showcase</string>
     <string name="achievements_earned">Earned</string>
     <string name="achievements_upcoming">Ahead</string>
@@ -910,6 +958,8 @@
     <!-- #1752: cast hand-back is an info banner, not a playback failure. -->
     <string name="player_cast_ended">Casting ended. You can keep listening on this phone.</string>
     <string name="player_cast_lost">Lost connection to the cast device. You can keep listening on this phone.</string>
+    <!-- #1751: the receiver stayed connected but could not play the chapter. -->
+    <string name="player_cast_failed">The cast device could not play this chapter. You can keep listening on this phone.</string>
     <string name="lib_reset_status_filter">Reset filter</string>
     <string name="lib_filtered_results">%1$s · %2$s</string>
     <plurals name="lib_result_books">

@@ -877,6 +877,23 @@ fun AudiobookApp(
         // root (list, chrome and the wide pane) lives in one paper/ink scheme.
         PaperInkThemedContent {
         LibraryScreen(
+            sourceCatalog = viewModel.sourceCatalog,
+            onSearchAll = { query -> viewModel.selectTab(SelectedTab.EXPLORE); viewModel.updateSearchQuery(query) },
+            onHideCompletedChange = viewModel::setFeedHideFinished,
+            onOpenEdition = viewModel::openCollectionEdition,
+            onOpenCollectionMember = { member, editionId ->
+                rootScope.launch {
+                    val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        viewModel.libraryEntries.getBookSync(member.key)
+                            ?: member.libraryBook?.takeIf { member.result.sources.isEmpty() }
+                    }
+                    when {
+                        editionId != null -> viewModel.openCollectionEdition(member.result, editionId)
+                        local != null -> viewModel.selectBook(local.id)
+                        member.result.sources.isNotEmpty() -> viewModel.openGlobalSearchResult(member.result)
+                    }
+                }
+            },
             // #860 — the gear opens Settings from THIS root.
             onOpenSettings = { openSettings(SelectedTab.LIBRARY) },
             viewModel = viewModel,
@@ -964,6 +981,24 @@ fun AudiobookApp(
         rootTabStateHolder.SaveableStateProvider("book_detail_$detailStateId") {
         BookDetailScreen(
             sourceCatalog = viewModel.sourceCatalog,
+            onHideCompletedChange = viewModel::setFeedHideFinished,
+            onOpenCollectionMember = { book, editionId ->
+                val origin = selectedBookId
+                rootScope.launch {
+                    val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        viewModel.libraryEntries.getBookSync(book.key)
+                            ?: book.libraryBook?.takeIf { book.result.sources.isEmpty() }
+                    }
+                    if (viewModel.selectedBookId.value != origin) return@launch
+                    collectionMemberOrigin = origin
+                    when {
+                        editionId != null -> viewModel.openCollectionEdition(book.result, editionId)
+                        local != null -> viewModel.selectBook(local.id)
+                        book.result.sources.isNotEmpty() -> viewModel.openGlobalSearchResult(book.result)
+                        else -> collectionMemberOrigin = null
+                    }
+                }
+            },
             viewModel = viewModel,
             genreFacets = genreFacets,
             onSearchAll = { query ->
@@ -1495,9 +1530,13 @@ fun AudiobookApp(
                             val catalogScope by viewModel.catalogCollectionsIndex.collectAsState()
                             val scopeId = if (catalogScope) "catalog" else "personal"
                             rootTabStateHolder.SaveableStateProvider("collections_index_$scopeId") {
-                                CollectionsIndexScreen(viewModel = viewModel,
+                                CollectionsIndexScreen(collectionScopeId = scopeId, viewModel = viewModel,
+                                    sourceCatalog = viewModel.sourceCatalog,
                                     onBackClick = { viewModel.closeCollectionsIndex() },
-                                    onBookClick = { result -> viewModel.openGlobalSearchResult(result) })
+                                    onBookClick = { result -> viewModel.openGlobalSearchResult(result) },
+                                    onOpenEdition = viewModel::openCollectionEdition,
+                                    onHideCompletedChange = viewModel::setFeedHideFinished,
+                                    onSearchAll = { query -> viewModel.selectTab(SelectedTab.EXPLORE); viewModel.updateSearchQuery(query) })
                             }
                         }
 

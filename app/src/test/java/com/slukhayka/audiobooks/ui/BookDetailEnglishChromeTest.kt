@@ -128,6 +128,7 @@ class BookDetailEnglishChromeTest {
         }
 
         assertChromeHasNoCyrillic()
+        assertTextExists("Science fiction")
         assertTextExists("Author: Frank Herbert")
         assertTextExists("Narrated by: Frank Muller")
         // Two source rows are on screen (the section's row and the rich one),

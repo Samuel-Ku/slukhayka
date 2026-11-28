@@ -825,11 +825,11 @@ interface AudiobookDao {
             "LEFT JOIN series s ON s.id = sm.seriesId " +
             "WHERE (w.seriesTitle = :title OR s.title = :title) " +
             "AND NOT EXISTS (SELECT 1 FROM library_entries le WHERE le.workId = w.id AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)) " +
-            "AND EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id) " +
+            "AND (:requireSource = 0 OR EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id)) " +
             "AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id) " +
             "ORDER BY w.seriesIndex IS NULL, w.seriesIndex ASC, w.title COLLATE NOCASE ASC, w.id ASC"
     )
-    suspend fun mirrorNeighboursForSeries(title: String): List<WorkEntity>
+    suspend fun mirrorNeighboursForSeries(title: String, requireSource: Boolean = false): List<WorkEntity>
 
     /** The ordered series of one universe — precedes/follows come from neighbors. */
     @Query("SELECT * FROM series WHERE universeId = :universeId ORDER BY positionInUniverse ASC")

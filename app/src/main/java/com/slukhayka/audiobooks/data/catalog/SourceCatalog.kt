@@ -560,7 +560,6 @@ class SourceCatalog(
                 // the library never appears in a collection. Live sources stay
                 // best-effort and TTL-cached; matchAll drops empty collections.
                 _liveCollections.value = liveCollectionsFor()
-                discoveryCuratedLists.value = currentCollectionLists()
                 val corpus = com.slukhayka.audiobooks.data.collections.libraryMatchCorpus(
                     // ADR-0063 §5 — collections are the listener's own
                     // shelf; a technical anchor is not a collection member.
@@ -571,10 +570,12 @@ class SourceCatalog(
                 // must see either this refresh's full inputs or the previous
                 // ones, never a half-published pair.
                 synchronized(collectionsLock) {
+                    val curatedLists = currentCollectionLists()
+                    discoveryCuratedLists.value = curatedLists
                     collectionsMatchCorpus = corpus
                     _smartCollections.value =
                         com.slukhayka.audiobooks.data.collections.CollectionMatcher.matchAll(
-                            currentCollectionLists() + _liveCollections.value,
+                            curatedLists + _liveCollections.value,
                             corpus
                         )
                 }
@@ -771,7 +772,6 @@ class SourceCatalog(
     }
 
     private fun recomputeCollections() {
-        discoveryCuratedLists.value = currentCollectionLists()
         // #735 / ADR-0041: collections match the Медіатека corpus cached at
         // the last refresh — an owned Work shows in its collection regardless
         // of the content-language selection, and a Work the listener does not
@@ -780,9 +780,11 @@ class SourceCatalog(
         // uses, so a re-match started before the startup batch cannot publish
         // its stale curated list after the newer one.
         synchronized(collectionsLock) {
+            val curatedLists = currentCollectionLists()
+            discoveryCuratedLists.value = curatedLists
             _smartCollections.value =
                 com.slukhayka.audiobooks.data.collections.CollectionMatcher.matchAll(
-                    currentCollectionLists() + _liveCollections.value,
+                    curatedLists + _liveCollections.value,
                     collectionsMatchCorpus
                 )
         }

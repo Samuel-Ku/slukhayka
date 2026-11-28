@@ -21,15 +21,16 @@ internal fun collectionDisplayBook(
     author: String = "",
     coverUrl: String? = null,
 ): DiscoveryCollectionBook {
-    val local = availableBooks[bookId]
     val catalogue = catalogueBooks[bookId]
+    val local = availableBooks[bookId] ?: catalogue?.libraryBook
     val card = catalogue ?: if (local != null) {
         val duration = local.totalDurationSeconds.takeIf(DurationSanity::isPlausible)
         val language = LanguageCode.normalize(local.language)
         DiscoveryCollectionBook(
             result = GlobalSearchResult(
                 title = local.title, author = local.displayAuthor, narrator = local.displayNarrator,
-                mergeKey = local.mergeKey.orEmpty(), coverImageUrl = local.coverImageUrl ?: coverUrl,
+                mergeKey = local.mergeKey.orEmpty(), catalogWorkId = local.workId?.takeIf(String::isNotBlank),
+                coverImageUrl = local.coverImageUrl ?: coverUrl,
                 durationSeconds = duration, language = language.orEmpty(), sources = emptyList(),
             ),
             genres = GenreIdentity.fromSourceText(local.genre).map { it.label }.toSet(),
@@ -43,8 +44,10 @@ internal fun collectionDisplayBook(
             coverImageUrl = coverUrl, sources = emptyList(),
         ))
     }
+    val canonicalWorkId = card.result.catalogWorkId?.takeIf(String::isNotBlank)
+        ?: local?.workId?.takeIf(String::isNotBlank)
     val completed = completedKeys?.let { keys ->
-        bookId in keys || card.result.key.takeIf(String::isNotBlank)?.let { it in keys } == true ||
+        if (canonicalWorkId != null) canonicalWorkId in keys else bookId in keys || card.result.key.takeIf(String::isNotBlank)?.let { it in keys } == true ||
             card.result.mergeKey.takeIf(String::isNotBlank)?.let { it in keys } == true ||
             card.result.sources.any { it.url in keys }
     } ?: card.completed

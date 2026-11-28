@@ -203,8 +203,8 @@ failures/errors/skips. Merge `9a6b8853` інтегрував спільне ті
 
 ## Фактичний віддалений доступ і телефон
 
-Автор прямо уточнив: телефонні тести лише на Poco F3 через Omarchy.
-Інші телефони більше не використовуються. Перевірено SSH alias dsh-agent
+Спочатку автор уточнив: телефонні тести на Poco F3 через Omarchy.
+Перевірено SSH alias dsh-agent
 зі спеціальним локальним config, Omarchy бачить alioth/M2012K11AG
 на ADB serial 192.168.2.121:43045. APK передані через Omarchy.
 Штатна інсталяція показує MIUI «Zainstaluj przez USB», але автоматично
@@ -212,6 +212,24 @@ failures/errors/skips. Merge `9a6b8853` інтегрував спільне ті
 Захист не обходиться; допомога й точна перешкода опубліковані у Slack.
 Це ще не результат перевірки відтворення. Попередній запуск на іншому
 телефоні зупинився на навігації landscape і не зарахований як feature RED.
+
+За фізичним підтвердженням автора обидва APK на Poco встановлено.
+Перший instrumentation-запуск зупинився до сценарію: MIUI відмовив
+GrantPermissionRule у GRANT_RUNTIME_PERMISSIONS. Це infrastructure failure,
+не feature RED. Автор змінив ціль на OnePlus8Pro/IN2023, serial2e7073f4
+на Omarchy: подальші телефонні тести проводяться там. Основний F8 Ultra
+не використовується. На OnePlus наявна debug-інсталяція має інший підпис;
+оновлення відхилене UPDATE_INCOMPATIBLE, нічого не видалено. Сертифікат
+наявного APK перевірено apksigner; власника/сумісний ключ запитано у Slack.
+
+## Навігація добірок
+
+`ad164875`:50 UI-перевірок без failures/errors/skips, XML збережені
+у navigation-stage-green-xml. Інтегровано merge `1c36fcb0` зі stage
+`f733f311`: реальні root API BookDetail/Library/index, сторінка власної
+опублікованої добірки, синхронізація hide між одночасними поверхнями,
+передавання конкретного source status. Snapshot assertions оновлено;
+остаточний запис/перевірка PNG та статус обраного Edition ще попереду.
 
 Через Omarchy перевірений доступ до dragonborn. JDK21, SDK36 і cache
 налаштовані; неблокуюча проба спільного слота дала free, диск56ГБ.

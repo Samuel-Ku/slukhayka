@@ -51,6 +51,7 @@ import com.slukhayka.audiobooks.data.db.FeedSnapshotEntity
 import com.slukhayka.audiobooks.data.authors.AuthorSummary
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -1205,31 +1206,22 @@ class FakeAudiobookDao(
             .sortedBy { it.title.lowercase() }
     }
 
-    override suspend fun libraryBooksForSeries(title: String): List<AudiobookEntity> {
-        val owned = libraryEntriesState.value.map { it.workId }.toSet()
+    override suspend fun libraryBooksForSeries(title: String): List<BookRow> {
         val seriesIds = seriesState.value.filter { it.title == title }.map { it.id }.toSet()
-        val memberWorkIds = seriesMembersState.value
-            .filter { it.seriesId in seriesIds }
-            .map { it.workId }
-            .toSet()
-        val workIds = worksState.value
-            .filter { (it.seriesTitle == title && it.id in owned) || it.id in memberWorkIds }
-            .map { it.id }
-            .toSet()
-        return booksState.value
-            .filter { it.id in workIds }
-            .sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+        val memberWorkIds = seriesMembersState.value.filter { it.seriesId in seriesIds }.map { it.workId }.toSet()
+        val matching = worksState.value.filter { it.seriesTitle == title || it.id in memberWorkIds }.associateBy { it.id }
+        return booksState.value.mapNotNull { book ->
+            val entry = libraryEntriesState.value.firstOrNull { it.id == book.id && it.origin in PERSONAL_ORIGINS } ?: return@mapNotNull null
+            val work = matching[entry.workId] ?: return@mapNotNull null
+            book.toBookRow().copy(workId = work.id, mergeKey = work.mergeKey, seriesTitle = work.seriesTitle, seriesIndex = work.seriesIndex, seriesUrl = work.seriesUrl)
+        }.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
     }
 
     override suspend fun mirrorNeighboursForSeries(title: String): List<WorkEntity> {
-        val owned = libraryEntriesState.value.map { it.workId }.toSet()
+        val owned = libraryEntriesState.value.filter { it.origin in PERSONAL_ORIGINS }.map { it.workId }.toSet()
         val seriesIds = seriesState.value.filter { it.title == title }.map { it.id }.toSet()
-        val memberWorkIds = seriesMembersState.value
-            .filter { it.seriesId in seriesIds }
-            .map { it.workId }
-            .toSet()
-        return worksState.value
-            .filter { (it.seriesTitle == title || it.id in memberWorkIds) && it.id !in owned }
+        val memberWorkIds = seriesMembersState.value.filter { it.seriesId in seriesIds }.map { it.workId }.toSet()
+        return worksState.value.filter { (it.seriesTitle == title || it.id in memberWorkIds) && it.id !in owned && workSourcesState.value.any { source -> source.workId == it.id } && tombstonesState.value.none { tombstone -> tombstone.bookId == it.id } }
             .sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
     }
 
@@ -1237,6 +1229,7 @@ class FakeAudiobookDao(
         seriesMembersState.value.filter { it.workId == workId }
 
     override suspend fun getAllSeriesMembers(): List<SeriesMemberEntity> = seriesMembersState.value
+    override suspend fun seriesMembersForTitle(title: String): List<SeriesMemberEntity> = seriesMembersState.value.filter { member -> seriesState.value.any { it.id == member.seriesId && it.title == title } }.sortedWith(compareBy<SeriesMemberEntity> { it.position }.thenBy { it.workId }.thenBy { it.seriesId })
 
     override suspend fun deleteSeriesMembersForWork(workId: String) {
         seriesMembersState.update { current -> current.filterNot { it.workId == workId } }
@@ -1343,18 +1336,45 @@ class FakeAudiobookDao(
         durationBucketIds: List<String>, durationActive: Int,
         authorIds: List<String>, authorActive: Int,
         languages: List<String>, langActive: Int,
-        sharedLibraryOnly: Int
+        sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int
     ): PagingSource<Int, WorkFeedRow> =
-        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, sortByTitle = false)
+        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, sortByTitle = false)
 
     override fun pagedWorksFeedByTitle(
         genreIds: List<String>, genreActive: Int,
         durationBucketIds: List<String>, durationActive: Int,
         authorIds: List<String>, authorActive: Int,
         languages: List<String>, langActive: Int,
-        sharedLibraryOnly: Int
+        sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int
     ): PagingSource<Int, WorkFeedRow> =
-        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, sortByTitle = true)
+        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, sortByTitle = true)
+
+    override fun observeCatalogWorks(): Flow<List<WorkEntity>> = combine(worksState, workSourcesState, tombstonesState) { works, sources, tombstones ->
+        works.filter { work -> sources.any { it.workId == work.id } && tombstones.none { it.bookId == work.id } }
+    }
+    override fun observeCatalogWorkCount(): Flow<Int> = combine(worksState, workSourcesState) { works, sources ->
+        works.count { work -> sources.any { it.workId == work.id } && tombstonesState.value.none { it.bookId == work.id } }
+    }
+    override fun observeCatalogLanguages(): Flow<List<com.slukhayka.audiobooks.data.db.CatalogLanguageOption>> =
+        combine(worksState, editionFacetsState, editionsState, workSourcesState) { works, facets, editions, sources ->
+            (facets.map { it.workId to it.language.orEmpty() } + editions.map { it.workId to it.language })
+                .filter { (workId, language) -> language.isNotBlank() && sources.any { it.workId == workId } }
+                .groupBy { it.second }.map { (language, rows) -> com.slukhayka.audiobooks.data.db.CatalogLanguageOption(language, rows.map { it.first }.distinct().size) }.sortedBy { it.code }
+        }
+    override fun observeWorkGenreFacets(workId: String): Flow<List<GenreFacetOption>> =
+        combine(genreFacetsState, workGenresState) { genres, memberships -> genres.filter { genre ->
+            memberships.any { it.workId == workId && it.genreId == genre.id }
+        }.map { GenreFacetOption(it.id, it.displayName, 1) }.sortedBy { it.label } }
+    override fun observeFilteredWorkCount(
+        genreIds: List<String>, genreActive: Int, durationBucketIds: List<String>, durationActive: Int,
+        authorIds: List<String>, authorActive: Int, languages: List<String>, langActive: Int,
+        sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int
+    ): Flow<Int> = combine(worksState, workSourcesState, workGenresState, editionFacetsState, readthroughs) { _, _, _, _, _ -> Unit }.map {
+        val page = fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive,
+            languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, false)
+            .load(PagingSource.LoadParams.Refresh(null, Int.MAX_VALUE, false))
+        (page as PagingSource.LoadResult.Page).data.size
+    }
 
     /** In-memory PagingSource over the same state the fake DAO owns. */
     private fun fakeFeed(
@@ -1363,6 +1383,7 @@ class FakeAudiobookDao(
         authorIds: List<String>, authorActive: Int,
         languages: List<String>, langActive: Int,
         sharedLibraryOnly: Int,
+        hideFinished: Int = 0, catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0, includeUnknown: Int = 0,
         sortByTitle: Boolean
     ): PagingSource<Int, WorkFeedRow> {
         // Spec-45 (#405) T4 (#492): mirrors the real feed SQL — a Work hides
@@ -1379,10 +1400,21 @@ class FakeAudiobookDao(
             (facet + edition).filter { it.isNotBlank() }.toSet()
         }
         val rows = worksState.value.mapNotNull { work ->
-            if (genreActive != 0 && workGenresState.value.none { it.workId == work.id && it.genreId in genreIds }) {
+            if (workSourcesState.value.none { it.workId == work.id } || tombstonesState.value.any { it.bookId == work.id }) return@mapNotNull null
+            if (catalogLanguageActive != 0 && durationActive != 0) {
+                val facets = editionFacetsState.value.filter { it.workId == work.id }
+                val matches = facets.any { facet ->
+                    (facet.language in catalogLanguages || (includeUnknown != 0 && facet.language.isNullOrBlank())) &&
+                        (facet.durationBucketId in durationBucketIds || (includeUnknown != 0 && facet.durationBucketId == null))
+                }
+                if (!matches && !(includeUnknown != 0 && facets.isEmpty())) return@mapNotNull null
+            }
+            if (hideFinished != 0 && readthroughs.value.values.any { it.workId == work.id && it.finishedAt != null }) return@mapNotNull null
+            if (catalogLanguageActive != 0 && knownLanguagesOf(work).none { it in catalogLanguages } && !(includeUnknown != 0 && knownLanguagesOf(work).isEmpty())) return@mapNotNull null
+            if (genreActive != 0 && workGenresState.value.none { it.workId == work.id && it.genreId in genreIds } && !(includeUnknown != 0 && workGenresState.value.none { it.workId == work.id })) {
                 return@mapNotNull null
             }
-            if (durationActive != 0 && editionFacetsState.value.none { it.workId == work.id && it.durationBucketId in durationBucketIds }) return@mapNotNull null
+            if (durationActive != 0 && editionFacetsState.value.none { it.workId == work.id && it.durationBucketId in durationBucketIds } && !(includeUnknown != 0 && editionFacetsState.value.none { it.workId == work.id && it.durationBucketId != null })) return@mapNotNull null
             if (authorActive != 0 && workFacetsState.value.none { it.workId == work.id && it.canonicalAuthorId in authorIds }) return@mapNotNull null
             if (langActive != 0) {
                 val known = knownLanguagesOf(work)
@@ -1683,6 +1715,68 @@ class FakeAudiobookDao(
                 )
             }.filter { it.workCount > 0 }.sortedWith(compareBy({ it.label.lowercase() }, { it.id }))
         }
+
+    override fun observeCatalogAuthorIndex(): Flow<List<AuthorSummary>> = combine(observeAuthorIndex(), workFacetsState, workSourcesState, tombstonesState) { authors, facets, sources, tombstones ->
+        authors.mapNotNull { author ->
+            val count = facets.filter { it.canonicalAuthorId == author.id && sources.any { source -> source.workId == it.workId } && tombstones.none { tombstone -> tombstone.bookId == it.workId } }.map { it.workId }.distinct().size
+            if (count == 0) null else author.copy(workCount = count)
+        }
+    }
+    override suspend fun catalogueWorksForAuthor(authorId: String): List<WorkEntity> = worksForAuthor(authorId).filter { work ->
+        workSourcesState.value.any { it.workId == work.id } && tombstonesState.value.none { it.bookId == work.id }
+    }
+    override suspend fun narrationsForWorks(workIds: List<String>): List<BookRow> = booksState.value.mapNotNull { book ->
+        val entry = libraryEntriesState.value.firstOrNull { it.id == book.id && it.workId in workIds } ?: return@mapNotNull null
+        val work = worksState.value.firstOrNull { it.id == entry.workId } ?: return@mapNotNull null
+        book.toBookRow().copy(workId = work.id, mergeKey = work.mergeKey)
+    }
+    override suspend fun catalogueWorksByIds(ids: List<String>): List<WorkEntity> = worksState.value.filter { it.id in ids }
+    override suspend fun catalogueSourcesByWorkIds(ids: List<String>): List<WorkSourceEntity> = workSourcesState.value.filter { it.workId in ids }
+    override suspend fun catalogWorkLookup(keys: List<String>): List<com.slukhayka.audiobooks.data.db.CatalogWorkLookup> =
+        worksState.value.flatMap { work ->
+            val urls: List<String?> = workSourcesState.value.filter { it.workId == work.id }.map { it.sourceUrl }.ifEmpty { listOf(null) }
+            urls.flatMap { url ->
+                val entries = libraryEntriesState.value.filter { it.workId == work.id }.map { it.id }.ifEmpty { listOf(null) }
+                entries.filter { work.id in keys || work.mergeKey in keys || (url != null && url in keys) || (it != null && it in keys) }.map {
+                    com.slukhayka.audiobooks.data.db.CatalogWorkLookup(work.id, work.mergeKey, url, it)
+                }
+            }
+        }.distinct()
+    override suspend fun catalogEditionMetadataForKeys(keys: List<String>): List<com.slukhayka.audiobooks.data.db.CatalogEditionMetadata> =
+        observeCatalogEditionMetadata().first().filter { it.workId in keys || it.mergeKey in keys }
+    override fun observeCatalogEditionMetadata(): Flow<List<com.slukhayka.audiobooks.data.db.CatalogEditionMetadata>> =
+        combine(worksState, editionFacetsState, editionsState, libraryEntriesState) { works, facets, editions, entries ->
+            facets.mapNotNull { facet -> works.firstOrNull { it.id == facet.workId }?.let {
+                com.slukhayka.audiobooks.data.db.CatalogEditionMetadata(it.id, it.mergeKey, facet.editionId, facet.language, facet.durationSeconds)
+            } } + editions.filter { edition -> facets.none { it.editionId == edition.id } }.mapNotNull { edition ->
+                val workId = entries.firstOrNull { it.id == edition.workId }?.workId ?: edition.workId
+                works.firstOrNull { it.id == workId }?.let { com.slukhayka.audiobooks.data.db.CatalogEditionMetadata(it.id, it.mergeKey, edition.id, edition.language, edition.totalDurationSeconds.takeIf { seconds -> seconds > 0 }) }
+            }
+        }
+    override fun observeCatalogGenreFacetOptions(): Flow<List<GenreFacetOption>> =
+        combine(genreFacetsState, workGenresState, workSourcesState) { genres, memberships, sources ->
+            genres.mapNotNull { genre ->
+                val count = memberships.filter { it.genreId == genre.id && sources.any { source -> source.workId == it.workId } }.map { it.workId }.distinct().size
+                if (count == 0) null else GenreFacetOption(genre.id, genre.displayName, count)
+            }.sortedBy { it.label }
+        }
+    override fun observeCatalogWorkSources(): Flow<List<WorkSourceEntity>> = workSourcesState
+    override fun observeCatalogGenreMemberships(): Flow<List<com.slukhayka.audiobooks.data.db.CatalogGenreMembership>> = combine(worksState, workGenresState, genreFacetsState, workSourcesState) { works, memberships, genres, sources ->
+        memberships.mapNotNull { member ->
+            val work = works.firstOrNull { it.id == member.workId && sources.any { source -> source.workId == it.id } }
+            val genre = genres.firstOrNull { it.id == member.genreId }
+            if (work == null || genre == null || tombstonesState.value.any { it.bookId == work.id }) null
+            else com.slukhayka.audiobooks.data.db.CatalogGenreMembership(work.id,work.mergeKey,genre.displayName)
+        }
+    }
+    override suspend fun catalogGenresForKeys(keys: List<String>): List<com.slukhayka.audiobooks.data.db.CatalogGenreMembership> =
+        worksState.value.filter { it.id in keys || it.mergeKey in keys }.flatMap { work ->
+            workGenresState.value.filter { it.workId == work.id }.mapNotNull { member ->
+                genreFacetsState.value.firstOrNull { it.id == member.genreId }?.let {
+                    com.slukhayka.audiobooks.data.db.CatalogGenreMembership(work.id, work.mergeKey, it.displayName)
+                }
+            }
+        }.distinct()
 
     override suspend fun genreAssertionsForWork(workId: String): List<GenreAssertionEntity> =
         genreAssertionsState.value.filter { it.workId == workId }.sortedBy { it.id }

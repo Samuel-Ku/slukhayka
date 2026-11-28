@@ -67,10 +67,12 @@ data class GlobalSearchResult(
     /** Query-local narrator claims across Editions; never a Source binding or shared-cache field. */
     val narrators: List<String> = listOf(narrator).filter { it.isNotBlank() },
     /** Query-local explanation; deliberately excluded from the shared search cache. */
-    val correctedQuery: String? = null
+    val correctedQuery: String? = null,
+    /** Proven persisted catalogue identity; absent on adapter-only search cards. */
+    val catalogWorkId: String? = null
 ) {
-    /** Stable identity for list keys: the merge key, else the first source url. */
-    val key: String get() = mergeKey.ifBlank { sources.firstOrNull()?.url ?: title }
+    /** Stable identity for list keys: proven Work id, otherwise the merge key or source url. */
+    val key: String get() = catalogWorkId?.takeIf { it.isNotBlank() } ?: mergeKey.ifBlank { sources.firstOrNull()?.url ?: title }
 }
 
 /**

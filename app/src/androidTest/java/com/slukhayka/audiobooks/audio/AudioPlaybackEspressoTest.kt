@@ -367,6 +367,9 @@ class AudioPlaybackEspressoTest {
         failedAudioRequests.set(0)
         val server = object : NanoHTTPD("127.0.0.1", 0) {
             override fun serve(session: IHTTPSession): Response {
+                if (session.uri != "/expired.mp3") {
+                    return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "No fixture page")
+                }
                 failedAudioRequests.incrementAndGet()
                 return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Expired audio")
             }

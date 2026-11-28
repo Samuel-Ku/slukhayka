@@ -17,4 +17,6 @@
     <string name="catalog1826_all_languages">Wszystkie języki</string>
     <string name="catalog1826_recently_added">Ostatnio dodane</string>
     <string name="catalog1826_see_all">Zobacz wszystkie</string>
+    <string name="catalog1826_catalog_short">Katalog</string>
+    <string name="catalog1826_catalog_short_count">Katalog · %1$d</string>
 </resources>

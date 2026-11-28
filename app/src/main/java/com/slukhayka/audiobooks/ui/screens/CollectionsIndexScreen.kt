@@ -148,7 +148,7 @@ fun CollectionsIndexContent(
                         action = {
                         TextButton(onClick = { selectedCollectionId = collection.id },
                             modifier = Modifier.testTag("collection_see_all_${collection.id}")) {
-                            Text(stringResource(R.string.collection1826_see_all))
+                            Text(stringResource(R.string.collection1826_see_all), maxLines = 1, softWrap = false)
                         }
                     })
                 }

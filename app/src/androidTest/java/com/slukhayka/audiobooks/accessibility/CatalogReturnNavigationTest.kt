@@ -2,6 +2,11 @@ package com.slukhayka.audiobooks.accessibility
 
 import android.Manifest
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.rule.GrantPermissionRule
@@ -51,6 +56,7 @@ class CatalogReturnNavigationTest {
         rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectBook(null); vm.selectTab(SelectedTab.EXPLORE) }
         rule.onNodeWithTag("overview_mode_catalog").performClick()
         rule.waitForIdle()
+        assertLoadedCatalogCaptionFits()
         saveScreen("1826-catalog-phone.png")
         rule.onNodeWithTag("feed_filters").performClick()
         rule.onNodeWithTag("feed_genre_fantasy").performClick()
@@ -123,6 +129,44 @@ class CatalogReturnNavigationTest {
         saveScreen("1826-catalog-author-return.png")
     }
 
+    @Test fun collectionsQuickAuthorRouteIncludesTechnicalOnlyCatalogWork() {
+        val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        val author = "Абрам Швидкий"
+        val workId = seedTechnicalQuickNavWork(vm, "Технічна книжка авторського переходу", author, "quick-author")
+        rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(false) }
+        waitForVisible("home_chips_row")
+        val tag = "navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.author_index_title)}"
+        rule.onNodeWithTag("home_chips_row").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performClick()
+        waitForIndexText("authors_index", author)
+        rule.onNodeWithText(author).performClick()
+        waitForVisible("person_work_$workId")
+        rule.onNodeWithTag("person_work_$workId").performClick()
+        waitForVisible("book_detail_screen")
+        androidx.test.espresso.Espresso.pressBack()
+        waitForVisible("person_work_$workId")
+        saveScreen("1826-quick-author-mirror-return.png")
+    }
+
+    @Test fun collectionsQuickSeriesRouteIncludesTechnicalOnlyCatalogWork() {
+        val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        val series = "Абетка технічної серії"
+        val workId = seedTechnicalQuickNavWork(vm, "Технічний том швидкого циклу", "Агата Технічна", "quick-series", series)
+        rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(false) }
+        waitForVisible("home_chips_row")
+        val tag = "navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.series_index_title)}"
+        rule.onNodeWithTag("home_chips_row").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performClick()
+        waitForIndexText("series_index_screen", series)
+        rule.onNodeWithText(series).performClick()
+        waitForVisible("series_neighbour_$workId")
+        rule.onNodeWithTag("series_neighbour_$workId").performClick()
+        waitForVisible("book_detail_screen")
+        androidx.test.espresso.Espresso.pressBack()
+        waitForVisible("series_neighbour_$workId")
+        saveScreen("1826-quick-series-mirror-return.png")
+    }
+
     @Test fun fullCatalogSeriesOrdersOwnedAndMirrorVolumesTogether() {
         val vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
         runBlocking(Dispatchers.IO) {
@@ -177,8 +221,9 @@ class CatalogReturnNavigationTest {
         rule.onNodeWithTag("discovery_collection_search").assertTextContains("Маруся")
         rule.onNodeWithTag(memberTag).assertIsDisplayed()
         saveScreen("1826-collection-index-return.png")
-        rule.onNodeWithTag("secondary_action_back").performClick()
-        rule.onNodeWithTag("collections_index_screen").assertExists()
+        rule.onNodeWithContentDescription(rule.activity.getString(com.slukhayka.audiobooks.R.string.secondary_action_back)).performClick()
+        waitForVisible("collections_index_screen")
+        rule.onNodeWithTag("discovery_collection_search").assertDoesNotExist()
     }
 
     @Test fun explicitUkrainianEditionWinsWhileDefaultWorkOpenStillResumesEnglish() {
@@ -254,6 +299,54 @@ class CatalogReturnNavigationTest {
         rule.waitUntil(15000) { vm.selectedBook.value?.id == fixture.first && rule.onAllNodesWithTag("book_detail_screen").fetchSemanticsNodes().isNotEmpty() }
         org.junit.Assert.assertEquals(fixture.first, vm.selectedBookId.value)
         saveScreen("1826-unknown-duration-uk-edition.png")
+    }
+
+    private fun seedTechnicalQuickNavWork(
+        vm: MainViewModel, title: String, author: String, fileStem: String, series: String? = null
+    ): String = runBlocking(Dispatchers.IO) {
+        val uri = java.io.File(rule.activity.cacheDir, "$fileStem.wav").apply { writeBytes(ByteArray(44)) }.toURI().toString()
+        vm.libraryImport.importBookFromSource("local", SourceBookDetail(
+            title = title, author = author, narrator = "Оповідач", url = uri,
+            language = "uk", chapters = listOf(SourceChapter(title, uri, 1800)), totalDurationSeconds = 1800,
+            series = series?.let { com.slukhayka.audiobooks.data.source.SeriesRef(it, 1) }
+        ), writeBackProfile = false, origin = LibraryEntryOrigin.TECHNICAL_OPEN)
+        vm.sourceCatalog.writeWorkEdition("local", title, author, "Оповідач", uri,
+            durationSeconds = 1800, language = "uk", genreTexts = listOf("Фентезі"),
+            seriesTitle = series, seriesIndex = series?.let { 1 }).work.id
+    }
+
+    private fun assertLoadedCatalogCaptionFits() {
+        val caption = rule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and
+                hasAnyAncestor(hasTestTag("overview_mode_catalog")),
+            useUnmergedTree = true,
+        )
+        rule.waitUntil(15000) {
+            runCatching {
+                val layouts = mutableListOf<TextLayoutResult>()
+                caption.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                layouts.single().layoutInput.text.text.any(Char::isDigit)
+            }.getOrDefault(false)
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        caption.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        val bounds = caption.fetchSemanticsNode().boundsInRoot
+        val diagnostic = "caption=${layout.layoutInput.text}, lines=${layout.lineCount}, size=${layout.size}, bounds=$bounds"
+        assertEquals(diagnostic, 1, layout.lineCount)
+        assertFalse(diagnostic, layout.isLineEllipsized(0))
+        assertEquals(diagnostic, layout.layoutInput.text.length, layout.getLineEnd(0, visibleEnd = true))
+        assertTrue(diagnostic, layout.size.width <= bounds.width + 1f)
+        assertTrue(diagnostic, layout.size.height <= bounds.height + 1f)
+    }
+
+    private fun waitForIndexText(indexTag: String, text: String) {
+        rule.waitUntil(15000) {
+            runCatching {
+                rule.onNodeWithTag(indexTag).performScrollToNode(hasText(text))
+                rule.onNodeWithText(text).assertIsDisplayed()
+            }.isSuccess
+        }
     }
 
     private fun waitForVisible(tag: String) {

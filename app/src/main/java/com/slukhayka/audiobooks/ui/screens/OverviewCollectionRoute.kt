@@ -34,7 +34,7 @@ internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?) {
         AppSectionHeader(title = title)
     } else {
         AppSectionHeader(title = title, action = {
-            TextButton(onClick = onShowAll, modifier = Modifier.testTag("overview_see_all_$title")) { Text(stringResource(R.string.catalog1826_see_all)) }
+            TextButton(onClick = onShowAll, modifier = Modifier.testTag("overview_see_all_$title")) { Text(stringResource(R.string.catalog1826_see_all), maxLines = 1, softWrap = false) }
         })
     }
 }

@@ -35,6 +35,7 @@ import com.slukhayka.audiobooks.data.collections.CollectionRating
 import com.slukhayka.audiobooks.data.collections.PublishedCollection
 import com.slukhayka.audiobooks.data.collections.PublishedCollectionItem
 import com.slukhayka.audiobooks.ui.screens.ReviewStarsRow
+import com.slukhayka.audiobooks.ui.screens.CollectionAvailability
 import com.slukhayka.audiobooks.ui.isBrandPlaceholderAuthor
 import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBody
 import com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook
@@ -134,7 +135,7 @@ fun PublicCollectionContent(
                 .testTag("public_collection_count")
         )
         },
-        rowContent = { card, open, details ->
+        rowContent = { card, open, details, availableOffline ->
             val index = positions.getValue(card.key)
             val item = composition[index]
             val displayAuthor = card.result.author.takeUnless(::isBrandPlaceholderAuthor).orEmpty()
@@ -190,6 +191,7 @@ fun PublicCollectionContent(
                         if (card.genres.isNotEmpty()) Text(compactGenreLabel(card.genres.joinToString(" · ")))
                         details?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (card.completed) MetadataChip(text = stringResource(R.string.collection1826_completed))
+                        CollectionAvailability(availableOffline)
                         CatalogCardStatus(card.result.key, actionState, onOpenBrowser)
                         if (item.reason.isNotBlank()) {
                             Text(

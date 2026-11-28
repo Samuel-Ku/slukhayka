@@ -67,12 +67,16 @@ class CatalogOverviewButtonCaptionFitTest {
         compose.onNodeWithTag(tag).assertIsDisplayed()
             .assert(hasText(accessibleCaption) or hasContentDescription(accessibleCaption))
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNode(
+        val captionNode = compose.onNode(
             SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and hasAnyAncestor(hasTestTag(tag)),
             useUnmergedTree = true,
-        ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        )
+        captionNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         val diagnostic = "$tag lines=${layout.lineCount}, overflow=${layout.hasVisualOverflow}, size=${layout.size}, constraints=${layout.layoutInput.constraints}, lineBottom=${layout.getLineBottom(0)}, text=${layout.layoutInput.text}"
+        val visibleBounds = captionNode.fetchSemanticsNode().boundsInRoot
+        assertTrue("$diagnostic, visibleBounds=$visibleBounds", layout.size.width <= visibleBounds.width + 1f)
+        assertTrue("$diagnostic, visibleBounds=$visibleBounds", layout.size.height <= visibleBounds.height + 1f)
         assertEquals(diagnostic, 1, layout.lineCount)
         assertFalse(diagnostic, layout.hasVisualOverflow)
         assertFalse(diagnostic, layout.isLineEllipsized(0))

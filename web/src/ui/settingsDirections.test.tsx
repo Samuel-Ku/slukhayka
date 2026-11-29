@@ -102,6 +102,41 @@ describe('Сховище direction', () => {
     expect(screen.getByRole('button', { name: 'Скинути позиції прослуховування' })).toBeTruthy()
   })
 
+  // #1790 (slk-20261129-ae6631): a byte size is a chrome string, so the EN
+  // locale renders it with English units — and nothing on the screen or in the
+  // clear-audio confirmation may fall back to Cyrillic.
+  it('renders byte sizes in English under the en locale (#1790)', async () => {
+    setUiLocale('en')
+    const user = userEvent.setup()
+    const cache = new FakeCache()
+    cache.put('relay-1', new Response(new Uint8Array(2048), { status: 200 }))
+    render(
+      <Settings
+        profile={localProfile}
+        recommendationPrefs={new RecommendationPrefsStore()}
+        domainStore={new DomainStore()}
+        participation={new RecommendationParticipation(window.localStorage)}
+        hybrid={new HybridListeningStateStorage(new IdbListeningStateStore(), window.localStorage)}
+        idbStore={new IdbListeningStateStore()}
+        storage={window.localStorage}
+        cacheStorage={cacheStorageWith(cache)}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: /Storage/ }))
+    await waitFor(() => expect(screen.getByText('Audio cache')).toBeTruthy())
+    expect(await screen.findByText('2 KB')).toBeTruthy() // the audio cache's real bytes, in EN
+
+    // AC-4: the storage card and its destructive confirmation are Cyrillic-free
+    // in EN — the greeting/profile card is out of scope for this guard.
+    const cyrillic = /[А-Яа-яІіЇїЄєҐґ]/
+    const card = screen.getByText('Usage').closest('.profile-card')
+    expect(card).not.toBeNull()
+    expect(card!.textContent ?? '').not.toMatch(cyrillic)
+    await user.click(screen.getByRole('button', { name: 'Clear the audio cache' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent ?? '').not.toMatch(cyrillic)
+  })
+
   it('clears the audio cache with the exact-scope confirmation', async () => {
     const user = userEvent.setup()
     const cache = new FakeCache()

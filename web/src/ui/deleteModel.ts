@@ -9,8 +9,10 @@
  * and the scope is what the platform actually has. Web has no downloads
  * yet (the platform ledger), so the no-files branch renders «Завантажених
  * файлів немає» instead of Android's file wording; once downloads exist
- * the same model quotes the file count and the byte size («2,3 ГБ»).
+ * the same model quotes the file count and the human byte size from
+ * `i18n/format` — the one byte rule the Сховище direction uses too.
  */
+import { formatBytes } from '../i18n/format'
 import type { StringKey } from '../i18n/strings'
 
 /**
@@ -25,16 +27,6 @@ export function ukPlural(n: number, one: string, few: string, many: string): str
   if (n10 === 1) return one
   if (n10 >= 2 && n10 <= 4) return few
   return many
-}
-
-/** «2,3 ГБ» / «350 МБ» — a human byte size with the Ukrainian decimal comma. */
-export function formatBytes(bytes: number, locale: 'uk' | 'en' = 'uk'): string {
-  if (bytes <= 0) return locale === 'en' ? '0 MB' : '0 МБ'
-  const gb = bytes / (1024.0 * 1024 * 1024)
-  if (gb >= 1.0) {
-    return locale === 'en' ? `${gb.toFixed(1)} GB` : `${gb.toFixed(1)} ГБ`.replace('.', ',')
-  }
-  return locale === 'en' ? `${Math.floor(bytes / (1024 * 1024))} MB` : `${Math.floor(bytes / (1024 * 1024))} МБ`
 }
 
 /** What the destructive action actually removes — the platform's real scope. */

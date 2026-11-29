@@ -134,6 +134,9 @@ body {
 
 /* --- spec-43/T3: каталог і сторінка книги -------------------------------- */
 
+/* #1791 — «Назад» is navigation, not dense chrome (ADR-0044: ≥48 dp), so the
+   ONE class every back surface carries holds the 48 × 48 floor and centres its
+   glyph inside it. */
 .back {
   background: none;
   border: none;
@@ -141,6 +144,11 @@ body {
   font-size: 16px;
   padding: 0;
   cursor: pointer;
+  min-width: 48px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .card-list,
@@ -1056,12 +1064,21 @@ span.bookrow-body {
   color: var(--accent);
 }
 
+/* #1791 — the interactive star's target grows to the 24 px floor (ADR-0044)
+   through the invisible zone: min-size and centring, NOT a bigger glyph. The
+   16 px star and the inherited page font stay, so the row looks unchanged.
+   One rule serves both star surfaces (a review and a collection's rating). */
 .review-stars-interactive .review-star {
   background: none;
   border: none;
   padding: 2px;
   font: inherit;
   cursor: pointer;
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .review-body {
@@ -1953,4 +1970,16 @@ span.bookrow-body {
 
 .mini-player .mini-player-expand {
   justify-content: flex-start;
+}
+
+/* #1791 — the full player's transport keeps the same 48 px touch floor as the
+   mini-player (ADR-0044: player transport is a ≥48 dp surface), through ONE
+   class. The order and the glyphs are untouched: only the target grows. */
+.player-transport {
+  min-width: 48px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }

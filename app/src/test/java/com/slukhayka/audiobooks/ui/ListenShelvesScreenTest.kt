@@ -118,7 +118,10 @@ class ListenShelvesScreenTest {
     @Test
     fun `no matching shelf is an honest state with a browse action`() {
         showScreen()
-        val ineligible = book.copy(isDownloaded = false).apply {
+        val ineligible = book.copy(
+            isDownloaded = false,
+            totalDurationSeconds = 4L * 3600,
+        ).apply {
             isFavorite = false
             createdAt = now - 40L * 24 * 3600 * 1000
         }

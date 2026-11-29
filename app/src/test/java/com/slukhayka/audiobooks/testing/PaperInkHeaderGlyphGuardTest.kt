@@ -45,7 +45,11 @@ class PaperInkHeaderGlyphGuardTest {
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/LibraryScreen.kt" to
             listOf("More", "Plus", "Search"),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/HomeScreen.kt" to
-            listOf("More", "Search"),
+            listOf("More"),
+        // #1874 — the root search row (and its family magnifier) moved out of
+        // the screens into ONE shared component; the requirement follows it.
+        "app/src/main/java/com/slukhayka/audiobooks/ui/components/RootSearchField.kt" to
+            listOf("Search"),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/BookDetailScreen.kt" to
             listOf("More"),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/BookDetailReviews.kt" to

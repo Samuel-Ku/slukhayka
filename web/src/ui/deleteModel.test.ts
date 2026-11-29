@@ -1,14 +1,14 @@
 /**
- * #584 W1.3 — the pure deletion-scope policy: Android's plural helper and
- * byte formatter, plus the exact-scope confirmation in both platform
- * truths (no downloads today; file count + size once downloads exist).
+ * #584 W1.3 — the pure deletion-scope policy: Android's plural helper, plus
+ * the exact-scope confirmation in both platform truths (no downloads today;
+ * file count + size once downloads exist). The byte formatter it shares with
+ * the Сховище direction lives in `i18n/format` and is tested there (#1790).
  */
 import { describe, expect, it } from 'vitest'
 import { translate, STRINGS } from '../i18n/strings'
 import {
   deleteEverythingScopeText,
   deleteScopeItems,
-  formatBytes,
   joinScopeParts,
   ukPlural,
 } from './deleteModel'
@@ -28,14 +28,6 @@ describe('ukPlural (Android Format.kt port)', () => {
     expect(ukPlural(21, 'файл', 'файли', 'файлів')).toBe('файл')
     expect(ukPlural(22, 'файл', 'файли', 'файлів')).toBe('файли')
     expect(ukPlural(100, 'файл', 'файли', 'файлів')).toBe('файлів')
-  })
-})
-
-describe('formatBytes (Android Format.kt port)', () => {
-  it('renders whole MB under a GB and one decimal GB with the uk comma', () => {
-    expect(formatBytes(0)).toBe('0 МБ')
-    expect(formatBytes(350 * 1024 * 1024)).toBe('350 МБ')
-    expect(formatBytes(2.3 * 1024 * 1024 * 1024)).toBe('2,3 ГБ')
   })
 })
 

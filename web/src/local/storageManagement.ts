@@ -9,22 +9,6 @@
 import { AUDIO_CACHE_NAME } from '../offline/policy'
 import { collectLegacyListeningRows } from './listeningState'
 
-/** Android-style human byte size («1,2 МБ»); degrades to «0 Б». */
-export function formatBytes(bytes: number): string {
-  const value = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
-  if (value < 1024) return `${value} Б`
-  const units = ['КБ', 'МБ', 'ГБ']
-  let amount = value
-  let unit = 'Б'
-  for (const next of units) {
-    if (amount < 1024) break
-    amount /= 1024
-    unit = next
-  }
-  const rounded = amount >= 10 ? Math.round(amount) : Math.round(amount * 10) / 10
-  return `${rounded} ${unit}`
-}
-
 export interface OriginUsage {
   used: number
   quota: number

@@ -1,8 +1,9 @@
 /**
  * #591 W5.2 — the storage direction's honest measurements and clears,
- * pinned: byte formatting, the origin estimate, the audio cache size from
- * the real cache, the whole-cache clear, and the snapshot count that never
- * under-reports.
+ * pinned: the origin estimate, the audio cache size from the real cache,
+ * the whole-cache clear, and the snapshot count that never under-reports.
+ * The byte-size formatter itself moved to `i18n/format` (#1790) — its tests
+ * live next to it.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { AUDIO_CACHE_NAME } from '../offline/policy'
@@ -10,7 +11,6 @@ import {
   audioCacheSize,
   clearAudioCache,
   estimateOriginUsage,
-  formatBytes,
   listeningSnapshotCount,
   type ManagementCache,
   type ManagementCacheStorage,
@@ -45,16 +45,6 @@ function fakeCacheStorage(cache: FakeCache): ManagementCacheStorage {
     }),
   }
 }
-
-describe('formatBytes', () => {
-  it('formats human byte sizes and degrades to zero', () => {
-    expect(formatBytes(0)).toBe('0 Б')
-    expect(formatBytes(512)).toBe('512 Б')
-    expect(formatBytes(1536)).toBe('1.5 КБ')
-    expect(formatBytes(1_048_576)).toBe('1 МБ')
-    expect(formatBytes(Number.NaN)).toBe('0 Б')
-  })
-})
 
 describe('estimateOriginUsage', () => {
   it('returns the browser estimate when available', async () => {

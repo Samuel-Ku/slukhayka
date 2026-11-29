@@ -16,12 +16,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { HybridListeningStateStorage } from '../local/hybridListeningState'
 import type { ListenerDatabase } from '../local/listeningState'
 import { TabHeader } from './components'
-import { useTranslate } from '../i18n/locale'
+import { useTranslate, useUiLocale } from '../i18n/locale'
+import { formatBytes } from '../i18n/format'
 import {
   audioCacheSize,
   clearAudioCache,
   estimateOriginUsage,
-  formatBytes,
   listeningSnapshotCount,
   type ManagementCacheStorage,
   type OriginUsage,
@@ -43,6 +43,9 @@ export function StorageDirection({
   onBack: () => void
 }) {
   const t = useTranslate()
+  // The byte sizes are chrome strings too: they follow the App Locale
+  // (#1790) through the one formatter in `i18n/format`.
+  const locale = useUiLocale()
   const [usage, setUsage] = useState<OriginUsage | null>(null)
   const [audioBytes, setAudioBytes] = useState(0)
   const [snapshots, setSnapshots] = useState(0)
@@ -104,10 +107,10 @@ export function StorageDirection({
       <div className="profile-card">
         <span className="label">{t('storageUsageHeading')}</span>
         <span className="value">
-          {usage === null ? t('storageEstimateUnavailable') : t('storageUsageTotal', { used: formatBytes(usage.used), quota: formatBytes(usage.quota) })}
+          {usage === null ? t('storageEstimateUnavailable') : t('storageUsageTotal', { used: formatBytes(usage.used, locale), quota: formatBytes(usage.quota, locale) })}
         </span>
         <span className="label">{t('storageAudioCacheLabel')}</span>
-        <span className="value">{audioBytes > 0 ? formatBytes(audioBytes) : t('storageAudioCacheEmpty')}</span>
+        <span className="value">{audioBytes > 0 ? formatBytes(audioBytes, locale) : t('storageAudioCacheEmpty')}</span>
         <span className="label">{t('storageSnapshotsLabel')}</span>
         <span className="value">{String(snapshots)}</span>
       </div>

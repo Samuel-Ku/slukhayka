@@ -809,12 +809,16 @@ class SnapshotGoldenBytesGuardTest {
          * The normal mini-player frames stayed identical; its new minimum
          * height only grows when enlarged text needs more than 64 dp.
          *
-         * ## Cook polish re-pinned on 2026-11-26 (#1817)
+         * ## Three library frames re-pinned on 2026-11-29 (#1874 — one search row)
          *
-         * Canonical record 45860020720 on a5ef9b2b: two library frames
-         * clarify that the continuation time is remaining time; three player
-         * frames render readable seek numerals, a 6 dp track and 18 dp thumb.
-         * Cover artwork, typography, size and radius remain unchanged.
+         * «Огляд» and «Медіатека» now compose the same `RootSearchField`: the
+         * Медіатека pill (44 dp inside a 48 dp zone) became the canonical 52 dp
+         * row with 16 dp corners, a 22 dp secondary-colour magnifier and a
+         * 48 dp ✕. The three library frames contain that band, so the row is
+         * 4 dp taller and its glyph/clear geometry changed in exactly that
+         * strip; the book area below is the same renderer. The six other pins
+         * (both `explore_header_*`, `home_feed_phone_fold`, all three player
+         * frames) kept their bytes — the «Огляд» canon did not move.
          */
         val PINS = listOf(
             Pin(
@@ -835,17 +839,17 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "browsing.png",
-                "d734a6acd6839abf2d4ab385d283b391" + "f3f5de1e0d0eb74d724a6fb489fbea59"
+                "e3f729e8526a74ed9e7db21304ce3338" + "d0b89260c4246ec9d61663d042f79388"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "dense.png",
-                "773daa66961afa08672daa5db3e8ccba" + "29395c2e25522a1a91ea0e1bccea5dcd"
+                "b3851cded757d771254cc225f49ac9aa" + "6e3942e2ee4a2678fe99def6d152406f"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "grid.png",
-                "3dddff6333a59deeae0a9f1b544c2a5e" + "87dae7c1daf88562f8b5dfca638ccb9c"
+                "a4d35928fe6d099945ac90776f46ace4" + "0502b34fe521a593a49f0970644c5479"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",

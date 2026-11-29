@@ -44,6 +44,7 @@ import com.slukhayka.audiobooks.ui.components.PosterCard
 import com.slukhayka.audiobooks.ui.components.PosterDismissVisualSize
 import com.slukhayka.audiobooks.ui.components.MiniPlayerBar
 import com.slukhayka.audiobooks.ui.library.ListenComposer
+import com.slukhayka.audiobooks.ui.screens.ListenBlockHeading
 import com.slukhayka.audiobooks.ui.screens.ListenHeroCard
 import com.slukhayka.audiobooks.ui.screens.ListenShelvesManageDoor
 import com.slukhayka.audiobooks.ui.screens.ListenShelvesManageEntry
@@ -159,10 +160,10 @@ class ListenAccessibilityTest {
         // headings survives the migration.
         compose.setContent {
             AudiobookTheme(darkTheme = true) {
-                AppSectionHeader(
+                ListenBlockHeading(
                     title = "Щось коротке",
                     subtitle = "До години",
-                    modifier = Modifier.testTag("listen_block_heading_SHORT")
+                    testTag = "listen_block_heading_SHORT",
                 )
             }
         }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,7 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +53,7 @@ import coil.request.ImageRequest
 import com.slukhayka.audiobooks.ui.components.CycleCard
 import com.slukhayka.audiobooks.ui.components.MetadataChip
 import com.slukhayka.audiobooks.ui.components.PosterCard
+import com.slukhayka.audiobooks.ui.components.RootSearchField
 import com.slukhayka.audiobooks.ui.components.applySourceCoverHeaders
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -872,7 +871,6 @@ fun GlobalSearchStatus(
  * v1.4 C5 (ADR-0033): the brand lockup renders through the canonical
  * [AppTabHeader] — one tab-header model across all four tabs.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeHeader(
     searchQuery: String,
@@ -883,12 +881,7 @@ fun HomeHeader(
     onOpenSettings: () -> Unit = {}
 ) {
     val searchFieldLabel = stringResource(R.string.a11y_search_books)
-    // The field is not collapsible anymore: Back clears a typed query, while an
-    // empty field leaves Back to the navigation contract.
-    // The IME owns the first system Back; only the next one clears the query.
-    val keyboardVisible = WindowInsets.isImeVisible
     val refreshDescription = stringResource(R.string.a11y_refresh_catalogue)
-    BackHandler(enabled = searchQuery.isNotEmpty() && !keyboardVisible) { onSearchQueryChange("") }
 
     // The screen's chrome takes the direction's theme before the un-migrated
     // rails below do: a root can be migrated in pieces exactly like «Слухати».
@@ -925,109 +918,17 @@ fun HomeHeader(
 
             Spacer(modifier = Modifier.height(PaperInkDimens.SpaceSm))
 
-            PaperSearchField(
+            RootSearchField(
                 query = searchQuery,
                 onQueryChange = onSearchQueryChange,
                 hint = searchFieldLabel,
+                label = searchFieldLabel,
+                clearContentDescription = stringResource(R.string.a11y_clear_search),
+                inputTag = "home_search_input",
+                surfaceTag = "home_search_surface",
+                clearTag = "home_search_clear",
+                modifier = Modifier.padding(horizontal = PaperInkDimens.SpacePage),
             )
-        }
-    }
-}
-
-/**
- * F24/F6 — the «Огляд» search surface of the direction: ONE 52 dp paper row
- * (Search 22 dp + a single hint + the 48 dp ✕), radius 16, 1 dp `LineStrong`
- * border. The legacy M3 `OutlinedTextField` was ≈69 dp because its floating
- * label and its placeholder said almost the same thing; the label and the
- * screen-reader name now come from [hint], so nothing is duplicated.
- *
- * The tag sits on the text field itself (`home_search_input`) because the
- * instrumented search-return test types into it; [home_search_surface] is the
- * measured 52 dp chrome for layout assertions.
- */
-@Composable
-private fun PaperSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    hint: String,
-    modifier: Modifier = Modifier,
-) {
-    val hintStyle = PaperInkType.Body.copy(
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.Normal,
-    )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = PaperInkDimens.SpacePage)
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(PaperInkDimens.RadiusMedium))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline,
-                shape = RoundedCornerShape(PaperInkDimens.RadiusMedium),
-            )
-            .testTag("home_search_surface"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = PaperInkIcons.Search,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(start = 14.dp, end = 10.dp)
-                .size(22.dp),
-        )
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            // Review blocker (#1542): `BasicTextField` draws with the style it is
-            // given and does NOT fall back to `LocalContentColor`, so an unstyled
-            // `textStyle` rendered the typed query in the platform default black
-            // (#000) — ≈1.2:1 on the ink surface. The ink colour is explicit, and
-            // `typed_query_text_is_readable_in_both_themes` pins the rendered
-            // contrast so a re-record cannot hide it again.
-            textStyle = hintStyle.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = PaperInkDimens.TouchTarget)
-                .testTag("home_search_input"),
-            decorationBox = { innerTextField ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = hint,
-                            style = hintStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    innerTextField()
-                }
-            },
-        )
-        // The field stays; ✕ only empties it (US-2).
-        if (query.isNotEmpty()) {
-            IconButton(
-                onClick = { onQueryChange("") },
-                modifier = Modifier
-                    .size(PaperInkDimens.TouchTarget)
-                    .testTag("home_search_clear"),
-            ) {
-                Icon(
-                    imageVector = PaperInkIcons.Close,
-                    contentDescription = stringResource(R.string.a11y_clear_search),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        } else {
-            Spacer(modifier = Modifier.width(6.dp))
         }
     }
 }

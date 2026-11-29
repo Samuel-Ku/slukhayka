@@ -392,6 +392,25 @@ object PaperInkDimens {
     // Components — measured, not guessed
     val TouchTarget = 48.dp
 
+    /**
+     * The one root search row (CONTEXT.md «Search Field on Roots»): 52 dp tall
+     * with 16 dp corners. Both the «Огляд» and «Медіатека» roots compose
+     * `RootSearchField`, so these two values are the single source of the
+     * pattern's form; the icon is
+     * [com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes.Chrome] (22 dp).
+     * Theme-independent: the un-migrated Медіатека root draws the same row.
+     */
+    val SearchFieldHeight = 52.dp
+    val SearchFieldRadius = RadiusMedium
+
+    /**
+     * Space the shared row spends before its editable area: 14 dp start inset
+     * + the 22 dp magnifier + 10 dp gap + 6 dp trailing air. «Медіатека»
+     * measures its inline tab-row slot from this token, so the field's width
+     * and the component's own padding cannot drift apart.
+     */
+    val SearchFieldLeadingInset = 52.dp
+
     // ── «Досягнення» (F18) — the registry and its hero ─────────────────────
     /** One award row: medal + name + status; the pin's own 48 dp plus air fits. */
     val AchievementRowHeight = 56.dp

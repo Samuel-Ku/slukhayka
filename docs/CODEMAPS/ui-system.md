@@ -33,6 +33,7 @@ app/src/main/java/com/slukhayka/audiobooks/ui/components/OpenWebSourceRow.kt    
 app/src/main/java/com/slukhayka/audiobooks/ui/components/MetadataChip.kt        ~120 lines  (v1.4 C4 — language/source/plain chip)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/SectionHeaders.kt      ~100 lines  (v1.4 C1 — two-level AppSectionHeader)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/AppTabHeader.kt        ~70 lines   (v1.4 C5 — one tab-header model)
+app/src/main/java/com/slukhayka/audiobooks/ui/components/RootSearchField.kt     (the ONE root search row — 52 dp / 16 dp, two themes)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/DesignSystem.kt         141 lines  (canonical EmptyState / EmptyStateRow)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/CatalogCoverImage.kt
 app/src/main/java/com/slukhayka/audiobooks/ui/components/BookCoverImage.kt       139 lines  (Coil)
@@ -75,6 +76,10 @@ CatalogRowHeader, AuthorDiscoveryScaffold) are deleted, not deprecated.
 - `AppTabHeader` — the ONE tab-header model (title + optional action); the
   root screens render the permanently visible search field (ADR-0033
   2026-09-18), not a collapsible 🔍 gesture (that one is web's parity delta).
+- `RootSearchField` — the ONE «Search Field on Roots» row: 52 dp / 16 dp
+  corners, 22 dp secondary-colour magnifier, 48 dp ✕, and the one
+  Back-clears-a-query handler; both «Огляд» and «Медіатека» compose it (the
+  Медіатека root still draws it under the legacy theme).
 - `DesignSystem` — the canonical `EmptyState` / `EmptyStateRow`.
 - `IndexScreenScaffold` — the ONE pushed-index chrome (title + optional
   count subtitle + actions); its screens render the canonical

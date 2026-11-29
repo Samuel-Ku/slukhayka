@@ -118,11 +118,10 @@ class ListenShelvesScreenTest {
     @Test
     fun `no matching shelf is an honest state with a browse action`() {
         showScreen()
-        val ineligible = book.copy(
-            isDownloaded = false,
-            isFavorite = false,
-            createdAt = now - 40L * 24 * 3600 * 1000,
-        )
+        val ineligible = book.copy(isDownloaded = false).apply {
+            isFavorite = false
+            createdAt = now - 40L * 24 * 3600 * 1000
+        }
         publish(buildLibraryBooks(listOf(ineligible), emptyList(), emptyMap()))
 
         compose.onNodeWithText(app.getString(R.string.listen_no_matching_shelves_title))

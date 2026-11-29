@@ -12,9 +12,21 @@ import type { PlayerBookmark, PlayerBookmarksStore } from '../player/bookmarks'
 import { useTranslate } from '../i18n/locale'
 import type { Chapter } from '../worker/types'
 
+/**
+ * Android's `MainViewModel.formatTime` rule, shared by every web surface that
+ * prints playback time (player, chapter list, bookmarks, mini-player, the
+ * seek slider's aria-valuetext): hours appear only when there are hours, so a
+ * 2:05:07 position never collapses into 125:07. Below one hour the minutes stay
+ * two digits (00:42, 59:59). Dirty values (NaN, negatives, infinities) are an
+ * honest 00:00 — the formatter never invents digits.
+ */
 export function formatClock(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds))
-  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
+  const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0
+  const hours = Math.floor(safe / 3600)
+  const minutes = Math.floor((safe % 3600) / 60)
+  const secs = safe % 60
+  const two = (value: number): string => String(value).padStart(2, '0')
+  return hours > 0 ? `${hours}:${two(minutes)}:${two(secs)}` : `${two(minutes)}:${two(secs)}`
 }
 
 // ---- chapters ----------------------------------------------------------

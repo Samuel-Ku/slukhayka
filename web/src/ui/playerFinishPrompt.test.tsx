@@ -161,6 +161,47 @@ describe("the player finish prompt (W4.1)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("prints the position and the seek value with hours on a long book", async () => {
+    const store = new LocalListeningStateStore(new MapStorage());
+    const engine = new AudioEngine({ relayBase: "/api", store });
+    await engine.loadBook(
+      {
+        title: "Довга книга",
+        chapters: [
+          {
+            title: "Глава 1",
+            streamUrl: "https://4read.org/uploads/audio/1.mp3",
+            durationSeconds: 46800,
+          },
+        ],
+        editionId: "ed-long",
+        workId: "Довга книга|Автор",
+      },
+      0,
+      { forceChapter: true, startPositionSeconds: 7507 }
+    );
+    engine.pause();
+    render(
+      <PlayerSheet
+        engine={engine}
+        onClose={vi.fn()}
+        lastPlayed={null}
+        profile={null}
+        reviewsStore={null}
+        bookmarksStore={null}
+      />
+    );
+    expect(screen.getByText("Позиція: 2:05:07")).toBeTruthy();
+    const slider = screen.getByRole("slider", {
+      name: "Позиція відтворення",
+    });
+    expect(slider.getAttribute("aria-valuetext")).toBe(
+      "2:05:07 / 13:00:00"
+    );
+    expect(screen.queryByText("125:07 / 780:00")).toBeNull();
+    engine.dispose();
+  });
+
   it("shows no prompt without the reviews store (honest no-Firebase state)", () => {
     const { engine } = engineWithCompletedBook();
     render(

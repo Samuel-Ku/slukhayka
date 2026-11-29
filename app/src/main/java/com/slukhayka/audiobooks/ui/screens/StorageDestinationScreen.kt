@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -150,6 +151,7 @@ fun StorageDestinationContent(
     deleteButtonModifier: Modifier = Modifier,
     storageHeadingModifier: Modifier = Modifier
 ) {
+    val resources = LocalContext.current.resources
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -197,12 +199,12 @@ fun StorageDestinationContent(
                         horizontalArrangement = Arrangement.spacedBy(AppDimens.SpaceLg)
                     ) {
                         StorageStat(
-                            value = formatBytes(occupiedBytes),
+                            value = formatBytes(occupiedBytes, resources),
                             label = stringResource(R.string.storage_stat_downloads),
                             modifier = Modifier.weight(1f)
                         )
                         StorageStat(
-                            value = formatBytes(freeBytes),
+                            value = formatBytes(freeBytes, resources),
                             label = stringResource(R.string.storage_stat_free),
                             modifier = Modifier.weight(1f)
                         )
@@ -228,7 +230,7 @@ fun StorageDestinationContent(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = formatBytes(localCopyBytes),
+                                text = formatBytes(localCopyBytes, resources),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.testTag("storage_local_copies_value")

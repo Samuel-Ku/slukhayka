@@ -43,12 +43,13 @@ class OutcomeMessagesTest {
         assertEquals(
             "Звільнено 1 МБ: копії локальних книг переїхали на оригінальні теки · 2 копій лишено",
             OutcomeMessages.localCopyMigration(
-                LocalCopyMigration.Report(freedBytes = 1_572_864L, keptTracks = 2)
+                LocalCopyMigration.Report(freedBytes = 1_572_864L, keptTracks = 2),
+                freedBytes = "1 МБ"
             )
         )
         assertEquals(
             "Звільнено 0 МБ: копії локальних книг переїхали на оригінальні теки",
-            OutcomeMessages.localCopyMigration(LocalCopyMigration.Report())
+            OutcomeMessages.localCopyMigration(LocalCopyMigration.Report(), freedBytes = "0 МБ")
         )
     }
 

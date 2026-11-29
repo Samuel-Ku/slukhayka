@@ -9,6 +9,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.slukhayka.audiobooks.App
+import com.slukhayka.audiobooks.AppLocale
+import com.slukhayka.audiobooks.withAppLocale
 import com.slukhayka.audiobooks.data.authors.AuthorSummary
 import com.slukhayka.audiobooks.data.authors.AuthorIndex
 import com.slukhayka.audiobooks.data.authors.AuthorIdentity
@@ -80,10 +82,10 @@ import com.slukhayka.audiobooks.data.merge.MergeKey
 import com.slukhayka.audiobooks.ui.library.ListenPrefsStore
 import com.slukhayka.audiobooks.ui.library.ListenShelvesModule
 import com.slukhayka.audiobooks.ui.library.OutcomeMessages
+import com.slukhayka.audiobooks.ui.library.formatBytes
 import com.slukhayka.audiobooks.ui.library.ResourceListenCopy
 import com.slukhayka.audiobooks.ui.library.ResumeStart
 import com.slukhayka.audiobooks.ui.library.computeResumeStart
-import com.slukhayka.audiobooks.ui.library.formatBytes
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardAction
 import com.slukhayka.audiobooks.data.watch.SourceWatchNotifier
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionCoordinator
@@ -1372,9 +1374,6 @@ class MainViewModel @JvmOverloads constructor(
     private val _cacheSizeBytes = MutableStateFlow(0L)
     val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
 
-    private val _cacheSizeFormatted = MutableStateFlow("0 МБ")
-    val cacheSizeFormatted: StateFlow<String> = _cacheSizeFormatted.asStateFlow()
-
     // #1163 — the private copies of local imports (`filesDir/local_imports`) are
     // app data too, but they are NOT downloads: the storage screen shows them as
     // their own figure instead of letting a downloads-only number answer «куди
@@ -1427,7 +1426,14 @@ class MainViewModel @JvmOverloads constructor(
                 null
             }
             if (report != null && report.changed) {
-                _importMessage.value = OutcomeMessages.localCopyMigration(report)
+                // OutcomeMessages stays in the deferred Ukrainian-literal
+                // class (#1870 scope): format its size with uk resources so
+                // the snackbar reads exactly as before in every App Locale.
+                val freedBytes = formatBytes(
+                    report.freedBytes,
+                    getApplication<Application>().withAppLocale(AppLocale.UKRAINIAN).resources
+                )
+                _importMessage.value = OutcomeMessages.localCopyMigration(report, freedBytes)
             }
         }
         // #916 — the local social facts feed the «Друзі» screen directly. The
@@ -1565,7 +1571,6 @@ class MainViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val usage = offlineDownloads.getAppStorageUsage()
             _cacheSizeBytes.value = usage.downloadedBytes
-            _cacheSizeFormatted.value = formatBytes(usage.downloadedBytes)
             _localCopyBytes.value = usage.localCopyBytes
             _onDeviceBookIds.value = offlineDownloads.bookIdsOnDevice()
         }

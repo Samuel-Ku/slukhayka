@@ -95,8 +95,8 @@ object OutcomeMessages {
      * was kept (a dead grant, unmatched bytes, a single-file import, a
      * rolled-back transaction), so the message never guesses the cause.
      */
-    fun localCopyMigration(report: LocalCopyMigration.Report): String = buildString {
-        append("Звільнено ${formatBytes(report.freedBytes)}: копії локальних книг переїхали на оригінальні теки")
+    fun localCopyMigration(report: LocalCopyMigration.Report, freedBytes: String): String = buildString {
+        append("Звільнено $freedBytes: копії локальних книг переїхали на оригінальні теки")
         if (report.keptTracks > 0) append(" · ${report.keptTracks} копій лишено")
     }
 

@@ -2860,6 +2860,7 @@ fun ClearCacheConfirmDialog(
     onDismiss: () -> Unit
 ) {
     val title = stringResource(R.string.storage_delete_dialog_title)
+    val resources = LocalContext.current.resources
     val confirmFocusRequester = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2880,7 +2881,7 @@ fun ClearCacheConfirmDialog(
                     .semantics { heading() }
             )
         },
-        text = { Text(clearCacheConfirmText(bookCount, bytes)) },
+        text = { Text(clearCacheConfirmText(bookCount, bytes, resources)) },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,

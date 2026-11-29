@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -39,10 +40,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.testing.TestDataFactory
-import com.slukhayka.audiobooks.ui.components.AppSectionHeader
 import com.slukhayka.audiobooks.ui.components.PosterCard
 import com.slukhayka.audiobooks.ui.components.PosterDismissVisualSize
 import com.slukhayka.audiobooks.ui.components.MiniPlayerBar
+import com.slukhayka.audiobooks.ui.components.paperink.PaperInkSectionHeader
 import com.slukhayka.audiobooks.ui.library.ListenComposer
 import com.slukhayka.audiobooks.ui.screens.ListenBlockHeading
 import com.slukhayka.audiobooks.ui.screens.ListenHeroCard
@@ -155,9 +156,8 @@ class ListenAccessibilityTest {
     @Test
     fun listenBlockTitleIsAHeading() {
         // v1.4 E1: the block header IS the canonical section header — the ⋮
-        // menu is gone, and the a11y heading contract rides on the title
-        // text itself (uppercased SECTION level), so TalkBack navigation by
-        // headings survives the migration.
+        // menu is gone, and the a11y heading contract rides on the title text
+        // itself, so TalkBack navigation by headings survives the migration.
         compose.setContent {
             AudiobookTheme(darkTheme = true) {
                 ListenBlockHeading(
@@ -171,6 +171,38 @@ class ListenAccessibilityTest {
         compose.onNodeWithTag("listen_block_heading_SHORT").assertExists()
         compose.onNodeWithText("Щось коротке")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
+        // AC-2: the quiet subtitle is not a block to jump between — only the
+        // shelf title is announced as a heading.
+        compose.onNodeWithText("До години")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .assertCountEquals(1)
+    }
+
+    @Test
+    fun sectionHeaderActionIsNotAHeading() {
+        // AC-2: the optional quiet action on the canonical section header is a
+        // control, not a heading. Only the title carries the a11y contract, so
+        // TalkBack's heading navigation stops once per block.
+        compose.setContent {
+            AudiobookTheme(darkTheme = true) {
+                PaperInkSectionHeader(
+                    title = "Медіатека",
+                    subtitle = "До години",
+                    action = "Сортувати",
+                    onActionClick = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Медіатека")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
+        compose.onNodeWithText("До години")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("Сортувати")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .assertCountEquals(1)
     }
 
     @Test

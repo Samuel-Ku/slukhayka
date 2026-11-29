@@ -129,6 +129,10 @@ class ListenShelvesScreenTest {
 
         compose.onNodeWithText(app.getString(R.string.listen_no_matching_shelves_title))
             .assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.listen_no_matching_shelves_body))
+            .assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.listen_all_shelves_hidden_title))
+            .assertDoesNotExist()
         compose.onNodeWithTag("listen_manage_shelves").assertIsDisplayed()
         compose.onNodeWithTag("listen_no_matching_shelves_action").performClick()
         compose.runOnIdle { assertEquals(1, browseClicks) }

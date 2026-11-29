@@ -211,12 +211,11 @@ internal fun ListenScreen(
                     body = stringResource(R.string.listen_no_matching_shelves_body),
                     modifier = Modifier.testTag("listen_no_matching_shelves"),
                     actions = {
-                        Button(
+                        EmptyStatePrimaryAction(
+                            text = stringResource(R.string.listen_no_matching_shelves_action),
                             onClick = onBrowseClick,
-                            modifier = Modifier.testTag("listen_no_matching_shelves_action")
-                        ) {
-                            Text(stringResource(R.string.listen_no_matching_shelves_action))
-                        }
+                            testTag = "listen_no_matching_shelves_action",
+                        )
                     }
                 )
             }

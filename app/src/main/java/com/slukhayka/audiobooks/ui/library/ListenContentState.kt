@@ -10,7 +10,7 @@ internal enum class ListenContent {
     /** Read, with at least one visible shelf. */
     Shelves,
 
-    /** Read, blocks composed, none visible because the listener hid them. */
+    /** Read, the listener hid every block that would otherwise compose. */
     AllShelvesHidden,
 
     /** Read, no shelf composes for this library yet — not the listener's choice. */
@@ -23,15 +23,15 @@ internal fun listenContentFor(
     allBooksEmpty: Boolean,
     composedBlocks: Int,
     dedupedBlocks: Int,
-    hiddenBlockIds: Int,
+    hiddenBlockCount: Int,
 ): ListenContent = when {
     // Cold start is NOT an empty library — the #1704 false flash.
     !libraryLoaded || !blocksReady -> ListenContent.Loading
     allBooksEmpty -> ListenContent.FreshInstall
-    // After the first real composition zero blocks is a legitimate outcome
-    // (all dismissed / none eligible), not "still loading": keep the manage
-    // door reachable through AllShelvesHidden.
+    // After the first real composition zero visible blocks is legitimate, but
+    // only real hidden ids make it "all shelves hidden"; an empty composer is
+    // the honest "no matching shelf yet" state, not a choice the listener made.
     composedBlocks == 0 || dedupedBlocks == 0 ->
-        if (hiddenBlockIds > 0) ListenContent.AllShelvesHidden else ListenContent.NoMatchingShelves
+        if (hiddenBlockCount > 0) ListenContent.AllShelvesHidden else ListenContent.NoMatchingShelves
     else -> ListenContent.Shelves
 }

@@ -45,7 +45,7 @@ internal class ListenShelvesModule(
                 allBooksEmpty = books.isEmpty(),
                 composedBlocks = managed.size,
                 dedupedBlocks = displayed.size,
-                hiddenBlockIds = snapshot.hiddenBlockIds.size,
+                hiddenBlockCount = snapshot.hiddenBlockIds.size,
             ),
             managementBlocks = managed,
             displayBlocks = displayed,

@@ -18,7 +18,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = true,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -33,7 +33,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -48,7 +48,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = true,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -64,7 +64,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -80,7 +80,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -95,7 +95,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 9,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 9,
+                hiddenBlockCount = 9,
             ),
         )
         assertEquals(
@@ -106,7 +106,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 9,
                 dedupedBlocks = 0,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
         assertEquals(
@@ -117,7 +117,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 9,
                 dedupedBlocks = 2,
-                hiddenBlockIds = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }

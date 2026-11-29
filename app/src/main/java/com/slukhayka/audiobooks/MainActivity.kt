@@ -380,6 +380,9 @@ fun AudiobookApp(
     val windowLayout = rememberWindowLayout()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val selectedBookId by viewModel.selectedBookId.collectAsState()
+    // Collected here because the mini-player's gate (#1857) reads it: a pushed
+    // browser surface above the book page is NOT the book page.
+    val selectedWebSource by viewModel.selectedWebSource.collectAsState()
     var libraryImportOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selectedTab) {
         if (selectedTab != SelectedTab.LIBRARY) libraryImportOpen = false
@@ -465,10 +468,22 @@ fun AudiobookApp(
     // this composition (and the Scaffold's bottomBar slot that holds the
     // navigation bar with it).
     val barHasBook by viewModel.hasPlayerBook.collectAsState()
+    // #1857 — the bar is chrome of the ROOT tabs, not of a pushed screen. The
+    // book page carries its own main action, so the bar must not offer a second
+    // transport beside it (spec «Папір і голос» §4: «не показується на
+    // «Слухати» і сторінці книги»). The gate is the SCREEN, not the tab the
+    // page was opened from: a book selected from «Медіатека», «Огляд» or
+    // «Друзі» renders the same page, and a tab-only gate left the bar visible
+    // there. A destination pushed ABOVE the page — the in-app browser, a
+    // series/person list opened from it — is not the book page and keeps the
+    // bar.
+    val bookPageOpen = selectedBookId != null &&
+        !bookDetailChildRouteOpen && selectedWebSource == null
     // #1205 — the bar's own gate, asked in the bar's OWN words
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
-    val miniPlayerVisible = !miniPlayerDismissed && selectedTab != SelectedTab.LISTEN
+    val miniPlayerVisible = !miniPlayerDismissed && !bookPageOpen &&
+        selectedTab != SelectedTab.LISTEN
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit
@@ -673,7 +688,6 @@ fun AudiobookApp(
         viewModel.setShowFullPlayer(true)
     }
 
-    val selectedWebSource by viewModel.selectedWebSource.collectAsState()
     val hiddenAutomaticRecovery = selectedWebSource?.let {
         it.automaticRecovery && !it.cloudflareChallenge
     } == true

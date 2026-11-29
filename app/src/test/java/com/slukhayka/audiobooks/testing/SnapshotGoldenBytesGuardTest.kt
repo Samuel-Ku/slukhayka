@@ -123,6 +123,15 @@ import java.security.MessageDigest
  * and scoped search hint. Player frames add a compact whole-book caption,
  * so the adaptive cover yields height to keep transport visible.
  *
+ * 2026-11-29 — #1872 (F10, index headers): THREE goldens OUTSIDE this pin set
+ * moved on purpose — `series_index_grid`/`series_index_empty` (the shared
+ * `IndexScreenScaffold` now draws the paper pushed header) and
+ * `canonical_author_page` (both author-index scaffolds now sit in the paper
+ * theme). The nine pins below are untouched, by construction: none of those
+ * Огляд/Медіатека/player frames contains an index header, and the fresh
+ * record left them byte-identical. They are still the blind-re-record trap
+ * this guard exists for.
+ *
  * This guard does not bless those bytes — it pins them. They are exactly the
  * files a blind «оновили золота» commit touches, and nothing else in the
  * repository would notice: the compare step in `.github/workflows/ci.yml` runs

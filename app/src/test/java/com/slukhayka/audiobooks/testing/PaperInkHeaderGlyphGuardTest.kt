@@ -273,9 +273,9 @@ class PaperInkHeaderGlyphGuardTest {
     /** The stragglers the F11 sweep found last: the Home feed's sort/seen/retry
      *  actions, the import sheet, the people/author empty states, the player's
      *  sleep/speed sheets, the shared gear, the cover placeholder, the chapter
-     *  drag handle, the index/collection back arrows and the settings
-     *  sub-screens. Same contract: no M3 Filled where the family or the
-     *  Outlined weight owns the value (§5.4.7). */
+     *  drag handle, the collection back arrow and the settings sub-screens.
+     *  Same contract: no M3 Filled where the family or the Outlined weight
+     *  owns the value (§5.4.7). */
     private val stragglerRules: Map<String, Pair<Regex, List<String>>> = mapOf(
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/HomeScreen.kt" to
             // #1766: the catalogue empty state's import action is a quiet text

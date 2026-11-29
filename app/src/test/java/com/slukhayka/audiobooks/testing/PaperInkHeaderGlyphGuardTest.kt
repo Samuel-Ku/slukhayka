@@ -304,8 +304,6 @@ class PaperInkHeaderGlyphGuardTest {
             (Regex("""Icons\.(?:Default|Filled)\.Headphones\b""") to listOf("PaperInkIcons.Headphones")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/components/ChapterDragHandle.kt" to
             (Regex("""Icons\.(?:Default|Filled)\.DragHandle\b""") to listOf("PaperInkIcons.DragHandle")),
-        "app/src/main/java/com/slukhayka/audiobooks/ui/components/IndexScreenScaffold.kt" to
-            (Regex("""Icons\.(?:AutoMirrored\.Filled|Default|Filled)\.ArrowBack\b""") to listOf("PaperInkIcons.ChevronLeft")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/collections/CollectionPage.kt" to
             (Regex("""Icons\.(?:AutoMirrored\.Filled|Default|Filled)\.ArrowBack\b""") to listOf("PaperInkIcons.ChevronLeft")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/AppLocaleScreen.kt" to
@@ -319,7 +317,7 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun lastMigratedSurfaceStragglersUseFamilyOrOutlinedGlyphs() {
         // Same non-vacuity contract as the #1656 map: deleting an entry must fail.
-        assertEquals(15, stragglerRules.size)
+        assertEquals(14, stragglerRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in stragglerRules) {

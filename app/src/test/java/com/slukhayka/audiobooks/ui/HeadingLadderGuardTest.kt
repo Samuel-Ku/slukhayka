@@ -74,14 +74,14 @@ class HeadingLadderGuardTest {
     }
 
     /**
-     * The un-migrated v1.4 dialect (audit U10): the nine `IndexScreenScaffold`
-     * destinations, the legacy tab header, the shared components that still
-     * carry a legacy branch, and the fullscreen source browser. Their M3 slots
-     * are the legacy scale; their paper branches are protected by the
-     * token-level rule instead.
+     * The un-migrated v1.4 dialect (audit U10): the legacy tab header, the
+     * shared components that still carry a legacy branch, and the fullscreen
+     * source browser. Their M3 slots are the legacy scale; their paper branches
+     * are protected by the token-level rule instead. `IndexScreenScaffold`
+     * left this set with F10's index-header migration — its chrome is the
+     * paper pushed header now; only the screens' bodies stay legacy.
      */
     private val legacyDialectFiles = setOf(
-        "components/IndexScreenScaffold.kt",
         "components/AppTabHeader.kt",
         "components/DesignSystem.kt",
         "components/BookRow.kt",

@@ -204,6 +204,22 @@ internal fun ListenScreen(
                 )
             }
         }
+        if (state.content == ListenContent.NoMatchingShelves) {
+            item(key = "no-matching-shelves") {
+                EmptyState(
+                    title = stringResource(R.string.listen_no_matching_shelves_title),
+                    body = stringResource(R.string.listen_no_matching_shelves_body),
+                    modifier = Modifier.testTag("listen_no_matching_shelves"),
+                    actions = {
+                        EmptyStatePrimaryAction(
+                            text = stringResource(R.string.listen_no_matching_shelves_action),
+                            onClick = onBrowseClick,
+                            testTag = "listen_no_matching_shelves_action",
+                        )
+                    }
+                )
+            }
+        }
 
         // v1.4 E1 / UI: the ONE shelf-management door — always the LAST
         // element of the tab, after every shelf. Раніше воно стояло одразу

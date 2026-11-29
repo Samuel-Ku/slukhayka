@@ -18,6 +18,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = true,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -32,6 +33,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -46,6 +48,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = true,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
@@ -61,27 +64,29 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
 
     @Test
-    fun `a ready composer with zero blocks is all shelves hidden, not loading`() {
+    fun `a ready composer with zero blocks is no matching shelves, not loading`() {
         assertEquals(
-            "all dismissed / no eligible book is a legitimate empty composer",
-            ListenContent.AllShelvesHidden,
+            "no eligible book is not the same as the listener hiding shelves",
+            ListenContent.NoMatchingShelves,
             listenContentFor(
                 libraryLoaded = true,
                 blocksReady = true,
                 allBooksEmpty = false,
                 composedBlocks = 0,
                 dedupedBlocks = 0,
+                hiddenBlockCount = 0,
             ),
         )
     }
 
     @Test
-    fun `all shelves hidden needs composed blocks with nothing deduped`() {
+    fun `all shelves hidden needs hidden ids, not just an empty composer`() {
         assertEquals(
             ListenContent.AllShelvesHidden,
             listenContentFor(
@@ -90,6 +95,18 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 9,
                 dedupedBlocks = 0,
+                hiddenBlockCount = 9,
+            ),
+        )
+        assertEquals(
+            ListenContent.NoMatchingShelves,
+            listenContentFor(
+                libraryLoaded = true,
+                blocksReady = true,
+                allBooksEmpty = false,
+                composedBlocks = 9,
+                dedupedBlocks = 0,
+                hiddenBlockCount = 0,
             ),
         )
         assertEquals(
@@ -100,6 +117,7 @@ class ListenColdStartEmptyStateTest {
                 allBooksEmpty = false,
                 composedBlocks = 9,
                 dedupedBlocks = 2,
+                hiddenBlockCount = 0,
             ),
         )
     }

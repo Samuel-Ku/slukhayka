@@ -87,7 +87,14 @@ class ListenShelvesModuleTest {
             assertEquals(managed.map { it to listOf(book.id) }, contents(state.managementBlocks))
             assertEquals(displayed.map { it to listOf(book.id) }, contents(state.displayBlocks))
             assertEquals(hidden, state.hiddenBlockIds)
-            assertEquals(if (displayed.isEmpty()) ListenContent.AllShelvesHidden else ListenContent.Shelves, state.content)
+            assertEquals(
+                when {
+                    displayed.isNotEmpty() -> ListenContent.Shelves
+                    hidden.isNotEmpty() -> ListenContent.AllShelvesHidden
+                    else -> ListenContent.NoMatchingShelves
+                },
+                state.content,
+            )
         }
 
         val travelFirst = listOf(travel, short)

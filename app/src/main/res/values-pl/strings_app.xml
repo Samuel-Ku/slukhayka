@@ -756,6 +756,9 @@
     <string name="chapter_order_reverse">Odwrotna kolejność</string>
     <string name="chapter_order_saving">Zapisujemy…</string>
     <string name="listen_all_shelves_hidden_body">Twoje książki są na miejscu — przywróć potrzebną półkę, a znów się tu pojawi.</string>
+    <string name="listen_no_matching_shelves_title">Nie ma jeszcze żadnej półki</string>
+    <string name="listen_no_matching_shelves_body">W bibliotece są książki, ale żadna nie pasuje do obecnych półek. Zajrzyj do Przeglądu lub zmień półki.</string>
+    <string name="listen_no_matching_shelves_action">Przegląd</string>
     <string name="listen_all_shelves_hidden_title">Wszystkie półki ukryte</string>
     <!-- #1703 — «Не цікаво» is reversible from the shelf it was chosen on. -->
     <string name="listen_dismissed_message">Książka ukryta z półek «Słuchaj»</string>

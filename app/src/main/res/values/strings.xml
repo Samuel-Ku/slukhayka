@@ -283,6 +283,9 @@
     <!-- #885 (wave 3) — every shelf hidden is a STATE, not a blank screen. -->
     <string name="listen_all_shelves_hidden_title">Усі полиці приховано</string>
     <string name="listen_all_shelves_hidden_body">Ваші книги на місці — поверніть потрібну полицю, і вона знову з\'явиться тут.</string>
+    <string name="listen_no_matching_shelves_title">Поки немає жодної полиці</string>
+    <string name="listen_no_matching_shelves_body">У медіатеці є книжки, але жодна не підходить під поточні полиці. Загляньте в «Огляд» або змініть полиці.</string>
+    <string name="listen_no_matching_shelves_action">Огляд</string>
     <!-- #1703 — «Не цікаво» is reversible from the shelf it was chosen on. -->
     <string name="listen_dismissed_message">Книгу приховано з полиць «Слухати»</string>
     <string name="listen_dismiss_undo">Повернути</string>

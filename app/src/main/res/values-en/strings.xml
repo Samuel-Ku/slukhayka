@@ -287,6 +287,9 @@
     <!-- #885 (wave 3) — every shelf hidden is a STATE, not a blank screen. -->
     <string name="listen_all_shelves_hidden_title">All shelves are hidden</string>
     <string name="listen_all_shelves_hidden_body">Your books are still here — bring a shelf back and it appears here again.</string>
+    <string name="listen_no_matching_shelves_title">No shelf yet</string>
+    <string name="listen_no_matching_shelves_body">Your library has books, but none fits the current shelves. Explore or manage your shelves.</string>
+    <string name="listen_no_matching_shelves_action">Explore</string>
     <!-- #1703 — «Не цікаво» is reversible from the shelf it was chosen on. -->
     <string name="listen_dismissed_message">Book hidden from Listen shelves</string>
     <string name="listen_dismiss_undo">Undo</string>

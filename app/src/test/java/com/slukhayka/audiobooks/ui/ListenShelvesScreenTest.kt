@@ -41,6 +41,7 @@ class ListenShelvesScreenTest {
     }
     private val now = book.createdAt + 30L * 24 * 3600 * 1000
     private val heroIds = mutableListOf<String?>()
+    private var browseClicks = 0
 
     private fun showScreen() {
         compose.setContent {
@@ -62,7 +63,7 @@ class ListenShelvesScreenTest {
                     onHeroChanged = { heroIds.add(it?.id) },
                     onBookClick = {},
                     onPlayClick = {},
-                    onBrowseClick = {},
+                    onBrowseClick = { browseClicks++ },
                     onImportClick = {},
                     onDismissBook = shelves::dismissBook,
                 )
@@ -112,6 +113,29 @@ class ListenShelvesScreenTest {
         click("listen_shelves_restore_all")
         closeSheet()
         assertWinner("SHORT", "TRAVEL")
+    }
+
+    @Test
+    fun `no matching shelf is an honest state with a browse action`() {
+        showScreen()
+        val ineligible = book.copy(
+            isDownloaded = false,
+            totalDurationSeconds = 4L * 3600,
+        ).apply {
+            isFavorite = false
+            createdAt = now - 40L * 24 * 3600 * 1000
+        }
+        publish(buildLibraryBooks(listOf(ineligible), emptyList(), emptyMap()))
+
+        compose.onNodeWithText(app.getString(R.string.listen_no_matching_shelves_title))
+            .assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.listen_no_matching_shelves_body))
+            .assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.listen_all_shelves_hidden_title))
+            .assertDoesNotExist()
+        compose.onNodeWithTag("listen_manage_shelves").assertIsDisplayed()
+        compose.onNodeWithTag("listen_no_matching_shelves_action").performClick()
+        compose.runOnIdle { assertEquals(1, browseClicks) }
     }
 
     @Test

@@ -65,13 +65,12 @@ internal fun ContentLanguageChip(languages: Set<String>, onClick: () -> Unit) {
                         text = code,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
-                        modifier = Modifier.testTag("feed_language_code")
-                            .clearAndSetSemantics {},
+                        modifier = Modifier.testTag("feed_language_code"),
                     )
                 }
             }
         },
-        modifier = Modifier.widthIn(min = 56.dp).height(48.dp)
+        modifier = Modifier.widthIn(min = 76.dp).height(48.dp)
             .testTag("feed_language")
             .semantics { contentDescription = description }
     )

@@ -139,15 +139,20 @@ object ListenComposer {
             finished(visible, finishedWorkIds, copy)?.let { put(BlockId.FINISHED, it) }
         }
 
-        val order = effectiveOrder(prefs)
+        val order = effectiveOrder(prefs.order)
         return order.mapNotNull { byId[it] }
     }
 
-    /** The user's reorder wins; unknown ids fall back to the default position. */
-    private fun effectiveOrder(prefs: ListenPrefs): List<BlockId> {
-        val userOrder = prefs.order
+    /**
+     * The one order the screen renders and the «Керувати полицями» sheet
+     * rearranges: the user's saved order with every id it does not mention
+     * appended in [DEFAULT_ORDER] order. A prefs file saved before
+     * [BlockId.FINISHED] shipped therefore keeps its eight arranged shelves
+     * and shows the ninth after them instead of losing it (#1856).
+     */
+    internal fun effectiveOrder(userOrder: List<BlockId>): List<BlockId> {
         if (userOrder.isEmpty()) return DEFAULT_ORDER
-        val known = userOrder.filter { it in DEFAULT_ORDER }
+        val known = userOrder.filter { it in DEFAULT_ORDER }.distinct()
         val rest = DEFAULT_ORDER.filter { it !in known }
         return known + rest
     }

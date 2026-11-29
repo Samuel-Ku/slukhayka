@@ -32,6 +32,19 @@ class ListenPrefsStoreTest {
 
     private fun store() = ListenPrefsStore(context)
 
+    /**
+     * Writes the raw persisted shelf order — the exact shape a prefs file left
+     * by an older app version has. [ListenPrefsStore] owns the key privately
+     * and exposes no way to seed a partial order, so the test speaks the
+     * stored format directly (one [ListenComposer.BlockId.name] per position).
+     */
+    private fun seedSavedOrder(order: List<ListenComposer.BlockId>) {
+        context.getSharedPreferences("listen_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("block_order", order.joinToString(",") { it.name })
+            .commit()
+    }
+
     @Test
     fun `defaults are empty order, nothing hidden, nothing dismissed`() {
         val store = store()
@@ -174,6 +187,66 @@ class ListenPrefsStoreTest {
         assertFalse(reloaded.dismissedBookIds.contains("book-1"))
         // One move-down puts HERO at position 1 (0-based); dismiss unaffected.
         assertEquals(1, reloaded.order.indexOf(ListenComposer.BlockId.HERO))
+    }
+
+    /**
+     * #1856 — a prefs file saved before the «Прослухані» shelf shipped names
+     * only the eight older ids, while the sheet displays it after them.
+     * Moving it up must work on that displayed order, not on the raw partial
+     * list where `indexOf` answers -1, and the write must save every id so a
+     * later successful move cannot keep re-saving the incomplete order.
+     */
+    @Test
+    fun `a shelf missing from the saved order moves up and the full order persists`() {
+        val legacyOrder = ListenComposer.DEFAULT_ORDER - ListenComposer.BlockId.FINISHED
+        seedSavedOrder(legacyOrder)
+        val store = store()
+        assertEquals(legacyOrder, store.order)
+
+        store.moveBlockUp(ListenComposer.BlockId.FINISHED)
+
+        val movedOrder = store.order
+        assertEquals(
+            "«Прослухані» moves one position up from the appended slot",
+            legacyOrder.lastIndex,
+            movedOrder.indexOf(ListenComposer.BlockId.FINISHED),
+        )
+        assertEquals(ListenComposer.BlockId.RECENTLY_ADDED, movedOrder.last())
+        assertEquals(
+            "the write holds every shelf id, without duplicates",
+            ListenComposer.DEFAULT_ORDER.size,
+            movedOrder.toSet().size,
+        )
+        assertEquals(ListenComposer.DEFAULT_ORDER.toSet(), movedOrder.toSet())
+        assertEquals("the move survives a process restart", movedOrder, store().order)
+    }
+
+    /**
+     * #1856, the other direction: ↓ on the last shelf of the raw saved order
+     * used to return early (`index >= current.lastIndex`) because the raw list
+     * ends there — even though the sheet shows the appended shelf below it.
+     */
+    @Test
+    fun `the last shelf of a partial saved order moves down below the appended shelf`() {
+        val legacyOrder = ListenComposer.DEFAULT_ORDER - ListenComposer.BlockId.FINISHED
+        seedSavedOrder(legacyOrder)
+        val store = store()
+
+        store.moveBlockDown(ListenComposer.BlockId.RECENTLY_ADDED)
+
+        val movedOrder = store.order
+        assertEquals(
+            "the appended shelf is now above the moved one",
+            legacyOrder.lastIndex,
+            movedOrder.indexOf(ListenComposer.BlockId.FINISHED),
+        )
+        assertEquals(ListenComposer.BlockId.RECENTLY_ADDED, movedOrder.last())
+        assertEquals(
+            "the write holds every shelf id, without duplicates",
+            ListenComposer.DEFAULT_ORDER.size,
+            movedOrder.toSet().size,
+        )
+        assertEquals("the move survives a process restart", movedOrder, store().order)
     }
 
     /**

@@ -90,7 +90,10 @@ class ListenShelvesModuleTest {
             assertEquals(
                 when {
                     displayed.isNotEmpty() -> ListenContent.Shelves
-                    hidden.isNotEmpty() -> ListenContent.AllShelvesHidden
+                    // #1858: only composed shelves can be restored from the
+                    // sheet; a persisted hidden id with no composed row is the
+                    // no-match state, not the listener's all-hidden choice.
+                    managed.isNotEmpty() && hidden.containsAll(managed) -> ListenContent.AllShelvesHidden
                     else -> ListenContent.NoMatchingShelves
                 },
                 state.content,
@@ -147,7 +150,10 @@ class ListenShelvesModuleTest {
         val shelves = listen()
         ListenPrefsStore(app).hideBlock(BlockId.TRAVEL)
         drain()
-        assertEquals(ListenContent.AllShelvesHidden, shelves.state.value.content)
+        // #1858: the hidden id persists, but that shelf no longer composes —
+        // the sheet has no row to restore, so claiming "all shelves hidden"
+        // would accuse the listener of a choice the screen cannot undo.
+        assertEquals(ListenContent.NoMatchingShelves, shelves.state.value.content)
         assertEquals(setOf(BlockId.TRAVEL), shelves.state.value.hiddenBlockIds)
         assertTrue(shelves.state.value.managementBlocks.isEmpty())
 

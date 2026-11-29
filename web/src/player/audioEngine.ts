@@ -7,6 +7,8 @@
  */
 import { PlaybackEngine, type EngineState } from './engine'
 import { updateNowPlaying } from './mediaSession'
+import { getUiLocale } from '../i18n/locale'
+import { translate } from '../i18n/strings'
 import { LocalListeningStateStore, type StorageLike, type LocalListeningStateSnapshot } from './localState'
 import { rewoundPositionMs } from './smartRewind'
 import type { Chapter } from '../worker/types'
@@ -51,6 +53,20 @@ export interface LoadOptions {
   startPositionSeconds?: number
 }
 
+/**
+ * #1842 — the Edition description every load carries into the engine. The
+ * author travels with it because the OS media session publishes it; it is
+ * content data, never localized (ADR-0029).
+ */
+export interface LoadedEdition {
+  title: string
+  /** The Work's author line; blank when unknown (the honest fallback case). */
+  author?: string
+  chapters: Chapter[]
+  editionId?: string
+  workId?: string
+}
+
 export interface AudioEngineOptions {
   relayBase?: string
   storage?: StorageLike
@@ -89,6 +105,8 @@ export class AudioEngine {
   private syncController: ProgressSyncController | null
   private editionId: string | undefined
   private bookTitle = ''
+  /** #1842 — the Work's author line; the media session's artist slot. */
+  private bookAuthor = ''
   private chapters: Chapter[] = []
   private ticker: ReturnType<typeof setInterval> | null = null
   private lastPersistMs = 0
@@ -205,7 +223,7 @@ export class AudioEngine {
   }
 
   async loadBook(
-    detail: { title: string; chapters: Chapter[]; editionId?: string; workId?: string },
+    detail: LoadedEdition,
     startChapter = 0,
     opts: LoadOptions = {},
   ): Promise<boolean> {
@@ -249,6 +267,7 @@ export class AudioEngine {
     }
     if (loadGeneration !== this.loadGeneration) return false
     this.bookTitle = detail.title
+    this.bookAuthor = detail.author ?? ''
     this.chapters = detail.chapters
     this.editionId = editionId
     this.workId = detail.workId
@@ -305,7 +324,7 @@ export class AudioEngine {
    * the attempt did not produce.
    */
   loadBookAndAwaitPlaying(
-    detail: { title: string; chapters: Chapter[]; editionId?: string; workId?: string },
+    detail: LoadedEdition,
     startChapter = 0,
     timeoutMs = 8_000,
     opts: LoadOptions = {},
@@ -526,8 +545,14 @@ export class AudioEngine {
    * Previous, ended, jumpTo) re-enters `loadBook` with exactly the same
    * description instead of four hand-copied literals.
    */
-  private currentDetail(): { title: string; chapters: Chapter[]; editionId?: string; workId?: string } {
-    return { title: this.bookTitle, chapters: this.chapters, editionId: this.editionId, workId: this.workId }
+  private currentDetail(): LoadedEdition {
+    return {
+      title: this.bookTitle,
+      author: this.bookAuthor,
+      chapters: this.chapters,
+      editionId: this.editionId,
+      workId: this.workId,
+    }
   }
 
   private primeCurrentChapter(): void {
@@ -959,7 +984,9 @@ export class AudioEngine {
           workId: this.workId ?? this.editionId,
           editionId: this.editionId,
           chapterIndex: s.chapterIndex,
-          chapterTitle: chapter?.title ?? `Розділ ${s.chapterIndex + 1}`,
+          // #1842 — an unnamed Chapter gets the same locale-honest label the
+          // media session uses; only the note below is deliberately Ukrainian.
+          chapterTitle: chapter?.title?.trim() ? chapter.title : this.chapterLabel(s.chapterIndex + 1),
           timestampSeconds: Math.floor(s.positionSeconds),
           note: AUTO_BOOKMARK_NOTE,
         })
@@ -1005,15 +1032,27 @@ export class AudioEngine {
     }
   }
 
+  /** The localized «Chapter N» chrome label (ADR-0029 — never a literal). */
+  private chapterLabel(n: number): string {
+    return translate(getUiLocale(), 'chapter', { n })
+  }
+
   private updateSession(): void {
     const s = this.engine.getState()
     if (s.status === 'idle' || this.chapters.length === 0) return
     const chapter = this.chapters[s.chapterIndex]
     updateNowPlaying(
       {
-        title: chapter?.title ?? this.bookTitle,
-        author: this.bookTitle,
-        chapterTitle: `Розділ ${s.chapterIndex + 1} з ${this.chapters.length}`,
+        // #1842 — Android's honest triple: the Chapter is the track title, the
+        // author the artist (the Work title only as its blank fallback) and
+        // the Work title the album. Names are content data, never localized;
+        // the counter is chrome text resolved by the UI locale.
+        chapterTitle: chapter?.title?.trim() ? chapter.title : '',
+        author: this.bookAuthor,
+        workTitle: this.bookTitle,
+        chapterIndex: s.chapterIndex,
+        chapterCount: this.chapters.length,
+        locale: getUiLocale(),
       },
       {
         onPlay: () => this.play(),

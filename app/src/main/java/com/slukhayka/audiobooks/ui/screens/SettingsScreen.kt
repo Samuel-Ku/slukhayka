@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -38,6 +39,7 @@ import com.slukhayka.audiobooks.ui.theme.ContentDensity
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
+import kotlinx.coroutines.launch
 
 /**
  * One home for the existing settings destinations; preferences stay in their
@@ -110,6 +112,17 @@ internal fun SettingsScreen(
         (rowFocus[returnDestination] ?: headingFocus).requestFocus()
     }
 
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // #1873 — the mini player is the host's bottomBar. When it appears while the
+    // listener is already at the end of this list, the host re-pays the inset,
+    // the viewport shrinks, and the last rows slide out of sight under the
+    // newly drawn bar — the bar becomes the reason a row cannot be read.
+    // Keep the end anchored where it was: a viewport that shrank by Δ means
+    // today's max grew by the same Δ, so the max the listener was at is
+    // `maxValue - Δ`. Nothing is added to the content, so the clearance stays
+    // the bar's own height and disappears with the bar.
+    var viewportHeight by remember { mutableIntStateOf(0) }
     PaperInkThemedContent {
         Column(
             Modifier
@@ -117,7 +130,17 @@ internal fun SettingsScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .testTag("settings_screen")
                 .accessibilityPane(title)
-                .verticalScroll(rememberScrollState())
+                .onSizeChanged { size ->
+                    val shrankBy = viewportHeight - size.height
+                    if (viewportHeight > 0 && shrankBy > 0) {
+                        val maxBefore = (scrollState.maxValue - shrankBy).coerceAtLeast(0)
+                        if (scrollState.value >= maxBefore - 1) {
+                            scope.launch { scrollState.scrollTo(scrollState.maxValue) }
+                        }
+                    }
+                    viewportHeight = size.height
+                }
+                .verticalScroll(scrollState)
         ) {
             PaperInkTabHeader(
                 title = title,

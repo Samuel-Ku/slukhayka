@@ -711,7 +711,7 @@ data class WorkFeedRow(
     val addedAt: Long,
     // COUNT of `work_sources` rows for this Work — resolution metadata.
     val sourceCount: Int,
-    // One display genre from the local facet dictionary; null when unknown.
+    // Confirmed distinct genre labels from the local facet dictionary, joined with ·; null when unknown.
     val genre: String? = null,
     // Spec-45 (#405) T7 (#495): the Work's KNOWN rendition languages — BCP-47
     // primary tags, comma-joined, deduplicated ("uk,en"). "" = unknown, which

@@ -194,7 +194,7 @@ class GlobalSearchSnapshotTest {
                 }
             }
         }
-        composeTestRule.onNodeWithText("Нічого не знайдено").assertExists()
+        composeTestRule.onNodeWithText("За цим запитом нічого не знайдено").assertExists()
         composeTestRule.onNodeWithTag("search_no_results").assertExists()
         composeTestRule.onNodeWithTag("search_library_header").assertDoesNotExist()
         composeTestRule.onNodeWithTag("search_sources_header").assertDoesNotExist()

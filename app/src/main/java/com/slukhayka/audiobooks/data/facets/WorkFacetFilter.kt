@@ -23,13 +23,17 @@ data class WorkFacetFilter(
      * language dimension's contract, so "off" never means "hide foreign
      * entries".
      */
-    val sharedLibraryOnly: Boolean = false
+    val sharedLibraryOnly: Boolean = false,
+    val hideFinished: Boolean = false,
+    val catalogLanguages: Set<String> = emptySet(),
+    val includeUnknown: Boolean = false
 ) {
     init {
         require(genreIds.size <= MAX_VALUES_PER_DIMENSION)
         require(durationBucketIds.size <= MAX_VALUES_PER_DIMENSION)
         require(authorIds.size <= MAX_VALUES_PER_DIMENSION)
         require(languages.size <= MAX_VALUES_PER_DIMENSION)
+        require(catalogLanguages.size <= MAX_VALUES_PER_DIMENSION)
     }
 
     companion object {

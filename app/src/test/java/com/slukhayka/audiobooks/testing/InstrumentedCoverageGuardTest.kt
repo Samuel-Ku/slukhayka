@@ -199,6 +199,9 @@ class InstrumentedCoverageGuardTest {
             "BookDetail" + "CoverLayout",
             "BookDetail" + "PeopleLayout",
             "BookFeedback" + "Ui",
+            // #1826: opt-in journeys on the dedicated physical test phone;
+            // the hosted five-suite CI set is unchanged.
+            "CatalogReturn" + "Navigation",
             "EditionLanguageFilter" + "Device",
             "LanguageFilter" + "Layout",
             "LanguageFilter",

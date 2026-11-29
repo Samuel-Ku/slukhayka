@@ -107,7 +107,7 @@ import com.slukhayka.audiobooks.ui.theme.*
  * if nothing arrives the user gets an actionable empty state (retry / import)
  * instead of mocks.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
@@ -140,7 +140,7 @@ fun HomeScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val sections by sourceCatalog.catalogSections.collectAsState()
     val isCatalogLoading by sourceCatalog.isCatalogLoading.collectAsState()
-    val genreFacetOptions by sourceCatalog.genreFacetOptions.collectAsState(initial = emptyList())
+    val genreFacetOptions by sourceCatalog.catalogGenreFacetOptions.collectAsState(initial = emptyList())
     // Spec-10 T4: aggregated global search across all verified sources.
     val globalResults by viewModel.globalSearchResults.collectAsState()
     val isGlobalSearchLoading by viewModel.isGlobalSearchLoading.collectAsState()
@@ -154,13 +154,32 @@ fun HomeScreen(
     val feedGenreFilters by viewModel.feedGenreFilters.collectAsState()
     val feedDurationFilters by viewModel.feedDurationFilters.collectAsState()
     val feedSortByTitle by viewModel.feedSortByTitle.collectAsState()
+    val catalogMode by viewModel.catalogOverviewMode.collectAsState()
+    val catalogCount by sourceCatalog.catalogWorkCount.collectAsState(initial = null)
+    val catalogLanguageOptions by sourceCatalog.catalogLanguages.collectAsState(initial = emptyList())
+    val filteredCount by viewModel.filteredCatalogWorkCount.collectAsState(initial = null)
+    val unknownCount by viewModel.unknownCatalogWorkCount.collectAsState(initial = 0)
+    val catalogLanguages by viewModel.feedCatalogLanguages.collectAsState()
+    val hideFinished by viewModel.feedHideFinished.collectAsState()
+    val includeUnknown by viewModel.feedIncludeUnknown.collectAsState()
+    val collectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val catalogListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val searchListState = androidx.compose.foundation.lazy.rememberLazyListState()
     // #831 AC3 — «Лише зі спільної бібліотеки» narrows the SAME feed.
     val feedSharedLibraryOnly by viewModel.feedSharedLibraryOnly.collectAsState()
+    val hasCatalogFilters = feedGenreFilters.isNotEmpty() || feedDurationFilters.isNotEmpty() ||
+        catalogLanguages.isNotEmpty() || hideFinished || feedSharedLibraryOnly
     // Spec-45 (#405) T6 (#494): the «Мова» chip state — both on = «Усі»;
     // a single-language selection renders as that language and marks the
     // chip selected (the filter is active).
     val contentLanguages by viewModel.contentLanguages.collectAsState()
     val catalogCardActionState by viewModel.catalogCardActionState.collectAsState()
+    val discoveryCollection by viewModel.overviewCollectionRoute.collectAsState()
+    var discoveryRequest by remember { mutableIntStateOf(0) }
+    val completedWorkKeys by sourceCatalog.finishedCatalogueKeys.collectAsState(initial = emptySet())
+    val completedPreviewKeys = remember(completedWorkKeys, allBooks) {
+        completedWorkKeys + allBooks.filter { book -> book.workId?.let { it in completedWorkKeys } == true }.map { it.id }
+    }
     // Spec-19 Track A: the on-device «Рекомендовано для вас» row — semantic
     // similarity of catalogue descriptions to favourite/completed/recent
     // signals, computed locally, with a per-card reason chip.
@@ -188,13 +207,13 @@ fun HomeScreen(
     // union, recomputed on every union refresh (same trigger). The flow
     // already excludes empty collections; the block itself hides when all are
     // empty.
-    val collections by sourceCatalog.smartCollections.collectAsState()
+    val collections by sourceCatalog.discoveryCollections.collectAsState()
 
     // ADR-0041 / #733: the «Новинки» rail is the Медіатека's newest imports —
     // one card per Work, newest first, with the source badge it was imported
     // from. No live Source Catalog, so the rail is offline-readable and moves
     // on the exact tick an entry is imported or removed.
-    val newArrivals = remember(allBooks) { LibraryNewArrivals.project(allBooks) }
+    val newArrivals = remember(allBooks) { LibraryNewArrivals.project(allBooks, limit = Int.MAX_VALUE) }
 
     // #523 — the collective Огляд blocks, read from the persisted snapshot
     // (one lease owner refreshes a stale block through ONE source page).
@@ -318,181 +337,271 @@ fun HomeScreen(
     }
 
     HomeModalUnderlay(
-        modalVisible = showRecommendationDisclosure || showWorkFeedFilters,
+        modalVisible = showRecommendationDisclosure || showWorkFeedFilters || discoveryCollection != null,
         modifier = Modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("home_screen"),
-            contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
-        ) {
-        // Header with the always-visible search field.
-        item {
-            HomeHeader(
-                onOpenSettings = onOpenSettings,
-                searchQuery = searchQuery,
-                onRefresh = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
-                onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) }
-            )
-        }
-
-        if (inSearchMode) {
-            // ---- Search / genre result list -------------------------------
-            // Canonical authors are local and appear first, before both book
-            // result sections. The compact block is capped at five.
-            if (authorResults.isNotEmpty()) {
-                item(key = "author_search_results") {
-                    AuthorSearchResults(
-                        authors = authorResults,
-                        onAuthorClick = { author -> viewModel.openAuthorPage(author) },
-                        onShowAll = viewModel::openAllAuthorSearchResults
+        Column(Modifier.fillMaxSize()) {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Column {
+                    HomeHeader(
+                        onOpenSettings = onOpenSettings,
+                        searchQuery = searchQuery,
+                        onRefresh = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
+                        onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) }
                     )
+                    if (!inSearchMode) CatalogOverviewModeBar(catalogMode, catalogCount, viewModel::setCatalogOverviewMode)
                 }
             }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag("home_screen"),
+                state = if (inSearchMode) searchListState else if (catalogMode) catalogListState else collectionListState,
+                contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
+            ) {
 
-            // #737 / ADR-0041: the two search sections — the listener's own
-            // Медіатека first (offline, instant), the live Source Catalog
-            // below. Extracted to a stateless emitter so order and empty
-            // states are pinned without a ViewModel.
-            searchResultsContent(
-                localBooks = filteredBooks,
-                globalResults = globalResults,
-                liveSearchActive = searchQuery.trim().length >= 2,
-                isGlobalLoading = isGlobalSearchLoading,
-                globalError = globalSearchError,
-                onOpenLocalBook = { onBookClick(it.id) },
-                onPlayLocalBook = { onPlayClick(it) },
-                onOpenGlobalResult = { viewModel.openGlobalSearchResult(it) },
-                catalogCardActionState = catalogCardActionState,
-                onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
-                onPreflightGlobalResult = { viewModel.preflightGlobalSearchResult(it) },
-                onRetrySearch = { viewModel.updateSearchQuery(searchQuery) }
-            )
-        } else {
-            // ---- Netflix feed ---------------------------------------------
-            // spec-42 T1 (#302): one hierarchy keeps curated content above the
-            // final endless feed, pinned by HomeFeedOrderSnapshotTest. The body lives in
-            // [homeFeedContent] so the order is stateless and testable.
-
-            // Spec-36 T1 (#244) + F5: the update banner is a RARE action, so
-            // it no longer stands above the first shelf — it rides the feed
-            // body as a compact row emitted below the curated shelves.
-            homeFeedContent(
-                updateBanner = updateBannerSlot,
-                isCatalogLoading = isCatalogLoading,
-                hasLibraryBooks = allBooks.isNotEmpty(),
-                sections = sections,
-                genreFacetOptions = genreFacetOptions,
-                collections = collections,
-                newArrivals = newArrivals,
-                // #523 — the collective source blocks (stale-while-revalidate).
-                collectiveBlocks = collectiveBlocks,
-                onOpenCollectiveCard = viewModel::openCollectiveCard,
-                peopleNewArrivals = peopleNewArrivals,
-                recommendedBooks = recommendedBooks,
-                recommendationsReady = recommendationsReady,
-                personalCycles = cycleShelves.personal,
-                similarCycles = cycleShelves.similar,
-                shortBooks = durationBooks.short.map { it.asCatalogBook() },
-                longBooks = durationBooks.long.map { it.asCatalogBook() },
-                workFeedItems = workFeedItems,
-                feedGenreFilters = feedGenreFilters,
-                feedDurationFilters = feedDurationFilters,
-                feedSortByTitle = feedSortByTitle,
-                feedSharedLibraryOnly = feedSharedLibraryOnly,
-                // Spec-45 (#405) T6 (#494): the «Мова» chip mirrors the ONE
-                // persisted preference (both on = «Усі»); one tap cycles it.
-                contentLanguages = contentLanguages,
-                onOpenContentLanguages = viewModel::openContentLanguages,
-                onRefreshCatalog = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
-                onGoToLibrary = { viewModel.selectTab(com.slukhayka.audiobooks.ui.SelectedTab.LIBRARY) },
-                onOpenTop100 = { viewModel.openTop100() },
-                onOpenPeople = { kind ->
-                    if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
-                        viewModel.openAuthorsIndex()
-                    } else {
-                        viewModel.openPeople(kind)
-                    }
-                },
-                onOpenSeriesIndex = { viewModel.openSeriesIndex() },
-                onOpenCollectionsIndex = { viewModel.openCollectionsIndex() },
-                onOpenSeries = { title, url -> viewModel.openSeries(title, url) },
-                onOpenGlobalSearchResult = { viewModel.openGlobalSearchResult(it) },
-                onMarkPeopleNewArrivalsSeen = {
-                    scope.launch {
-                        peopleNewArrivals.bookmarkKeys.forEach { personBookmarks.markSeen(it) }
-                    }
-                },
-                onOpenRecommendedBook = { viewModel.openRecommendedBook(it) },
-                onOpenCatalogBook = { viewModel.openCatalogBook(it) },
-                onOpenWorkFeedRow = { viewModel.openWorkFeedRow(it) },
-                onPlayWorkFeedRow = { viewModel.playWorkFeedRow(it) },
-                catalogCardActionState = catalogCardActionState,
-                onCancelCatalogCardAction = viewModel::cancelCatalogCardAction,
-                onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
-                onPreflightGlobalSearchResult = viewModel::preflightGlobalSearchResult,
-                onPreflightCatalogBook = viewModel::preflightCatalogBook,
-                onPreflightRecommendedBook = viewModel::preflightRecommendedBook,
-                onPreflightWorkFeedRow = viewModel::preflightWorkFeedRow,
-                onBookClick = onBookClick,
-                onSetFeedGenreFilters = { viewModel.setFeedGenreFilters(it) },
-                onSetFeedDurationFilters = { viewModel.setFeedDurationFilters(it) },
-                onSetFeedSortByTitle = { viewModel.setFeedSortByTitle(it) },
-                onSetFeedSharedLibraryOnly = { viewModel.setFeedSharedLibraryOnly(it) },
-                onOpenFeedFilters = { showWorkFeedFilters = true },
-                feedFilterTriggerModifier = Modifier.focusRequester(workFeedFilterTriggerFocusRequester),
-                onOpenWebSource = onOpenWebSource,
-                // Spec-51 (#693) — «Добірки слухачів»: the top public
-                // collections, ranked by the same rule as the book-page block.
-                // #1507: rendered inside homeFeedContent, BEFORE the feed.
-                publicCollectionsRail = {
-                    com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionsRail(
-                        rows = publicCollectionRailRows,
-                        onOpen = { viewModel.openPublicCollection(it) },
-                        onOpenCurator = { authorId ->
-                            val pseudonym = publicCollectionRailRows
-                                .firstOrNull { it.authorId == authorId }?.pseudonym.orEmpty()
-                            viewModel.openCuratorProfile(authorId, pseudonym)
-                        }
-                    )
-                },
-                onRecommendationFeedback = { rec, kind ->
-                    scope.launch {
-                        val token = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            viewModel.recommendationPersonalization.applyFeedback(
-                                rec.candidate.id,
-                                rec.candidate.author,
-                                kind
-                            )
-                        } ?: return@launch
-                        val result = recommendationSnackbar.showSnackbar(
-                            message = recommendationUpdated,
-                            actionLabel = cancelLabel,
-                            withDismissAction = true
+            if (inSearchMode) {
+                // ---- Search / genre result list -------------------------------
+                // Canonical authors are local and appear first, before both book
+                // result sections. The compact block is capped at five.
+                if (authorResults.isNotEmpty()) {
+                    item(key = "author_search_results") {
+                        AuthorSearchResults(
+                            authors = authorResults,
+                            onAuthorClick = { author -> viewModel.openAuthorPage(author) },
+                            onShowAll = viewModel::openAllAuthorSearchResults
                         )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                viewModel.recommendationPersonalization.undo(token)
+                    }
+                }
+
+                // #737 / ADR-0041: the two search sections — the listener's own
+                // Медіатека first (offline, instant), the live Source Catalog
+                // below. Extracted to a stateless emitter so order and empty
+                // states are pinned without a ViewModel.
+                searchResultsContent(
+                    localBooks = filteredBooks,
+                    globalResults = globalResults,
+                    liveSearchActive = searchQuery.trim().length >= 2,
+                    isGlobalLoading = isGlobalSearchLoading,
+                    globalError = globalSearchError,
+                    onOpenLocalBook = { onBookClick(it.id) },
+                    onPlayLocalBook = { onPlayClick(it) },
+                    onOpenGlobalResult = { viewModel.openGlobalSearchResult(it) },
+                    catalogCardActionState = catalogCardActionState,
+                    onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
+                    onPreflightGlobalResult = { viewModel.preflightGlobalSearchResult(it) },
+                    onRetrySearch = { viewModel.updateSearchQuery(searchQuery) },
+                    searchQuery = searchQuery
+                )
+            } else {
+                // ---- Netflix feed ---------------------------------------------
+                // spec-42 T1 (#302): one hierarchy keeps curated content above the
+                // final endless feed, pinned by HomeFeedOrderSnapshotTest. The body lives in
+                // [homeFeedContent] so the order is stateless and testable.
+
+                // Spec-36 T1 (#244) + F5: the update banner is a RARE action, so
+                // it no longer stands above the first shelf — it rides the feed
+                // body as a compact row emitted below the curated shelves.
+                if (catalogMode) {
+                    item(key = "catalog_map") {
+                        CatalogBrowseMap(
+                            onGenres = { showWorkFeedFilters = true },
+                            onAuthors = viewModel::openCatalogAuthorsIndex,
+                            onSeries = viewModel::openCatalogSeriesIndex,
+                            onLanguages = { showWorkFeedFilters = true }
+                        )
+                    }
+                    item(key = "catalog_count") {
+                        Column(Modifier.padding(horizontal = PaperInkDimens.SpacePage, vertical = 8.dp)) {
+                            Text(stringResource(R.string.catalog1826_growing), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (hasCatalogFilters) filteredCount?.let { Text(stringResource(R.string.catalog1826_result_count, it), style = PaperInkType.Meta, modifier = Modifier.testTag("catalog_result_count")) }
+                            if (unknownCount > 0) {
+                                Text(stringResource(R.string.catalog1826_unknown_count, unknownCount), style = PaperInkType.Meta)
+                                FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = includeUnknown, onClick = { viewModel.setFeedIncludeUnknown(!includeUnknown) },
+                                    label = { Text(stringResource(R.string.catalog1826_include_unknown), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp))
                             }
                         }
                     }
-                },
-                showRecommendationConsent = recommendationSettings.shouldOfferSharedLearning(System.currentTimeMillis()),
-                onOpenRecommendationConsent = { showRecommendationDisclosure = true },
-                onDeclineRecommendationConsent = viewModel.recommendationPersonalization::declineSharedLearning,
-                recommendationDisclosureTriggerModifier = Modifier
-                    .focusRequester(recommendationDisclosureTriggerFocusRequester)
-                    .testTag("recommendation_disclosure_trigger")
-            )
+                }
+                homeFeedContent(
+                    showCollections = !catalogMode,
+                    showCatalog = catalogMode,
+                    onOpenCycleCollection = viewModel::openSeriesShelf,
+                    onOpenDiscoveryCollection = { title, books, onOpen ->
+                        val completedKeys = completedWorkKeys
+                        val request = ++discoveryRequest
+                        scope.launch {
+                            val keys = books.map { it.key }
+                            val workIds = sourceCatalog.collectionWorkIds(keys)
+                            val metadataKeys = (keys + workIds.values).distinct()
+                            val genres = sourceCatalog.genresForCollection(metadataKeys)
+                            val editions = sourceCatalog.collectionEditionMetadata(metadataKeys)
+                            val canonicalCards = sourceCatalog.collectionCards(keys)
+                            val enriched = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                              val editionsByWork = editions.groupBy { it.workId }
+                              val editionsByMergeKey = editions.groupBy { it.mergeKey }
+                              books.map { book ->
+                                val workId = workIds[book.key] ?: book.result.key
+                                val ownEditions = editionsByWork[workId] ?: editionsByMergeKey[book.result.mergeKey].orEmpty()
+                                val provenWorkId = workIds[book.key]
+                                book.copy(result = canonicalCards[book.key] ?: provenWorkId?.let { book.result.copy(catalogWorkId = it) } ?: book.result,
+                                    completed = if (provenWorkId != null) provenWorkId in completedKeys else book.result.key in completedKeys,
+                                    genres = if (provenWorkId != null) genres[workId].orEmpty() else book.genres,
+                                    languages = if (provenWorkId != null) ownEditions.mapNotNull { row -> row.language?.takeIf(String::isNotBlank) }.toSet() else book.languages,
+                                    editions = ownEditions.map { row -> DiscoveryCollectionEdition(row.editionId, row.language, row.durationSeconds, row.narrator) })
+                              }
+                            }
+                            if (request == discoveryRequest) viewModel.openOverviewCollection(OverviewCollectionRoute(title, enriched, onOpen, workIds))
+                        }
+                    },
+                    catalogLanguages = catalogLanguages,
+                    hideFinished = hideFinished,
+                    includeUnknown = includeUnknown,
+                    onResetAllFilters = viewModel::resetCatalogFilters,
+                    completedWorkKeys = completedPreviewKeys,
+                    previewLanguages = contentLanguages,
+                    updateBanner = updateBannerSlot,
+                    isCatalogLoading = isCatalogLoading,
+                    hasLibraryBooks = allBooks.isNotEmpty(),
+                    sections = sections,
+                    genreFacetOptions = genreFacetOptions,
+                    collections = collections,
+                    newArrivals = newArrivals,
+                    // #523 — the collective source blocks (stale-while-revalidate).
+                    collectiveBlocks = collectiveBlocks,
+                    onOpenCollectiveCard = viewModel::openCollectiveCard,
+                    peopleNewArrivals = peopleNewArrivals,
+                    recommendedBooks = recommendedBooks,
+                    recommendationsReady = recommendationsReady,
+                    personalCycles = cycleShelves.personal,
+                    similarCycles = cycleShelves.similar,
+                    shortBooks = durationBooks.short.map { it.asCatalogBook() },
+                    longBooks = durationBooks.long.map { it.asCatalogBook() },
+                    workFeedItems = workFeedItems,
+                    feedGenreFilters = feedGenreFilters,
+                    feedDurationFilters = feedDurationFilters,
+                    feedSortByTitle = feedSortByTitle,
+                    feedSharedLibraryOnly = feedSharedLibraryOnly,
+                    // Spec-45 (#405) T6 (#494): the «Мова» chip mirrors the ONE
+                    // persisted preference (both on = «Усі»); one tap cycles it.
+                    contentLanguages = null,
+                    onOpenContentLanguages = viewModel::openContentLanguages,
+                    onRefreshCatalog = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
+                    onGoToLibrary = { viewModel.selectTab(com.slukhayka.audiobooks.ui.SelectedTab.LIBRARY) },
+                    onOpenTop100 = { viewModel.openTop100() },
+                    onOpenPeople = { kind ->
+                        if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
+                            viewModel.openCatalogAuthorsIndex()
+                        } else {
+                            viewModel.openPeople(kind)
+                        }
+                    },
+                    onOpenSeriesIndex = { viewModel.openCatalogSeriesIndex() },
+                    onOpenCollectionsIndex = { viewModel.openCatalogCollectionsIndex() },
+                    onOpenSeries = { title, url -> viewModel.openSeries(title, url) },
+                    onOpenGlobalSearchResult = { viewModel.openGlobalSearchResult(it) },
+                    onMarkPeopleNewArrivalsSeen = {
+                        scope.launch {
+                            peopleNewArrivals.bookmarkKeys.forEach { personBookmarks.markSeen(it) }
+                        }
+                    },
+                    onOpenRecommendedBook = { viewModel.openRecommendedBook(it) },
+                    onOpenCatalogBook = { viewModel.openCatalogBook(it) },
+                    onOpenWorkFeedRow = { viewModel.openWorkFeedRow(it) },
+                    onPlayWorkFeedRow = { viewModel.playWorkFeedRow(it) },
+                    catalogCardActionState = catalogCardActionState,
+                    onCancelCatalogCardAction = viewModel::cancelCatalogCardAction,
+                    onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
+                    onPreflightGlobalSearchResult = viewModel::preflightGlobalSearchResult,
+                    onPreflightCatalogBook = viewModel::preflightCatalogBook,
+                    onPreflightRecommendedBook = viewModel::preflightRecommendedBook,
+                    onPreflightWorkFeedRow = viewModel::preflightWorkFeedRow,
+                    onBookClick = onBookClick,
+                    onSetFeedGenreFilters = { viewModel.setFeedGenreFilters(it) },
+                    onSetFeedDurationFilters = { viewModel.setFeedDurationFilters(it) },
+                    onSetFeedSortByTitle = { viewModel.setFeedSortByTitle(it) },
+                    onSetFeedSharedLibraryOnly = { viewModel.setFeedSharedLibraryOnly(it) },
+                    onOpenFeedFilters = { showWorkFeedFilters = true },
+                    feedFilterTriggerModifier = Modifier.focusRequester(workFeedFilterTriggerFocusRequester),
+                    onOpenWebSource = onOpenWebSource,
+                    // Spec-51 (#693) — «Добірки слухачів»: the top public
+                    // collections, ranked by the same rule as the book-page block.
+                    // #1507: rendered inside homeFeedContent, BEFORE the feed.
+                    publicCollectionsRail = {
+                        com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionsRail(
+                            rows = publicCollectionRailRows,
+                            onOpen = { viewModel.openPublicCollection(it) },
+                            onOpenCurator = { authorId ->
+                                val pseudonym = publicCollectionRailRows
+                                    .firstOrNull { it.authorId == authorId }?.pseudonym.orEmpty()
+                                viewModel.openCuratorProfile(authorId, pseudonym)
+                            }
+                        )
+                    },
+                    onRecommendationFeedback = { rec, kind ->
+                        scope.launch {
+                            val token = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                viewModel.recommendationPersonalization.applyFeedback(
+                                    rec.candidate.id,
+                                    rec.candidate.author,
+                                    kind
+                                )
+                            } ?: return@launch
+                            val result = recommendationSnackbar.showSnackbar(
+                                message = recommendationUpdated,
+                                actionLabel = cancelLabel,
+                                withDismissAction = true
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    viewModel.recommendationPersonalization.undo(token)
+                                }
+                            }
+                        }
+                    },
+                    showRecommendationConsent = recommendationSettings.shouldOfferSharedLearning(System.currentTimeMillis()),
+                    onOpenRecommendationConsent = { showRecommendationDisclosure = true },
+                    onDeclineRecommendationConsent = viewModel.recommendationPersonalization::declineSharedLearning,
+                    recommendationDisclosureTriggerModifier = Modifier
+                        .focusRequester(recommendationDisclosureTriggerFocusRequester)
+                        .testTag("recommendation_disclosure_trigger")
+                )
 
-            // Spec-9: the full library list lives in Медіатека (Library tab),
-            // not at the bottom of Огляд.
-        }
+                // Spec-9: the full library list lives in Медіатека (Library tab),
+                // not at the bottom of Огляд.
+            }
+            }
         }
         SnackbarHost(
             hostState = recommendationSnackbar,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp)
+        )
+    }
+    BackHandler(enabled = discoveryCollection != null) { viewModel.closeOverviewCollection() }
+    discoveryCollection?.let { open ->
+        val refreshedBooks = rememberCatalogueCollectionBooks(sourceCatalog, open.books.map { it.key })
+        DiscoveryCollectionScreen(
+            title = open.title,
+            books = remember(open.books, refreshedBooks, completedWorkKeys) { open.books.map { book ->
+                val metadata = refreshedBooks[book.key]
+                val canonicalWorkId = metadata?.result?.catalogWorkId ?: book.result.catalogWorkId ?: open.workIds[book.key]
+                book.copy(result = metadata?.result ?: book.result,
+                    genres = metadata?.genres ?: book.genres, languages = metadata?.languages ?: book.languages,
+                    editions = metadata?.editions ?: book.editions,
+                    libraryBook = metadata?.libraryBook ?: book.libraryBook,
+                    completed = canonicalWorkId?.let { it in completedWorkKeys } ?: (book.result.key in completedWorkKeys))
+            } },
+            actionState = catalogCardActionState,
+            onOpenBrowser = viewModel::openCatalogBrowserRequired,
+            onBackClick = viewModel::closeOverviewCollection,
+            onBookClick = viewModel::openGlobalSearchResult,
+            onOpenMember = { member, editionId ->
+                if (editionId != null) viewModel.openCollectionEdition(member.result, editionId) else open.onOpen(member)
+            },
+            onOpenEdition = viewModel::openCollectionEdition,
+            onHideCompletedChange = viewModel::setFeedHideFinished,
+            onSearchAll = { query -> viewModel.closeOverviewCollection(); viewModel.updateSearchQuery(query) }
         )
     }
     // Spec-51 (#693) — reading a collection / a curator straight from Слухати.
@@ -512,6 +621,7 @@ fun HomeScreen(
     )
     Box(modifier = Modifier.fillMaxSize()) {
         openedPublicCollection?.let { open ->
+            val publicCatalogueBooks = rememberCatalogueCollectionBooks(sourceCatalog, open.bookIds)
             val isOwn = isOwnPublicCollection(open.authorId, listenerProfile?.uid)
             com.slukhayka.audiobooks.ui.screens.collections.CollectionPage(
                 title = open.title,
@@ -520,6 +630,33 @@ fun HomeScreen(
             ) {
                 com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionContent(
                     collection = open,
+                    availableBooks = allBooks,
+                    completedWorkKeys = completedWorkKeys,
+                    catalogueBooksById = publicCatalogueBooks,
+                    onHideCompletedChange = viewModel::setFeedHideFinished,
+                    onOpenEdition = viewModel::openCollectionEdition,
+                    actionState = catalogCardActionState,
+                    onOpenBrowser = viewModel::openCatalogBrowserRequired,
+                    onOpenMember = { member, editionId ->
+                        scope.launch {
+                            val local = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                libraryEntries.getBookSync(member.key)
+                                    ?: member.libraryBook?.takeIf { member.result.sources.isEmpty() }
+                            }
+                            when {
+                                editionId != null -> viewModel.openCollectionEdition(member.result, editionId)
+                                local != null -> onBookClick(local.id)
+                                member.result.sources.isNotEmpty() -> viewModel.openGlobalSearchResult(member.result)
+                            }
+                        }
+                    },
+                    onSearchAll = { query ->
+                        viewModel.closePublicCollection()
+                        viewModel.closeCuratorProfile()
+                        viewModel.closeOverviewCollection()
+                        viewModel.updateSearchQuery(query)
+                    },
+
                     originalAvailableLocally = allBooks.any { it.id in open.bookIds },
                     onSaveForYou = {
                         viewModel.saveForkOfPublished(open.documentId)
@@ -583,7 +720,15 @@ fun HomeScreen(
             onGenresChange = { viewModel.setFeedGenreFilters(it) },
             onDismiss = { showWorkFeedFilters = false },
             selectedDurationBucketIds = feedDurationFilters,
-            onDurationBucketsChange = { viewModel.setFeedDurationFilters(it) }
+            onDurationBucketsChange = { viewModel.setFeedDurationFilters(it) },
+            sharedLibraryOnly = feedSharedLibraryOnly,
+            onSharedLibraryOnlyChange = viewModel::setFeedSharedLibraryOnly,
+            selectedCatalogLanguages = catalogLanguages,
+            catalogLanguageOptions = catalogLanguageOptions,
+            onCatalogLanguagesChange = viewModel::setFeedCatalogLanguages,
+            hideFinished = hideFinished,
+            onHideFinishedChange = viewModel::setFeedHideFinished,
+            onResetAll = viewModel::resetCatalogFilters
         )
     }
     RecommendationDisclosureDialog(
@@ -685,10 +830,9 @@ fun GlobalSearchStatus(
 ) {
     if (!resultsEmpty && !isLoading && !hasError) return
     val message = when {
-        isLoading -> stringResource(R.string.a11y_search_loading)
-        hasError && !resultsEmpty -> stringResource(R.string.home_search_partial_failure)
-        hasError -> stringResource(R.string.a11y_search_error)
-        else -> stringResource(R.string.a11y_search_empty)
+        isLoading -> stringResource(R.string.search1826_loading)
+        hasError -> stringResource(R.string.search1826_partial_failure)
+        else -> stringResource(R.string.search1826_no_results)
     }
     Row(
         modifier = modifier
@@ -912,18 +1056,22 @@ fun DurationSection(
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
     onPreflight: (CatalogBook) -> Unit = {},
+    onShowAll: ((String, List<CatalogBook>) -> Unit)? = null,
+    shortPreview: List<CatalogBook>? = null,
+    longPreview: List<CatalogBook>? = null,
     modifier: Modifier = Modifier
 ) {
     if (shortBooks.isEmpty() && longBooks.isEmpty()) return
     Column(modifier = modifier.testTag("duration_section")) {
         if (shortBooks.isNotEmpty()) {
-            AppSectionHeader(title = stringResource(R.string.home_short_books))
+            val shortTitle = stringResource(R.string.home_short_books)
+            OverviewShelfHeader(shortTitle, onShowAll?.let { { it(shortTitle, shortBooks) } })
             LazyRow(
                 contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag("duration_short_row")
             ) {
-                items(shortBooks, key = { it.id }) { book ->
+                items(shortPreview ?: shortBooks, key = { it.id }) { book ->
                     PosterCard(
                         title = book.title,
                         coverUrl = book.coverImageUrl,
@@ -942,13 +1090,14 @@ fun DurationSection(
             }
         }
         if (longBooks.isNotEmpty()) {
-            AppSectionHeader(title = stringResource(R.string.home_long_books))
+            val longTitle = stringResource(R.string.home_long_books)
+            OverviewShelfHeader(longTitle, onShowAll?.let { { it(longTitle, longBooks) } })
             LazyRow(
                 contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag("duration_long_row")
             ) {
-                items(longBooks, key = { it.id }) { book ->
+                items(longPreview ?: longBooks, key = { it.id }) { book ->
                     PosterCard(
                         title = book.title,
                         coverUrl = book.coverImageUrl,
@@ -981,15 +1130,16 @@ fun DurationSection(
 fun NewArrivalsRail(
     arrivals: List<LibraryNewArrival>,
     onBookClick: (AudiobookEntity) -> Unit,
+    onShowAll: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.testTag("new_arrivals_rail")) {
-        AppSectionHeader(title = stringResource(R.string.home_new_arrivals))
+        OverviewShelfHeader(stringResource(R.string.home_new_arrivals), onShowAll)
         LazyRow(
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(arrivals, key = { it.workKey }) { arrival ->
+            items(arrivals.take(20), key = { it.workKey }) { arrival ->
                 // Sized by the card itself: legacy 120 dp, paper shelf 132 dp.
                 // A fixed `width(PosterWidth)` here squeezed the paper cover to
                 // 120×198 (a stretched 2:3) — see #1546.
@@ -1012,6 +1162,7 @@ fun PeopleNewArrivalsRail(
     newCount: Int,
     onBookClick: (GlobalSearchResult) -> Unit,
     onMarkSeen: () -> Unit,
+    onShowAll: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.testTag("people_new_arrivals_rail")) {
@@ -1022,6 +1173,7 @@ fun PeopleNewArrivalsRail(
             title = stringResource(R.string.home_people_new_arrivals),
             count = pluralStringResource(R.plurals.home_people_new_count, newCount, newCount),
             action = {
+                onShowAll?.let { TextButton(onClick = it) { Text(stringResource(R.string.catalog1826_see_all), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
                 IconButton(
                     onClick = onMarkSeen,
                     modifier = Modifier.testTag("people_new_arrivals_badge")
@@ -1313,7 +1465,11 @@ fun WorkFeedFilters(
     // Spec-45 (#405) T6 (#494): the «Мова» chip — one tap cycles the
     // content-language preference (US8); the chip reads the current state.
     contentLanguages: Set<String>? = null,
-    onOpenContentLanguages: () -> Unit = {}
+    onOpenContentLanguages: () -> Unit = {},
+    selectedCatalogLanguages: Set<String> = emptySet(),
+    hideFinished: Boolean = false,
+    includeUnknown: Boolean = false,
+    onResetAll: (() -> Unit)? = null
 ) {
     var sortExpanded by remember { mutableStateOf(false) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
@@ -1334,12 +1490,15 @@ fun WorkFeedFilters(
                 else stringResource(R.string.feed_duration)
             )
         }
+        if (selectedCatalogLanguages.isNotEmpty()) add(selectedCatalogLanguages.sorted().joinToString(", ", transform = ::catalogLanguageLabel))
+        if (hideFinished) add(stringResource(R.string.catalog1826_hide_finished))
+        if (includeUnknown && (selectedGenreIds.isNotEmpty() || selectedDurationBucketIds.isNotEmpty() || selectedCatalogLanguages.isNotEmpty())) add(stringResource(R.string.catalog1826_include_unknown))
         if (sharedLibraryOnly) add(stringResource(R.string.feed_origin_only_shared))
     }
     BoxWithConstraints {
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val compact = maxWidth < 400.dp * fontScale.coerceAtLeast(1f) || fontScale > 1.3f
-        val sortLabel = stringResource(if (sortByTitle) R.string.feed_sort_title else R.string.feed_sort_newest)
+        val sortLabel = stringResource(if (sortByTitle) R.string.feed_sort_title else R.string.catalog1826_recently_added)
         val filtersLabel = stringResource(R.string.feed_filters)
         Surface(
             color = if (paperInk) {
@@ -1394,7 +1553,7 @@ fun WorkFeedFilters(
                             onDismissRequest = { sortExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.feed_sort_newest)) },
+                                text = { Text(stringResource(R.string.catalog1826_recently_added)) },
                                 onClick = {
                                     if (sortByTitle) onSortChange(false)
                                     sortExpanded = false
@@ -1467,12 +1626,14 @@ fun WorkFeedFilters(
                         )
                         TextButton(
                             onClick = {
+                                if (onResetAll != null) onResetAll() else {
                                 onGenresChange(emptySet())
                                 onDurationBucketsChange(emptySet())
                                 onSharedLibraryOnlyChange(false)
+                                }
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("feed_active_filters_reset")
-                        ) { Text(stringResource(R.string.feed_reset_all)) }
+                        ) { Text(stringResource(R.string.feed_reset_all), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -1516,7 +1677,13 @@ fun WorkFeedFilterSheet(
     onDurationBucketsChange: (Set<String>) -> Unit = {},
     // #831 AC3 — «Лише зі спільної бібліотеки».
     sharedLibraryOnly: Boolean = false,
-    onSharedLibraryOnlyChange: (Boolean) -> Unit = {}
+    onSharedLibraryOnlyChange: (Boolean) -> Unit = {},
+    selectedCatalogLanguages: Set<String> = emptySet(),
+    catalogLanguageOptions: List<com.slukhayka.audiobooks.data.db.CatalogLanguageOption> = emptyList(),
+    onCatalogLanguagesChange: ((Set<String>) -> Unit)? = null,
+    hideFinished: Boolean = false,
+    onHideFinishedChange: ((Boolean) -> Unit)? = null,
+    onResetAll: (() -> Unit)? = null
 ) {
     val paneTitle = stringResource(R.string.a11y_work_feed_filter_pane)
     val headingFocusRequester = remember { FocusRequester() }
@@ -1568,6 +1735,28 @@ fun WorkFeedFilterSheet(
                         .semantics { heading() }
                 )
                 Spacer(modifier = Modifier.height(20.dp))
+                onCatalogLanguagesChange?.let { changeLanguages ->
+                    Text(stringResource(R.string.catalog1826_book_language), style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = selectedCatalogLanguages.isEmpty(), onClick = { changeLanguages(emptySet()) },
+                            label = { Text(stringResource(R.string.catalog1826_all_languages), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp))
+                        catalogLanguageOptions.forEach { option ->
+                            val language = option.code
+                            FilterChip(shape = RoundedCornerShape(AppDimens.RadiusPill), selected = language in selectedCatalogLanguages,
+                                enabled = language in selectedCatalogLanguages || selectedCatalogLanguages.size < com.slukhayka.audiobooks.data.facets.WorkFacetFilter.MAX_VALUES_PER_DIMENSION,
+                                onClick = { changeLanguages(if (language in selectedCatalogLanguages) selectedCatalogLanguages - language else selectedCatalogLanguages + language) },
+                                label = { Text("${catalogLanguageLabel(language)} · ${option.workCount}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp).testTag("catalog_language_$language"))
+                        }
+                    }
+                }
+                onHideFinishedChange?.let { changeHide ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = hideFinished, role = Role.Switch, onValueChange = changeHide)
+                        .testTag("catalog_hide_finished"), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.catalog1826_hide_finished), modifier = Modifier.weight(1f))
+                        Switch(checked = hideFinished, onCheckedChange = null)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
                 Text(text = stringResource(R.string.feed_genres), style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(12.dp))
                 FlowRow(
@@ -1585,7 +1774,7 @@ fun WorkFeedFilterSheet(
                         shape = RoundedCornerShape(AppDimens.RadiusPill),
                         selected = selectedGenreIds.isEmpty(),
                         onClick = { onGenresChange(emptySet()) },
-                        label = { Text(stringResource(R.string.feed_all_genres)) },
+                        label = { Text(stringResource(R.string.feed_all_genres), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("feed_genre_all")
@@ -1598,13 +1787,14 @@ fun WorkFeedFilterSheet(
                         // control from every other chip in the app.
                         shape = RoundedCornerShape(AppDimens.RadiusPill),
                             selected = genre.id in selectedGenreIds,
+                            enabled = genre.id in selectedGenreIds || selectedGenreIds.size < com.slukhayka.audiobooks.data.facets.WorkFacetFilter.MAX_VALUES_PER_DIMENSION,
                             onClick = {
                                 onGenresChange(
                                     if (genre.id in selectedGenreIds) selectedGenreIds - genre.id
                                     else selectedGenreIds + genre.id
                                 )
                             },
-                            label = { Text(genre.label) },
+                            label = { Text("${genre.label} · ${genre.workCount}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("feed_genre_${genre.id}")
@@ -1688,7 +1878,7 @@ fun WorkFeedFilterSheet(
                                     }
                                 )
                             },
-                            label = { Text(discoveryDurationLabel(bucket)) },
+                            label = { Text(discoveryDurationLabel(bucket), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("feed_duration_${bucket.wireName}")
@@ -1696,27 +1886,31 @@ fun WorkFeedFilterSheet(
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TextButton(
                         onClick = {
-                            onGenresChange(emptySet())
-                            onDurationBucketsChange(emptySet())
-                            onSharedLibraryOnlyChange(false)
+                            if (onResetAll != null) onResetAll() else {
+                                onGenresChange(emptySet())
+                                onDurationBucketsChange(emptySet())
+                                onSharedLibraryOnlyChange(false)
+                                onCatalogLanguagesChange?.invoke(emptySet())
+                                onHideFinishedChange?.invoke(false)
+                            }
                         },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("feed_filter_reset")
-                    ) { Text(stringResource(R.string.feed_reset_all)) }
+                    ) { Text(stringResource(R.string.feed_reset_all), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("feed_filter_done")
-                    ) { Text(stringResource(R.string.feed_done)) }
+                    ) { Text(stringResource(R.string.feed_done), maxLines = 1, softWrap = false) }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }

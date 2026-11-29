@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.catalog
 
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookRow
+import com.slukhayka.audiobooks.data.LanguageCode
 import com.slukhayka.audiobooks.data.source.SourceAccessCandidate
 import com.slukhayka.audiobooks.data.source.SourceAccessMode
 import com.slukhayka.audiobooks.data.source.SourceAccessPolicy
@@ -18,7 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * resolver finds the SAME chapter index in a sibling Edition that satisfies
  * the ticket's hard safety rule: the SAME real narration (both claims
  * normalized — a blank stored narrator is UNKNOWN, never evidence) AND the
- * SAME chapter count, from a DIRECT source, ordered by the #465 access
+ * SAME known language and chapter count, from a DIRECT source, ordered by the #465 access
  * order. A different narration or a different chapter slicing returns null
  * — a blind index-to-index swap would play someone else's chapter.
  *
@@ -75,6 +76,7 @@ class PlaybackFallbackResolver(
             if (allowed(candidate.sourceId, failedSourceId)) return candidate
         }
         if (mergeKey.isBlank()) return null
+        val language = LanguageCode.normalize(book.language) ?: return null
         val refused = refusedSourceIds()
         val candidates = allBooks()
             .filter { it.id != book.id && it.mergeKey == mergeKey }
@@ -83,6 +85,7 @@ class PlaybackFallbackResolver(
                 if (sourceId.isBlank() || sourceId == failedSourceId || sourceId in refused) return@mapNotNull null
                 if (SourceAccessPolicy.modeFor(sourceId) != SourceAccessMode.DIRECT) return@mapNotNull null
                 if (!SmartRetryPolicy.isSameNarration(book.narrator, row.narrator)) return@mapNotNull null
+                if (LanguageCode.normalize(row.language) != language) return@mapNotNull null
                 row to sourceId
             }
             .takeIf { it.isNotEmpty() } ?: return null

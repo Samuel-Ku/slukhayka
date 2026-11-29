@@ -35,6 +35,7 @@ import com.slukhayka.audiobooks.data.metadata.EditionDurationSummary
 import com.slukhayka.audiobooks.data.recommend.RecommendationEngine
 import com.slukhayka.audiobooks.data.personbookmarks.PersonNewArrivals
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
+import com.slukhayka.audiobooks.data.source.visibleInContentLanguages
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.PeopleKind
 import com.slukhayka.audiobooks.ui.MainViewModel
@@ -138,10 +139,20 @@ fun LazyListScope.homeFeedContent(
     onOpenCatalogBook: (CatalogBook) -> Unit = { onBookClick(it.id) },
     // F5 — the rare «update available» row is supplied by the screen and
     // emitted below the first curated shelf, never above the search row.
-    updateBanner: (@Composable () -> Unit)? = null
+    updateBanner: (@Composable () -> Unit)? = null,
+    showCollections: Boolean = true,
+    showCatalog: Boolean = true,
+    catalogLanguages: Set<String> = emptySet(),
+    hideFinished: Boolean = false,
+    includeUnknown: Boolean = false,
+    onResetAllFilters: (() -> Unit)? = null,
+    completedWorkKeys: Set<String> = emptySet(),
+    previewLanguages: Set<String> = emptySet(),
+    onOpenDiscoveryCollection: ((String, List<DiscoveryCollectionBook>, (DiscoveryCollectionBook) -> Unit) -> Unit)? = null,
+    onOpenCycleCollection: ((String, List<com.slukhayka.audiobooks.data.catalog.CatalogSeries>) -> Unit)? = null
 ) {
     // Loading spinner while the catalogue syncs on a fresh start.
-    if (isCatalogLoading && !hasLibraryBooks && sections.isEmpty()) {
+    if (isCatalogLoading && !hasLibraryBooks && sections.isEmpty() && workFeedItems.itemCount == 0) {
         item {
             Box(
                 modifier = Modifier
@@ -172,7 +183,7 @@ fun LazyListScope.homeFeedContent(
     // WHY THE CATALOGUE STATE IS CONDITIONAL).
     val feedRefresh = workFeedItems.loadState.refresh
     val feedFiltersActive = feedGenreFilters.isNotEmpty() ||
-        feedDurationFilters.isNotEmpty() || feedSharedLibraryOnly
+        feedDurationFilters.isNotEmpty() || feedSharedLibraryOnly || catalogLanguages.isNotEmpty() || hideFinished
 
     // Empty catalogue (first run, no network): actionable state.
     //
@@ -226,6 +237,32 @@ fun LazyListScope.homeFeedContent(
         }
     }
 
+    // Connect legacy shelf aliases only through explicit, unambiguous Work ownership.
+    val identityClaims = mutableMapOf<String, MutableSet<String>>()
+    fun claimIdentity(result: GlobalSearchResult) {
+        val workId = result.catalogWorkId?.takeIf(String::isNotBlank) ?: return
+        (listOf(workId, result.mergeKey) + result.sources.map { it.url })
+            .filter(String::isNotBlank).forEach { alias -> identityClaims.getOrPut(alias) { mutableSetOf() }.add(workId) }
+    }
+    collections.flatMap { it.books }.forEach(::claimIdentity)
+    peopleNewArrivals.results.forEach(::claimIdentity)
+    newArrivals.forEach { claimIdentity(it.book.discoveryResult()) }
+    (sections.flatMap { it.books } + shortBooks + longBooks).forEach { claimIdentity(it.discoveryResult()) }
+    val canonicalIdentities = identityClaims.mapNotNull { (alias, owners) ->
+        owners.singleOrNull()?.let { alias to it }
+    }.toMap()
+    fun previewIdentity(key: String) = canonicalIdentities[key] ?: key
+    fun eligible(key: String) = !hideFinished ||
+        (key !in completedWorkKeys && previewIdentity(key) !in completedWorkKeys)
+    val previewedWorks = mutableSetOf<String>()
+    fun <T> preview(books: List<T>, key: (T) -> String): List<T> {
+        val eligible = books.asSequence().filter { eligible(key(it)) }
+        val unseen = eligible.filter { previewedWorks.add(previewIdentity(key(it))) }.take(12).toList()
+        return if (onOpenDiscoveryCollection == null) unseen.ifEmpty { eligible.take(3).toList() } else unseen
+    }
+    fun <T> hasEligible(books: List<T>, key: (T) -> String): Boolean =
+        books.any { eligible(key(it)) }
+    if (showCollections) {
     // Catalogue navigation — the site's header menu: Рейтинг,
     // Виконавці (narrators) and Автори (authors), plus the spec-28
     // «Серії» (#189) and «Колекції» (#190) indexes. ADR-0018: these
@@ -270,7 +307,8 @@ fun LazyListScope.homeFeedContent(
     // shelf below is skipped (gradual replacement, spec-39 Р1).
     if (personalCycles.isNotEmpty()) {
         item {
-            AppSectionHeader(title = stringResource(R.string.feed_your_cycles))
+            val title = stringResource(R.string.feed_your_cycles)
+            OverviewShelfHeader(title, onOpenCycleCollection?.let { open -> { open(title, personalCycles.map { com.slukhayka.audiobooks.data.catalog.CatalogSeries(it.title, it.url, it.coverImageUrl) }) } } ?: onOpenSeriesIndex)
         }
         item {
             LazyRow(
@@ -306,7 +344,8 @@ fun LazyListScope.homeFeedContent(
     // Best-effort: an empty tier renders nothing at all.
     if (similarCycles.isNotEmpty()) {
         item {
-            AppSectionHeader(title = stringResource(R.string.feed_similar_cycles))
+            val title = stringResource(R.string.feed_similar_cycles)
+            OverviewShelfHeader(title, onOpenCycleCollection?.let { open -> { open(title, similarCycles.map { com.slukhayka.audiobooks.data.catalog.CatalogSeries(it.title, it.url, it.coverImageUrl) }) } } ?: onOpenSeriesIndex)
         }
         item {
             LazyRow(
@@ -335,16 +374,25 @@ fun LazyListScope.homeFeedContent(
     // only. Each card carries a reason chip («схоже на X»); tapping
     // opens the book page through the same identity resolution as
     // any other Огляд row (import the Work, then the native page).
-    if (recommendedBooks.isNotEmpty()) {
+    val recommendedPreview = preview(recommendedBooks) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.candidate.title, it.candidate.author).ifBlank { it.candidate.id } }
+    if (hasEligible(recommendedBooks) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.candidate.title, it.candidate.author).ifBlank { it.candidate.id } }) {
         item {
-            AppSectionHeader(title = stringResource(R.string.feed_recommended_for_you))
+            val title = stringResource(R.string.feed_recommended_for_you)
+            OverviewShelfHeader(title, onOpenDiscoveryCollection?.let { open -> {
+                open(title, recommendedBooks.map { rec -> DiscoveryCollectionBook(
+                    GlobalSearchResult(title = rec.candidate.title, author = rec.candidate.author,
+                        mergeKey = com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(rec.candidate.title, rec.candidate.author), coverImageUrl = rec.candidate.coverImageUrl, sources = emptyList()),
+                    memberKey = rec.candidate.id,
+                    genres = rec.candidate.genre.split(" · ", ",", ";").filter { it.isNotBlank() }.toSet())
+                }) { member -> onOpenRecommendedBook(member.key) }
+            } })
         }
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(recommendedBooks, key = { it.candidate.id }) { rec ->
+                items(recommendedPreview, key = { it.candidate.id }) { rec ->
                     RecommendedBookCard(
                         rec = rec,
                         onClick = { onOpenRecommendedBook(rec.candidate.id) },
@@ -405,13 +453,18 @@ fun LazyListScope.homeFeedContent(
         emitUpdateBanner()
     }
 
-    if (peopleNewArrivals.results.isNotEmpty()) {
+    val peoplePreview = preview(peopleNewArrivals.results) { it.key }
+    if (hasEligible(peopleNewArrivals.results) { it.key }) {
         item {
             PeopleNewArrivalsRail(
-                results = peopleNewArrivals.results,
+                results = peoplePreview,
                 newCount = peopleNewArrivals.count,
                 onBookClick = onOpenGlobalSearchResult,
-                onMarkSeen = onMarkPeopleNewArrivalsSeen
+                onMarkSeen = onMarkPeopleNewArrivalsSeen,
+                onShowAll = onOpenDiscoveryCollection?.let { open ->
+                    val title = stringResource(R.string.home_people_new_arrivals);
+                    { open(title, peopleNewArrivals.results.map { DiscoveryCollectionBook(it) }, { member -> onOpenGlobalSearchResult(member.result) }) }
+                }
             )
         }
         emitUpdateBanner()
@@ -422,11 +475,18 @@ fun LazyListScope.homeFeedContent(
     // it was imported from. Tapping opens the book the listener already owns;
     // no live source is rendered here (the «Новинки» catalogue section below
     // is still skipped so nothing duplicates the rail).
-    if (newArrivals.isNotEmpty()) {
+    val arrivalsPreview = preview(newArrivals) { it.book.discoveryResult().key }
+    if (hasEligible(newArrivals) { it.book.discoveryResult().key }) {
         item {
             NewArrivalsRail(
-                arrivals = newArrivals,
-                onBookClick = { book -> onBookClick(book.id) }
+                arrivals = arrivalsPreview,
+                onBookClick = { book -> onBookClick(book.id) },
+                onShowAll = onOpenDiscoveryCollection?.let { open ->
+                    val title = stringResource(R.string.home_new_arrivals);
+                    { open(title, newArrivals.map { DiscoveryCollectionBook(it.book.discoveryResult(), memberKey = it.book.id, genres = it.book.genre.split(" · ", ",", ";").filter(String::isNotBlank).toSet()) }) { member ->
+                        newArrivals.firstOrNull { it.book.id == member.key }?.let { onBookClick(it.book.id) }
+                    } }
+                }
             )
         }
         emitUpdateBanner()
@@ -436,8 +496,18 @@ fun LazyListScope.homeFeedContent(
     // with its provenance, refreshed stale-while-revalidate (one lease owner,
     // one page; everyone else reads the last good snapshot).
     collectiveBlocks.forEach { block ->
+        val blockPreview = preview(block.cards) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.title, it.author).ifBlank { it.sourceUrl } }
         item(key = "collective_block_${block.blockKey}") {
-            CollectiveBlockRail(block = block, onCardClick = onOpenCollectiveCard)
+            CollectiveBlockRail(block = block.copy(cards = blockPreview), onCardClick = onOpenCollectiveCard,
+                onShowAll = onOpenDiscoveryCollection?.let { open -> {
+                    open(block.name, block.cards.map { card -> DiscoveryCollectionBook(GlobalSearchResult(
+                        title = card.title, author = card.author,
+                        mergeKey = com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(card.title, card.author),
+                        coverImageUrl = card.coverUrl,
+                        sources = listOf(com.slukhayka.audiobooks.data.source.GlobalSearchSource(card.sourceId,
+                            com.slukhayka.audiobooks.data.source.sourceDisplayName(card.sourceId), card.sourceUrl))
+                    )) }, { member -> onOpenGlobalSearchResult(member.result) })
+                } })
         }
         emitUpdateBanner()
     }
@@ -445,15 +515,22 @@ fun LazyListScope.homeFeedContent(
     // spec-18 T3: «За тривалістю» — «Короткі» and «Довгі» cover rows
     // fed by the bucketed duration rows. Hidden entirely when no book
     // has a known duration yet; the rows grow as durations arrive.
+    val shortPreview = preview(shortBooks) { it.discoveryResult().key }
+    val longPreview = preview(longBooks) { it.discoveryResult().key }
     item {
         DurationSection(
             shortBooks = shortBooks,
             longBooks = longBooks,
+            shortPreview = shortPreview,
+            longPreview = longPreview,
             onBookClick = onBookClick,
             onOpenClick = onOpenCatalogBook,
             actionState = catalogCardActionState,
             onOpenBrowser = onOpenCatalogBrowser,
-            onPreflight = onPreflightCatalogBook
+            onPreflight = onPreflightCatalogBook,
+            onShowAll = onOpenDiscoveryCollection?.let { open -> { title, books ->
+                open(title, books.map { DiscoveryCollectionBook(it.discoveryResult()) }, { member -> onOpenGlobalSearchResult(member.result) })
+            } }
         )
     }
     emitUpdateBanner()
@@ -470,16 +547,19 @@ fun LazyListScope.homeFeedContent(
         // Spec-39 Р1: while «Ваші цикли» renders above, the editorial
         // 4read «Цикли» row is noise — skipped by typed id, same doctrine.
         if (section.id == CatalogSectionId.SERIES && personalCycles.isNotEmpty()) return@forEach
-        if (section.books.isNotEmpty()) {
+        val sectionPreview = preview(section.books) { it.discoveryResult().key }
+        if (hasEligible(section.books) { it.discoveryResult().key }) {
             item {
-                AppSectionHeader(title = section.title)
+                OverviewShelfHeader(section.title, onOpenDiscoveryCollection?.let { open -> {
+                    open(section.title, section.books.map { DiscoveryCollectionBook(it.discoveryResult()) }, { member -> onOpenGlobalSearchResult(member.result) })
+                } })
             }
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(section.books, key = { it.id.ifBlank { it.url } }) { book ->
+                    items(sectionPreview, key = { it.id.ifBlank { it.url } }) { book ->
                         // v1.4 C2 (ADR-0033): the canonical PosterCard with the
                         // per-surface action host.
                         PosterCard(
@@ -503,7 +583,7 @@ fun LazyListScope.homeFeedContent(
         }
         if (section.series.isNotEmpty()) {
             item {
-                AppSectionHeader(title = section.title)
+                OverviewShelfHeader(section.title, onOpenCycleCollection?.let { open -> { open(section.title, section.series) } } ?: onOpenSeriesIndex)
             }
             item {
                 LazyRow(
@@ -537,15 +617,20 @@ fun LazyListScope.homeFeedContent(
     // whole block disappears.
     if (collections.isNotEmpty()) {
         collections.forEach { collection ->
+            val eligibleBooks = collection.books.visibleInContentLanguages(previewLanguages)
+            val collectionPreview = preview(eligibleBooks) { it.key }
+            if (!hasEligible(eligibleBooks) { it.key }) return@forEach
             item {
-                AppSectionHeader(title = collection.name)
+                OverviewShelfHeader(collection.name, onOpenDiscoveryCollection?.let { open -> {
+                    open(collection.name, collection.books.map { DiscoveryCollectionBook(it) }, { member -> onOpenGlobalSearchResult(member.result) })
+                } })
             }
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(collection.books, key = { it.key }) { result ->
+                    items(collectionPreview, key = { it.key }) { result ->
                         // v1.4 C2 (ADR-0033): the canonical PosterCard with the
                         // per-surface action host.
                         PosterCard(
@@ -589,11 +674,18 @@ fun LazyListScope.homeFeedContent(
     // compact update row once, right above the endless feed.
     emitUpdateBanner()
 
+    }
+    if (!showCatalog) return
+
     // spec-42 T1 (#302): compact controls are the one home for feed sort and
     // genre. The persisted, Room-backed Work Pager remains the LAST element
     // of Огляд, so the curated shelves above never drown in the endless list.
     stickyHeader(key = "work_feed_controls") {
         WorkFeedFilters(
+            selectedCatalogLanguages = catalogLanguages,
+            hideFinished = hideFinished,
+            includeUnknown = includeUnknown,
+            onResetAll = onResetAllFilters,
             selectedGenreIds = feedGenreFilters,
             selectedDurationBucketIds = feedDurationFilters,
             sortByTitle = feedSortByTitle,
@@ -654,9 +746,11 @@ fun LazyListScope.homeFeedContent(
             ) {
                 Button(
                     onClick = {
+                        if (onResetAllFilters != null) onResetAllFilters() else {
                         onSetFeedGenreFilters(emptySet())
                         onSetFeedDurationFilters(emptySet())
                         onSetFeedSharedLibraryOnly(false)
+                        }
                     },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("feed_filters_reset")
                 ) {
@@ -722,14 +816,14 @@ fun LazyListScope.homeFeedContent(
             // row (a dialect of its own) is gone. Language chips ride the
             // badges slot; the action status stays under the row via the
             // footnote slot, so the honest action progress is not lost.
-            LaunchedEffect(row.workId) { onPreflightWorkFeedRow(row) }
+            LaunchedEffect(row.workId, row.matchingEditionId) { onPreflightWorkFeedRow(row) }
             val rowState = catalogCardActionState.takeIf { state ->
                 when (state) {
-                    is CatalogCardActionState.Checking -> state.target.cardKey == row.workId
-                    is CatalogCardActionState.Completed -> state.target.cardKey == row.workId
-                    is CatalogCardActionState.BrowserRequired -> state.target.cardKey == row.workId
-                    is CatalogCardActionState.Failed -> state.target.cardKey == row.workId
-                    is CatalogCardActionState.Cancelled -> state.target.cardKey == row.workId
+                    is CatalogCardActionState.Checking -> state.target.cardKey == row.workId && state.target.selectedEditionId == row.matchingEditionId
+                    is CatalogCardActionState.Completed -> state.target.cardKey == row.workId && state.target.selectedEditionId == row.matchingEditionId
+                    is CatalogCardActionState.BrowserRequired -> state.target.cardKey == row.workId && state.target.selectedEditionId == row.matchingEditionId
+                    is CatalogCardActionState.Failed -> state.target.cardKey == row.workId && state.target.selectedEditionId == row.matchingEditionId
+                    is CatalogCardActionState.Cancelled -> state.target.cardKey == row.workId && state.target.selectedEditionId == row.matchingEditionId
                     CatalogCardActionState.Idle -> false
                 }
             }
@@ -742,6 +836,7 @@ fun LazyListScope.homeFeedContent(
                 title = row.title,
                 coverUrl = row.coverImageUrl,
                 author = row.author.takeIf { it.isNotBlank() },
+                genre = row.genre,
                 stats = EditionDurationPolicy.summarize(
                     listOfNotNull(row.durationSeconds, row.durationMaxSeconds)
                 )?.let { feedDuration ->

@@ -253,7 +253,7 @@ class HomeFeedPhoneFoldSnapshotTest {
             composeTestRule.onNodeWithTag("work_feed_toolbar").getBoundsInRoot().top <= 1.dp
         )
         composeTestRule.onNodeWithTag("feed_sort").assertIsDisplayed()
-            .assertContentDescriptionEquals("Спочатку нові")
+            .assertContentDescriptionEquals("Нещодавно додані")
         composeTestRule.onNodeWithTag("feed_filters").assertIsDisplayed()
             .assertContentDescriptionEquals("Фільтри")
 

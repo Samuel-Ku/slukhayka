@@ -1097,7 +1097,7 @@ class AudioPlayerManager(
                     fallbackAttemptsForChapter == 0 && streamUrlHealer != null &&
                     isNetworkStream(currentTrack)
                 ) {
-                    attemptSelfHeal(blockedNotice = true)
+                    attemptSelfHeal(responseCode, error.errorCodeName, blockedNotice = true)
                     return
                 }
                 if (PlaybackFallbackPolicy.shouldAttempt(responseCode, fallbackAttemptsForChapter, blockedNotice = true) &&
@@ -1122,7 +1122,7 @@ class AudioPlayerManager(
                 streamUrlHealer != null &&
                 isNetworkStream(currentTrack)
             ) {
-                attemptSelfHeal()
+                attemptSelfHeal(responseCode, error.errorCodeName)
                 return
             }
             // #504: a proven-remote 403/404 the heal did not (or could not)
@@ -1254,9 +1254,10 @@ class AudioPlayerManager(
      * Spec-32 T4 (#234): re-resolves the failed chapter's source page through
      * the healer seam and re-prepares ONCE with the fresh URL. Runs off the
      * player thread (the re-fetch is a suspend network call). A heal that
-     * yields nothing surfaces the honest unavailable state.
+     * yields nothing tries the bounded compatible-source fallback before
+     * surfacing the unavailable state.
      */
-    private fun attemptSelfHeal(blockedNotice: Boolean = false) {
+    private fun attemptSelfHeal(responseCode: Int?, errorCodeName: String, blockedNotice: Boolean = false) {
         val requestId = prepareRequestId
         val state = _playerState.value
         val failedUrl = currentTrack?.url
@@ -1271,6 +1272,11 @@ class AudioPlayerManager(
                 } else {
                     reportPrimaryFailure(null, AudioNoticePolicy.ERROR_CODE)
                 }
+            } else if (chapterFallback != null &&
+                PlaybackFallbackPolicy.shouldAttempt(responseCode, fallbackAttemptsForChapter) &&
+                isNetworkStream(currentTrack)
+            ) {
+                attemptPlaybackFallback(responseCode, errorCodeName)
             } else {
                 reportHealFailed()
             }

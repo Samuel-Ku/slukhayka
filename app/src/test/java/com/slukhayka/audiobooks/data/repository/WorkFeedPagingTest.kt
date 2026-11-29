@@ -727,4 +727,226 @@ class WorkFeedPagingTest {
         // (ADR-0007: counted over work_sources).
         assertEquals(2, rows.single().sourceCount)
     }
+    @Test
+    fun `explicit catalog narrowing counts the same unique works as both paging orders`() = runBlocking {
+        val catalog = catalog()
+        catalog.writeWorkEdition("4read", "Два жанри", "Автор А", "", "https://4read/multi", genreTexts = listOf("Фентезі", "Детектив"))
+        catalog.writeWorkEdition("4read", "Англійська", "Автор Б", "", "https://4read/en", genreTexts = listOf("Детектив"))
+        catalog.writeWorkEdition("4read", "Невідомі дані", "Автор В", "", "https://4read/unknown")
+        catalog.writeWorkEdition("4read", "Прослухана", "Автор Г", "", "https://4read/finished", genreTexts = listOf("Фентезі"))
+        val works = dao.observeWorks().first().associateBy { it.title }
+        for ((title, language) in listOf("Два жанри" to "uk", "Англійська" to "en", "Прослухана" to "uk")) {
+            val workId = works.getValue(title).id
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(workId), editions = listOf(
+                EditionFacetDelta(editionId = "facet-$workId", workId = workId, language = language,
+                    durationSeconds = 10800L, updatedAt = 100)
+            ))))
+        }
+        val finished = works.getValue("Прослухана").id
+        dao.upsertReadthrough(com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+            id = "finished-pass", libraryEntryId = "fixture-entry", workId = finished, format = "AUDIO",
+            state = "FINISHED", startedAt = 1, finishedAt = 2, editionId = null, unit = "SECONDS", unitValue = 10800
+        ))
+        val narrowed = WorkFacetFilter(genreIds = setOf("fantasy", "detective"),
+            durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName),
+            catalogLanguages = setOf("uk"), hideFinished = true)
+        assertEquals(4, catalog.catalogWorkCount.first())
+        for (includeUnknown in listOf(false, true)) {
+            val filter = narrowed.copy(includeUnknown = includeUnknown)
+            val expected = if (includeUnknown) setOf("Два жанри", "Невідомі дані") else setOf("Два жанри")
+            val recent = collectAll(catalog.pagedWorkFeedRecent(filter))
+            val byTitle = collectAll(catalog.pagedWorkFeedByTitle(filter))
+            assertEquals(expected, recent.map { it.title }.toSet())
+            assertEquals(expected, byTitle.map { it.title }.toSet())
+            assertEquals(expected.size, catalog.filteredWorkCount(filter).first())
+            assertEquals(expected.size, recent.size)
+        }
+        val multi = collectAll(catalog.pagedWorkFeedRecent(narrowed)).single()
+        assertTrue(multi.genre.orEmpty().contains("Фентезі"))
+        assertTrue(multi.genre.orEmpty().contains("Детектив"))
+    }
+
+    @Test
+    fun `catalog language and duration must describe the same Edition`() = runBlocking {
+        val catalog = catalog()
+        catalog.writeWorkEdition("4read", "Дві мови", "Автор", "", "https://4read/two-languages", genreTexts = listOf("Фентезі"))
+        val work = dao.observeWorks().first().single()
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
+            EditionFacetDelta("uk-long", work.id, language = "uk", durationSeconds = 72000, updatedAt = 1),
+            EditionFacetDelta("en-short", work.id, language = "en", durationSeconds = 10800, updatedAt = 1)
+        ))))
+        val filter = WorkFacetFilter(catalogLanguages = setOf("uk"), durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName))
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent(filter)).isEmpty())
+        assertEquals(0, catalog.filteredWorkCount(filter).first())
+        assertTrue(collectAll(catalog.pagedWorkFeedByTitle(filter)).isEmpty())
+        val english = filter.copy(catalogLanguages = setOf("en"))
+        val matching = collectAll(catalog.pagedWorkFeedRecent(english)).single()
+        assertEquals("en-short", matching.matchingEditionId)
+        assertEquals(10800L, matching.durationSeconds)
+        assertEquals(10800L, matching.durationMaxSeconds)
+        val ukOnly = collectAll(catalog.pagedWorkFeedRecent(WorkFacetFilter(catalogLanguages = setOf("uk")))).single()
+        assertEquals(72000L, ukOnly.durationSeconds)
+        assertEquals(72000L, ukOnly.durationMaxSeconds)
+        val unfiltered = collectAll(catalog.pagedWorkFeedRecent()).single()
+        assertEquals(10800L, unfiltered.durationSeconds)
+        assertEquals(72000L, unfiltered.durationMaxSeconds)
+        assertEquals(1, catalog.filteredWorkCount(english).first())
+        catalog.collectionEditionMetadata(listOf(work.id)).filter { it.editionId !in setOf("uk-long", "en-short") }
+            .forEach { dao.deleteEditionFacet(it.editionId) }
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
+            EditionFacetDelta("uk-unknown-duration", work.id, language = "uk", updatedAt = 2)
+        ))))
+        val optedIn = filter.copy(includeUnknown = true)
+        for (page in listOf(collectAll(catalog.pagedWorkFeedRecent(optedIn)), collectAll(catalog.pagedWorkFeedByTitle(optedIn)))) {
+            assertEquals("uk-unknown-duration", page.single().matchingEditionId)
+        }
+        // Old persisted Editions can predate the facet projection. Explicit unknown
+        // inclusion must still carry the proven eligible Edition through to opening.
+        val facetIds = catalog.collectionEditionMetadata(listOf(work.id)).map { it.editionId }
+        facetIds.forEach { dao.deleteEditionFacet(it) }
+        dao.upsertLibraryEntry(id = "legacy-uk-entry", workId = work.id, isFavorite = false,
+            createdAt = 1, downloadProgress = 0f)
+        dao.insertEdition(EditionEntity(id = "legacy-uk-unknown", workId = "legacy-uk-entry",
+            narrator = "Український голос", language = "uk", totalChapters = 0, totalDurationSeconds = 0))
+        for (page in listOf(collectAll(catalog.pagedWorkFeedRecent(optedIn)), collectAll(catalog.pagedWorkFeedByTitle(optedIn)))) {
+            assertEquals("legacy-uk-unknown", page.single().matchingEditionId)
+        }
+    }
+
+    @Test
+    fun `thematic discovery matches mirror works before any personal import`() = runBlocking {
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            collectionLists = listOf(com.slukhayka.audiobooks.data.collections.CollectionList(
+                "classics", "Класика", entries = listOf(com.slukhayka.audiobooks.data.collections.CollectionEntry("Леся Українка"))
+            )))
+        catalog.writeWorkEdition("soundbooks", "Лісова пісня", "Леся Українка", "", "https://sound-books.net/lisova")
+        val collection = kotlinx.coroutines.withTimeout(5000) { catalog.discoveryCollections.first { it.isNotEmpty() } }.single()
+        assertEquals("Класика", collection.name)
+        assertEquals(listOf("Лісова пісня"), collection.books.map { it.title })
+        assertTrue(dao.getPersonalAudiobooksOnce().isEmpty())
+        assertTrue(catalog.smartCollections.value.isEmpty())
+    }
+
+    @Test
+    fun `collection metadata resolves unique source URLs without guessing ambiguous identities and chunks large sets`() = runBlocking {
+        val catalog = catalog()
+        val unknownAuthor = catalog.writeWorkEdition("soundbooks", "Без автора", "", "", "https://sound-books.net/unique", genreTexts = listOf("Фентезі"), durationSeconds = 10800, language = "uk")
+        val shared = "https://sound-books.net/ambiguous"
+        val first = catalog.writeWorkEdition("soundbooks", "Перша", "Автор А", "", shared)
+        catalog.writeWorkEdition("soundbooks", "Друга", "Автор Б", "", shared)
+        val keys = (1..1100).map { "absent-$it" } + listOf("https://sound-books.net/unique", shared, first.work.id)
+        val resolved = catalog.collectionWorkIds(keys)
+        assertEquals(unknownAuthor.work.id, resolved["https://sound-books.net/unique"])
+        assertEquals(first.work.id, resolved[first.work.id])
+        assertTrue(shared !in resolved)
+        val metadataKeys = keys + resolved.values
+        assertEquals(setOf("Фентезі"), catalog.genresForCollection(metadataKeys)[unknownAuthor.work.id])
+        assertTrue(catalog.collectionEditionMetadata(metadataKeys).any { it.workId == unknownAuthor.work.id && it.language == "uk" })
+    }
+
+    @Test
+    fun `known catalogue Edition duration is filterable on first write and later updates do not erase it`() = runBlocking {
+        val catalog = catalog()
+        val url = "https://sound-books.net/known-duration"
+        val written = catalog.writeWorkEdition("soundbooks", "Відома тривалість", "Автор", "Голос", url,
+            durationSeconds = 10800, language = "uk")
+        val short = WorkFacetFilter(catalogLanguages = setOf("uk"), durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName))
+        assertEquals(listOf(written.work.id), collectAll(catalog.pagedWorkFeedRecent(short)).map { it.workId })
+        assertEquals(1, catalog.filteredWorkCount(short).first())
+        catalog.writeWorkEdition("soundbooks", "Відома тривалість", "Автор", "Голос", url, durationSeconds = 21600, language = "uk")
+        val medium = short.copy(durationBucketIds = setOf(FacetDurationBucket.FIVE_TO_TEN_HOURS.wireName))
+        assertEquals(1, catalog.filteredWorkCount(medium).first())
+        catalog.writeWorkEdition("soundbooks", "Відома тривалість", "Автор", "Голос", url, durationSeconds = 0, language = "uk")
+        catalog.writeWorkEdition("soundbooks", "Відома тривалість", "Автор", "Голос", url, language = "uk")
+        assertEquals(1, catalog.filteredWorkCount(medium).first())
+        assertEquals(21600L, catalog.collectionEditionMetadata(listOf(written.work.id)).single().durationSeconds)
+    }
+
+    @Test
+    fun `catalog browse options and counts drop works without discoverable sources`() = runBlocking {
+        val catalog = catalog()
+        val written = catalog.writeWorkEdition("soundbooks", "Лише дзеркало", "Автор дзеркала", "Голос",
+            "https://sound-books.net/discoverable", genreTexts = listOf("Фентезі"), durationSeconds = 10800, language = "uk")
+        assertEquals(1, catalog.catalogWorkCount.first())
+        assertEquals(1, catalog.catalogGenreFacetOptions.first().single().workCount)
+        assertEquals(1, catalog.catalogLanguages.first().single().workCount)
+        val authorId = catalog.catalogAuthors.first().single().also { assertEquals(1, it.workCount) }.id
+        assertEquals(listOf(written.work.id), catalog.catalogueAuthorWorks(authorId).map { it.id })
+        dao.deleteWorkSourcesForWork(written.work.id)
+        assertEquals(0, catalog.catalogWorkCount.first())
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent()).isEmpty())
+        assertTrue(catalog.catalogGenreFacetOptions.first().isEmpty())
+        assertTrue(catalog.catalogLanguages.first().isEmpty())
+        assertTrue(catalog.catalogAuthors.first().isEmpty())
+        assertTrue(catalog.catalogueAuthorWorks(authorId).isEmpty())
+    }
+
+    @Test
+    fun `ordinary owned import writes its real Edition duration into catalog filtering`() = runBlocking {
+        val importer = LibraryImport(dao, context, emptyList())
+        val uri = "file:///owned-facet-duration.wav"
+        val ownedId = importer.importBookFromSource("local", com.slukhayka.audiobooks.data.source.SourceBookDetail(
+            title = "Власний короткий твір", author = "Автор імпорту", narrator = "Оповідач", url = uri,
+            language = "uk", totalDurationSeconds = 10800,
+            chapters = listOf(com.slukhayka.audiobooks.data.source.SourceChapter("Розділ", uri, 10800))
+        ), writeBackProfile = false, origin = com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin.EXPLICIT_IMPORT).id
+        val catalog = catalog()
+        assertEquals(10800L, catalog.collectionEditionMetadata(dao.observeWorks().first().map { it.id }).single().durationSeconds)
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent()).isEmpty())
+        val workId = dao.observeWorks().first().single().id
+        assertEquals(mapOf(ownedId to workId, workId to workId), catalog.collectionWorkIds(listOf(ownedId, workId)))
+        assertEquals(listOf(ownedId), catalog.narrationsForWorks(listOf(workId))[workId].orEmpty().map { it.id })
+        assertTrue(catalog.genresForCollection(listOf(workId))[workId].orEmpty().isEmpty())
+        // Discovery needs a real browse claim; this write supplies no Edition metadata.
+        catalog.writeWorkEdition("local", "Власний короткий твір", "Автор імпорту", "Оповідач", uri)
+        val filter = WorkFacetFilter(catalogLanguages = setOf("uk"), durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName))
+        assertEquals(listOf("Власний короткий твір"), collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.title })
+        assertEquals(1, catalog.filteredWorkCount(filter).first())
+        assertEquals(mapOf(ownedId to workId, workId to workId), catalog.collectionWorkIds(listOf(ownedId, workId)))
+        assertEquals(10800L, catalog.collectionEditionMetadata(dao.observeWorks().first().map { it.id }).single().durationSeconds)
+    }
+
+    @Test
+    fun `confirmed genre discovery is populated without history and retains every language member`() = runBlocking {
+        val catalog = catalog()
+        catalog.writeWorkEdition("local", "Фантазія українською", "Автор А", "", "file:///uk.wav", language = "uk", genreTexts = listOf("Фентезі"))
+        catalog.writeWorkEdition("local", "Fantasy in English", "Author B", "", "file:///en.wav", language = "en", genreTexts = listOf("Фентезі"))
+        val shelf = kotlinx.coroutines.withTimeout(5000) {
+            catalog.discoveryCollections.first { rows -> rows.any { it.id.startsWith("genre:") && it.books.size == 2 } }
+        }.first { it.id.startsWith("genre:") }
+        assertEquals("Фентезі", shelf.name)
+        assertEquals(setOf("Фантазія українською", "Fantasy in English"), shelf.books.map { it.title }.toSet())
+        assertTrue(dao.getPersonalAudiobooksOnce().isEmpty())
+    }
+
+    @Test
+    fun `distinct blank author catalogue Works sharing a URL keep separate collection identities`() = runBlocking {
+        val catalog = catalog()
+        val url = "https://example.org/ambiguous-audio-page"
+        assertTrue("Identity fixture requires admitted providers", listOf("sluhayua", "soundbooks").none {
+            com.slukhayka.audiobooks.data.source.SourceRegistry.isScam(it)
+        })
+        val first = catalog.writeWorkEdition("sluhayua", "Без автора перший", "", "", url, language = "uk", genreTexts = listOf("Фентезі"))
+        val second = catalog.writeWorkEdition("soundbooks", "Без автора другий", "", "", url, language = "uk", genreTexts = listOf("Фентезі"))
+        assertTrue(first.work.id != second.work.id)
+        assertEquals(2, catalog.catalogGenreFacetOptions.first().single().workCount)
+        val shelf = kotlinx.coroutines.withTimeout(5000) {
+            catalog.discoveryCollections.first { rows -> rows.any { it.id.startsWith("genre:") } }
+        }.first { it.id.startsWith("genre:") }
+        assertEquals(2, shelf.books.size)
+        assertEquals(setOf(first.work.id, second.work.id), shelf.books.map { it.key }.toSet())
+        val cards = catalog.collectionCards(listOf(first.work.id, second.work.id))
+        assertEquals(setOf(first.work.id, second.work.id), cards.values.map { it.key }.toSet())
+        assertTrue(url !in catalog.collectionWorkIds(listOf(url)))
+        dao.upsertReadthrough(com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+            id = "same-url-finished", libraryEntryId = "fixture-entry", workId = first.work.id,
+            format = "AUDIO", state = "FINISHED", startedAt = 1, finishedAt = 2, editionId = null,
+            unit = "SECONDS", unitValue = 10800))
+        val completed = catalog.finishedCatalogueKeys.first()
+        assertTrue(first.work.id in completed)
+        assertTrue(second.work.id !in completed)
+        assertTrue(url !in completed)
+
+    }
+
 }

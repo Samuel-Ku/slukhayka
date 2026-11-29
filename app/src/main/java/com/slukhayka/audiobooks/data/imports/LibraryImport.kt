@@ -157,13 +157,15 @@ class LibraryImport(
         domainWorkId: String,
         narrator: String,
         language: String,
-        chapterCount: Int
+        chapterCount: Int,
+        durationSeconds: Long? = null
     ) = facetWriter.applyEditionFacet(
         editionId = editionId,
         domainWorkId = domainWorkId,
         narrator = narrator,
         language = language,
-        chapterCount = chapterCount
+        chapterCount = chapterCount,
+        durationSeconds = durationSeconds
     )
 
     // ---------------------------------------------------------------------
@@ -378,7 +380,7 @@ class LibraryImport(
                     totalChapters = detail.chapters.size,
                     totalDurationSeconds = book.totalDurationSeconds
                 )
-                editionSourceWriter.writeResolvedPage(
+                val written = editionSourceWriter.writeResolvedPage(
                     bookId = bookId,
                     bookTitle = book.title,
                     sourceId = sourceId,
@@ -395,7 +397,8 @@ class LibraryImport(
                     domainWorkId = workId,
                     narrator = book.narrator,
                     language = language,
-                    chapterCount = detail.chapters.size
+                    chapterCount = written.edition.totalChapters,
+                    durationSeconds = written.edition.totalDurationSeconds
                 )
                 // An explicit import is a user action: any tombstone of the
                 // work is cleared so a re-added book never stays hidden. A
@@ -441,21 +444,20 @@ class LibraryImport(
                             totalDurationSeconds = existing.totalDurationSeconds
                         )
                     )
-                    if (storedEdition == null) {
-                        // R1 (#508): the Edition's facet projection — the
-                        // domain Work id anchors the facet row (the same
-                        // anchor the feed and the shared sync read).
-                        val domainWorkId = existing.workId
-                            ?.takeIf { it.isNotBlank() }
-                            ?: existing.id
-                        writeEditionFacet(
-                            editionId = editionId,
-                            domainWorkId = domainWorkId,
-                            narrator = existing.narrator,
-                            language = language,
-                            chapterCount = written.chapters.size
-                        )
-                    }
+                    // R1 (#508): the Edition's facet projection — the
+                    // domain Work id anchors the facet row (the same
+                    // anchor the feed and the shared sync read).
+                    val domainWorkId = existing.workId
+                        ?.takeIf { it.isNotBlank() }
+                        ?: existing.id
+                    writeEditionFacet(
+                        editionId = editionId,
+                        domainWorkId = domainWorkId,
+                        narrator = written.edition.narrator,
+                        language = written.edition.language,
+                        chapterCount = written.edition.totalChapters,
+                        durationSeconds = written.edition.totalDurationSeconds
+                    )
                 }
                 // ADR-0063 — the same rule on the merge path: a personal
                 // origin creates or upgrades the link; a technical one only
@@ -767,7 +769,8 @@ class LibraryImport(
                 domainWorkId = current.workId?.takeIf { it.isNotBlank() } ?: currentBookId,
                 narrator = newNarrator,
                 language = currentEdition.language,
-                chapterCount = currentEdition.totalChapters
+                chapterCount = currentEdition.totalChapters,
+                durationSeconds = currentEdition.totalDurationSeconds
             )
             targetEditionId
         } else {
@@ -779,7 +782,8 @@ class LibraryImport(
                 domainWorkId = current.workId?.takeIf { it.isNotBlank() } ?: currentBookId,
                 narrator = newNarrator,
                 language = currentEdition.language,
-                chapterCount = currentEdition.totalChapters
+                chapterCount = currentEdition.totalChapters,
+                durationSeconds = currentEdition.totalDurationSeconds
             )
             currentEdition.id
         }

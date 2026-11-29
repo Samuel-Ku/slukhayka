@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll completed trusted main builds for the dedicated OnePlus 8 Pro
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+RandomizedDelaySec=10s
+Unit=slukhayka-oneplus-ci.service
+
+[Install]
+WantedBy=timers.target

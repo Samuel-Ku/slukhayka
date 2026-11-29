@@ -12,22 +12,15 @@ import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.testing.EnglishChromeWalk
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
-import java.io.RandomAccessFile
 
 /**
- * #1774 — the four «what I asked to hide» labels were a bare `when` returning
- * Ukrainian strings, and the model card's own copy had no EN/PL twins either.
- *
- * The installed-model marker keeps the screen off the network: the state card
- * then renders its «full model» line and the test proves the page's chrome is
- * English/Polish without waiting on a download.
+ * The local recommendation path has no model-download card. Keep its current
+ * controls localized in EN/PL and reject a return of the legacy model UI.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS", sdk = [36])
@@ -37,13 +30,6 @@ class RecommendationSettingsScreenEnglishChromeTest {
     val composeTestRule = createComposeRule()
 
     private val app = ApplicationProvider.getApplicationContext<App>()
-
-    @Before
-    fun markTheModelAsInstalled() {
-        val dir = File(app.filesDir, "models/e5").apply { mkdirs() }
-        RandomAccessFile(File(dir, "model.onnx"), "rw").use { it.setLength(1_100_000L) }
-        File(dir, "tokenizer.json").writeText("{}")
-    }
 
     private fun setScreen() {
         val viewModel = MainViewModel(app)
@@ -61,7 +47,7 @@ class RecommendationSettingsScreenEnglishChromeTest {
         setScreen()
 
         EnglishChromeWalk.assertNoCyrillic(composeTestRule, "recommendation settings")
-        composeTestRule.onNodeWithText("Recommendation model").assertExists()
+        composeTestRule.onNodeWithText("Recommendation model").assertDoesNotExist()
         composeTestRule.onNodeWithText("Learn only on this device").assertExists()
         composeTestRule.onNodeWithText("Help improve the shared model").assertExists()
     }
@@ -72,7 +58,7 @@ class RecommendationSettingsScreenEnglishChromeTest {
         setScreen()
 
         EnglishChromeWalk.assertNoCyrillic(composeTestRule, "recommendation settings (pl)")
-        composeTestRule.onNodeWithText("Model rekomendacji").assertExists()
+        composeTestRule.onNodeWithText("Model rekomendacji").assertDoesNotExist()
         composeTestRule.onNodeWithText("Ucz się tylko na tym urządzeniu").assertExists()
         composeTestRule.onNodeWithText("Pomóc ulepszać wspólny model").assertExists()
     }

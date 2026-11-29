@@ -188,7 +188,7 @@ class WorkFeedFilterAccessibilityTest {
         val source = java.io.File(
             "src/main/java/com/slukhayka/audiobooks/ui/screens/ContentLanguageChip.kt"
         ).readText()
-        listOf("\uD83C\uDDBA\uD83C\uDDFA", "\uD83C\uDDEC\uD83C\uDDE7", "\uD83C\uDF10").forEach {
+        listOf("\uD83C\uDDFA\uD83C\uDDE6", "\uD83C\uDDEC\uD83C\uDDE7", "\uD83C\uDF10").forEach {
             assertFalse("emoji must not return to the language chip: $it", source.contains(it))
         }
     }

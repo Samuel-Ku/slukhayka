@@ -468,7 +468,12 @@ fun AudiobookApp(
     // #1205 — the bar's own gate, asked in the bar's OWN words
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
-    val miniPlayerVisible = !miniPlayerDismissed && selectedTab != SelectedTab.LISTEN
+    val miniPlayerVisible = !miniPlayerDismissed &&
+        selectedTab != SelectedTab.LISTEN &&
+        // #1857 — the book page already owns the play CTA; a floating bar there
+        // duplicates it, and the spec hides the bar on BOTH surfaces regardless
+        // of which tab opened the page.
+        selectedBookId == null
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit

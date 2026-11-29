@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { updateNowPlaying, type MediaSessionHandlers } from '../mediaSession'
+import { mediaSessionFields, updateNowPlaying, type MediaSessionHandlers } from '../mediaSession'
 
 /**
  * spec-43/T5 — smoke tests over a fake globalThis.navigator: the supported
@@ -52,7 +52,14 @@ describe('updateNowPlaying', () => {
     if (captured === null) throw new Error('fake navigator missing')
     const calls: string[] = []
     updateNowPlaying(
-      { title: 'Тіні забутих предків', author: 'Михайло Коцюбинський', chapterTitle: 'Розділ 1' },
+      {
+        chapterTitle: 'Тіні забутих предків',
+        author: 'Михайло Коцюбинський',
+        workTitle: 'Тіні забутих предків. Книга',
+        chapterIndex: 0,
+        chapterCount: 12,
+        locale: 'uk',
+      },
       {
         onPlay: () => calls.push('play'),
         onPause: () => calls.push('pause'),
@@ -71,9 +78,55 @@ describe('updateNowPlaying', () => {
   it('is a no-op without mediaSession support', () => {
     installFakeNavigator(false)
     expect(() =>
-      updateNowPlaying({ title: 'x', author: 'y' }, handlers)
+      updateNowPlaying(
+        {
+          chapterTitle: 'x',
+          author: 'y',
+          workTitle: 'z',
+          chapterIndex: 0,
+          chapterCount: 1,
+          locale: 'en',
+        },
+        handlers
+      )
     ).not.toThrow()
     restoreNavigator()
+  })
+})
+
+describe('#1842 — the OS metadata mapping', () => {
+  it('maps the current Chapter, the author and the Work title onto title/artist/album', () => {
+    expect(
+      mediaSessionFields({
+        chapterTitle: 'Глава 2',
+        author: 'Леся Українка',
+        workTitle: 'Лісова пісня',
+        chapterIndex: 1,
+        chapterCount: 3,
+        locale: 'en',
+      })
+    ).toEqual({
+      title: 'Глава 2 · Chapter 2 of 3',
+      artist: 'Леся Українка',
+      album: 'Лісова пісня',
+    })
+  })
+
+  it('falls back to the Work title when the author line is blank', () => {
+    expect(
+      mediaSessionFields({
+        chapterTitle: '',
+        author: '  ',
+        workTitle: 'Лісова пісня',
+        chapterIndex: 0,
+        chapterCount: 1,
+        locale: 'uk',
+      })
+    ).toEqual({
+      title: 'Розділ 1 з 1',
+      artist: 'Лісова пісня',
+      album: 'Лісова пісня',
+    })
   })
 })
 

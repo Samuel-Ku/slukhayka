@@ -727,6 +727,9 @@ export function App({
     const playing = await engine.loadBookAndAwaitPlaying(
       {
         title: detail.title,
+        // #1842 — the media session publishes the author; the play boundary
+        // already has it, so the engine never has to guess it from the title.
+        author: detail.author,
         chapters: detail.chapters,
         editionId,
         workId: mergeKey,

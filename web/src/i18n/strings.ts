@@ -332,6 +332,9 @@ const uk = {
   close: "✕ Закрити",
   completed: "Завершено",
   chapter: "Розділ {n}",
+  // #1842 — the OS media surface's chapter counter (chrome text; the Work
+  // and Chapter names themselves are content and never localized).
+  chapterOfTotal: "Розділ {n} з {total}",
   position: "Позиція: {time}",
   playbackPosition: "Позиція відтворення",
   prev: "‹ Попередній",
@@ -732,6 +735,7 @@ const en: Strings = {
   close: "✕ Close",
   completed: "Completed",
   chapter: "Chapter {n}",
+  chapterOfTotal: "Chapter {n} of {total}",
   position: "Position: {time}",
   playbackPosition: "Playback position",
   prev: "‹ Previous",

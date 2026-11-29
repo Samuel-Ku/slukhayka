@@ -37,6 +37,7 @@ import com.slukhayka.audiobooks.ui.screens.HomeModalUnderlay
 import com.slukhayka.audiobooks.ui.screens.WorkFeedFilterSheet
 import com.slukhayka.audiobooks.ui.screens.WorkFeedFilters
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -162,7 +163,7 @@ class WorkFeedFilterAccessibilityTest {
     }
 
     @Test
-    fun languageFilterShowsFlagAndAnnouncesFullName() {
+    fun languageFilterShowsGlyphAndCodeAndAnnouncesFullName() {
         compose.setContent {
             AudiobookTheme(darkTheme = true) {
                 Box(Modifier.width(320.dp)) {
@@ -177,6 +178,18 @@ class WorkFeedFilterAccessibilityTest {
         compose.onNodeWithTag("feed_language")
             .assertContentDescriptionEquals("Мова: Українська")
             .assertHeightIsAtLeast(24.dp)
+        compose.onNodeWithTag("feed_language_symbol").assertExists()
+        compose.onNodeWithTag("feed_language_code").assertTextEquals("UA")
+    }
+
+    @Test
+    fun languageChipSourceHasNoEmojiLiteral() {
+        val source = java.io.File(
+            "src/main/java/com/slukhayka/audiobooks/ui/screens/ContentLanguageChip.kt"
+        ).readText()
+        listOf("\uD83C\uDDBA\uD83C\uDDFA", "\uD83C\uDDEC\uD83C\uDDE7", "\uD83C\uDF10").forEach {
+            assertFalse("emoji must not return to the language chip: $it", source.contains(it))
+        }
     }
 
     @Test

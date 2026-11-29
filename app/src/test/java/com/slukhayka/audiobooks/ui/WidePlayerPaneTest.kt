@@ -25,10 +25,12 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.AudiobookApp
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
+import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -96,6 +98,32 @@ class WidePlayerPaneTest {
     )
 
     /**
+     * #1857 — the book the listener OPENS, while the player is on [book]. It is
+     * a materialized PERSONAL library row so the book page resolves from Room
+     * exactly as it does after a tap on a library card.
+     */
+    private val pageBook = AudiobookEntity(
+        id = "wide-pane-page-book",
+        title = "Дюна",
+        author = "Френк Герберт",
+        narrator = "Олександр Завальський",
+        description = "",
+        coverDrawableRes = 0,
+        genre = "Фантастика",
+        sourceUrl = "",
+        isDownloaded = true,
+        totalDurationSeconds = 60L,
+        totalChapters = 1
+    )
+    private val pageChapter = ChapterEntity(
+        id = "wide-pane-page-chapter",
+        bookId = pageBook.id,
+        chapterIndex = 0,
+        title = "Розділ 1. Арракіс",
+        durationSeconds = 60L
+    )
+
+    /**
      * The unmerged tree on purpose: the tags this class reads (`player_pane`,
      * `mini_player_bar`) sit on plain layout nodes, and an unmerged lookup finds
      * them whatever their ancestors merge.
@@ -108,6 +136,45 @@ class WidePlayerPaneTest {
                     .isNotEmpty()
             }.getOrDefault(false)
         }
+    }
+
+    private fun awaitGone(tag: String) {
+        compose.waitUntil(20_000) {
+            runCatching {
+                compose.onAllNodesWithTag(tag, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * #1857 — the book page's row in Room, written the way the app writes a
+     * saved book. The page reads [AudiobookDatabase] through `selectedBook`, so
+     * without the row the screen would render nothing and a missing mini-player
+     * would prove nothing.
+     */
+    private fun seedPageBook() {
+        runBlocking {
+            val dao = AudiobookDatabase.getDatabase(
+                ApplicationProvider.getApplicationContext<App>()
+            ).audiobookDao()
+            dao.insertAudiobooks(listOf(pageBook))
+            dao.insertChapters(listOf(pageChapter))
+            dao.upsertLibraryEntry(pageBook.id, pageBook.id, false, 1L, 0f)
+        }
+    }
+
+    /** Opens the page over whichever root is showing, as a card tap does. */
+    private fun openBookPage(viewModel: MainViewModel) {
+        compose.runOnIdle { viewModel.selectBook(pageBook.id) }
+        awaitTag("book_detail_screen")
+        compose.onNodeWithTag("book_detail_screen", useUnmergedTree = true).assertExists()
+    }
+
+    private fun closeBookPage(viewModel: MainViewModel) {
+        compose.runOnIdle { viewModel.selectBook(null) }
+        awaitGone("book_detail_screen")
     }
 
     /**
@@ -626,5 +693,97 @@ class WidePlayerPaneTest {
             topBar.top.value,
             1f
         )
+    }
+
+    // ------------------------------------------------ #1857 the book page
+
+    /**
+     * Spec «Папір і голос» (2026-10-26) §4 — the book page has its own main
+     * action, so the floating mini-player must not stand beside it as a second
+     * transport. #1857: the bar was gated on the TAB («Слухати»), not on the
+     * SCREEN, so a page opened over «Медіатека», «Огляд» or «Друзі» kept the bar
+     * while the same page opened from «Слухати» hid it by accident.
+     *
+     * The matrix's origin tabs run on ONE real root: every cell asserts the UI
+     * tree, not a flag, and returning to the root must bring the bar back under
+     * the usual rules. «Слухати» keeps its older ban on both the root and the
+     * page.
+     */
+    @Test
+    @Config(qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+    fun `on a phone the book page hides the mini-player from every root tab`() {
+        seedPageBook()
+        val viewModel = composeRootWithAPausedBook()
+        awaitTag("mini_player_bar")
+
+        for (tab in listOf(SelectedTab.LIBRARY, SelectedTab.EXPLORE, SelectedTab.FRIENDS)) {
+            compose.runOnIdle { viewModel.selectTab(tab) }
+            awaitTag(
+                when (tab) {
+                    SelectedTab.EXPLORE -> "home_screen"
+                    SelectedTab.FRIENDS -> "friends_screen"
+                    else -> "library_screen"
+                }
+            )
+            openBookPage(viewModel)
+            compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true)
+                .assertDoesNotExist()
+            closeBookPage(viewModel)
+            awaitTag("mini_player_bar")
+            compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertExists()
+        }
+
+        compose.runOnIdle { viewModel.selectTab(SelectedTab.LISTEN) }
+        awaitTag("listen_screen")
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertDoesNotExist()
+        openBookPage(viewModel)
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertDoesNotExist()
+        closeBookPage(viewModel)
+        awaitTag("listen_screen")
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /**
+     * The wide window's second slot: past 840 dp the bar lives in the leading
+     * column under the rail, and the book page must empty that column too —
+     * otherwise the phase's «на широких вікнах гейт той самий» stays false.
+     */
+    @Test
+    fun `at 840 dp the book page leaves the leading column without a mini-player`() {
+        seedPageBook()
+        val viewModel = composeRootWithAPausedBook()
+        // The bar really is in that column before the page opens; without this
+        // the absence below would pass on an empty column.
+        awaitTag("mini_player_bar")
+        compose.onNodeWithTag("navigation_rail", useUnmergedTree = true).assertExists()
+
+        openBookPage(viewModel)
+        compose.onNodeWithTag("library_screen", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertDoesNotExist()
+
+        closeBookPage(viewModel)
+        awaitTag("mini_player_bar")
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertExists()
+    }
+
+    /**
+     * The dismissal rule survives the new gate: a bar the listener swiped away
+     * is not resurrected by a book-page visit and return.
+     */
+    @Test
+    @Config(qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+    fun `a dismissed mini-player stays dismissed through a book-page visit`() {
+        seedPageBook()
+        val viewModel = composeRootWithAPausedBook()
+        awaitTag("mini_player_bar")
+
+        compose.runOnIdle { viewModel.dismissMiniPlayer() }
+        awaitGone("mini_player_bar")
+
+        openBookPage(viewModel)
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertDoesNotExist()
+        closeBookPage(viewModel)
+        awaitTag("library_screen")
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertDoesNotExist()
     }
 }

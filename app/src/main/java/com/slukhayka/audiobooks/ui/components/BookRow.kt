@@ -155,7 +155,8 @@ fun BookRow(
      * footnote under the row left the cover sitting visibly too high.
      */
     footnoteInColumn: Boolean = false,
-    testTag: String? = null
+    testTag: String? = null,
+    rowVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
 ) {
     val displayGenre = genre?.let(::compactGenreLabel)?.takeIf(String::isNotBlank)
     val compact = LocalBookRowCompact.current
@@ -215,7 +216,7 @@ fun BookRow(
                         },
                         vertical = if (paperInk) 10.dp else AppDimens.SpaceSm,
                     ),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = rowVerticalAlignment
             ) {
                 if (!compact) leading?.invoke(this)
                 val paperCoverModifier = if (paperInk && dense) {

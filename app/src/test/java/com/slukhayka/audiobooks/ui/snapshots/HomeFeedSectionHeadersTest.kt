@@ -18,6 +18,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.core.app.ApplicationProvider
@@ -154,7 +157,32 @@ class HomeFeedSectionHeadersTest {
         assertEquals(1, markedSeen)
     }
 
-    private fun renderHomeFeed(onMarkPeopleSeen: () -> Unit = {}) {
+    @Test fun canonicalThematicWorkDoesNotRepeatRecommendationButRetainsFullListDoor() {
+        val mergeKey = com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(result.title, result.author)
+        val canonical = result.copy(mergeKey = mergeKey, catalogWorkId = "confirmed-work-1826")
+        var openedBooks = emptyList<com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook>()
+        val recommendation = com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation(
+            com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Candidate(
+                id = mergeKey, title = result.title, author = result.author), score = 1.0, reasonTitle = "Улюблена книжка")
+        renderHomeFeed(
+            recommendation = recommendation,
+            thematicBooks = listOf(canonical),
+            onOpenCollection = { _, books, _ -> openedBooks = books },
+        )
+        val door = "overview_see_all_Нобелівські лауреати"
+        composeTestRule.onNodeWithTag("home_feed").performScrollToNode(hasTestTag(door))
+        composeTestRule.onAllNodesWithTag("collection_book_${canonical.key.hashCode()}").assertCountEquals(0)
+        composeTestRule.onNodeWithTag(door).performClick()
+        assertEquals(listOf("confirmed-work-1826"), openedBooks.map { it.result.catalogWorkId })
+    }
+
+    private fun renderHomeFeed(
+        onMarkPeopleSeen: () -> Unit = {},
+        recommendation: com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation? = null,
+        thematicBooks: List<GlobalSearchResult>? = null,
+        onOpenCollection: ((String, List<com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook>,
+            (com.slukhayka.audiobooks.ui.screens.DiscoveryCollectionBook) -> Unit) -> Unit)? = null,
+    ) {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -166,11 +194,12 @@ class HomeFeedSectionHeadersTest {
                             hasLibraryBooks = true,
                             sections = sections,
                             genreFacetOptions = emptyList(),
-                            collections = collections,
+                            collections = if (thematicBooks == null) collections else listOf(collections.single().copy(books = thematicBooks)),
                             newArrivals = emptyList(),
-                            peopleNewArrivals = peopleNewArrivals,
+                            peopleNewArrivals = if (thematicBooks == null) peopleNewArrivals else PersonNewArrivals.CatalogProjection(emptyList(), emptySet()),
                             onMarkPeopleNewArrivalsSeen = onMarkPeopleSeen,
-                            recommendedBooks = emptyList(),
+                            recommendedBooks = listOfNotNull(recommendation),
+                            onOpenDiscoveryCollection = onOpenCollection,
                             personalCycles = emptyList(),
                             shortBooks = emptyList(),
                             longBooks = emptyList(),

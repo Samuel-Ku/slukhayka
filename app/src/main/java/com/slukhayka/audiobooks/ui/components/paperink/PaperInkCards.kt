@@ -123,6 +123,10 @@ fun PaperInkSectionHeader(
                 text = title,
                 style = PaperInkType.SectionTitle,
                 color = MaterialTheme.colorScheme.onSurface,
+                // ADR-0033 / spec-44 T2 — the canonical section title is the
+                // heading, so TalkBack's heading navigation stops on every
+                // shelf; subtitle and action stay ordinary text.
+                modifier = Modifier.semantics { heading() },
             )
             if (subtitle != null) {
                 Text(

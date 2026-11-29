@@ -81,7 +81,7 @@ class CtaRadiusTokenGuardTest {
     }
 
     @Test
-    fun `the three surfaces with an action all reach it through the primitives`() {
+    fun `every empty-state action reaches the shared primitives`() {
         val bodies = surfaces.joinToString("\n") { read(it) }
         val primaries = CtaRadiusGuard.PRIMARY_CALL.findAll(
             CtaRadiusGuard.maskCommentsAndStrings(bodies)
@@ -91,10 +91,10 @@ class CtaRadiusTokenGuardTest {
         ).count()
 
         assertEquals(
-            "«Слухати», «Медіатека» and «Огляд» each render ONE primary action through " +
+            "the six surfaces' action states render their primary CTA through " +
                 "EmptyStatePrimaryAction; a surface that drops its action (or reverts to a " +
                 "hand-rolled button) must fail here, not only in a golden",
-            3,
+            4,
             primaries
         )
         assertEquals(

@@ -52,8 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogPerson
+import com.slukhayka.audiobooks.data.db.GenreFacetOption
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
@@ -220,7 +222,13 @@ fun BookDetailScreen(
     onRecoverAccessFile: (String) -> Unit = {},
     onRecoverAccessFolder: (String) -> Unit = {},
     onChildRouteOpened: (BookDetailLinkOrigin) -> Unit = {},
-    onReturnFocusRestored: (BookDetailLinkOrigin) -> Unit = {}
+    onReturnFocusRestored: (BookDetailLinkOrigin) -> Unit = {},
+    genreFacets: List<GenreFacetOption> = emptyList(),
+    onGenreClick: ((String) -> Unit)? = null,
+    onSearchAll: ((String) -> Unit)? = null,
+    sourceCatalog: SourceCatalog = viewModel.sourceCatalog,
+    onOpenCollectionMember: ((DiscoveryCollectionBook, String?) -> Unit)? = null,
+    onHideCompletedChange: (Boolean) -> Unit = {},
 ) {
     val bookRow by viewModel.selectedBook.collectAsState()
     val book = bookRow?.toAudiobookEntity()
@@ -398,7 +406,7 @@ fun BookDetailScreen(
     val collectionsWithBook by viewModel.collectionsWithBook.collectAsState()
     // #696 — a collection the listener reported leaves their surfaces at once.
     val reportedCollectionIds by viewModel.reportedCollectionIds.collectAsState()
-    var openPublicCollectionId by remember { mutableStateOf<String?>(null) }
+    var openPublicCollectionId by rememberSaveable(currentBook.id) { mutableStateOf<String?>(null) }
     val collectionRows = remember(collectionsWithBook, reportedCollectionIds) {
         com.slukhayka.audiobooks.data.collections.CollectionRanking
             .top(collectionsWithBook.filterNot { it.documentId in reportedCollectionIds })
@@ -969,6 +977,8 @@ fun BookDetailScreen(
                 BookDetailIdentityHeader(
                         book = currentBook,
                         presentation = detailPresentation,
+                        genreFacets = genreFacets,
+                        onGenreClick = onGenreClick,
                         universeName = bookUniverse?.universeName,
                         requestInitialFocus = initialTitleFocusPending,
                         onInitialFocusHandled = { initialTitleFocusPending = false },
@@ -1874,15 +1884,35 @@ fun BookDetailScreen(
         LaunchedEffect(openPublicCollection.collectionId) {
             viewModel.loadMyCollectionVote(openPublicCollection.collectionId)
         }
-        @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { openPublicCollectionId = null }) {
+        val personalCollectionBooks by libraryEntries.allBooks.collectAsState(initial = emptyList())
+        val publicCards = rememberCatalogueCollectionBooks(sourceCatalog, openPublicCollection.bookIds)
+        val publicCompleted by sourceCatalog.finishedCatalogueKeys.collectAsState(initial = emptySet())
+        val publicActionState by viewModel.catalogCardActionState.collectAsState()
+        com.slukhayka.audiobooks.ui.screens.collections.CollectionPage(
+            title = openPublicCollection.title, onClose = { openPublicCollectionId = null },
+            testTag = "book_detail_public_collection_page",
+        ) {
             com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionContent(
                 collection = openPublicCollection,
+                availableBooks = allBooks,
+                catalogueBooksById = publicCards,
+                completedWorkKeys = publicCompleted,
+                onSearchAll = onSearchAll,
+                onOpenMember = onOpenCollectionMember?.let { openMember -> { card, editionId ->
+                    if ((card.key == currentBook.id || card.libraryBook?.id == currentBook.id ||
+                        card.result.catalogWorkId?.takeIf(String::isNotBlank)?.let { it == currentBook.workId } == true) &&
+                        (editionId == null || editionId == currentEditionId)) {
+                        openPublicCollectionId = null
+                    } else openMember(card, editionId)
+                } },
+                onHideCompletedChange = onHideCompletedChange,
+                actionState = publicActionState,
+                onOpenBrowser = viewModel::openCatalogBrowserRequired,
                 // #695 — one rule for the gate, shared with the domain.
                 originalAvailableLocally = com.slukhayka.audiobooks.data.collections.ForkPolicy
                     .canFork(
                         openPublicCollection.bookIds,
-                        allBooks.mapTo(mutableSetOf()) { it.id }
+                        personalCollectionBooks.mapTo(mutableSetOf()) { it.id }
                     ),
                 onSaveForYou = {
                     viewModel.saveForkOfPublished(openPublicCollection.documentId)

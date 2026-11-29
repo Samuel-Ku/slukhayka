@@ -45,6 +45,7 @@ fun SeriesIndexScreen(
     gridState: LazyGridState = rememberLazyGridState()
 ) {
     val series by viewModel.seriesIndex.collectAsState()
+    val shelfTitle by viewModel.seriesShelfTitle.collectAsState()
 
     // spec-28 (#202): the chrome is the shared index scaffold — title, back
     // arrow, insets and container colour live in one place; only the content
@@ -52,7 +53,7 @@ fun SeriesIndexScreen(
     // v1.4 E6 (ADR-0033): the honest count rides the scaffold's subtitle
     // (R10), never a free-standing list row.
     IndexScreenScaffold(
-        title = stringResource(R.string.series_index_title),
+        title = shelfTitle ?: stringResource(R.string.series_index_title),
         onBackClick = onBackClick,
         subtitle = pluralStringResource(R.plurals.series_count, series.size, series.size)
     ) { padding ->
@@ -101,7 +102,7 @@ fun SeriesIndexContent(
     val returnFocusRequester = remember { FocusRequester() }
     LaunchedEffect(restoreFocusSeriesUrl, series) {
         val url = restoreFocusSeriesUrl ?: return@LaunchedEffect
-        val seriesIndex = series.indexOfFirst { it.url == url }
+        val seriesIndex = series.indexOfFirst { it.key == url }
         if (seriesIndex < 0) return@LaunchedEffect
         // The count moved into the scaffold's subtitle (v1.4 E6); cards
         // start at item zero now.
@@ -121,7 +122,7 @@ fun SeriesIndexContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // The count lives in the scaffold's subtitle (v1.4 E6, ADR-0033).
-        items(series, key = { it.url }) { s ->
+        items(series, key = { it.key }) { s ->
             // The card is a fixed-width poster (the same shape as the Огляд
             // «Цикли» row); center it inside its grid cell.
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -129,13 +130,14 @@ fun SeriesIndexContent(
                 CycleCard(
                     title = s.title,
                     coverUrl = s.coverImageUrl,
+                    subtitle = s.workCount?.let { stringResource(R.string.catalog1826_work_count, it) },
                     onClick = { onSeriesClick(s) },
-                    modifier = if (s.url == restoreFocusSeriesUrl) {
+                    modifier = if (s.key == restoreFocusSeriesUrl) {
                         Modifier.focusRequester(returnFocusRequester)
                     } else {
                         Modifier
                     },
-                    testTag = "catalog_series_${s.url.hashCode()}"
+                    testTag = "catalog_series_${s.key.hashCode()}"
                 )
             }
         }

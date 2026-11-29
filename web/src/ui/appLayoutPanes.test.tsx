@@ -365,6 +365,26 @@ describe("mini-player a11y (#1689)", () => {
     ).toBeTruthy();
   });
 
+  it("shows a long position with hours, like the full player", () => {
+    const engine = {
+      getState: () => ({
+        status: "playing",
+        chapterIndex: 0,
+        positionSeconds: 7507,
+        speed: 1,
+        isCompleted: false,
+      }),
+      subscribe: () => () => undefined,
+      skip: vi.fn(),
+      play: vi.fn(),
+      pause: vi.fn(),
+    } as unknown as import("../player/audioEngine").AudioEngine;
+    render(<MiniPlayer engine={engine} onExpand={vi.fn()} />);
+    const strip = document.querySelector(".mini-player");
+    expect(strip?.textContent).toContain("Розділ 1 · 2:05:07");
+    expect(strip?.textContent).not.toContain("125:07");
+  });
+
   it("keeps the 48 px floor through one class, not per-button inline magic", () => {
     render(<MiniPlayer engine={fakeEngine("paused")} onExpand={vi.fn()} />);
     const transport = Array.from(

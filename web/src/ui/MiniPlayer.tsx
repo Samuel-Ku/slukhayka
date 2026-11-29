@@ -3,6 +3,7 @@ import type { AudioEngine } from "../player/audioEngine";
 import type { EngineState } from "../player/engine";
 import { useTranslate } from "../i18n/locale";
 import { useOnline } from "../offline/status";
+import { formatClock } from "./playerExtras";
 
 export function MiniPlayer({
   engine,
@@ -97,7 +98,9 @@ export function MiniPlayer({
         >
           {t("miniChapter", {
             n: state.chapterIndex + 1,
-            time: `${Math.floor(state.positionSeconds / 60)}:${String(Math.floor(state.positionSeconds % 60)).padStart(2, "0")}`,
+            // The ONE playback-time formatter: the mini strip and the full
+            // player must never disagree about where the listener is.
+            time: formatClock(state.positionSeconds),
           })}
           {!online && <span className="offline-chip">{t("offline")}</span>}
         </span>

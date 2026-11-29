@@ -70,7 +70,10 @@ import com.slukhayka.audiobooks.ui.screens.CollectionsIndexScreen
 import com.slukhayka.audiobooks.ui.screens.CrashReportingConsentDialog
 import com.slukhayka.audiobooks.ui.screens.GenreScreen
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
+import com.slukhayka.audiobooks.ui.screens.rememberCatalogueCollectionBooks
 import com.slukhayka.audiobooks.ui.screens.SettingsScreen
+import com.slukhayka.audiobooks.ui.screens.openSystemNotificationSettings
+import com.slukhayka.audiobooks.ui.screens.rememberSystemNotificationsEnabled
 import com.slukhayka.audiobooks.ui.screens.SettingsDestination
 import com.slukhayka.audiobooks.ui.screens.LibraryScreen
 import com.slukhayka.audiobooks.ui.screens.ListenScreen
@@ -290,7 +293,7 @@ class MainActivity : FragmentActivity() {
         // on API < 33 that choice is pinned on the Activity's context: rebuild
         // it after every (re)create so a language switch is reflected.
         androidx.lifecycle.ViewModelProvider(this)[com.slukhayka.audiobooks.ui.MainViewModel::class.java]
-            .onUiLocaleApplied()
+            .listenShelves.onUiLocaleApplied()
         // #532 — the cold-start seed MUST run at APP startup, not from a
         // screen's composition: a clean install opens on Слухати, so a
         // HomeScreen-only trigger left the bundled seed unimported (measured
@@ -366,6 +369,12 @@ fun AudiobookApp(
     val context = LocalContext.current
     val appearanceStore = appearance ?: remember { AppearancePreferencesStore(context) }
     val playerAlwaysInk by appearanceStore.playerAlwaysInk.collectAsState()
+    // ADR-0052 — the two event families' app-level mutes, read by the notifiers
+    // at their posting seam and by the settings section.
+    val notificationPreferences = remember { App.instance.notificationPreferences }
+    val notificationSourceAppearance by notificationPreferences.sourceAppearanceEnabled.collectAsState()
+    val notificationPeopleNewArrivals by notificationPreferences.peopleNewArrivalsEnabled.collectAsState()
+    val systemNotificationsEnabled = rememberSystemNotificationsEnabled()
     // #900 — the window's own width decides the navigation surface and (from
     // here on) which screens show a list with its detail beside it.
     val windowLayout = rememberWindowLayout()
@@ -380,9 +389,27 @@ fun AudiobookApp(
     // #860 — Settings left the bottom bar: the gear opens it from a root, and
     // BACK must return to THAT root, not to the first one.
     var settingsReturnTab by rememberSaveable { mutableStateOf(SelectedTab.EXPLORE) }
+    // #1812 — a gear is a FRESH entry: clear the row to restore, so the
+    // one-shot return focus cannot steal the heading from the next visit.
+    val openSettings: (SelectedTab) -> Unit = { tab ->
+        settingsReturnTab = tab
+        settingsReturnDestination = null
+        viewModel.selectTab(SelectedTab.SETTINGS)
+    }
     // #871 — every tab renders inside TabSaveableHost (see its KDoc): a tab
     // leaves the composition when another is selected, so its rememberSaveable
     // state (scroll, filters, search) is kept keyed by the tab.
+    var collectionBookReturns by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var collectionMemberOrigin by rememberSaveable { mutableStateOf<String?>(null) }
+    val returnFromCollectionMember: () -> Boolean = {
+        val origin = collectionBookReturns.lastOrNull()
+        collectionMemberOrigin = null
+        if (origin == null) false else {
+            collectionBookReturns = collectionBookReturns.dropLast(1)
+            viewModel.selectBook(origin)
+            true
+        }
+    }
     var bookDetailChildOrigin by rememberSaveable { mutableStateOf<String?>(null) }
     var bookDetailChildEditionId by rememberSaveable { mutableStateOf<String?>(null) }
     var bookDetailChildRouteOpen by rememberSaveable { mutableStateOf(false) }
@@ -441,7 +468,12 @@ fun AudiobookApp(
     // #1205 — the bar's own gate, asked in the bar's OWN words
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
-    val miniPlayerVisible = !miniPlayerDismissed && selectedTab != SelectedTab.LISTEN
+    val miniPlayerVisible = !miniPlayerDismissed &&
+        selectedTab != SelectedTab.LISTEN &&
+        // #1857 — the book page already owns the play CTA; a floating bar there
+        // duplicates it, and the spec hides the bar on BOTH surfaces regardless
+        // of which tab opened the page.
+        selectedBookId == null
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit
@@ -471,6 +503,35 @@ fun AudiobookApp(
     // composition (and would cancel a tab-owned `showSnackbar`). The host is
     // the same one, so the offer and its scope share one lifetime.
     val rootScope = rememberCoroutineScope()
+    val rootTabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var lastDisplayedBook by remember { mutableStateOf(selectedBookId) }
+    val memberActionState by viewModel.catalogCardActionState.collectAsState()
+    LaunchedEffect(memberActionState) {
+        when (memberActionState) {
+            is com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState.Failed,
+            is com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState.BrowserRequired,
+            is com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState.Cancelled -> collectionMemberOrigin = null
+            else -> Unit
+        }
+    }
+    LaunchedEffect(selectedBookId) {
+        val origin = collectionMemberOrigin
+        if (origin != null && selectedBookId != null && selectedBookId != origin) {
+            collectionBookReturns = collectionBookReturns + origin
+            collectionMemberOrigin = null
+            bookDetailChildRouteOpen = false
+            bookDetailChildOrigin = null
+            bookDetailChildEditionId = null
+        }
+        lastDisplayedBook?.takeIf { it != selectedBookId && it !in collectionBookReturns }?.let {
+            rootTabStateHolder.removeState("book_detail_$it")
+        }
+        lastDisplayedBook = selectedBookId
+        if (selectedBookId == null) {
+            collectionBookReturns = emptyList()
+            collectionMemberOrigin = null
+        }
+    }
     val listenDismissedMessage = stringResource(R.string.listen_dismissed_message)
     val listenUndoLabel = stringResource(R.string.listen_dismiss_undo)
     val listenDismissUndo = remember(rootSnackbar, rootScope, listenDismissedMessage, listenUndoLabel) {
@@ -479,8 +540,8 @@ fun AudiobookApp(
             scope = rootScope,
             message = listenDismissedMessage,
             actionLabel = listenUndoLabel,
-            onDismiss = viewModel::dismissListenBook,
-            onUndo = viewModel::undismissListenBook,
+            onDismiss = viewModel.listenShelves::dismissBook,
+            onUndo = viewModel.listenShelves::undismissBook,
         )
     }
     val allowAchievementNotices = !crashReportingState.shouldShowPrompt && !firstChoiceVisible &&
@@ -753,7 +814,9 @@ fun AudiobookApp(
             viewModel.closeWebSource()
         } else if (bookDetailChildRouteOpen) {
             closeBookDetailChildRoute()
-        } else if (secondaryBookDetailOpen) {
+        } else if (selectedBookId != null && returnFromCollectionMember()) {
+            // The originating public collection remains in its book's saved state.
+        } else if (secondaryBookDetailOpen || (selectedBookId != null && collectionsIndexOpen)) {
             bookDetailChildRouteOpen = false
             bookDetailChildOrigin = null
             bookDetailChildEditionId = null
@@ -789,7 +852,7 @@ fun AudiobookApp(
         } else if (selectedTop100) {
             secondaryBookRoute = SecondaryBookRouteFrame()
             viewModel.closeTop100()
-        } else if (authorsIndexOpen) {
+        } else if (authorsIndexOpen && selectedPerson == null) {
             viewModel.closeAuthorsIndex()
         } else if (selectedPerson != null) {
             secondaryBookRoute = SecondaryBookRouteFrame()
@@ -819,11 +882,25 @@ fun AudiobookApp(
         // root (list, chrome and the wide pane) lives in one paper/ink scheme.
         PaperInkThemedContent {
         LibraryScreen(
-            // #860 — the gear opens Settings from THIS root.
-            onOpenSettings = {
-                settingsReturnTab = SelectedTab.LIBRARY
-                viewModel.selectTab(SelectedTab.SETTINGS)
+            sourceCatalog = viewModel.sourceCatalog,
+            onSearchAll = { query -> viewModel.selectTab(SelectedTab.EXPLORE); viewModel.updateSearchQuery(query) },
+            onHideCompletedChange = viewModel::setFeedHideFinished,
+            onOpenEdition = viewModel::openCollectionEdition,
+            onOpenCollectionMember = { member, editionId ->
+                rootScope.launch {
+                    val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        viewModel.libraryEntries.getBookSync(member.key)
+                            ?: member.libraryBook?.takeIf { member.result.sources.isEmpty() }
+                    }
+                    when {
+                        editionId != null -> viewModel.openCollectionEdition(member.result, editionId)
+                        local != null -> viewModel.selectBook(local.id)
+                        member.result.sources.isNotEmpty() -> viewModel.openGlobalSearchResult(member.result)
+                    }
+                }
             },
+            // #860 — the gear opens Settings from THIS root.
+            onOpenSettings = { openSettings(SelectedTab.LIBRARY) },
             viewModel = viewModel,
             // ADR-0008 batch 1 (#154): the screen receives the
             // modules it reads from as parameters, wired here
@@ -899,8 +976,55 @@ fun AudiobookApp(
     }
 
     val bookDetailContent: @Composable () -> Unit = {
+        val detailBook by viewModel.selectedBook.collectAsState()
+        val detailGenres = remember(detailBook?.workId) {
+            detailBook?.workId?.let { viewModel.sourceCatalog.genresForWork(it) }
+                ?: kotlinx.coroutines.flow.flowOf(emptyList())
+        }
+        val genreFacets by detailGenres.collectAsState(initial = emptyList())
+        val detailStateId = selectedBookId.orEmpty()
+        rootTabStateHolder.SaveableStateProvider("book_detail_$detailStateId") {
         BookDetailScreen(
+            sourceCatalog = viewModel.sourceCatalog,
+            onHideCompletedChange = viewModel::setFeedHideFinished,
+            onOpenCollectionMember = { book, editionId ->
+                val origin = selectedBookId
+                rootScope.launch {
+                    val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        viewModel.libraryEntries.getBookSync(book.key)
+                            ?: book.libraryBook?.takeIf { book.result.sources.isEmpty() }
+                    }
+                    if (viewModel.selectedBookId.value != origin) return@launch
+                    collectionMemberOrigin = origin
+                    when {
+                        editionId != null -> viewModel.openCollectionEdition(book.result, editionId)
+                        local != null -> viewModel.selectBook(local.id)
+                        book.result.sources.isNotEmpty() -> viewModel.openGlobalSearchResult(book.result)
+                        else -> collectionMemberOrigin = null
+                    }
+                }
+            },
             viewModel = viewModel,
+            genreFacets = genreFacets,
+            onSearchAll = { query ->
+                collectionBookReturns = emptyList()
+                collectionMemberOrigin = null
+                viewModel.closePublicCollection()
+                viewModel.closeCuratorProfile()
+                viewModel.closeOverviewCollection()
+                viewModel.selectTab(SelectedTab.EXPLORE)
+                viewModel.updateSearchQuery(query)
+            },
+            onGenreClick = { genreId ->
+                collectionBookReturns = emptyList()
+                collectionMemberOrigin = null
+                viewModel.closeOverviewCollection()
+                viewModel.updateSearchQuery("")
+                viewModel.selectBook(null)
+                viewModel.setCatalogOverviewMode(true)
+                viewModel.setFeedGenreFilters(setOf(genreId))
+                viewModel.selectTab(SelectedTab.EXPLORE)
+            },
             // ADR-0008 batch 4 (#159): the modules come in as
             // parameters from the composition root.
             listeningState = viewModel.listeningState,
@@ -914,7 +1038,7 @@ fun AudiobookApp(
                 bookDetailChildRouteOpen = false
                 bookDetailChildOrigin = null
                 bookDetailChildEditionId = null
-                viewModel.selectBook(null)
+                if (!returnFromCollectionMember()) viewModel.selectBook(null)
             },
             returnFocusOrigin = bookDetailChildFocusOrigin
                 ?.takeIf { bookDetailChildEditionId == selectedBookId },
@@ -940,6 +1064,7 @@ fun AudiobookApp(
                 }
             }
         )
+        }
     }
 
     // #1205 — the full player's body, wired ONCE for both placements: the
@@ -1042,7 +1167,12 @@ fun AudiobookApp(
                     secondaryBookRoute = SecondaryBookRouteFrame()
                 }
             },
-            listState = seriesBookListState
+            listState = seriesBookListState,
+            onNeighbourClick = { work ->
+                secondaryBookRoute = SecondaryBookRouteFrame(parent = SecondaryBookParent.SERIES,
+                    originBookId = work.id, parentTitle = selectedSeries?.title.orEmpty(), parentUrl = selectedSeries?.url.orEmpty())
+                viewModel.openSeriesNeighbour(work)
+            }
         )
     }
 
@@ -1133,7 +1263,12 @@ fun AudiobookApp(
                     secondaryBookRoute = SecondaryBookRouteFrame()
                 }
             },
-            listState = personBookListState
+            listState = personBookListState,
+            onOpenCatalogueWork = { work ->
+                secondaryBookRoute = SecondaryBookRouteFrame(parent = SecondaryBookParent.PERSON,
+                    originBookId = work.workId, parentName = selectedPerson?.name.orEmpty(), parentPath = selectedPerson?.path.orEmpty(), parentRole = selectedPerson?.role)
+                viewModel.openCataloguePersonWork(work)
+            }
         )
     }
 
@@ -1381,7 +1516,7 @@ fun AudiobookApp(
                             viewModel = viewModel,
                             onBackClick = { viewModel.closeSeriesIndex() },
                             onSeriesClick = { series ->
-                                seriesIndexFocusReturnUrl = series.url
+                                seriesIndexFocusReturnUrl = series.key
                                 viewModel.openSeries(series.title, series.url)
                             },
                             restoreFocusSeriesUrl = seriesIndexFocusReturnUrl,
@@ -1396,11 +1531,19 @@ fun AudiobookApp(
                         // spec-28 (#190): the «Колекції» index — every matched
                         // smart collection with its books; tapping a book
                         // resolves-and-plays it (same as the inline cards).
-                        collectionsIndexOpen -> CollectionsIndexScreen(
-                            viewModel = viewModel,
-                            onBackClick = { viewModel.closeCollectionsIndex() },
-                            onBookClick = { result -> viewModel.openGlobalSearchResult(result) }
-                        )
+                        collectionsIndexOpen && selectedBookId == null -> {
+                            val catalogScope by viewModel.catalogCollectionsIndex.collectAsState()
+                            val scopeId = if (catalogScope) "catalog" else "personal"
+                            rootTabStateHolder.SaveableStateProvider("collections_index_$scopeId") {
+                                CollectionsIndexScreen(collectionScopeId = scopeId, viewModel = viewModel,
+                                    sourceCatalog = viewModel.sourceCatalog,
+                                    onBackClick = { viewModel.closeCollectionsIndex() },
+                                    onBookClick = { result -> viewModel.openGlobalSearchResult(result) },
+                                    onOpenEdition = viewModel::openCollectionEdition,
+                                    onHideCompletedChange = viewModel::setFeedHideFinished,
+                                    onSearchAll = { query -> viewModel.selectTab(SelectedTab.EXPLORE); viewModel.updateSearchQuery(query) })
+                            }
+                        }
 
                         // spec-28 (#194) destination, extended by #899: the
                         // settings row «Завантаження та пам'ять» opens the
@@ -1516,12 +1659,16 @@ fun AudiobookApp(
                         // content the wide branch keeps beside the work (#1235).
                         selectedTop100 -> top100ListContent()
 
-                        authorsIndexOpen -> {
+                        authorsIndexOpen && selectedPerson == null -> {
                             // The full 10k-capable alphabetical projection is cold:
                             // collect it only while its destination is visible.
                             // #736 — the default list is the Медіатека's people; a
                             // search result set still spans the full index.
-                            val canonicalAuthors by viewModel.sourceCatalog.libraryAuthors.collectAsState(initial = emptyList())
+                            val catalogAuthors by viewModel.catalogAuthorsIndex.collectAsState()
+                            val authorsFlow = remember(catalogAuthors) {
+                                if (catalogAuthors) viewModel.sourceCatalog.catalogAuthors else viewModel.sourceCatalog.libraryAuthors
+                            }
+                            val canonicalAuthors by authorsFlow.collectAsState(initial = emptyList())
                             val authorList = authorsIndexResults ?: canonicalAuthors
                             AuthorsIndexScreen(
                                 authors = authorList,
@@ -1577,7 +1724,8 @@ fun AudiobookApp(
                         selectedBookId != null -> bookDetailContent()
 
                         else -> com.slukhayka.audiobooks.ui.components.TabSaveableHost(
-                            tabKey = selectedTab.name
+                            tabKey = selectedTab.name,
+                            holder = rootTabStateHolder
                         ) { when (selectedTab) {
                             // Spec-9: first tab is the listening panel, not the storefront.
                             // Plan 2026-2027, step 3: the Слухати tab is the first
@@ -1591,16 +1739,9 @@ fun AudiobookApp(
                                 // place on EVERY root). Without it the header
                                 // button fell through to ListenScreen's
                                 // `onOpenSettings = {}` default and did nothing.
-                                onOpenSettings = {
-                                    settingsReturnTab = SelectedTab.LISTEN
-                                    viewModel.selectTab(SelectedTab.SETTINGS)
-                                },
-                                viewModel = viewModel,
-                                // ADR-0008 batch 3 (#158): the modules come in as
-                                // parameters from the composition root. spec-28
-                                // (#192): discovery left the tab, so only the
-                                // library module is read here.
-                                libraryEntries = viewModel.libraryEntries,
+                                onOpenSettings = { openSettings(SelectedTab.LISTEN) },
+                                shelves = viewModel.listenShelves,
+                                onHeroChanged = viewModel::loadNextInSeries,
                                 onBookClick = { id -> viewModel.selectBook(id) },
                                 onPlayClick = { book ->
                                     viewModel.playAudiobook(book)
@@ -1621,10 +1762,7 @@ fun AudiobookApp(
                             // the rails follow while they keep their layout.
                             SelectedTab.EXPLORE -> PaperInkThemedContent { HomeScreen(
                                 // #860 — the gear opens Settings from THIS root.
-                                onOpenSettings = {
-                                    settingsReturnTab = SelectedTab.EXPLORE
-                                    viewModel.selectTab(SelectedTab.SETTINGS)
-                                },
+                                onOpenSettings = { openSettings(SelectedTab.EXPLORE) },
                                 durationEnrichment = viewModel.durationEnrichment,
                                 chapterDurationProbe = viewModel.chapterDurationProbe,
                                 updateChecker = viewModel.updateChecker,
@@ -1678,10 +1816,7 @@ fun AudiobookApp(
                                 onOpenBook = { id -> viewModel.selectBook(id) },
                                 // ADR-0049 — the gear sits in the SAME place on
                                 // every root.
-                                onOpenSettings = {
-                                    settingsReturnTab = SelectedTab.FRIENDS
-                                    viewModel.selectTab(SelectedTab.SETTINGS)
-                                }
+                                onOpenSettings = { openSettings(SelectedTab.FRIENDS) }
                             )
                             SelectedTab.SETTINGS -> SettingsScreen(
                                 returnDestination = settingsReturnDestination,
@@ -1689,6 +1824,16 @@ fun AudiobookApp(
                                 onThemeModeChange = appearanceStore::setThemeMode,
                                 playerAlwaysInk = playerAlwaysInk,
                                 onPlayerAlwaysInkChange = appearanceStore::setPlayerAlwaysInk,
+                                notificationSourceAppearance = notificationSourceAppearance,
+                                onNotificationSourceAppearanceChange =
+                                    notificationPreferences::setSourceAppearanceEnabled,
+                                notificationPeopleNewArrivals = notificationPeopleNewArrivals,
+                                onNotificationPeopleNewArrivalsChange =
+                                    notificationPreferences::setPeopleNewArrivalsEnabled,
+                                systemNotificationsEnabled = systemNotificationsEnabled,
+                                onOpenNotificationSettings = { channelId ->
+                                    openSystemNotificationSettings(context, channelId)
+                                },
                                 density = appearanceStore.density.collectAsState().value,
                                 onDensityChange = appearanceStore::setDensity,
                                 onBackClick = { viewModel.selectTab(settingsReturnTab) },

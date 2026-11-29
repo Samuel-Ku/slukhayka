@@ -36,7 +36,7 @@ internal class CollectionsIndexModule(
 
     private var collectionJob: Job? = null
 
-    fun open() {
+    fun open(matchedCollections: StateFlow<List<CollectionMatcher.MatchedCollection>> = this.matchedCollections) {
         // The current snapshot is the first frame — the screen never flashes an
         // empty list while the collector is being scheduled.
         _collections.value = matchedCollections.value

@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "serial": "2e7073f4",
+  "workflowId": 0,
+  "baselineRunId": 0,
+  "stateDir": "~/.local/state/slukhayka-oneplus-ci",
+  "publish": false,
+  "targetId": "oneplus8pro"
+}

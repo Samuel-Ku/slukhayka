@@ -19,8 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 @Composable
 fun TabSaveableHost(
     tabKey: String,
+    holder: androidx.compose.runtime.saveable.SaveableStateHolder = rememberSaveableStateHolder(),
     content: @Composable () -> Unit
 ) {
-    val holder = rememberSaveableStateHolder()
     holder.SaveableStateProvider(tabKey) { content() }
 }

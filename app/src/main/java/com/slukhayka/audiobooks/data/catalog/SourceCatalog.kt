@@ -49,6 +49,7 @@ import com.slukhayka.audiobooks.data.metadata.SearchCoverResolver
 import com.slukhayka.audiobooks.data.metadata.SearchDurationResolver
 import com.slukhayka.audiobooks.data.search.GlobalSearchUpdate
 import com.slukhayka.audiobooks.data.search.SearchCache
+import com.slukhayka.audiobooks.data.search.SearchMatch
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
 import com.slukhayka.audiobooks.data.source.FourReadAdapter
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
@@ -71,6 +72,8 @@ import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.data.source.visibleInContentLanguages
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,6 +83,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -293,6 +301,7 @@ class SourceCatalog(
 
     /** Bounded local options for the filter sheet; never a Work materialization. */
     val genreFacetOptions = dao.observeGenreFacetOptions()
+    val catalogGenreFacetOptions = dao.observeCatalogGenreFacetOptions()
 
     /** Canonical cross-Source author read model; provider people pages never own it. */
     private val authorIndex: AuthorIndex = RoomAuthorIndex(dao)
@@ -307,6 +316,12 @@ class SourceCatalog(
      * and [searchAuthors] over the full index, so discovery still works.
      */
     val libraryAuthors = authorIndex.libraryAuthors
+    val catalogAuthors = dao.observeCatalogAuthorIndex()
+    suspend fun catalogueAuthorWorks(authorId: String) = withContext(Dispatchers.IO) { dao.catalogueWorksForAuthor(authorId) }
+    suspend fun narrationsForWorks(workIds: List<String>) = withContext(Dispatchers.IO) {
+        workIds.distinct().chunked(400).flatMap { dao.narrationsForWorks(it) }.groupBy { it.workId.orEmpty() }
+            .mapValues { (_, rows) -> rows.map { it.toAudiobookEntity() } }
+    }
 
     suspend fun searchAuthors(query: String, limit: Int = AuthorIndex.DEFAULT_SEARCH_LIMIT): List<AuthorSummary> =
         authorIndex.search(query, limit)
@@ -414,6 +429,7 @@ class SourceCatalog(
     // holding the old (empty) lists, and the newer publication cannot be
     // overwritten by the older one.
     private val collectionsLock = Any()
+    private val discoveryCuratedLists = MutableStateFlow(collectionLists)
 
     private fun currentCollectionLists(): List<com.slukhayka.audiobooks.data.collections.CollectionList> =
         synchronized(collectionsLock) {
@@ -446,6 +462,11 @@ class SourceCatalog(
     // catalogue union rows. The honest Y of the «Ваші цикли» shelf counts
     // against this base; the flow is read-only, nothing here persists.
     val allWorks: kotlinx.coroutines.flow.Flow<List<WorkEntity>> = dao.observeWorks()
+    val finishedCatalogueKeys = combine(dao.observeFinishedWorkIds(), allWorks, dao.observeCatalogWorkSources()) { finished, works, sources ->
+        val ids = finished.toSet()
+        val uniqueUrlOwners = sources.filter { it.sourceUrl.isNotBlank() }.groupBy { it.sourceUrl }.mapValues { (_, claims) -> claims.map { it.workId }.distinct().singleOrNull() }
+        ids + works.filter { it.id in ids }.map { it.mergeKey }.filter(String::isNotBlank) + uniqueUrlOwners.filterValues { owner -> owner != null && owner in ids }.keys
+    }.flowOn(Dispatchers.Default)
 
     /**
      * ADR-0041 — the discovery pool of the Mirror: every claimed Work, i.e.
@@ -549,10 +570,12 @@ class SourceCatalog(
                 // must see either this refresh's full inputs or the previous
                 // ones, never a half-published pair.
                 synchronized(collectionsLock) {
+                    val curatedLists = currentCollectionLists()
+                    discoveryCuratedLists.value = curatedLists
                     collectionsMatchCorpus = corpus
                     _smartCollections.value =
                         com.slukhayka.audiobooks.data.collections.CollectionMatcher.matchAll(
-                            currentCollectionLists() + _liveCollections.value,
+                            curatedLists + _liveCollections.value,
                             corpus
                         )
                 }
@@ -650,6 +673,86 @@ class SourceCatalog(
     // same flow (the ViewModel's combine).
     private val surfaceProjectionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    private val discoveryInputs = combine(dao.observeCatalogWorks(), dao.observeCatalogWorkSources(), dao.observeCatalogEditionMetadata(), dao.observeCatalogGenreMemberships()) { works, sources, editions, genres -> Triple(works, sources, editions) to genres }
+    val discoveryCollections = combine(
+        discoveryInputs, discoveryCuratedLists, _liveCollections
+    ) { inputs, curated, live ->
+        val (facts, genreMemberships) = inputs
+        val (works, sourceClaims, editions) = facts
+        val editionsByWork = editions.groupBy { it.workId }
+        val claimsByWork = sourceClaims.filterNot { SourceRegistry.isScam(it.sourceId) }.groupBy { it.workId }
+        val cardsByWork = works.mapNotNull { work ->
+            val claims = claimsByWork[work.id].orEmpty()
+            if (claims.isEmpty()) null else work.id to GlobalSearchResult(
+                title = work.title, author = work.author, mergeKey = work.mergeKey, catalogWorkId = work.id,
+                coverImageUrl = work.coverImageUrl ?: claims.firstNotNullOfOrNull { it.coverImageUrl },
+                durationSeconds = (claims.mapNotNull { it.durationSeconds } + editionsByWork[work.id].orEmpty().mapNotNull { it.durationSeconds }).filter { it > 0 }.minOrNull(),
+                sources = claims.map { claim -> com.slukhayka.audiobooks.data.source.GlobalSearchSource(
+                    claim.sourceId, sourceDisplayName(claim.sourceId), claim.sourceUrl,
+                    language = editionsByWork[work.id].orEmpty().mapNotNull { it.language?.takeIf(String::isNotBlank) }.distinct().let { known ->
+                        if (known.isEmpty()) SourceRegistry.contentLanguage(claim.sourceId) else known.singleOrNull().orEmpty()
+                    }
+                ) }
+            )
+        }
+        val corpus = cardsByWork.toMap()
+        val curatedMatches = com.slukhayka.audiobooks.data.collections.CollectionMatcher.matchAll(curated + live, corpus.values.toList())
+        val genreShelves = genreMemberships.groupBy { it.label }.toSortedMap().mapNotNull { (label, memberships) ->
+            val books = memberships.mapNotNull { corpus[it.workId] }.distinctBy { it.key }
+            books.takeIf { it.isNotEmpty() }?.let {
+                com.slukhayka.audiobooks.data.collections.CollectionMatcher.MatchedCollection("genre:$label", label, "", it)
+            }
+        }.sortedWith(compareByDescending<com.slukhayka.audiobooks.data.collections.CollectionMatcher.MatchedCollection> { it.books.size }.thenBy { it.name }).take(4)
+        curatedMatches + genreShelves
+    }.flowOn(Dispatchers.Default).stateIn(surfaceProjectionScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun collectionWorkIds(keys: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        val requested = keys.toSet()
+        val rows = keys.distinct().chunked(200).flatMap { dao.catalogWorkLookup(it) }
+        val explicit = rows.flatMap { row -> listOfNotNull(row.workId, row.mergeKey, row.libraryEntryId)
+            .filter { it.isNotBlank() && it in requested }.map { it to row.workId } }
+            .groupBy({ it.first }, { it.second })
+        val urls = rows.filter { row -> !row.sourceUrl.isNullOrBlank() && row.sourceUrl in requested }.groupBy({ it.sourceUrl.orEmpty() }, { it.workId })
+        requested.mapNotNull { key ->
+            val matches = explicit[key] ?: urls[key].orEmpty()
+            matches.distinct().singleOrNull()?.let { key to it }
+        }.toMap()
+    }
+
+    suspend fun collectionCards(keys: List<String>): Map<String, GlobalSearchResult> = withContext(Dispatchers.IO) {
+        val idsByKey = collectionWorkIds(keys)
+        val ids = idsByKey.values.distinct()
+        val works = ids.chunked(400).flatMap { dao.catalogueWorksByIds(it) }
+        val sources = ids.chunked(400).flatMap { dao.catalogueSourcesByWorkIds(it) }
+            .filterNot { SourceRegistry.isScam(it.sourceId) }.groupBy { it.workId }
+        val editions = collectionEditionMetadata(ids).groupBy { it.workId }
+        val cards = works.mapNotNull { work ->
+            val claims = sources[work.id].orEmpty()
+            if (claims.isEmpty()) null else work.id to GlobalSearchResult(
+                title = work.title, author = work.author, mergeKey = work.mergeKey, catalogWorkId = work.id,
+                coverImageUrl = work.coverImageUrl ?: claims.firstNotNullOfOrNull { it.coverImageUrl },
+                narrator = editions[work.id].orEmpty().mapNotNull { it.narrator?.takeIf(String::isNotBlank) }.distinct().singleOrNull().orEmpty(),
+                durationSeconds = (editions[work.id].orEmpty().mapNotNull { it.durationSeconds } + claims.mapNotNull { it.durationSeconds }).filter { it > 0 }.minOrNull(),
+                sources = claims.map { claim -> com.slukhayka.audiobooks.data.source.GlobalSearchSource(claim.sourceId, sourceDisplayName(claim.sourceId), claim.sourceUrl) }
+            )
+        }.toMap()
+        idsByKey.mapNotNull { (key, id) -> cards[id]?.let { key to it } }.toMap()
+    }
+
+    suspend fun collectionEditionMetadata(keys: List<String>) = withContext(Dispatchers.IO) {
+        keys.distinct().chunked(400).flatMap { dao.catalogEditionMetadataForKeys(it) }.distinctBy { it.editionId }
+    }
+
+    suspend fun genresForCollection(keys: List<String>): Map<String, Set<String>> = withContext(Dispatchers.IO) {
+        val rows = keys.distinct().chunked(400).flatMap { dao.catalogGenresForKeys(it) }
+        buildMap<String, MutableSet<String>> {
+            for (row in rows) {
+                getOrPut(row.workId) { linkedSetOf() }.add(row.label)
+                if (row.mergeKey.isNotBlank()) getOrPut(row.mergeKey) { linkedSetOf() }.add(row.label)
+            }
+        }
+    }
+
     init {
         surfaceProjectionScope.launch {
             contentLanguageSelection.collect { reprojectContentLanguageSurfaces() }
@@ -677,9 +780,11 @@ class SourceCatalog(
         // uses, so a re-match started before the startup batch cannot publish
         // its stale curated list after the newer one.
         synchronized(collectionsLock) {
+            val curatedLists = currentCollectionLists()
+            discoveryCuratedLists.value = curatedLists
             _smartCollections.value =
                 com.slukhayka.audiobooks.data.collections.CollectionMatcher.matchAll(
-                    currentCollectionLists() + _liveCollections.value,
+                    curatedLists + _liveCollections.value,
                     collectionsMatchCorpus
                 )
         }
@@ -708,7 +813,6 @@ class SourceCatalog(
                 // card in the per-source rows either (US21).
                 val enumeratedBooks =
                     newFeedFor(adapter, skipCache = adapter.sessionBound, forceRefresh = forceRefresh)
-                        .take(20)
                         .map { it.effectiveFor(adapter) }
                 enumerated += enumeratedBooks
                 val books = enumeratedBooks
@@ -1070,17 +1174,31 @@ class SourceCatalog(
         if (cleanQuery.isBlank()) return@withContext emptyList()
 
         val localSelection = contentLanguageSelection.value
-        val localBooks = searchLocalBooks(cleanQuery)
-            .filter { contentLanguageVisible(it.language, localSelection) }
-        val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localBooks.isNotEmpty())
+        val localSearch = searchLocalBooks(cleanQuery)
+        val localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
+        val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
             .visibleInContentLanguages(localSelection)
         currentCoroutineContext().ensureActive()
         Log.d("SourceCatalog", "search path=local_pending local=${localBooks.size} visible=${localCards.size}")
         onUpdate(GlobalSearchUpdate(localCards, isSearchingSources = true))
 
+        val updateMutex = Mutex()
+        val received = mutableListOf<SourceSearchOutcome>()
         val outcomes = sourceAdapters
             .filterNot { SourceRegistry.isScam(it.sourceId) }
-            .map { adapter -> async { searchSourceWithStatus(adapter, cleanQuery) } }
+            .map { adapter -> async {
+                val outcome = searchSourceWithStatus(adapter, cleanQuery)
+                updateMutex.withLock {
+                    currentCoroutineContext().ensureActive()
+                    received += outcome
+                    val preview = orderSearchResults(
+                        mergeGlobalSearchResults(localBooks + received.flatMap { it.books }), cleanQuery, localSearch.narratorsByUrl
+                    ).visibleInContentLanguages(contentLanguageSelection.value)
+                    onUpdate(GlobalSearchUpdate(preview, isSearchingSources = true,
+                        hasSourceFailures = received.any { it.failed }))
+                }
+                outcome
+            } }
             .awaitAll()
         val live = outcomes.flatMap { it.books }
         val failures = outcomes.count { it.failed }
@@ -1107,7 +1225,7 @@ class SourceCatalog(
             Log.w("SourceCatalog", "search genre assertions skipped", e)
         }
         val merged = mergeGlobalSearchResults(matched)
-        val ordered = orderSearchResults(merged, cleanQuery, localBooks.isNotEmpty())
+        val ordered = orderSearchResults(merged, cleanQuery, localSearch.narratorsByUrl)
         // Spec-30 T2 (#217): attach the resolved durations (local DB →
         // shared cache) to the visible cards. Best-effort and silent — a
         // resolver-less or failing path leaves the cards unchanged.
@@ -1136,18 +1254,15 @@ class SourceCatalog(
     private fun orderSearchResults(
         cards: List<GlobalSearchResult>,
         query: String,
-        hasLocalMatches: Boolean
-    ): List<GlobalSearchResult> {
-        if (!hasLocalMatches) return cards
-        val foldedQuery = SearchIndexNormalize.titleField(query)
-        return cards.sortedBy { card ->
-            SearchIndexNormalize.rankMatch(
-                SearchIndexNormalize.titleField(card.title),
-                SearchIndexNormalize.personField(card.author),
-                foldedQuery
-            )
-        }
-    }
+        claimsByUrl: Map<String, LocalNarratorClaim>
+    ): List<GlobalSearchResult> = cards.map { card ->
+        val claims = card.sources.mapNotNull { claimsByUrl[it.url] }
+        val owners = claims.map { it.workId }.distinct()
+        val localNames = if (owners.size == 1) claims.flatMap { it.names } else emptyList()
+        val names = (listOf(card.narrator) + card.narrators + localNames).filter(String::isNotBlank).distinct()
+        val match = SearchMatch.match(query, card.title, card.author, card.seriesTitle, names.joinToString(" "))
+        (match?.rank ?: 11) to card.copy(correctedQuery = match?.correction, narrators = names)
+    }.sortedBy { it.first }.map { it.second }
 
     /**
      * #822/#824 — the local leg of aggregated search: folded MATCH over the
@@ -1162,11 +1277,68 @@ class SourceCatalog(
      * one language every rendition agrees on, else unknown — the same
      * unknown-never-hides rule the merge applies to disagreeing sources.
      */
-    private suspend fun searchLocalBooks(query: String): List<SourceBook> {
-        val match = SearchIndexNormalize.matchQuery(query) ?: return emptyList()
-        val foldedQuery = SearchIndexNormalize.titleField(query)
-        val ids = dao.matchWorkSearch(match, localSearchLimit)
-        if (ids.isEmpty()) return emptyList()
+    private data class LocalNarratorClaim(val workId: String, val names: List<String>)
+    private data class LocalSearchBooks(val books: List<SourceBook>, val narratorsByUrl: Map<String, LocalNarratorClaim>)
+
+    private suspend fun searchLocalBooks(query: String): LocalSearchBooks {
+        val match = SearchIndexNormalize.matchQuery(query) ?: return LocalSearchBooks(emptyList(), emptyMap())
+        val queryTokens = SearchMatch.tokens(query)
+        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.titleField(query), localSearchLimit)
+        val directIds = (exactIds + dao.matchWorkSearch(match, localSearchLimit)).distinct()
+        val ranked = linkedMapOf<String, Int>()
+        val retainedSources = mutableMapOf<String, List<WorkSourceEntity>>()
+        suspend fun consider(rows: List<com.slukhayka.audiobooks.data.db.WorkSearchFtsEntity>) {
+            val matches = rows.mapNotNull { row ->
+                SearchMatch.matchIndexed(queryTokens, row.title, row.author, row.series, row.narrator)
+                    ?.let { row.workId to it.rank }
+            }
+            val sources = matches.map { it.first }.distinct().chunked(400)
+                .flatMap { dao.getWorkSourcesForWorksSync(it) }
+                .filter { it.sourceUrl.isNotBlank() && !SourceRegistry.isScam(it.sourceId) && isIndexUsableNow(it.sourceId) }
+                .groupBy { it.workId }
+            for ((workId, rank) in matches) {
+                val eligible = sources[workId].orEmpty()
+                if (eligible.isEmpty()) continue
+                ranked[workId] = rank
+                retainedSources[workId] = eligible
+            }
+            val best = ranked.entries.sortedBy { it.value }.take(localSearchLimit).map { it.key to it.value }
+            ranked.clear()
+            ranked.putAll(best)
+            retainedSources.keys.retainAll(ranked.keys)
+        }
+        fun completeTitleWindow(): Boolean = ranked.size == localSearchLimit && ranked.values.all { it <= 1 } &&
+            (exactIds.size < localSearchLimit || ranked.values.all { it == 0 })
+        consider(dao.workSearchDocuments(directIds))
+        val anchors = SearchMatch.anchors(query) ?: queryTokens.firstOrNull()?.let { token -> List(3) { "%$token%" } }
+        if (!completeTitleWindow() && anchors != null) {
+            var afterRowId = 0L
+            do {
+                currentCoroutineContext().ensureActive()
+                val page = dao.workSearchCorrectionCandidates(anchors[0], anchors[1], anchors[2], 500, afterRowId)
+                consider(page.map { it.document() })
+                afterRowId = page.lastOrNull()?.rowId ?: afterRowId
+            } while (page.size == 500)
+        }
+        // Legacy owned Editions may have no facet (e.g. a long narrator claim),
+        // and their workId is a Library Entry id. Read names in bounded pages;
+        // only matching owners reach the existing index/hydration path.
+        if (!completeTitleWindow()) {
+            var afterRowId = 0L
+            do {
+                currentCoroutineContext().ensureActive()
+                val page = dao.ownedNarratorSearchRows(afterRowId, 500)
+                val matches = page.filter { SearchMatch.matchesAnyToken(queryTokens, it.narrator) }.groupBy { it.workId }
+                val documents = matches.keys.toList().chunked(400).flatMap { dao.workSearchDocuments(it) }
+                consider(documents.map { row -> row.copy(narrator =
+                    row.narrator + " " + matches[row.workId].orEmpty().joinToString(" ") { it.narrator }) })
+                afterRowId = page.lastOrNull()?.rowId ?: afterRowId
+            } while (page.size == 500)
+        }
+        val ids = ranked.keys.toList()
+        if (ids.isEmpty()) return LocalSearchBooks(emptyList(), emptyMap())
+        val narratorClaims = mutableMapOf<String, LocalNarratorClaim>()
+        val expectedOwners = mutableMapOf<String, MutableSet<String>>()
         data class LocalHit(val order: Int, val rank: Int, val books: List<SourceBook>)
         val coverOverrides = CoverOverrideStore(dao)
         val hits = ids.mapIndexedNotNull { order, workId ->
@@ -1174,14 +1346,11 @@ class SourceCatalog(
             // ADR-0005: a tombstoned Work never resurfaces — including
             // through the index (same predicate as the enumeration guard).
             if (dao.isBookTombstoned(work.id)) return@mapIndexedNotNull null
-            val sources = dao.getWorkSourcesForWorkSync(workId)
-                // #741: a scam row never surfaces, even if one was written.
-                .filterNot { SourceRegistry.isScam(it.sourceId) }
-                // #825: a session-backed row only with a live session.
-                .filter { isIndexUsableNow(it.sourceId) }
+            val sources = retainedSources[workId].orEmpty().filter { isIndexUsableNow(it.sourceId) }
             if (sources.isEmpty()) return@mapIndexedNotNull null
-            val narrator = dao.firstEditionNarrator(workId)
-                ?: dao.firstFacetNarrator(workId).orEmpty()
+            narratorClaims[workId] = LocalNarratorClaim(workId, dao.workSearchNarrators(workId))
+            sources.forEach { expectedOwners.getOrPut(it.sourceUrl) { mutableSetOf() }.add(workId) }
+            val narrator = dao.firstEditionNarrator(workId) ?: dao.firstFacetNarrator(workId).orEmpty()
             val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
             // Local preview must respect the listener's cover decision too,
             // including pinned absence, without consulting any shared store.
@@ -1203,14 +1372,18 @@ class SourceCatalog(
                     language = language
                 )
             }
-            val rank = SearchIndexNormalize.rankMatch(
-                SearchIndexNormalize.titleField(work.title),
-                SearchIndexNormalize.personField(work.author),
-                foldedQuery
-            )
+            val rank = ranked[workId] ?: 11
             LocalHit(order, rank, books)
         }
-        return hits.sortedWith(compareBy({ it.rank }, { it.order })).flatMap { it.books }
+        val observedOwners = expectedOwners.keys.toList().chunked(400)
+            .flatMap { dao.getWorkSourcesForUrlsSync(it) }
+            .groupBy({ it.sourceUrl }, { it.workId })
+        val claimsByUrl = expectedOwners.mapNotNull { (url, expected) ->
+            val owner = expected.singleOrNull()
+            if (owner == null || observedOwners[url].orEmpty().distinct().singleOrNull() != owner) null
+            else narratorClaims[owner]?.let { url to it }
+        }.toMap()
+        return LocalSearchBooks(hits.sortedWith(compareBy({ it.rank }, { it.order })).flatMap { it.books }, claimsByUrl)
     }
 
     /**
@@ -2031,13 +2204,18 @@ class SourceCatalog(
                         totalDurationSeconds = durationSeconds ?: 0L
                     )
                 )
-                facetWriter.applyEditionFacet(
-                    editionId = editionId,
-                    domainWorkId = work.id,
-                    narrator = narrator,
-                    language = language
-                )
             }
+            val observedAt = System.currentTimeMillis()
+            facetWriter.apply(listOf(LocalFacetDelta(
+                work = WorkFacetDelta(workId = work.id, updatedAt = observedAt),
+                editions = listOf(com.slukhayka.audiobooks.data.facets.EditionFacetDelta(
+                    editionId = editionId, workId = work.id,
+                    narratorId = narrator.takeIf { it.isNotBlank() && it.length <= 80 },
+                    language = language.takeIf { it.length <= 24 },
+                    durationSeconds = durationSeconds?.takeIf { it > 0 },
+                    updatedAt = observedAt
+                ))
+            )))
         }
         return WorkWriteResult(work = work, workCreated = existing == null, editionCreated = !sourceAlreadyKnown)
     }
@@ -2275,7 +2453,10 @@ class SourceCatalog(
             filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
             filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
             filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
-            if (filter.sharedLibraryOnly) 1 else 0
+            if (filter.sharedLibraryOnly) 1 else 0,
+            if (filter.hideFinished) 1 else 0,
+            filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
+            if (filter.includeUnknown) 1 else 0
         )
 
     /** Endless feed, sorted by title (stable tiebreak: newest first). */
@@ -2287,8 +2468,40 @@ class SourceCatalog(
             filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
             filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
             filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
-            if (filter.sharedLibraryOnly) 1 else 0
+            if (filter.sharedLibraryOnly) 1 else 0,
+            if (filter.hideFinished) 1 else 0,
+            filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
+            if (filter.includeUnknown) 1 else 0
         )
+
+    val catalogWorkCount = dao.observeCatalogWorkCount()
+    val catalogLanguages = dao.observeCatalogLanguages()
+    fun genresForWork(workId: String) = combine(
+        dao.observeWorkGenreFacets(workId), dao.observeGenreAssertionsForWork(workId)
+    ) { memberships, assertions ->
+        // Membership and navigation stay canonical; a source owns its display wording.
+        val sourceLabels = linkedMapOf<String, String>()
+        assertions.forEach { assertion ->
+            assertion.rawText.split(Regex("[·,/;|]+")).forEach { raw ->
+                com.slukhayka.audiobooks.data.facets.GenreIdentity.fromSourceText(raw)
+                    .firstOrNull { it.id == assertion.genreId }?.let { genre ->
+                        sourceLabels.putIfAbsent(genre.id, raw.trim())
+                    }
+            }
+        }
+        memberships.map { genre -> genre.copy(label = sourceLabels[genre.id] ?: genre.label) }
+            .sortedWith(compareBy({ it.label }, { it.id }))
+    }
+
+    fun filteredWorkCount(filter: WorkFacetFilter) = dao.observeFilteredWorkCount(
+        filter.genreIds.toList(), if (filter.genreIds.isEmpty()) 0 else 1,
+        filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
+        filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
+        filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
+        if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
+        filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
+        if (filter.includeUnknown) 1 else 0
+    )
 
     /** The Sources carrying one Work, in the shared capability order. */
     suspend fun workSourcesForWork(
@@ -2741,13 +2954,33 @@ class SourceCatalog(
             .sortedBy { it.title.lowercase() }
     }
 
+    /** The catalogue index includes discoverable Works even before import. */
+    suspend fun catalogSeriesIndex(): List<CatalogSeries> = withContext(Dispatchers.IO) {
+        val works = dao.observeCatalogWorks().first().associateBy { it.id }
+        val series = dao.getAllSeries().associateBy { it.id }
+        data class Membership(val title: String, val url: String, val workId: String)
+        val memberships = works.values.mapNotNull { work ->
+            work.seriesTitle?.takeIf { it.isNotBlank() }?.let { Membership(it, work.seriesUrl.orEmpty(), work.id) }
+        } + dao.getAllSeriesMembers().mapNotNull { member ->
+            series[member.seriesId]?.takeIf { member.workId in works }?.let { Membership(it.title, it.url.orEmpty(), member.workId) }
+        }
+        memberships.groupBy { it.title }.map { (title, members) ->
+            CatalogSeries(title, members.firstOrNull { it.url.isNotBlank() }?.url.orEmpty(),
+                members.firstNotNullOfOrNull { works[it.workId]?.coverImageUrl }, members.map { it.workId }.distinct().size)
+        }.sortedBy { it.title.lowercase() }
+    }
+
+    suspend fun catalogSeriesPositions(title: String): Map<String, Int> = withContext(Dispatchers.IO) {
+        dao.seriesMembersForTitle(title).groupBy { it.workId }.mapValues { (_, memberships) -> memberships.first().position }
+    }
+
     /** #734 — the listener's owned books of one series, read locally. */
     suspend fun libraryBooksForSeries(title: String): List<AudiobookEntity> =
-        withContext(Dispatchers.IO) { dao.libraryBooksForSeries(title) }
+        withContext(Dispatchers.IO) { dao.libraryBooksForSeries(title).map { it.toAudiobookEntity() } }
 
     /** #734 — the series' known but not-owned Works (Дзеркало neighbours). */
-    suspend fun mirrorNeighboursForSeries(title: String): List<WorkEntity> =
-        withContext(Dispatchers.IO) { dao.mirrorNeighboursForSeries(title) }
+    suspend fun mirrorNeighboursForSeries(title: String, requireSource: Boolean = false): List<WorkEntity> =
+        withContext(Dispatchers.IO) { dao.mirrorNeighboursForSeries(title, requireSource) }
 
     /**
      * #738 / ADR-0022 — the library rating read from LOCAL evidence only:

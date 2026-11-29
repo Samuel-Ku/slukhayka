@@ -77,7 +77,10 @@ import com.slukhayka.audiobooks.player.PlaybackErrorKind
 import com.slukhayka.audiobooks.player.SmartRetryMemo
 import com.slukhayka.audiobooks.player.SmartRetryPolicy
 import com.slukhayka.audiobooks.data.merge.MergeKey
+import com.slukhayka.audiobooks.ui.library.ListenPrefsStore
+import com.slukhayka.audiobooks.ui.library.ListenShelvesModule
 import com.slukhayka.audiobooks.ui.library.OutcomeMessages
+import com.slukhayka.audiobooks.ui.library.ResourceListenCopy
 import com.slukhayka.audiobooks.ui.library.ResumeStart
 import com.slukhayka.audiobooks.ui.library.computeResumeStart
 import com.slukhayka.audiobooks.ui.library.formatBytes
@@ -1199,12 +1202,7 @@ class MainViewModel @JvmOverloads constructor(
     private val catalogCardCoordinator = CatalogCardActionCoordinator(
         scope = viewModelScope,
         gateway = object : CatalogCardActionGateway<AudiobookEntity> {
-            override suspend fun savedBook(target: CatalogCardTarget): AudiobookEntity? =
-                sourceCatalog.resumableLibraryBookForWork(
-                    target.workId,
-                    target.preferredEditionId,
-                    target.mergeKey
-                )
+            override suspend fun savedBook(target: CatalogCardTarget): AudiobookEntity? = savedCatalogBook(target)
 
             override suspend fun sourceCandidates(target: CatalogCardTarget) =
                 catalogSourceCandidates(target)
@@ -1213,7 +1211,7 @@ class MainViewModel @JvmOverloads constructor(
                 target: CatalogCardTarget,
                 savedBook: AudiobookEntity?
             ): List<SourceSelectionCoordinator.SourceCandidate> {
-                val savedEditionId = savedBook?.let { editionIdForBook(it.id) }
+                val savedEditionId = if (target.selectedEditionId == null) savedBook?.let { editionIdForBook(it.id) } else null
                 return catalogSourceCandidates(
                     if (savedEditionId.isNullOrBlank()) target
                     else target.copy(preferredEditionId = savedEditionId)
@@ -1223,7 +1221,8 @@ class MainViewModel @JvmOverloads constructor(
             override suspend fun import(
                 target: CatalogCardTarget,
                 source: SourceEntity
-            ): AudiobookEntity? = libraryImport.importFromSourceUrl(
+            ): AudiobookEntity? {
+                val imported = libraryImport.importFromSourceUrl(
                 source.type,
                 source.url,
                 KnownBookIdentity(
@@ -1236,6 +1235,8 @@ class MainViewModel @JvmOverloads constructor(
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                 }) else null
             )
+                return validateSelectedCatalogImport(target, imported)
+            }
 
             override fun preparationBudgetMs(source: SourceEntity): Long? =
                 libraryImport.resolutionBudgetMs(source.type)
@@ -1326,7 +1327,8 @@ class MainViewModel @JvmOverloads constructor(
             override suspend fun importBrowserSourceDirect(
                 target: CatalogCardTarget,
                 source: SourceEntity
-            ): AudiobookEntity? = libraryImport.importBrowserSourceDirectPage(
+            ): AudiobookEntity? {
+                val imported = libraryImport.importBrowserSourceDirectPage(
                 source.type,
                 source.url,
                 KnownBookIdentity(
@@ -1339,6 +1341,9 @@ class MainViewModel @JvmOverloads constructor(
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                 }) else null
             )
+                return validateSelectedCatalogImport(target, imported)
+            }
+
         },
         sourceProbe = SourceSelectionCoordinator.SourceProbe { source, remainingMs ->
             // A book-page 2xx proves only that HTML was returned (a challenge
@@ -1355,7 +1360,7 @@ class MainViewModel @JvmOverloads constructor(
         refusedSourceIds = { App.instance.sourceAudioRefusal.refusedSources.value }
     )
     val catalogCardActionState: StateFlow<CatalogCardActionState> = catalogCardCoordinator.state
-    private val catalogPreflightKeys = ConcurrentHashMap.newKeySet<String>()
+    private val catalogPreflightKeys = ConcurrentHashMap.newKeySet<Pair<String, String?>>()
     private val catalogPreflightSlots = Semaphore(
         CatalogAvailabilityPolicy.MAX_PARALLEL_SOURCES
     )
@@ -1604,107 +1609,16 @@ class MainViewModel @JvmOverloads constructor(
     val libraryAvailability: StateFlow<Map<String, AvailabilityView>>
         get() = libraryComposition.availability
 
-    // Wayfinder #62 — the rule-based personalized Listen: local-only prefs
-    // (order / hidden / dismissed) feed the pure ListenComposer, whose output
-    // is the ordered, eligible block list with reasons. The version counter
-    // re-runs the composer whenever the user reorders/hides/dismisses.
-    //
-    // Declared BEFORE listenBlocks: the composer reads nextInSeries, and a
-    // property initializer must never reference a field initialized later
-    // (it would read the JVM default null).
-    private val listenPrefs = com.slukhayka.audiobooks.ui.library.ListenPrefsStore(getApplication())
-    private val _listenPrefsVersion = MutableStateFlow(0)
-    // #1478 — the shelf copy is locale-dependent; MainActivity re-creates on a
-    // language change and bumps this so the composer rebuilds its copy.
-    private val _localeVersion = MutableStateFlow(0)
     private val _nextInSeries = MutableStateFlow<AudiobookEntity?>(null)
-    val nextInSeries: StateFlow<AudiobookEntity?> = _nextInSeries.asStateFlow()
-
-    // #1704 review: a block composer that has published once can legitimately
-    // produce zero blocks (every book dismissed / no rule matches). The UI must
-    // distinguish that from the pre-first-emission `emptyList()` initial value.
-    private val _listenBlocksReady = MutableStateFlow(false)
-    val listenBlocksReady: StateFlow<Boolean> = _listenBlocksReady.asStateFlow()
-
-    val listenBlocks: StateFlow<List<com.slukhayka.audiobooks.ui.library.ListenComposer.Block>> = combine(
-        libraryBooks,
-        nextInSeries,
-        libraryEntries.finishedWorkIds,
-        _listenPrefsVersion,
-        _localeVersion
-    ) { books, seriesBook, finishedWorkIds, _, _ ->
-        _listenBlocksReady.value = true
-        com.slukhayka.audiobooks.ui.library.ListenComposer.compose(
-            library = books,
-            nextInSeries = seriesBook,
-            prefs = listenPrefs,
-            finishedWorkIds = finishedWorkIds,
-            // #1478 — every shelf word comes from the STORED UI language
-            // (explicit choice wins over the device one), never from the
-            // composer itself.
-            copy = com.slukhayka.audiobooks.ui.library.ResourceListenCopy.forApp(getApplication())
+    internal val listenShelves by lazy {
+        ListenShelvesModule(
+            scope = viewModelScope,
+            composedBooks = libraryComposition.composedBooks,
+            nextInSeries = _nextInSeries,
+            finishedWorkIds = libraryEntries.finishedWorkIds,
+            prefs = ListenPrefsStore(getApplication()),
+            copyForApp = { ResourceListenCopy.forApp(getApplication()) },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** #1478 — the «Наступна частина» caption of the next-in-series shelf card. */
-    fun listenPartCaption(book: com.slukhayka.audiobooks.ui.library.LibraryBook): String =
-        com.slukhayka.audiobooks.ui.library.ResourceListenCopy.forApp(getApplication())
-            .nextSeriesPartCaption(book)
-
-    /**
-     * #1478 — called by the Activity after every (re)create: an explicit UI
-     * language is pinned on the Activity on API < 33, so the composer's copy
-     * must be rebuilt when the language changes.
-     */
-    fun onUiLocaleApplied() {
-        _localeVersion.value++
-    }
-
-    /** The blocks the user hid — the UI shows a restore row when all are hidden. */
-    val hiddenListenBlocks: StateFlow<Set<com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId>> =
-        _listenPrefsVersion.map { listenPrefs.hiddenBlockIds }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
-
-    fun moveListenBlockUp(id: com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId) {
-        listenPrefs.moveBlockUp(id)
-        _listenPrefsVersion.value++
-    }
-
-    fun moveListenBlockDown(id: com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId) {
-        listenPrefs.moveBlockDown(id)
-        _listenPrefsVersion.value++
-    }
-
-    fun hideListenBlock(id: com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId) {
-        listenPrefs.hideBlock(id)
-        _listenPrefsVersion.value++
-    }
-
-    /** v1.4 E1: the shelf sheet's per-row show toggle — restores ONE block. */
-    fun unhideListenBlock(id: com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId) {
-        listenPrefs.unhideBlock(id)
-        _listenPrefsVersion.value++
-    }
-
-    fun restoreHiddenListenBlocks() {
-        listenPrefs.restoreHiddenBlocks()
-        _listenPrefsVersion.value++
-    }
-
-    /** «Не цікаво» on a Listen card — local taste preference, reversible. */
-    fun dismissListenBook(bookId: String) {
-        listenPrefs.dismissBook(bookId)
-        _listenPrefsVersion.value++
-    }
-
-    /**
-     * #1703 — the snackbar's «Повернути»: the same local preference, reversed.
-     * The composer re-runs on the version bump, so the Work is back on its
-     * shelf immediately; nothing else was touched by the dismissal.
-     */
-    fun undismissListenBook(bookId: String) {
-        listenPrefs.undismissBook(bookId)
-        _listenPrefsVersion.value++
     }
 
     // Spec-10 T2: positions are stored per source, so the raw flow can hold
@@ -1837,7 +1751,7 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    
+
     fun closeWebSource() {
         _selectedWebSource.value = null
         CatalogBrowserFocusReturn.publishAfterBrowserClose()
@@ -1862,9 +1776,6 @@ class MainViewModel @JvmOverloads constructor(
                     sourceCatalog.unifiedCatalog.value
                 )
             }
-            // Spec-19 T2: the embedding pass runs right after the catalogue
-            // sync, on the background dispatcher — never on the UI thread.
-            refreshEmbeddingVectors()
         }
     }
 
@@ -1921,8 +1832,8 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    
-    
+
+
     /**
      * ADR-0036 (spec-48 T1) — the door-path recovery for any source whose
      * profile declares a search door: no stored URL → the pre-filled search;
@@ -2456,6 +2367,8 @@ class MainViewModel @JvmOverloads constructor(
     private val _seriesNeighbours = MutableStateFlow<List<WorkEntity>>(emptyList())
     val seriesNeighbours: StateFlow<List<WorkEntity>> = _seriesNeighbours.asStateFlow()
     private var seriesNeighboursJob: Job? = null
+    private val _seriesNeighboursLoading = MutableStateFlow(false)
+    val seriesNeighboursLoading = _seriesNeighboursLoading.asStateFlow()
 
     // Spec-25 (#171): the resolved universe context of the CURRENT series
     // page (the header block: universe name, position, precedes/follows
@@ -2472,11 +2385,18 @@ class MainViewModel @JvmOverloads constructor(
         // #734 — the Дзеркало neighbours of the cycle, loaded beside the
         // owned books so the page can offer finds without a source render.
         _seriesNeighbours.value = emptyList()
+        _catalogSeriesPositions.value = emptyMap()
         seriesNeighboursJob?.cancel()
+        _seriesNeighboursLoading.value = true
         seriesNeighboursJob = viewModelScope.launch(Dispatchers.IO) {
-            val neighbours = runCatching { sourceCatalog.mirrorNeighboursForSeries(title) }
-                .getOrDefault(emptyList())
-            if (_selectedSeries.value == selected) _seriesNeighbours.value = neighbours
+            try {
+                val positions = if (_catalogSeriesContext.value) sourceCatalog.catalogSeriesPositions(title) else emptyMap()
+                if (_selectedSeries.value == selected) _catalogSeriesPositions.value = positions
+                val neighbours = sourceCatalog.mirrorNeighboursForSeries(title, requireSource = _catalogSeriesContext.value)
+                if (_selectedSeries.value == selected) _seriesNeighbours.value = neighbours
+            } finally {
+                if (_selectedSeries.value == selected) _seriesNeighboursLoading.value = false
+            }
         }
         seriesUniverseJob?.cancel()
         seriesUniverseJob = viewModelScope.launch(Dispatchers.IO) {
@@ -2503,6 +2423,7 @@ class MainViewModel @JvmOverloads constructor(
         seriesNeighboursJob?.cancel()
         seriesNeighboursJob = null
         _seriesNeighbours.value = emptyList()
+        _seriesNeighboursLoading.value = false
     }
 
     /**
@@ -2531,10 +2452,24 @@ class MainViewModel @JvmOverloads constructor(
     private val _seriesIndexOpen = MutableStateFlow(false)
     val seriesIndexOpen: StateFlow<Boolean> = _seriesIndexOpen.asStateFlow()
 
+    private val _catalogSeriesPositions = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val catalogSeriesPositions = _catalogSeriesPositions.asStateFlow()
+    private val _catalogSeriesContext = MutableStateFlow(false)
+    val catalogSeriesContext = _catalogSeriesContext.asStateFlow()
+    private val _seriesShelfTitle = MutableStateFlow<String?>(null)
+    val seriesShelfTitle = _seriesShelfTitle.asStateFlow()
+    fun openSeriesShelf(title: String, series: List<CatalogSeries>) {
+        _catalogSeriesContext.value = true
+        _seriesShelfTitle.value = title
+        _seriesIndex.value = series
+        _seriesIndexOpen.value = true
+    }
     private val _seriesIndex = MutableStateFlow<List<CatalogSeries>>(emptyList())
     val seriesIndex: StateFlow<List<CatalogSeries>> = _seriesIndex.asStateFlow()
 
     fun openSeriesIndex() {
+        _catalogSeriesContext.value = false
+        _seriesShelfTitle.value = null
         // #734 / ADR-0041 — the index lists only cycles the listener has a
         // book in; a source section never contributes a series.
         _seriesIndex.value = emptyList()
@@ -2545,7 +2480,20 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openCatalogSeriesIndex() {
+        _catalogSeriesContext.value = true
+        _seriesShelfTitle.value = null
+        _seriesIndex.value = emptyList()
+        _seriesIndexOpen.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val rows = sourceCatalog.catalogSeriesIndex()
+            if (_seriesIndexOpen.value) _seriesIndex.value = rows
+        }
+    }
+
     fun closeSeriesIndex() {
+        _catalogSeriesContext.value = false
+        _seriesShelfTitle.value = null
         _seriesIndexOpen.value = false
         _seriesIndex.value = emptyList()
     }
@@ -2555,6 +2503,8 @@ class MainViewModel @JvmOverloads constructor(
     // since #1606 the list is LIVE while the screen is open (the Огляд already
     // collects the same flow), instead of a snapshot frozen at open time.
     // Tapping a book resolves-and-plays exactly like the inline Огляд cards.
+    private val _catalogCollectionsIndex = MutableStateFlow(false)
+    val catalogCollectionsIndex = _catalogCollectionsIndex.asStateFlow()
     private val collectionsIndexModule by lazy {
         com.slukhayka.audiobooks.ui.collections.CollectionsIndexModule(
             matchedCollections = sourceCatalog.smartCollections,
@@ -2567,7 +2517,13 @@ class MainViewModel @JvmOverloads constructor(
         get() = collectionsIndexModule.collections
 
     fun openCollectionsIndex() {
+        _catalogCollectionsIndex.value = false
         collectionsIndexModule.open()
+    }
+
+    fun openCatalogCollectionsIndex() {
+        _catalogCollectionsIndex.value = true
+        collectionsIndexModule.open(sourceCatalog.discoveryCollections)
     }
 
     fun closeCollectionsIndex() {
@@ -3305,7 +3261,16 @@ class MainViewModel @JvmOverloads constructor(
     private val _authorsIndexScrollIndex = MutableStateFlow(0)
     val authorsIndexScrollIndex: StateFlow<Int> = _authorsIndexScrollIndex.asStateFlow()
 
+    private val _catalogAuthorsIndex = MutableStateFlow(false)
+    val catalogAuthorsIndex = _catalogAuthorsIndex.asStateFlow()
+    fun openCatalogAuthorsIndex() {
+        _catalogAuthorsIndex.value = true
+        _authorsIndexResults.value = null
+        _authorsIndexOpen.value = true
+    }
+
     fun openAuthorsIndex() {
+        _catalogAuthorsIndex.value = false
         _authorsIndexResults.value = null
         _authorsIndexOpen.value = true
     }
@@ -3325,6 +3290,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     fun closeAuthorsIndex() {
+        _catalogAuthorsIndex.value = false
         _authorsIndexOpen.value = false
         _authorsIndexResults.value = null
     }
@@ -3434,11 +3400,12 @@ class MainViewModel @JvmOverloads constructor(
         if (person == null) return emptyList()
         val dao = App.instance.audiobookDao
         return if (person.role == PersonRole.AUTHOR && person.authorId != null) {
-            val works = dao.worksForAuthor(person.authorId)
+            val works = if (_catalogAuthorsIndex.value) sourceCatalog.catalogueAuthorWorks(person.authorId) else dao.worksForAuthor(person.authorId)
+            val owned = dao.ownedWorkIdsForAuthor(person.authorId).toSet()
             com.slukhayka.audiobooks.ui.library.personWorkRows(
                 works = works,
-                ownedWorkIds = dao.ownedWorkIdsForAuthor(person.authorId).toSet(),
-                narrationsByWork = works.associate { work -> work.id to dao.narrationsForWork(work.id) }
+                ownedWorkIds = owned,
+                narrationsByWork = sourceCatalog.narrationsForWorks(works.filter { it.id in owned }.map { it.id })
             )
         } else {
             com.slukhayka.audiobooks.ui.library.personWorkRowsFromCards(
@@ -3491,6 +3458,12 @@ class MainViewModel @JvmOverloads constructor(
         personLoader.open(selected)
     }
 
+    fun openCataloguePersonWork(row: com.slukhayka.audiobooks.ui.library.PersonWorkRow) {
+        catalogCardCoordinator.start(CatalogCardTarget(workId = row.workId, title = row.title,
+            author = row.author.orEmpty(), narrator = row.narrator.orEmpty(), coverImageUrl = row.coverUrl,
+            cardKey = row.workId), CatalogCardAction.OPEN)
+    }
+
     fun closePersonBooks() {
         _selectedPerson.value = null
         personLoader.close()
@@ -3530,6 +3503,9 @@ class MainViewModel @JvmOverloads constructor(
     fun selectTab(tab: SelectedTab) {
         if (_selectedWebSource.value != null) closeWebSource()
         selectBook(null)
+        closeOverviewCollection()
+        closePublicCollection()
+        closeCuratorProfile()
         closeSeries()
         closeSeriesIndex()
         closeCollectionsIndex()
@@ -3642,6 +3618,13 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openCollectionEdition(result: GlobalSearchResult, editionId: String) {
+        if (editionId.isBlank()) return
+        withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
+            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(selectedEditionId = editionId), CatalogCardAction.OPEN)
+        }
+    }
+
     fun playGlobalSearchResult(result: GlobalSearchResult) {
         withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
             catalogCardCoordinator.start(result.asCatalogCardTarget(), CatalogCardAction.PLAY)
@@ -3653,7 +3636,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun GlobalSearchResult.asCatalogCardTarget() = CatalogCardTarget(
-        workId = mergeKey.ifBlank { key },
+        workId = catalogWorkId?.takeIf(String::isNotBlank) ?: mergeKey.ifBlank { key },
         title = title,
         author = author,
         narrator = narrator,
@@ -3804,80 +3787,78 @@ class MainViewModel @JvmOverloads constructor(
     // committed filter set or sort changes. Empty genre set = all genres;
     // selected ids compose with OR.
 
+    private val _overviewCollectionRoute = MutableStateFlow<com.slukhayka.audiobooks.ui.screens.OverviewCollectionRoute?>(null)
+    internal val overviewCollectionRoute = _overviewCollectionRoute.asStateFlow()
+    internal fun openOverviewCollection(route: com.slukhayka.audiobooks.ui.screens.OverviewCollectionRoute) { _overviewCollectionRoute.value = route }
+    fun closeOverviewCollection() { _overviewCollectionRoute.value = null }
+
+    private val catalogOverviewPrefs = getApplication<Application>()
+        .getSharedPreferences("catalog_overview", android.content.Context.MODE_PRIVATE)
+    private val _catalogOverviewMode = MutableStateFlow(catalogOverviewPrefs.getBoolean("catalog_mode", false))
+    val catalogOverviewMode = _catalogOverviewMode.asStateFlow()
+    fun setCatalogOverviewMode(catalog: Boolean) {
+        _catalogOverviewMode.value = catalog
+        catalogOverviewPrefs.edit().putBoolean("catalog_mode", catalog).apply()
+    }
+
     private val _feedGenreFilters = MutableStateFlow<Set<String>>(emptySet())
-    val feedGenreFilters: StateFlow<Set<String>> = _feedGenreFilters.asStateFlow()
-
+    val feedGenreFilters = _feedGenreFilters.asStateFlow()
     private val _feedDurationFilters = MutableStateFlow<Set<String>>(emptySet())
-    val feedDurationFilters: StateFlow<Set<String>> = _feedDurationFilters.asStateFlow()
-
+    val feedDurationFilters = _feedDurationFilters.asStateFlow()
     private val _feedSortByTitle = MutableStateFlow(false)
-    val feedSortByTitle: StateFlow<Boolean> = _feedSortByTitle.asStateFlow()
-
-    /**
-     * #831 AC3 — «Лише зі спільної бібліотеки». A narrowing of the SAME feed,
-     * not a second rail: the ticket is explicit that no second shelf is
-     * created and the «Слухати» ninth block is untouched (ADR-0015).
-     */
+    val feedSortByTitle = _feedSortByTitle.asStateFlow()
     private val _feedSharedLibraryOnly = MutableStateFlow(false)
-    val feedSharedLibraryOnly: StateFlow<Boolean> = _feedSharedLibraryOnly.asStateFlow()
+    val feedSharedLibraryOnly = _feedSharedLibraryOnly.asStateFlow()
+    private val _feedCatalogLanguages = MutableStateFlow<Set<String>>(emptySet())
+    val feedCatalogLanguages = _feedCatalogLanguages.asStateFlow()
+    private val _feedHideFinished = MutableStateFlow(catalogOverviewPrefs.getBoolean("hide_finished", false))
+    val feedHideFinished = _feedHideFinished.asStateFlow()
+    private val _feedIncludeUnknown = MutableStateFlow(false)
+    val feedIncludeUnknown = _feedIncludeUnknown.asStateFlow()
 
-    val workFeed: Flow<PagingData<WorkFeedRow>> =
-        // Spec-45 (#405) T4/T6: the content-language dimension rides the
-        // SAME persisted preference flow as every other surface — a change
-        // (⚙️ destination or the Огляд chip) rebuilds the Pager live, no
-        // restart. Both on = «Усі» behaves exactly like an inactive filter.
-        combine(
-            _feedGenreFilters,
-            _feedDurationFilters,
-            _feedSortByTitle,
-            App.instance.contentLanguagePrefs.languages,
-            _feedSharedLibraryOnly
-        ) { genres, durations, byTitle, languages, sharedOnly ->
-            FilterKey(genres, durations, byTitle, languages, sharedOnly)
+    private val feedFilter = combine(
+        combine(_feedGenreFilters, _feedDurationFilters, _feedSharedLibraryOnly) { genres, durations, shared ->
+            WorkFacetFilter(genreIds = genres, durationBucketIds = durations, sharedLibraryOnly = shared)
+        },
+        _feedCatalogLanguages, _feedHideFinished, _feedIncludeUnknown
+    ) { filter, catalogLanguages, hideFinished, includeUnknown ->
+        filter.copy(languages = emptySet(), catalogLanguages = catalogLanguages,
+            hideFinished = hideFinished, includeUnknown = includeUnknown)
+    }.distinctUntilChanged()
+
+    val filteredCatalogWorkCount = feedFilter.flatMapLatest { sourceCatalog.filteredWorkCount(it) }
+    val unknownCatalogWorkCount = feedFilter.flatMapLatest { filter ->
+        combine(sourceCatalog.filteredWorkCount(filter.copy(includeUnknown = true)),
+            sourceCatalog.filteredWorkCount(filter.copy(includeUnknown = false))) { including, known ->
+            (including - known).coerceAtLeast(0)
         }
-        .distinctUntilChanged()
-        .flatMapLatest { key ->
-            val filter = WorkFacetFilter(
-                genreIds = key.genres,
-                durationBucketIds = key.durations,
-                languages = key.languages,
-                sharedLibraryOnly = key.sharedOnly
-            )
-            Pager(
-                config = PagingConfig(pageSize = 30, prefetchDistance = 15, enablePlaceholders = false)
-            ) {
-                if (key.byTitle) {
-                    sourceCatalog.pagedWorkFeedByTitle(filter)
-                } else {
-                    sourceCatalog.pagedWorkFeedRecent(filter)
-                }
-            }.flow
-        }.cachedIn(viewModelScope)
-
-    fun setFeedGenreFilters(genres: Set<String>) {
-        _feedGenreFilters.value = genres
     }
 
-    /** Immutable combine key so flatMapLatest restarts only on a real change. */
-    private data class FilterKey(
-        val genres: Set<String>,
-        val durations: Set<String>,
-        val byTitle: Boolean,
-        val languages: Set<String>,
-        val sharedOnly: Boolean
-    )
+    val workFeed: Flow<PagingData<WorkFeedRow>> = combine(feedFilter, _feedSortByTitle) { filter, byTitle ->
+        filter to byTitle
+    }.distinctUntilChanged().flatMapLatest { (filter, byTitle) ->
+        Pager(config = PagingConfig(pageSize = 30, prefetchDistance = 15, enablePlaceholders = false)) {
+            if (byTitle) sourceCatalog.pagedWorkFeedByTitle(filter) else sourceCatalog.pagedWorkFeedRecent(filter)
+        }.flow
+    }.cachedIn(viewModelScope)
 
-    fun setFeedDurationFilters(durationBucketIds: Set<String>) {
-        _feedDurationFilters.value = durationBucketIds
+    fun setFeedGenreFilters(genres: Set<String>) { _feedGenreFilters.value = genres }
+    fun setFeedDurationFilters(durationBucketIds: Set<String>) { _feedDurationFilters.value = durationBucketIds }
+    fun setFeedSortByTitle(byTitle: Boolean) { _feedSortByTitle.value = byTitle }
+    fun setFeedSharedLibraryOnly(only: Boolean) { _feedSharedLibraryOnly.value = only }
+    fun setFeedCatalogLanguages(languages: Set<String>) { _feedCatalogLanguages.value = languages }
+    fun setFeedHideFinished(hide: Boolean) {
+        _feedHideFinished.value = hide
+        catalogOverviewPrefs.edit().putBoolean("hide_finished", hide).apply()
     }
-
-    fun setFeedSortByTitle(byTitle: Boolean) {
-        _feedSortByTitle.value = byTitle
-    }
-
-    /** #831 AC3 — the «Лише зі спільної бібліотеки» narrowing of the feed. */
-    fun setFeedSharedLibraryOnly(only: Boolean) {
-        _feedSharedLibraryOnly.value = only
+    fun setFeedIncludeUnknown(include: Boolean) { _feedIncludeUnknown.value = include }
+    fun resetCatalogFilters() {
+        setFeedGenreFilters(emptySet())
+        setFeedDurationFilters(emptySet())
+        setFeedCatalogLanguages(emptySet())
+        setFeedSharedLibraryOnly(false)
+        setFeedHideFinished(false)
+        setFeedIncludeUnknown(false)
     }
 
     /** #453 — the body opens details. It never starts playback. */
@@ -3904,21 +3885,43 @@ class MainViewModel @JvmOverloads constructor(
         author = author,
         coverImageUrl = coverImageUrl,
         preferredEditionId = matchingEditionId,
+        selectedEditionId = matchingEditionId,
         mergeKey = mergeKey,
         cardKey = workId
     )
 
+    private suspend fun selectedCatalogBook(target: CatalogCardTarget): AudiobookEntity? {
+        val selected = target.selectedEditionId ?: return null
+        val book = sourceCatalog.libraryBookForEdition(selected) ?: return null
+        if (editionIdForBook(book.id) != selected) return null
+        if (book.workId == target.workId) return book
+        val provenIds = sourceCatalog.collectionWorkIds(listOf(target.workId, target.mergeKey).filter(String::isNotBlank))
+        val owner = provenIds[target.workId] ?: provenIds[target.mergeKey]
+        return book.takeIf { owner != null && it.workId == owner }
+    }
+
+    private suspend fun savedCatalogBook(target: CatalogCardTarget): AudiobookEntity? =
+        if (target.selectedEditionId != null) selectedCatalogBook(target)
+        else sourceCatalog.resumableLibraryBookForWork(target.workId, target.preferredEditionId, target.mergeKey)
+
+    private suspend fun validateSelectedCatalogImport(target: CatalogCardTarget, imported: AudiobookEntity?): AudiobookEntity? {
+        if (target.selectedEditionId == null) return imported
+        if (imported == null) return null
+        return selectedCatalogBook(target)?.takeIf { it.id == imported.id }
+    }
+
     private suspend fun catalogSourceCandidates(
         target: CatalogCardTarget
     ): List<SourceSelectionCoordinator.SourceCandidate> {
-        val persistedEditionSources = target.preferredEditionId
+        val requestedEditionId = target.selectedEditionId ?: target.preferredEditionId
+        val persistedEditionSources = requestedEditionId
             ?.takeIf(String::isNotBlank)
             ?.let { sourceCatalog.editionSources(it) }
             .orEmpty()
         val entities = when {
             persistedEditionSources.isNotEmpty() -> persistedEditionSources
             else -> editionScopedCatalogSources(
-                target.preferredEditionId,
+                requestedEditionId,
                 if (target.sources.isNotEmpty()) {
                     target.sources
                 } else {
@@ -3929,6 +3932,8 @@ class MainViewModel @JvmOverloads constructor(
                             streamOnly = source.streamOnly
                         )
                     }
+                }.let { sources ->
+                    if (target.selectedEditionId == null) sources else sources.filter { it.editionId.isNullOrBlank() || it.editionId == target.selectedEditionId }
                 }
             ).mapIndexed { index, source ->
                 SourceEntity(
@@ -3970,13 +3975,9 @@ class MainViewModel @JvmOverloads constructor(
      * process-wide semaphore keeps all cards to two in-flight Sources total.
      */
     private fun startCatalogPreflight(target: CatalogCardTarget) {
-        if (!catalogPreflightKeys.add(target.cardKey)) return
+        if (!catalogPreflightKeys.add(target.cardKey to target.selectedEditionId)) return
         viewModelScope.launch(Dispatchers.IO) {
-            val saved = sourceCatalog.resumableLibraryBookForWork(
-                target.workId,
-                target.preferredEditionId,
-                target.mergeKey
-            )
+            val saved = savedCatalogBook(target)
             if (saved != null) {
                 catalogPreflightSlots.withPermit { preflightCatalogMedia(saved, null) }
                 return@launch
@@ -3984,6 +3985,7 @@ class MainViewModel @JvmOverloads constructor(
             val refused = App.instance.sourceAudioRefusal.refusedSources.value
             coroutineScope {
                 catalogSourceCandidates(target)
+                    .filter { target.selectedEditionId == null || it.source.editionId == target.selectedEditionId }
                     .filter { candidate ->
                         // ADR-0037 — the refusal is absolute: a refused source
                         // is never probed as a preflight side effect either.
@@ -4211,10 +4213,10 @@ class MainViewModel @JvmOverloads constructor(
                 _hydration.value = result
                 // The unified «Увесь каталог» union is re-computed after a
                 // hydration so the fresh imported books surface immediately;
-                // the embedding pass follows so the recommendation row sees
+                // the local catalogue supplies the recommendation row with
                 // the new catalogue (spec-19 T2).
                 sourceCatalog.refreshUnifiedCatalog()
-                refreshEmbeddingVectors()
+
             } catch (e: Exception) {
                 _hydration.value = com.slukhayka.audiobooks.data.catalog.SourceCatalog.HydrationResult(sourceId, found = 0, imported = 0, failed = 0)
             } finally {
@@ -4246,22 +4248,27 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    // Spec-19 T2 — the background embedding pass. Embeds every catalogue
-    // book's text through the [TextEmbedder] seam on an idle (IO) dispatcher
-    // and publishes the id → vector map for the recommendation row. Cache
-    // hits (same catalogue version) are a file read; misses compute and
-    // persist. Never throws: CatalogEmbeddingService degrades failures to a
-    // smaller (or empty) map, so the row just goes quiet — no crash.
-    private val _catalogVectors =
-        MutableStateFlow<Map<String, FloatArray>>(emptyMap())
-    val catalogVectors: StateFlow<Map<String, FloatArray>> =
-        _catalogVectors.asStateFlow()
-    /** Distinguishes an empty recommendation result from a pass still computing it. */
-    private val _recommendationsReady = MutableStateFlow(false)
-    val recommendationsReady: StateFlow<Boolean> = _recommendationsReady.asStateFlow()
+    // Local sparse ranking replaces catalogue warming and native inference (#1796).
+    val recommendationsReady: StateFlow<Boolean> = MutableStateFlow(true)
+    private val localRecommendationRanker =
+        com.slukhayka.audiobooks.data.recommend.LocalRecommendationRanker()
+    private val recommendationContentGraph = MutableStateFlow<
+        com.slukhayka.audiobooks.data.recommend.PrecomputedRecommendationGraph?>(null)
+    private val recommendationGraphStore = com.slukhayka.audiobooks.data.recommend.RecommendationGraphStore(
+        File(application.filesDir, "recommendations"),
+        com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_URL,
+        verify = com.slukhayka.audiobooks.data.recommend.GraphSignatureVerifier(
+            com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_PUBLIC_KEY
+        )::verify,
+        fetch = { url, limit -> com.slukhayka.audiobooks.data.source.HttpFetcher().getTextBounded(url, limit) }
+    )
 
-    /** Single-flight guard: a running embedding pass is never re-launched. */
-    private val _embeddingPassInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun refreshRecommendationGraph() {
+        viewModelScope.launch(Dispatchers.IO) {
+            recommendationContentGraph.value = recommendationGraphStore.refresh()
+        }
+    }
+
     // ADR-0041: recommendations are a discovery surface of the Mirror, so the
     // pool is the CLAIMED Works only — a Work whose every Source was removed
     // can never be opened and must not be offered (the ghost behind the
@@ -4270,183 +4277,9 @@ class MainViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
 
-    fun refreshEmbeddingVectors() {
-        if (!_embeddingPassInFlight.compareAndSet(false, true)) return
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                // #1723 — the two File.length() stats are disk reads; this
-                // function is called from the UI, so the probe runs here on IO
-                // rather than before the launch. #483 — a listener interaction
-                // with recommendations starts the one-time model install.
-                if (!modelInstaller.isInstalled()) ensureEmbeddingModel()
-                _recommendationsReady.value = false
-                // #484 — the pool is the PERSISTENT Room catalogue, not the
-                // ephemeral union: suggestions are stable across sessions and
-                // cover the whole library. Priority: library works first,
-                // then active-feed (union) works, then the rest.
-                val unionKeys = sourceCatalog.unifiedCatalog.value.mapTo(HashSet()) { it.key }
-                val library = libraryBooks.value
-                val libraryKeys = library.mapTo(HashSet()) { lb ->
-                    lb.book.mergeKey.ifBlank { lb.book.workId.orEmpty().ifBlank { lb.book.id } }
-                }
-                val works = recommendationWorks.value
-                if (works.isEmpty()) {
-                    _catalogVectors.value = emptyMap()
-                    return@launch
-                }
-                val candidates = com.slukhayka.audiobooks.data.recommend.orderedForWarmUp(
-                    com.slukhayka.audiobooks.data.recommend
-                        .recommendationCandidates(works, recommendationFacts.value),
-                    libraryKeys = libraryKeys,
-                    activeFeedKeys = unionKeys
-                )
-                // Catalogue vectors warm gradually (a bounded batch per pass);
-                // the few library signal vectors embed right here on IO too
-                // (T4: never on the UI thread). The combine only reads the
-                // published map.
-                val vectors = embeddingService
-                    .vectorsFor(candidates, currentEmbedder(), limit = EMBEDDING_BATCH)
-                    .toMutableMap()
-                // #482 — signal vectors go through the SAME per-book cache:
-                // only new/changed signals embed, the rest are a Room read.
-                val signals = currentSignals(library)
-                val signalTexts = signals.associate { it.id to it.text }
-                val cachedSignals = embeddingCache.loadFresh(signalTexts)
-                val persistSignals = LinkedHashMap<String, Pair<String, FloatArray>>()
-                for (signal in signals) {
-                    if (signal.id in vectors || signal.id in cachedSignals) continue
-                    try {
-                        val vector = currentEmbedder().embed(signal.text)
-                        vectors[signal.id] = vector
-                        persistSignals[signal.id] = signal.text to vector
-                    } catch (e: Exception) {
-                        // A failing signal simply misses — the row degrades.
-                    }
-                }
-                cachedSignals.forEach { (id, vector) -> vectors.putIfAbsent(id, vector) }
-                if (persistSignals.isNotEmpty()) embeddingCache.save(persistSignals)
-                _catalogVectors.value = vectors
-            } finally {
-                _recommendationsReady.value = true
-                _embeddingPassInFlight.set(false)
-            }
-        }
-    }
-
-    // Spec-19 Track A (on-device recommendations): the «Рекомендовано для
-    // вас» row in Огляд. Signals = favourite (1.0) + completed (0.8) +
-    // recently listened (0.6); candidates = the unified catalogue;
-    // already-known books are excluded. Pure JVM engine behind the
-    // TextEmbedder seam — no network, no telemetry (Q2/Q8).
-    //
-    // Q7: catalogue vectors come from the file cache keyed by catalogue
-    // version (CatalogEmbeddingService) — the background pass recomputes
-    // only on a version change; the row reads the cached map.
-    private val embeddingCache = com.slukhayka.audiobooks.data.recommend.RoomEmbeddingCache(
-        App.instance.audiobookDao
-    )
-    private val embeddingService = com.slukhayka.audiobooks.data.recommend.CatalogEmbeddingService(embeddingCache)
-
-    private val embeddingModelDir = File(application.filesDir, "models/e5")
-    private val _embeddingModelState = MutableStateFlow<com.slukhayka.audiobooks.data.recommend.EmbeddingModelState>(
-        com.slukhayka.audiobooks.data.recommend.EmbeddingModelState.NotInstalled
-    )
-    /** #483 — the honest model state the settings/row render. */
-    val embeddingModelState: StateFlow<com.slukhayka.audiobooks.data.recommend.EmbeddingModelState> =
-        _embeddingModelState.asStateFlow()
-    private val modelInstaller = com.slukhayka.audiobooks.data.recommend.EmbeddingModelInstaller(
-        dir = embeddingModelDir,
-        fetcher = com.slukhayka.audiobooks.data.source.HttpFetcher(),
-        onState = { _embeddingModelState.value = it }
-    )
-    private val _embeddingInstallInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    @Volatile
-    private var embedderInstance: com.slukhayka.audiobooks.data.recommend.TextEmbedder? = null
-
-    private fun currentEmbedder(): com.slukhayka.audiobooks.data.recommend.TextEmbedder {
-        embedderInstance?.let { return it }
-        return synchronized(this) {
-            embedderInstance ?: loadEmbedder().also { embedderInstance = it }
-        }
-    }
-
-    /**
-     * The production embedder (spec-19 T3/T4): the ONNX multilingual-e5-small
-     * model. Loaded from the runtime-installed copy first (#483), then the
-     * dev-time asset, else the keyword baseline (T2 contract: the row
-     * degrades, never crashes). Loaded lazily on the IO dispatcher inside the
-     * background pass, never on the UI thread.
-     */
-    private fun loadEmbedder(): com.slukhayka.audiobooks.data.recommend.TextEmbedder {
-        val fromFiles = try {
-            val model = File(embeddingModelDir, com.slukhayka.audiobooks.data.recommend.EmbeddingModelInstaller.MODEL_NAME)
-                .takeIf { it.length() >= com.slukhayka.audiobooks.data.recommend.EmbeddingModelInstaller.MIN_MODEL_BYTES }
-            val tokenizer = File(embeddingModelDir, com.slukhayka.audiobooks.data.recommend.EmbeddingModelInstaller.TOKENIZER_NAME)
-                .takeIf { it.length() > 0L }
-            if (model != null && tokenizer != null) {
-                com.slukhayka.audiobooks.data.recommend.OnnxEmbedder.fromBytes(
-                    ai.onnxruntime.OrtEnvironment.getEnvironment(), model.readBytes(), tokenizer.readBytes()
-                )
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            null
-        }
-        if (fromFiles != null) return fromFiles
-        val fromAssets = try {
-            val assets = getApplication<Application>().assets
-            val model = assets.open("models/e5/model.onnx").use { it.readBytes() }
-            val tokenizer = assets.open("models/e5/tokenizer.json").use { it.readBytes() }
-            com.slukhayka.audiobooks.data.recommend.OnnxEmbedder.fromBytes(
-                ai.onnxruntime.OrtEnvironment.getEnvironment(), model, tokenizer
-            )
-        } catch (e: Exception) {
-            null
-        }
-        return fromAssets ?: com.slukhayka.audiobooks.data.recommend.KeywordEmbedder()
-    }
-
-    /**
-     * #483 — starts the one-time model download on listener interaction
-     * (Overview or settings). Idempotent and single-flight; a successful
-     * install rebuilds the embedder and re-embeds with the full model.
-     */
-    fun ensureEmbeddingModel() {
-        if (_embeddingModelState.value is com.slukhayka.audiobooks.data.recommend.EmbeddingModelState.Installed) return
-        if (!_embeddingInstallInFlight.compareAndSet(false, true)) return
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val state = modelInstaller.ensureInstalled()
-                if (state is com.slukhayka.audiobooks.data.recommend.EmbeddingModelState.Installed) {
-                    synchronized(this@MainViewModel) { embedderInstance = null }
-                    refreshEmbeddingVectors()
-                }
-            } finally {
-                _embeddingInstallInFlight.set(false)
-            }
-        }
-    }
-
-    init {
-        // #1723 — two File.length() calls are disk stats; the constructor runs
-        // on main, so the probe moved to IO. The state flow starts NotInstalled
-        // (the honest answer until the stat answers) and the settings row
-        // updates as soon as it does.
-        viewModelScope.launch(Dispatchers.IO) {
-            if (modelInstaller.isInstalled()) {
-                _embeddingModelState.value =
-                    com.slukhayka.audiobooks.data.recommend.EmbeddingModelState.Installed
-            }
-        }
-    }
-
-
     /**
      * The weighted listening signals (Q3): favourite 1.0 > completed 0.8 >
-     * recently listened 0.6 — shared by the background pass (which embeds
-     * them) and the recommendation combine (which ranks against them).
+     * listening progress. Used by the local recommendation ranker.
      */
     private fun currentSignals(
         library: List<com.slukhayka.audiobooks.ui.library.LibraryBook>
@@ -4488,7 +4321,12 @@ class MainViewModel @JvmOverloads constructor(
                             id = lb.book.mergeKey.ifBlank { lb.book.workId.orEmpty().ifBlank { lb.book.id } },
                             isFavorite = lb.book.isFavorite,
                             started = lb.percent > 0f,
-                            completed = lb.isCompleted
+                            completed = lb.isCompleted,
+                            progressTier = when {
+                                lb.percent >= .7f -> 2
+                                lb.percent >= .3f -> 1
+                                else -> 0
+                            }
                         )
                     }
                 )
@@ -4499,7 +4337,7 @@ class MainViewModel @JvmOverloads constructor(
 
     /**
      * #484 — genre/description already known per Work, read ONCE and shared by
-     * the warm-up and the row builder; no per-candidate catalogue scan.
+     * the row builder; no per-candidate catalogue scan.
      */
     private val recommendationFacts:
         StateFlow<Map<String, com.slukhayka.audiobooks.data.db.WorkFacts>> =
@@ -4511,25 +4349,33 @@ class MainViewModel @JvmOverloads constructor(
     val recommendedBooks: StateFlow<List<com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation>> = combine(
         recommendationLibrarySignals,
         recommendationWorks,
-        catalogVectors,
         recommendationPreferences,
-        recommendationSettings
-    ) { library, works, vectors, preferences, settings ->
-        if (!settings.localPersonalizationEnabled) return@combine emptyList()
-        // T2: an empty (or not-yet-computed) vector map means the background
-        // pass has not finished — degrade to an empty row, never compute on
-        // the UI thread and never crash.
-        if (vectors.isEmpty()) return@combine emptyList()
+        recommendationSettings,
+        recommendationFacts
+    ) { library, works, preferences, settings, facts ->
+        Triple(library, works, facts) to (preferences to settings)
+    }.combine(recommendationContentGraph) { inputs, graph -> inputs to graph }
+        .debounce(1_000L).mapLatest { (inputs, graph) ->
+        val (catalog, controls) = inputs
+        val (library, works, facts) = catalog
+        val (preferences, settings) = controls
+        if (!settings.localPersonalizationEnabled) {
+            localRecommendationRanker.clearPersonalization()
+            return@mapLatest emptyList()
+        }
+        val candidates = com.slukhayka.audiobooks.data.recommend.recommendationCandidates(works, facts)
         val reducedWorkIds = preferences
             .filter { it.kind == RecommendationPreferenceEntity.REDUCE_SIMILAR }
             .mapTo(mutableSetOf()) { it.targetKey }
-        val feedbackSignals = works.asSequence()
-            .filter { com.slukhayka.audiobooks.data.recommend.recommendationWorkKey(it) in reducedWorkIds }
+        val feedbackSignals = candidates.asSequence()
+            .filter { it.id in reducedWorkIds }
             .map { work ->
                 com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Signal(
-                    id = com.slukhayka.audiobooks.data.recommend.recommendationWorkKey(work),
+                    id = work.id,
                     title = work.title,
                     author = work.author,
+                    genre = work.genre,
+                    series = work.series,
                     weight = -1.0
                 )
             }
@@ -4539,7 +4385,6 @@ class MainViewModel @JvmOverloads constructor(
         // ones the listener has not imported yet: the row needs no union
         // refresh and survives a dead network. The card id is the Work key, so
         // tapping resolves through the same local identity as any other row.
-        val candidates = com.slukhayka.audiobooks.data.recommend.recommendationCandidates(works, recommendationFacts.value)
         val knownIds = library.flatMap { lb ->
             listOfNotNull(lb.book.id, lb.book.workId, lb.book.mergeKey.takeIf { it.isNotBlank() })
         }.toMutableSet().apply {
@@ -4551,21 +4396,7 @@ class MainViewModel @JvmOverloads constructor(
         val hiddenAuthors = preferences
             .filter { it.kind == RecommendationPreferenceEntity.HIDE_AUTHOR }
             .mapTo(mutableSetOf()) { it.targetKey }
-        if (candidates.isEmpty() || allSignals.isEmpty()) return@combine emptyList()
-        // Catalogue vectors come from the background pass (T2), signal
-        // vectors too (T4) — nothing embeds on the UI thread. With the ONNX
-        // embedder a not-yet-embedded signal is skipped for this emission
-        // and the pass is kicked so the row catches up; the keyword baseline
-        // is cheap enough to embed the few missing signals inline.
-        val merged = vectors.toMutableMap()
-        val missing = allSignals.filter { it.id !in merged }
-        if (missing.isNotEmpty()) {
-            if (currentEmbedder() is com.slukhayka.audiobooks.data.recommend.OnnxEmbedder) {
-                refreshEmbeddingVectors()
-            } else {
-                for (signal in missing) merged[signal.id] = currentEmbedder().embed(signal.text)
-            }
-        }
+        if (candidates.isEmpty()) return@mapLatest emptyList()
         // #486 — the persisted source signals (#485): fresh rank positions and
         // claimed ratings feed the ONE small popularity component, and the
         // sources' tops name the «джерело радить» slots. Best-effort: a read
@@ -4605,18 +4436,19 @@ class MainViewModel @JvmOverloads constructor(
             }
             .filterValues { it != null }
             .mapValues { it.value!! }
-        com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization.rank(
+        localRecommendationRanker.rank(
             candidates = candidates,
             signals = allSignals,
-            vectors = merged,
             excludedWorkIds = knownIds,
             excludedAuthors = hiddenAuthors,
-            weights = settings.weights,
             topN = 10,
             popularityByWorkId = popularityByWorkId,
-            sourceLabelsByWorkId = sourceLabelsByWorkId
+            sourceLabelsByWorkId = sourceLabelsByWorkId,
+            contentGraph = graph
         )
-    }.debounce(1_000L).flowOn(Dispatchers.Default)
+    }.onCompletion {
+        localRecommendationRanker.clearPersonalization()
+    }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // #1743 — the Огляд projections that depend only on data, never on scroll.
@@ -6744,8 +6576,6 @@ class MainViewModel @JvmOverloads constructor(
         /** Human rhythm between queued availability checks; the gate throttles requests. */
         private const val AVAILABILITY_CHECK_PAUSE_MS = 200L
 
-        /** #484 — how many new/changed works one embedding pass warms. */
-        private const val EMBEDDING_BATCH = 150
 
         fun formatTime(seconds: Long): String {
             val hrs = seconds / 3600

@@ -37,6 +37,7 @@ import {
   BookmarksPane,
   ChapterList,
   SleepTimerPane,
+  formatClock,
   type BookmarkContext,
 } from "./playerExtras";
 import { PlayerSheet } from "./PlayerSheet";
@@ -104,6 +105,9 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  // The locale store is module-level; reset it so a later test file in the
+  // same worker never inherits the English strings from this suite.
+  setUiLocale("uk");
   vi.restoreAllMocks();
   vi.useRealTimers();
   Object.defineProperty(navigator, "onLine", {
@@ -158,6 +162,27 @@ async function primedEngine(streamUrls: string[]): Promise<AudioEngine> {
   return engine;
 }
 
+describe("formatClock", () => {
+  // The Android reference rule (MainViewModel.formatTime): hours appear only
+  // when there are hours; below one hour the minutes are still two digits.
+  it.each([
+    [0, "00:00"],
+    [42, "00:42"],
+    [3599, "59:59"],
+    [3600, "1:00:00"],
+    [7507, "2:05:07"],
+    [46800, "13:00:00"],
+  ])("formats %i seconds as %s", (seconds, expected) => {
+    expect(formatClock(seconds)).toBe(expected);
+  });
+
+  it("normalises dirty values to an honest 00:00", () => {
+    expect(formatClock(Number.NaN)).toBe("00:00");
+    expect(formatClock(-5)).toBe("00:00");
+    expect(formatClock(Number.POSITIVE_INFINITY)).toBe("00:00");
+  });
+});
+
 describe("ChapterList", () => {
   it("renders every chapter, marks the current one with the position", () => {
     render(
@@ -172,8 +197,29 @@ describe("ChapterList", () => {
     const current = screen.getByRole("button", { name: /Глава 2/ });
     expect(current).toBeTruthy();
     expect(current.getAttribute("aria-current")).toBe("true");
-    expect(screen.getByText("0:42")).toBeTruthy();
+    expect(screen.getByText("00:42")).toBeTruthy();
     expect(screen.getByText("10:00")).toBeTruthy();
+  });
+
+  it("shows hours for a 13-hour chapter and a long current position", () => {
+    render(
+      <ChapterList
+        chapters={[
+          {
+            title: "Глава 1",
+            streamUrl: "https://4read.org/uploads/audio/1.mp3",
+            durationSeconds: 46800,
+          },
+        ]}
+        currentIndex={0}
+        currentPosition={7507}
+        onJump={vi.fn()}
+      />
+    );
+    expect(screen.getByText("13:00:00")).toBeTruthy();
+    expect(screen.getByText("2:05:07")).toBeTruthy();
+    expect(screen.queryByText("780:00")).toBeNull();
+    expect(screen.queryByText("125:07")).toBeNull();
   });
 
   it("reports the unknown duration honestly instead of fabricating one", () => {
@@ -333,7 +379,7 @@ describe("BookmarksPane", () => {
       "Цитата з розділу"
     );
     await user.click(screen.getByText("Зберегти закладку"));
-    await waitFor(() => expect(screen.getByText("0:42")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("00:42")).toBeTruthy());
     expect(screen.getByText("Глава 2")).toBeTruthy();
     expect(screen.getByText("Цитата з розділу")).toBeTruthy();
     expect(await store.forWork("Книга|Автор")).toHaveLength(1);
@@ -351,7 +397,7 @@ describe("BookmarksPane", () => {
     await user.click(await screen.findByText("Додати закладку"));
     await user.click(screen.getByText("Зберегти закладку"));
     await waitFor(() =>
-      expect(screen.getByText("Закладка на 0:42")).toBeTruthy()
+      expect(screen.getByText("Закладка на 00:42")).toBeTruthy()
     );
   });
 
@@ -368,7 +414,7 @@ describe("BookmarksPane", () => {
     });
     const onJump = vi.fn();
     render(<BookmarksPane store={store} context={CONTEXT} onJump={onJump} />);
-    const row = await screen.findByText("2:10");
+    const row = await screen.findByText("02:10");
     const jump = row.closest("li")!.querySelector("button")!;
     await user.click(jump);
     expect(onJump).toHaveBeenCalledWith(
@@ -378,6 +424,21 @@ describe("BookmarksPane", () => {
         timestampSeconds: 130,
       })
     );
+  });
+
+  it("shows a long bookmark's time with hours", async () => {
+    const store = freshBookmarksStore();
+    await store.add({
+      workId: "Книга|Автор",
+      editionId: "ed-1",
+      chapterIndex: 0,
+      chapterTitle: "Глава 1",
+      timestampSeconds: 7507,
+      note: "",
+    });
+    render(<BookmarksPane store={store} context={CONTEXT} onJump={vi.fn()} />);
+    expect(await screen.findByText("2:05:07")).toBeTruthy();
+    expect(screen.queryByText("125:07")).toBeNull();
   });
 
   it("deletes with the exact-scope confirmation (question + consequence)", async () => {
@@ -392,13 +453,13 @@ describe("BookmarksPane", () => {
       note: "Цитата",
     });
     render(<BookmarksPane store={store} context={CONTEXT} onJump={vi.fn()} />);
-    const row = await screen.findByText("0:42");
+    const row = await screen.findByText("00:42");
     const buttons = row.closest("li")!.querySelectorAll("button");
     await user.click(buttons[1]);
     // Android's exact-scope wording: the question names book, chapter, time.
     const dialog = within(await screen.findByRole("alertdialog"));
     expect(
-      dialog.getByText("Видалити закладку у «Книга», розділ «Глава 2», 0:42?")
+      dialog.getByText("Видалити закладку у «Книга», розділ «Глава 2», 00:42?")
     ).toBeTruthy();
     expect(
       dialog.getByText(
@@ -517,9 +578,9 @@ describe("PlayerSheet panes (W5.1)", () => {
     expect(screen.getByRole("button", { name: /Глава 2/ })).toBeTruthy();
     // Bookmarks tab: the seeded bookmark appears and jumps via the engine.
     await user.click(screen.getByRole("tab", { name: /Закладки/ }));
-    await waitFor(() => expect(screen.getByText("0:10")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("00:10")).toBeTruthy());
     const jump = vi.spyOn(engine, "jumpTo");
-    const row = screen.getByText("0:10").closest("li")!;
+    const row = screen.getByText("00:10").closest("li")!;
     await user.click(row.querySelector("button")!);
     expect(jump).toHaveBeenCalledWith(0, 10);
     // The sleep timer tab offers Android's options.
@@ -558,7 +619,7 @@ describe("PlayerSheet panes (W5.1)", () => {
     expect(slider.max).toBe("600");
     // 5:00 of a 10-minute chapter: the thumb sits in the middle, not at the end.
     expect(slider.value).toBe("300");
-    expect(slider.getAttribute("aria-valuetext")).toBe("5:00 / 10:00");
+    expect(slider.getAttribute("aria-valuetext")).toBe("05:00 / 10:00");
     fireEvent.change(slider, { target: { value: "420" } });
     expect(engine.getState().positionSeconds).toBe(420);
     engine.dispose();
@@ -884,5 +945,88 @@ describe("player overlay is a modal dialog (#1688)", () => {
       />
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("names play/pause in both UI locales", async () => {
+    const engine = freshEngine();
+    await engine.loadBook(
+      {
+        title: "Книга",
+        chapters: CHAPTERS,
+        editionId: "ed-1",
+        workId: "Книга|Автор",
+      },
+      0,
+      { forceChapter: true }
+    );
+    engine.pause();
+    const props = {
+      engine,
+      onClose: vi.fn(),
+      lastPlayed: {
+        title: "Книга",
+        author: "Автор",
+        narrator: "Диктор",
+        url: "https://4read.org/1.html",
+      },
+      profile: null,
+      reviewsStore: null,
+      bookmarksStore: null,
+    } as const;
+    setUiLocale("uk");
+    const view = render(<PlayerSheet {...props} />);
+    expect(screen.getByRole("button", { name: "Грати" })).toBeTruthy();
+    view.unmount();
+    setUiLocale("en");
+    render(<PlayerSheet {...props} />);
+    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+  });
+
+  it("uses the pause name while the engine is playing", async () => {
+    const engine = freshEngine();
+    await engine.loadBook(
+      {
+        title: "Книга",
+        chapters: CHAPTERS,
+        editionId: "ed-1",
+        workId: "Книга|Автор",
+      },
+      0,
+      { forceChapter: true }
+    );
+    vi.spyOn(engine, "getState").mockReturnValue({
+      ...engine.getState(),
+      status: "playing",
+    });
+    setUiLocale("uk");
+    render(
+      <PlayerSheet
+        engine={engine}
+        onClose={vi.fn()}
+        lastPlayed={null}
+        profile={null}
+        reviewsStore={null}
+        bookmarksStore={null}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Пауза" })).toBeTruthy();
+  });
+
+  it("falls back to the chapter-only heading when no book is loaded", async () => {
+    const engine = freshEngine();
+    await loadPlayer(engine);
+    engine.pause();
+    render(
+      <PlayerSheet
+        engine={engine}
+        onClose={vi.fn()}
+        lastPlayed={null}
+        profile={null}
+        reviewsStore={null}
+        bookmarksStore={null}
+      />
+    );
+    const heading = screen.getByRole("heading", { name: "Розділ 1" });
+    expect(document.activeElement).toBe(heading);
   });
 });

@@ -167,7 +167,12 @@ fun LibraryScreen(
     restoreFocusBookId: String? = null,
     onBookFocusRestored: (String) -> Unit = {},
     /** ADR-0049 / #860 — the gear opens Settings from THIS root. */
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onSearchAll: ((String) -> Unit)? = null,
+    onHideCompletedChange: (Boolean) -> Unit = {},
+    onOpenEdition: ((com.slukhayka.audiobooks.data.source.GlobalSearchResult, String) -> Unit)? = null,
+    sourceCatalog: com.slukhayka.audiobooks.data.catalog.SourceCatalog = viewModel.sourceCatalog,
+    onOpenCollectionMember: ((DiscoveryCollectionBook, String?) -> Unit)? = null,
 ) {
     val libraryBooks by viewModel.libraryBooks.collectAsState()
     // #1066 — "empty" and "not read yet" are different states. Without this
@@ -392,10 +397,10 @@ fun LibraryScreen(
     // extracted `libraryChrome`, because the same state also drives the
     // full-screen collection pages that stay in this scope.
     val listenerCollections by viewModel.listenerCollections.collectAsState()
-    var openCollectionId by remember { mutableStateOf<String?>(null) }
+    var openCollectionId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { viewModel.refreshListenerCollections() }
     val publishedCollections by viewModel.publishedListenerCollections.collectAsState()
-    var openPublishedDocumentId by remember { mutableStateOf<String?>(null) }
+    var openPublishedDocumentId by rememberSaveable { mutableStateOf<String?>(null) }
     // Spec-51 (#691) — the public-name dialog. Its state lives HERE, in the
     // screen, because the action sits in `libraryChrome` while the dialog must
     // cover the screen.
@@ -1137,8 +1142,22 @@ fun LibraryScreen(
     val collectionBooksById = remember(libraryBooks) {
         libraryBooks.associate { it.book.id to it.book }
     }
+    val ownCollectionCards = rememberCatalogueCollectionBooks(sourceCatalog,
+        listenerCollections.firstOrNull { it.id == openCollectionId }?.items?.map { it.bookId }.orEmpty())
+    val completedCollectionKeys by sourceCatalog.finishedCatalogueKeys.collectAsState(initial = emptySet())
+    val ownCollectionActionState by viewModel.catalogCardActionState.collectAsState()
     ListenerCollectionPage(
+        actionState = ownCollectionActionState,
+        onOpenBrowser = viewModel::openCatalogBrowserRequired,
         collections = listenerCollections,
+        catalogueBooksById = ownCollectionCards,
+        completedWorkKeys = completedCollectionKeys,
+        onSearchAll = onSearchAll?.let { search -> { query ->
+            openCollectionId = null
+            search(query)
+        } },
+        onHideCompletedChange = onHideCompletedChange,
+        onOpenEdition = onOpenEdition,
         openId = openCollectionId,
         booksById = collectionBooksById,
         onOpenBook = onBookClick,
@@ -1152,6 +1171,44 @@ fun LibraryScreen(
         // reached from the sheet's confirm button and nowhere else.
         onPublish = viewModel::confirmPublish
     )
+
+    val ownPublished = publishedCollections.firstOrNull { it.documentId == openPublishedDocumentId }
+    if (ownPublished != null) {
+        val publishedCards = rememberCatalogueCollectionBooks(sourceCatalog, ownPublished.bookIds)
+        com.slukhayka.audiobooks.ui.screens.collections.CollectionPage(
+            title = ownPublished.title,
+            onClose = { openPublishedDocumentId = null },
+            testTag = "library_published_collection_page",
+        ) {
+            com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionContent(
+                collection = ownPublished,
+                isOwn = true,
+                originalAvailableLocally = com.slukhayka.audiobooks.data.collections.ForkPolicy.canFork(
+                    ownPublished.bookIds, collectionBooksById.keys),
+                availableBooks = collectionBooksById.values.toList(),
+                catalogueBooksById = publishedCards,
+                completedWorkKeys = completedCollectionKeys,
+                onOpenMember = onOpenCollectionMember,
+                onOpenBook = onBookClick,
+                onOpenEdition = onOpenEdition,
+                onHideCompletedChange = onHideCompletedChange,
+                onSearchAll = onSearchAll?.let { search -> { query ->
+                    openPublishedDocumentId = null
+                    search(query)
+                } },
+                actionState = ownCollectionActionState,
+                onOpenBrowser = viewModel::openCatalogBrowserRequired,
+                onSaveForYou = {
+                    viewModel.saveForkOfPublished(ownPublished.documentId)
+                    openPublishedDocumentId = null
+                },
+                onDelete = {
+                    viewModel.deleteOwnPublishedCollection(ownPublished.documentId)
+                    openPublishedDocumentId = null
+                },
+            )
+        }
+    }
 
     // Spec-51 (#691) — the public name, changed after publishing. Seeded with
     // the name the store actually holds, so the listener edits what IS rather

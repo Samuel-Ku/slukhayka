@@ -20,6 +20,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.slukhayka.audiobooks.MainActivity
+import com.slukhayka.audiobooks.App
+import com.slukhayka.audiobooks.data.EditionId
+import com.slukhayka.audiobooks.data.db.EditionEntity
+import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.data.db.SourceTrackEntity
+import com.slukhayka.audiobooks.data.db.WorkEntity
+import com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin
+import fi.iki.elonen.NanoHTTPD
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertTrue
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
@@ -102,6 +112,8 @@ class AudioPlaybackEspressoTest {
     private val fixtureChapterId: String = "espresso-fixture-chapter-1"
     private val fixtureBookTitle: String = "Emulator Fixture Audiobook"
     private val goldenRelPath: String = "golden/player_screen.png"
+    private var failingAudio: NanoHTTPD? = null
+    private val failedAudioRequests = AtomicInteger()
 
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
@@ -120,6 +132,10 @@ class AudioPlaybackEspressoTest {
      */
     @After
     fun removeFixtureAudio() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            (app as App).playerManager.stopAndClear()
+        }
+        failingAudio?.stop()
         File(app.filesDir, "fixture_short.mp3").delete()
     }
 
@@ -233,6 +249,91 @@ class AudioPlaybackEspressoTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     fun taps_library_to_player_and_asserts_isPlaying_within_three_seconds() {
+        openFixtureChapterFromLibrary()
+
+        // #765 — separate (a) the tap never reaches onPlayClick from (b)
+        // playback started but currentBook was not set: after the tap the
+        // ViewModel MUST have chosen the book AND raised the player flag.
+        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
+        // Preparation is asynchronous, so WAIT (bounded) rather than assert on
+        // the instant after the tap.
+        composeTestRule.waitUntil(NAV_TIMEOUT_MS) {
+            vm.playerState.value.currentBook?.id == fixtureBookId
+        }
+
+        // 4. Sanity: the Player scaffold is on screen.
+        composeTestRule.waitUntilExactlyOneExists(
+            hasTestTag("full_player_screen"),
+            timeoutMillis = NAV_TIMEOUT_MS
+        )
+        composeTestRule
+            .onNodeWithTag("full_player_screen")
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("player_play_pause_button")
+            .assertIsDisplayed()
+
+        // 5. The hard assertion: AudioPlayerManager.playerState.isPlaying
+        //    must be `true` within ~3 seconds of the chapter tap. It runs
+        //    BEFORE the golden capture on purpose: the fixture MP3 is a
+        //    three-second file, and a cold-JIT `captureToImage()` can outlast
+        //    it, so capturing first turned a slow screenshot into a false
+        //    "playback never started". The screenshot is best-effort and the
+        //    player screen is still on screen afterwards.
+        composeTestRule.waitUntil(timeoutMillis = PLAY_TIMEOUT_MS) {
+            currentIsPlaying()
+        }
+
+        // 6. Golden record: captured after the assertion so the screenshot
+        //    shows the player with the real playback state, never a stalled
+        //    one caused by the capture itself.
+        captureGoldenScreenshot()
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun dead_chapter_tries_same_language_and_voice_sibling() {
+        seedSiblingFallback("uk")
+        openFixtureChapterFromLibrary()
+        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
+        composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
+            val state = vm.playerState.value
+            state.isPlaying || state.lastErrorMsg.isNotBlank()
+        }
+        assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
+        assertTrue("A failed stream should continue with the same-language, same-voice sibling", currentIsPlaying())
+        composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun dead_chapter_does_not_switch_to_another_language() {
+        assertSiblingLanguageIsRefused("en")
+    }
+
+    @Test
+    fun dead_chapter_does_not_switch_to_an_unknown_language() {
+        assertSiblingLanguageIsRefused("")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun assertSiblingLanguageIsRefused(language: String) {
+        seedSiblingFallback(language)
+        openFixtureChapterFromLibrary()
+        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
+        composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
+            val state = vm.playerState.value
+            state.isPlaying || state.lastErrorMsg.isNotBlank()
+        }
+        assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
+        assertTrue("A UK rendition must not continue in a different or unknown language", !currentIsPlaying())
+        composeTestRule.waitUntilExactlyOneExists(hasTestTag("player_recovery_failed"), timeoutMillis = NAV_TIMEOUT_MS)
+        composeTestRule.onNodeWithTag("player_recovery_failed").assertIsDisplayed()
+        assertTrue("Recovery must preserve the selected rendition", !currentIsPlaying())
+        composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun openFixtureChapterFromLibrary() {
         // 1. Switch to the Library tab (default landing tab is Explore).
         // A fresh cold start on a physical device can outpace Compose's first
         // frame registration ("No compose hierarchies found"), so wait for
@@ -287,43 +388,58 @@ class AudioPlaybackEspressoTest {
             .performClick()
         composeTestRule.waitForIdle()
 
-        // #765 — separate (a) the tap never reaches onPlayClick from (b)
-        // playback started but currentBook was not set: after the tap the
-        // ViewModel MUST have chosen the book AND raised the player flag.
-        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
-        // Preparation is asynchronous, so WAIT (bounded) rather than assert on
-        // the instant after the tap.
-        composeTestRule.waitUntil(NAV_TIMEOUT_MS) {
-            vm.playerState.value.currentBook?.id == fixtureBookId
+    }
+
+    private fun seedSiblingFallback(language: String) {
+        failedAudioRequests.set(0)
+        val server = object : NanoHTTPD("127.0.0.1", 0) {
+            override fun serve(session: IHTTPSession): Response {
+                if (session.uri != "/expired.mp3") {
+                    return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "No fixture page")
+                }
+                failedAudioRequests.incrementAndGet()
+                return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Expired audio")
+            }
         }
-
-        // 4. Sanity: the Player scaffold is on screen.
-        composeTestRule.waitUntilExactlyOneExists(
-            hasTestTag("full_player_screen"),
-            timeoutMillis = NAV_TIMEOUT_MS
-        )
-        composeTestRule
-            .onNodeWithTag("full_player_screen")
-            .assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("player_play_pause_button")
-            .assertIsDisplayed()
-
-        // 5. The hard assertion: AudioPlayerManager.playerState.isPlaying
-        //    must be `true` within ~3 seconds of the chapter tap. It runs
-        //    BEFORE the golden capture on purpose: the fixture MP3 is a
-        //    three-second file, and a cold-JIT `captureToImage()` can outlast
-        //    it, so capturing first turned a slow screenshot into a false
-        //    "playback never started". The screenshot is best-effort and the
-        //    player screen is still on screen afterwards.
-        composeTestRule.waitUntil(timeoutMillis = PLAY_TIMEOUT_MS) {
-            currentIsPlaying()
+        server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+        failingAudio = server
+        val primaryPage = "http://127.0.0.1:" + server.listeningPort + "/book"
+        val primaryAudio = "http://127.0.0.1:" + server.listeningPort + "/expired.mp3"
+        val siblingId = "espresso-fixture-sibling"
+        val primaryEdition = EditionId.forBook("", fixtureBookId)
+        val siblingEdition = EditionId.forBook("", siblingId)
+        val workKey = "emulator fixture audiobook|4read test harness"
+        runBlocking {
+            val dao = AudiobookDatabase.getDatabase(app).audiobookDao()
+            val original = requireNotNull(dao.getAudiobookById(fixtureBookId)).toAudiobookEntity()
+            dao.insertAudiobooks(listOf(
+                original.copy(sourceUrl = primaryPage, isDownloaded = false),
+                original.copy(id = siblingId, sourceUrl = "https://librivox.org/fixture-audio/", isDownloaded = true),
+            ))
+            dao.upsertWork(WorkEntity(workKey, workKey, original.title, original.author))
+            dao.upsertLibraryEntry(fixtureBookId, workKey, true, 1L, 0f)
+            dao.upsertLibraryEntry(siblingId, workKey, false, 1L, 1f,
+                origin = LibraryEntryOrigin.TECHNICAL_OPEN.name)
+            dao.insertEdition(EditionEntity(primaryEdition, fixtureBookId, "uk", original.narrator, 1, 1L))
+            dao.insertEdition(EditionEntity(siblingEdition, siblingId, language, original.narrator, 1, 1L))
+            dao.insertChapters(listOf(
+                ChapterEntity(fixtureChapterId, fixtureBookId, 0, "Глава 01: Silent Fixture", 1L, primaryEdition),
+                ChapterEntity("espresso-sibling-chapter", siblingId, 0, "Глава 01: Silent Fixture", 1L, siblingEdition),
+            ))
+            val primarySource = "soundbooks-" + primaryEdition
+            val siblingSource = "librivox-" + siblingEdition
+            dao.insertSources(listOf(
+                SourceEntity(primarySource, fixtureBookId, primaryEdition, "soundbooks", primaryPage),
+                SourceEntity(siblingSource, siblingId, siblingEdition, "librivox", "https://librivox.org/fixture-audio/"),
+            ))
+            dao.insertTracks(listOf(
+                SourceTrackEntity("soundbooks-" + primaryEdition + "-tr-1", primarySource, 0, primaryAudio),
+                SourceTrackEntity("espresso-sibling-track", siblingSource, 0, "asset:///fixture_short.mp3",
+                    localFilePath = File(app.filesDir, "fixture_short.mp3").absolutePath, isDownloaded = true),
+            ))
+            val selected = (app as App).sourceCatalog.getPlayableChapters(fixtureBookId)
+            assertTrue("The selected UK rendition starts on the remote primary, not the sibling", selected.single().sourceId == "soundbooks" && selected.single().track?.localFilePath == null)
         }
-
-        // 6. Golden record: captured after the assertion so the screenshot
-        //    shows the player with the real playback state, never a stalled
-        //    one caused by the capture itself.
-        captureGoldenScreenshot()
     }
 
     /**

@@ -145,6 +145,7 @@ class PlaybackFallbackResolverTest {
         sourceUrl = "https://$sourceHost/book",
         totalChapters = totalChapters,
         mergeKey = mergeKey,
+        language = "uk",
     )
 
     private fun book(narrator: String = "Диктор", mergeKey: String = "mk1") =
@@ -157,7 +158,7 @@ class PlaybackFallbackResolverTest {
             coverDrawableRes = 0,
             genre = "",
             sourceUrl = "https://4read.org/self",
-        ).also { it.mergeKey = mergeKey }
+        ).also { it.mergeKey = mergeKey; it.language = "uk" }
 
     private fun chapters(bookId: String, sourceId: String, count: Int, host: String) =
         (0 until count).map { i ->

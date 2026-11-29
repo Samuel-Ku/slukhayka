@@ -18,6 +18,7 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.SocialDao
 import com.slukhayka.audiobooks.data.social.SocialStore
+import com.slukhayka.audiobooks.data.notifications.NotificationPreferences
 import com.slukhayka.audiobooks.data.downloads.DownloadNotificationActionCoordinator
 import com.slukhayka.audiobooks.data.downloads.DownloadNotificationService
 import com.slukhayka.audiobooks.data.downloads.NotificationAction
@@ -1357,6 +1358,15 @@ class App : Application() {
     val sourceWatchStore: SourceWatchStore by lazy { SourceWatchStore(this) }
 
     /**
+     * ADR-0052 §1–5 — the app-level mute for the two EVENT notification
+     * families. Local, never synced: the settings screen writes it and both
+     * posters read it at their posting seam.
+     */
+    val notificationPreferences: NotificationPreferences by lazy {
+        NotificationPreferences(this)
+    }
+
+    /**
      * #504 — the same-narration direct fallback resolver behind the
      * player's [chapterFallback] seam: sibling editions (Room rows),
      * chapter lists (the catalog path) and the refusal set (never fall
@@ -1839,6 +1849,11 @@ class App : Application() {
             streamUrlHealer = { bookId, chapterIndex, failedUrl ->
                 libraryImport.refreshStreamUrl(bookId, chapterIndex, failedUrl)
             },
+            // #1751 — the cast proxy resolves a YouTube watch URL through the
+            // same per-use resolver as the local engine, and the resolved
+            // stream carries its real MIME family so the playlist declaration
+            // can be proven before any bytes are served.
+            streamUrlResolver = { url -> youTubeStreamResolver.resolveStream(url) },
             onActiveChanged = crashContextTracker::updateCastActive
         ).also { controller ->
             playerManager.attachCastHook(controller)

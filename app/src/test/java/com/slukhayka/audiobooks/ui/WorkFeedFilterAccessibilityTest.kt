@@ -178,8 +178,9 @@ class WorkFeedFilterAccessibilityTest {
         compose.onNodeWithTag("feed_language")
             .assertContentDescriptionEquals("Мова: Українська")
             .assertHeightIsAtLeast(24.dp)
-        compose.onNodeWithTag("feed_language_symbol").assertExists()
-        compose.onNodeWithTag("feed_language_code").assertTextEquals("UA")
+        compose.onNodeWithTag("feed_language_symbol", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("feed_language_code", useUnmergedTree = true)
+            .assertTextEquals("UA")
     }
 
     @Test

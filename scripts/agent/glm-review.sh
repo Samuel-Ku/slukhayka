@@ -7,7 +7,7 @@
 # 833k–1.73m cache у попередніх GLM-сесій — 45–73% менше токенів.
 #
 # Виклик:
-#   scripts/glm-review.sh <PR> spec|standards [--post]
+#   scripts/agent/glm-review.sh <PR> spec|standards [--post]
 # Змінні: GLM_REVIEW_GH — gh (тести), GLM_REVIEW_OPENCODE — opencode (тести),
 #         GLM_REVIEW_MODEL — типова opencode-go/glm-5.3,
 #         GLM_REVIEW_TMPDIR — scratch (типово ~/.cache/slukhayka/glm-review).
@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRATCH="${GLM_REVIEW_TMPDIR:-$HOME/.cache/slukhayka/glm-review}"
 
 usage() {
-  printf 'usage: scripts/glm-review.sh <PR> spec|standards [--post]\n'
+  printf 'usage: scripts/agent/glm-review.sh <PR> spec|standards [--post]\n'
   printf '\n'
   printf 'Один caveman-огляд GLM 5.3 на точному head PR; друкує тіло огляду.\n'
   printf -- '--post також публікує його як COMMENTED review у PR.\n'

@@ -115,9 +115,9 @@ def main(argv=None):
     if args.no_comment:
         return 1
     body = (
-        "Duplicate guard: this PR closes an issue that is already closed by a "
-        "merged PR. Please close this PR rather than merging it; reopen only "
-        "for a genuinely distinct change."
+        "Duplicate guard: цей PR закриває issue, який уже закритий злитим PR. "
+        "Закрий цей PR замість мерджу; відкривай знову лише для справді "
+        "окремої зміни."
     )
     if args.dry_run:
         print("dry-run: would post duplicate-guard comment")

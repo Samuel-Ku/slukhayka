@@ -7,7 +7,7 @@
 # уже вміє чекати сам: `gh pr checks --watch` повертається, коли всі чеки
 # завершились, і віддає код 1 на падінні. Тож чекати треба ОДНИМ викликом.
 #
-# Виклик: scripts/watch-pr.sh <номер-PR> [--interval <сек>]
+# Виклик: scripts/agent/watch-pr.sh <номер-PR> [--interval <сек>]
 # Змінні: WATCH_PR_GH — шлях до gh (типово `gh`; для тестів),
 #         WATCH_PR_INTERVAL — типовий інтервал опитування (30 с).
 # Коди: 0 — усі чеки зелені; 1 — є падіння/скасування; 2 — аргументи/gh.
@@ -17,7 +17,7 @@ GH="${WATCH_PR_GH:-gh}"
 INTERVAL="${WATCH_PR_INTERVAL:-30}"
 
 usage() {
-  printf 'usage: scripts/watch-pr.sh <номер-PR> [--interval <сек>]\n'
+  printf 'usage: scripts/agent/watch-pr.sh <номер-PR> [--interval <сек>]\n'
   printf '\n'
   printf 'Один виклик чекає, доки CI PR завершиться (gh pr checks --watch).\n'
   printf 'Коди: 0 — зелені; 1 — є падіння; 2 — аргументи або gh.\n'

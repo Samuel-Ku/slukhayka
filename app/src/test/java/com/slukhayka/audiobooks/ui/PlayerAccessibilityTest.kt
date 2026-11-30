@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -163,57 +164,60 @@ class PlayerAccessibilityTest {
             .assertContentDescriptionEquals("Вибрати розділ")
     }
 
+    /**
+     * slk-20261129-538f06 (#1769) — the inversion of the old two-affordance
+     * contract: ONE adjustable progress control, on the BOOK's honest scale, and
+     * ONE playback clock that speaks the same pair the bar draws.
+     */
     @Test
-    fun chapterSeekStaysAdjustableAndTheBookRulerStaysReadOnly() {
-        var chapterSeek = -1f
+    fun oneBookProgressControlSpeaksOneClockAndKeepsTheBookScale() {
+        var bookSeek = -1f
         setPlayerContent(
-            onSeek = { chapterSeek = it },
+            onBookSeek = { bookSeek = it },
         )
 
+        // One adjustable progress control on the whole player surface.
+        composeTestRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .assertCountEquals(1)
         composeTestRule.onNodeWithTag("player_progress_slider")
-            .assertContentDescriptionEquals("Позиція в поточному розділі")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "05:20 із 11:00"
-                )
-            )
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
-        composeTestRule.onNodeWithTag("book_progress_line")
-            .assertContentDescriptionEquals("Позиція у книзі")
+            .assertContentDescriptionEquals("Позиція у книзі, Розділ 2")
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
                     "15:20 із 33:00"
                 )
             )
-            // The reference player has ONE seek: the chapter. The book ruler is
-            // read-only, so a screen reader must not be offered SetProgress.
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress).not())
-        composeTestRule.onNodeWithTag("book_progress_markers", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .assert(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion).not()
+            )
+        // The former read-only ruler is the bar itself now, not a second node.
+        composeTestRule.onNodeWithTag("book_progress_line").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("player_progress_markers", useUnmergedTree = true)
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.HideFromAccessibility,
                     Unit
                 )
             )
-        composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
+        composeTestRule.onNodeWithTag("player_time_row", useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.HideFromAccessibility, Unit))
-        // F7: the duplicate book time/percent row is gone; the read-only
-        // book line stays the ruler.
-        composeTestRule.onNodeWithTag("book_progress_visual_row", useUnmergedTree = true)
-            .assertDoesNotExist()
-        composeTestRule.onNodeWithTag("player_progress_slider")
-            .assert(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion).not()
-            )
-        composeTestRule.onNodeWithTag("book_progress_line")
-            .assert(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion).not()
-            )
 
-        assertEquals(0.25f, chapterSeek, 0.001f)
+        // Exactly ONE playback clock, on the bar's scale: the book pair. The
+        // chapter clock and its «Розділ» label are gone as the second clock.
+        composeTestRule.onAllNodesWithText("15:20", useUnmergedTree = true).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("33:00", substring = true, useUnmergedTree = true)
+            .assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("05:20", useUnmergedTree = true).assertCountEquals(0)
+        composeTestRule.onAllNodesWithText("11:00", useUnmergedTree = true).assertCountEquals(0)
+        composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("player_progress_slider")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
+        composeTestRule.waitForIdle()
+
+        assertEquals(0.25f, bookSeek, 0.001f)
     }
 
     @Test
@@ -222,7 +226,8 @@ class PlayerAccessibilityTest {
             chapterFraction = 0f,
             bookFraction = 0f,
             bookPositionSeconds = 0,
-            bookDurationSeconds = 0
+            bookDurationSeconds = 0,
+            bookmarkMarkers = emptyList()
         )
         setPlayerContent(
             playerState = state.copy(currentPositionMs = 0, durationMs = 0),
@@ -231,11 +236,13 @@ class PlayerAccessibilityTest {
 
         composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true)
             .assert(androidx.compose.ui.test.hasText("Книга"))
-        // The chapter row remains the only time block.
+        // The one clock is the honest unknown state, and it appears once.
         composeTestRule.onAllNodesWithText("Тривалість невідома", useUnmergedTree = true)
             .assertCountEquals(1)
-        composeTestRule.onAllNodesWithText("00:00  /  00:00", useUnmergedTree = true)
+        composeTestRule.onAllNodesWithText("00:00", substring = true, useUnmergedTree = true)
             .assertCountEquals(0)
+        // Without a proven book length the bar offers no adjustable position
+        // and draws no fabricated scale.
         composeTestRule.onNodeWithTag("player_progress_slider")
             .assert(
                 SemanticsMatcher.expectValue(
@@ -243,13 +250,10 @@ class PlayerAccessibilityTest {
                     "Тривалість невідома"
                 )
             )
-        composeTestRule.onNodeWithTag("book_progress_line")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Тривалість невідома"
-                )
-            )
+            .assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("player_progress_markers", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag("book_progress_line").assertDoesNotExist()
     }
 
     @Test
@@ -453,7 +457,6 @@ class PlayerAccessibilityTest {
     private fun setPlayerContent(
         playerState: PlayerState = state,
         progressUi: PlayerProgressUi = progress,
-        onSeek: (Float) -> Unit = {},
         onBookSeek: (Float) -> Unit = {}
     ) {
         composeTestRule.setContent {
@@ -462,7 +465,6 @@ class PlayerAccessibilityTest {
                     PlayerContent(
                         playerState,
                         progressUi = progressUi,
-                        onSeek = onSeek,
                         onBookSeek = onBookSeek
                     )
                 }
@@ -475,7 +477,6 @@ class PlayerAccessibilityTest {
         playerState: PlayerState = state,
         activeTool: PlayerQuickTool? = null,
         progressUi: PlayerProgressUi = progress,
-        onSeek: (Float) -> Unit = {},
         onBookSeek: (Float) -> Unit = {},
         onSpeed: () -> Unit = {},
         onTimer: () -> Unit = {},
@@ -492,7 +493,6 @@ class PlayerAccessibilityTest {
             onDismiss = {},
             onToggleFavorite = {},
             onToggleDebug = {},
-            onSeek = onSeek,
             onBookSeek = onBookSeek,
             onPreviousChapter = {},
             onBack = {},

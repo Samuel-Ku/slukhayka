@@ -114,12 +114,6 @@ data class PlayerProgressUi(
     val bookmarkMarkers: List<Float>
 )
 
-/**
- * F32 — the book is read as three parts on the read-only ruler; the chapter
- * slider is the ONE seek. Two dividers make the three parts.
- */
-internal val BOOK_PART_DIVIDERS: List<Float> = listOf(1f / 3f, 2f / 3f)
-
 data class BookSeekTarget(val chapterIndex: Int, val positionMs: Long)
 
 enum class PlayerQuickTool {
@@ -713,12 +707,6 @@ fun PlayerScreen(
             onDismiss = onDismiss,
             onToggleFavorite = { scope.launch { libraryEntries.toggleFavorite(book.id, !book.isFavorite) } },
             onToggleDebug = { showDebugOverlay = !showDebugOverlay },
-            onSeek = { fraction ->
-                resetSeekSum()
-                viewModel.playerManager.seekTo(
-                    SeekSession.commitPositionMs(fraction, playerState.durationMs)
-                )
-            },
             onBookSeek = { fraction ->
                 resetSeekSum()
                 calculateBookSeekTarget(
@@ -954,7 +942,6 @@ fun PlayerScreenContent(
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleDebug: () -> Unit,
-    onSeek: (Float) -> Unit,
     onBookSeek: (Float) -> Unit,
     onPreviousChapter: () -> Unit,
     onBack: () -> Unit,
@@ -993,7 +980,6 @@ fun PlayerScreenContent(
             onDismiss = onDismiss,
             onToggleFavorite = onToggleFavorite,
             onToggleDebug = onToggleDebug,
-            onSeek = onSeek,
             onBookSeek = onBookSeek,
             onPreviousChapter = onPreviousChapter,
             onBack = onBack,
@@ -1050,7 +1036,6 @@ private fun PlayerScreenContentBody(
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleDebug: () -> Unit,
-    onSeek: (Float) -> Unit,
     onBookSeek: (Float) -> Unit,
     onPreviousChapter: () -> Unit,
     onBack: () -> Unit,
@@ -1217,11 +1202,9 @@ private fun PlayerScreenContentBody(
                 val compactPane = !twoColumns && maxHeight <= PlayerCompactPaneMaxHeight
                 val scrolls = largeFont || compactPane || (landscapeWindow && !twoColumns)
                 val primaryControls: @Composable () -> Unit = {
-                    DualProgress(
+                    PlayerProgressBar(
                         progress = progress,
-                        chapterPositionSeconds = playerState.currentPositionMs / 1000L,
-                        chapterDurationMs = playerState.durationMs,
-                        onSeek = onSeek,
+                        chapterTitle = currentChapterTitle,
                         onBookSeek = onBookSeek,
                         bookmarkTarget = lastBookmarkTarget,
                         bookmarkFocusRequester = bookmarksFocusRequester,
@@ -1283,11 +1266,9 @@ private fun PlayerScreenContentBody(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                                 Spacer(Modifier.height(AppDimens.SpaceLg))
-                                                DualProgress(
+                                                PlayerProgressBar(
                                                     progress = progress,
-                                                    chapterPositionSeconds = playerState.currentPositionMs / 1000L,
-                                                    chapterDurationMs = playerState.durationMs,
-                                                    onSeek = onSeek,
+                                                    chapterTitle = currentChapterTitle,
                                                     onBookSeek = onBookSeek,
                                                     bookmarkTarget = lastBookmarkTarget,
                                                     bookmarkFocusRequester = bookmarksFocusRequester,
@@ -1887,45 +1868,57 @@ private fun PlayerTopBar(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * slk-20261129-538f06 (#1769) — ONE progress bar, and it is the seek.
+ *
+ * The surface used to draw two affordances for one action: a read-only 2 dp book
+ * ruler carrying the chapter/bookmark marks, and a separate rounded chapter
+ * slider that was the only thing a finger could move. The book ruler holds the
+ * information nothing else carries (where each chapter starts, where the
+ * listener's bookmarks sit), so it stays and becomes the scrubber; the chapter
+ * track is gone. The clock under it is the BOOK pair — the same scale the bar
+ * draws — because the chapter clock was the second clock.
+ *
+ * #1571 — the scrub discipline is unchanged: a finger down previews the book
+ * position locally, the release commits exactly ONE book seek, a cancelled drag
+ * commits nothing, and an assistive `SetProgress` (no drag interaction will
+ * follow) commits at once. The preview reads the same honest book total the
+ * commit maps against.
+ *
+ * #1187/ADR-0014 — when no chapter sum proves the book's length the bar draws no
+ * fill, no marks and offers no position: an unknown duration is not a scale.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun DualProgress(
+private fun PlayerProgressBar(
     progress: PlayerProgressUi,
-    chapterPositionSeconds: Long,
-    chapterDurationMs: Long,
-    onSeek: (Float) -> Unit,
-    // Kept in the signature for the wide-pane contract and callers; the book
-    // line is READ-ONLY in the reference design (one seek: the chapter).
-    @Suppress("UNUSED_PARAMETER") onBookSeek: (Float) -> Unit,
+    chapterTitle: String,
+    onBookSeek: (Float) -> Unit,
     bookmarkTarget: BookmarkEntity? = null,
     bookmarkFocusRequester: FocusRequester,
     onJumpToBookmark: (BookmarkEntity) -> Unit = {},
     onShowAllBookmarks: () -> Unit = {},
     compact: Boolean = false,
 ) {
-    // #1571 — the display and the seek read the SAME exact duration: the
-    // label's whole seconds are derived from it and the drag preview maps
-    // against it, so the release lands on the second the label shows. Truncating
-    // to seconds first (the old shape) made the preview and the commit disagree
-    // by a second for durations that are not a whole number of seconds.
-    val chapterDurationSeconds = chapterDurationMs / 1_000L
+    val bookDurationSeconds = progress.bookDurationSeconds
+    val hasBookDuration = bookDurationSeconds > 0L
 
-    // #1571 — the scrub session. While a finger is down the slider follows it
-    // and the chapter time is rendered from the local fraction; the player (and
-    // the progress write that follows every seek) hears only the release, as
-    // ONE seek. A cancelled drag commits nothing; a value change no drag
+    // #1571 — the scrub session. While a finger is down the bar follows it and
+    // the clock is rendered from the local fraction; the player (and the
+    // progress write that follows every seek) hears only the release, as ONE
+    // seek. A cancelled drag commits nothing; a value change no drag
     // interaction produced (TalkBack's SetProgress, a tap on the track) is
     // committed at once, because there will be no release to wait for.
     val seekInteractionSource = remember { MutableInteractionSource() }
     val dragInProgress by seekInteractionSource.collectIsDraggedAsState()
     var previewFraction by remember { mutableStateOf<Float?>(null) }
     var releaseCommit by remember { mutableStateOf<Float?>(null) }
-    val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentOnBookSeek by rememberUpdatedState(onBookSeek)
 
     fun commitScrub(fraction: Float) {
         previewFraction = null
         releaseCommit = null
-        currentOnSeek(fraction)
+        currentOnBookSeek(fraction)
     }
 
     LaunchedEffect(seekInteractionSource) {
@@ -1950,55 +1943,46 @@ private fun DualProgress(
         }
     }
 
+    val shownFraction = previewFraction ?: progress.bookFraction
     val previewSeconds = previewFraction?.let {
-        SeekSession.previewSeconds(it, chapterDurationMs)
+        SeekSession.previewSeconds(it, bookDurationSeconds * 1_000L)
     }
-    val shownChapterPositionSeconds = previewSeconds ?: chapterPositionSeconds
-    val shownChapterFraction = previewFraction ?: progress.chapterFraction
+    val shownPositionSeconds = previewSeconds ?: progress.bookPositionSeconds
 
-    val chapterPositionLabel = stringResource(R.string.a11y_player_chapter_position)
     val bookPositionLabel = stringResource(R.string.a11y_player_book_position)
     val unknownDuration = stringResource(R.string.a11y_player_duration_unknown)
-    val chapterTimeDescription = if (chapterDurationSeconds > 0L) {
+    val bookTimeDescription = if (hasBookDuration) {
         stringResource(
             R.string.a11y_player_time_of,
-            MainViewModel.formatTime(shownChapterPositionSeconds),
-            MainViewModel.formatTime(chapterDurationSeconds)
+            MainViewModel.formatTime(shownPositionSeconds),
+            MainViewModel.formatTime(bookDurationSeconds)
         )
     } else {
         unknownDuration
     }
-    val bookTimeDescription = if (progress.bookDurationSeconds > 0L) {
-        stringResource(
-            R.string.a11y_player_time_of,
-            MainViewModel.formatTime(progress.bookPositionSeconds),
-            MainViewModel.formatTime(progress.bookDurationSeconds)
-        )
+    val bookPositionDescription = if (hasBookDuration) {
+        stringResource(R.string.a11y_player_book_position_in_chapter, chapterTitle)
     } else {
-        unknownDuration
+        bookPositionLabel
     }
-    val hasBookDuration = progress.bookDurationSeconds > 0L
-    val hasChapterDuration = chapterDurationSeconds > 0L
-    // One seek (chapter) 6 dp with a 44 dp interaction zone; the book is a
-    // 2 dp read-only line whose parts carry the chapter/bookmark marks.
-    // #1707 — DualProgress recomposes on every position tick, but the slider
-    // colors are a theme fact. `SliderDefaults.colors` is @Composable in M3
-    // 1.3, so `remember` cannot wrap the call itself; a one-slot remembered
-    // holder evaluates it once per ColorScheme and reuses the immutable
-    // SliderColors on the later ticks (a theme change resets the slot).
+
+    // #1707 — the bar recomposes on every position tick, but the slider colours
+    // are a theme fact. `SliderDefaults.colors` is @Composable in M3 1.3, so
+    // `remember` cannot wrap the call itself; a one-slot remembered holder
+    // evaluates it once per ColorScheme and reuses the immutable SliderColors
+    // on the later ticks (a theme change resets the slot).
     val colorScheme = MaterialTheme.colorScheme
     val sliderColorsSlot = remember(colorScheme) { arrayOfNulls<SliderColors>(1) }
-    val chapterSliderColors = sliderColorsSlot[0] ?: SliderDefaults.colors(
+    val sliderColors = sliderColorsSlot[0] ?: SliderDefaults.colors(
         thumbColor = colorScheme.tertiary,
         activeTrackColor = colorScheme.tertiary,
         inactiveTrackColor = colorScheme.outlineVariant
     ).also { sliderColorsSlot[0] = it }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-        // The compact caption identifies the read-only ruler. Chapter time
-        // below remains the only time block and the only adjustable seek.
         val bookCaption = if (hasBookDuration) {
-            val percent = (progress.bookPositionSeconds.coerceIn(0L, progress.bookDurationSeconds) * 100.0 /
-                progress.bookDurationSeconds).toInt()
+            val percent = (progress.bookPositionSeconds.coerceIn(0L, bookDurationSeconds) * 100.0 /
+                bookDurationSeconds).toInt()
             stringResource(R.string.player_book_progress_caption, percent)
         } else {
             stringResource(R.string.player_book_progress_caption_unknown)
@@ -2011,26 +1995,154 @@ private fun DualProgress(
                 .testTag("book_progress_caption")
                 .semantics { hideFromAccessibility() },
         )
-        BookProgressLine(
-            progress = progress,
-            positionLabel = bookPositionLabel,
-            timeDescription = bookTimeDescription,
-            bookmarkTarget = bookmarkTarget,
-            bookmarkFocusRequester = bookmarkFocusRequester,
-            onJumpToBookmark = onJumpToBookmark,
-            onShowAllBookmarks = onShowAllBookmarks,
-        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // The one seek: the book ruler itself. The touch zone is the 44 dp
+            // control height (ADR-0044), not the 2 dp line.
+            Slider(
+                value = shownFraction,
+                onValueChange = { previewFraction = it },
+                onValueChangeFinished = {
+                    val released = previewFraction
+                    if (released != null) {
+                        if (dragInProgress) {
+                            // The Stop/Cancel interaction arrives just after
+                            // this callback; the collector above turns it into
+                            // the one commit (release) or into nothing (cancel).
+                            releaseCommit = released
+                        } else {
+                            commitScrub(released)
+                        }
+                    }
+                },
+                enabled = hasBookDuration,
+                interactionSource = seekInteractionSource,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(PaperInkDimens.PlayerSeekHeight)
+                    .semantics {
+                        contentDescription = bookPositionDescription
+                        stateDescription = bookTimeDescription
+                    }
+                    .testTag("player_progress_slider"),
+                colors = sliderColors,
+                thumb = {
+                    SliderDefaults.Thumb(
+                        interactionSource = seekInteractionSource,
+                        colors = sliderColors,
+                        enabled = hasBookDuration,
+                        thumbSize = DpSize(PaperInkDimens.SeekThumb, PaperInkDimens.SeekThumb),
+                    )
+                },
+                track = { sliderState ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            colors = sliderColors,
+                            enabled = hasBookDuration,
+                            drawStopIndicator = {},
+                        )
+                        if (hasBookDuration) {
+                            // The book's marks stay on the one bar: where each
+                            // chapter starts and where the listener's bookmarks
+                            // sit. They are drawn inside the track's inset (the
+                            // thumb's radius) so a mark sits exactly where the
+                            // fill ends when the listener reaches it.
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .testTag("player_progress_markers")
+                                    .semantics { hideFromAccessibility() },
+                            ) {
+                                val inset = PaperInkDimens.SeekThumb.toPx() / 2f
+                                val span = (size.width - inset * 2f).coerceAtLeast(0f)
+                                val centerY = size.height / 2f
+                                progress.chapterMarkers.forEach { marker ->
+                                    val color = if (marker <= shownFraction) {
+                                        colorScheme.onTertiary.copy(alpha = 0.72f)
+                                    } else {
+                                        colorScheme.onSurfaceVariant
+                                    }
+                                    drawMarker(
+                                        x = inset + span * marker,
+                                        color = color,
+                                        height = 12.dp.toPx(),
+                                        width = 1.5.dp.toPx(),
+                                    )
+                                }
+                                progress.bookmarkMarkers.forEach { marker ->
+                                    val color = if (marker <= shownFraction) {
+                                        colorScheme.tertiary
+                                    } else {
+                                        colorScheme.tertiary.copy(alpha = 0.55f)
+                                    }
+                                    drawCircle(
+                                        color = color,
+                                        radius = 2.dp.toPx(),
+                                        center = androidx.compose.ui.geometry.Offset(
+                                            inset + span * marker,
+                                            centerY,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+            if (bookmarkTarget != null) {
+                val bookmarkTime = MainViewModel.formatTime(bookmarkTarget.timestampSeconds)
+                val jumpDescription = stringResource(R.string.a11y_player_bookmark_jump, bookmarkTime)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(PaperInkDimens.TouchTarget)
+                        .focusRequester(bookmarkFocusRequester)
+                        .focusable()
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = { onJumpToBookmark(bookmarkTarget) },
+                            onLongClick = onShowAllBookmarks,
+                        )
+                        .clearAndSetSemantics {
+                            contentDescription = jumpDescription
+                            onClick {
+                                onJumpToBookmark(bookmarkTarget)
+                                true
+                            }
+                            onLongClick {
+                                onShowAllBookmarks()
+                                true
+                            }
+                        }
+                        .testTag("jump_to_last_bookmark"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PaperInkIcon(PaperInkIcons.BookmarkFilled, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(2.dp))
+        // The ONE clock, on the bar's scale. The chapter time row and its
+        // «Розділ» label were the second clock (#1769).
         Row(
             Modifier
                 .fillMaxWidth()
-                .testTag("chapter_progress_visual_row")
+                .testTag("player_time_row")
                 .semantics { hideFromAccessibility() },
             verticalAlignment = Alignment.Bottom,
         ) {
-            if (hasChapterDuration) {
+            if (hasBookDuration) {
                 Text(
-                    text = MainViewModel.formatTime(shownChapterPositionSeconds),
+                    text = MainViewModel.formatTime(shownPositionSeconds),
                     style = if (compact) {
                         PaperInkType.BodyStrong.copy(fontFeatureSettings = "tnum")
                     } else {
@@ -2039,7 +2151,7 @@ private fun DualProgress(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = " / ${MainViewModel.formatTime(chapterDurationSeconds)}",
+                    text = " / ${MainViewModel.formatTime(bookDurationSeconds)}",
                     style = PaperInkType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 5.dp),
@@ -2051,211 +2163,12 @@ private fun DualProgress(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = stringResource(R.string.listen_chapter),
-                style = PaperInkType.Label,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        SilentlySeekChapter(
-            value = shownChapterFraction,
-            onValueChange = { previewFraction = it },
-            onValueChangeFinished = {
-                val released = previewFraction
-                if (released != null) {
-                    if (dragInProgress) {
-                        // The Stop/Cancel interaction arrives just after this
-                        // callback; the collector above turns it into the one
-                        // commit (release) or into nothing (cancel).
-                        releaseCommit = released
-                    } else {
-                        commitScrub(released)
-                    }
-                }
-            },
-            interactionSource = seekInteractionSource,
-            positionLabel = chapterPositionLabel,
-            timeDescription = chapterTimeDescription,
-            colors = chapterSliderColors,
-            hasDuration = hasChapterDuration,
-        )
-    }
-}
-
-/**
- * The chapter seek: a 6 dp track whose touch zone is at least 44 dp, and the
- * only adjustable progress control in the reference player.
- */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
-@Composable
-private fun SilentlySeekChapter(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-    interactionSource: MutableInteractionSource,
-    positionLabel: String,
-    timeDescription: String,
-    colors: SliderColors,
-    hasDuration: Boolean,
-) {
-    Slider(
-        value = value,
-        onValueChange = onValueChange,
-        onValueChangeFinished = onValueChangeFinished,
-        enabled = hasDuration,
-        interactionSource = interactionSource,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(PaperInkDimens.PlayerSeekHeight)
-            .semantics {
-                contentDescription = positionLabel
-                stateDescription = timeDescription
-            }
-            .testTag("player_progress_slider"),
-        colors = colors,
-        thumb = {
-            SliderDefaults.Thumb(
-                interactionSource = interactionSource,
-                colors = colors,
-                enabled = hasDuration,
-                thumbSize = DpSize(PaperInkDimens.SeekThumb, PaperInkDimens.SeekThumb),
-            )
-        },
-        track = { sliderState ->
-            SliderDefaults.Track(
-                sliderState = sliderState,
-                modifier = Modifier.height(PaperInkDimens.SeekTrack),
-                colors = colors,
-                enabled = hasDuration,
-                drawStopIndicator = {},
-            )
-        },
-    )
-}
-
-/**
- * The book ruler: 2 dp, read-only (the chapter slider is the one seek), with
- * the chapter boundaries as part dividers and the bookmarks as dots. It keeps
- * its own accessible description/state, so TalkBack can still read the book
- * position even though the line is not adjustable.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookProgressLine(
-    progress: PlayerProgressUi,
-    positionLabel: String,
-    timeDescription: String,
-    bookmarkTarget: BookmarkEntity?,
-    bookmarkFocusRequester: FocusRequester,
-    onJumpToBookmark: (BookmarkEntity) -> Unit,
-    onShowAllBookmarks: () -> Unit,
-) {
-    val active = MaterialTheme.colorScheme.tertiary
-    val activeMarker = MaterialTheme.colorScheme.onTertiary
-    val inactiveMarker = MaterialTheme.colorScheme.onSurfaceVariant
-    val bookmarkColor = MaterialTheme.colorScheme.tertiary
-    val trackColor = MaterialTheme.colorScheme.outlineVariant
-    // F7 — the read-only book ruler is 24 dp tall (it carries no controls),
-    // EXCEPT when it holds the last-bookmark target, whose 48 dp touch target
-    // still needs the 44 dp row.
-    val lineHeight = if (bookmarkTarget != null) 44.dp else 14.dp
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(lineHeight)
-            .semantics {
-                contentDescription = positionLabel
-                stateDescription = timeDescription
-            }
-            .testTag("book_progress_line"),
-    ) {
-        Canvas(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .height(2.dp)
-        ) {
-            drawLine(
-                color = trackColor,
-                start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
-                end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
-                strokeWidth = size.height,
-                cap = StrokeCap.Round,
-            )
-            val filled = (size.width * progress.bookFraction.coerceIn(0f, 1f))
-            drawLine(
-                color = active,
-                start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
-                end = androidx.compose.ui.geometry.Offset(filled, size.height / 2f),
-                strokeWidth = size.height,
-                cap = StrokeCap.Round,
-            )
-        }
-        Canvas(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .height(24.dp)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .testTag("book_progress_markers")
-                .semantics { hideFromAccessibility() },
-        ) {
-            val centerY = size.height / 2f
-            // F32 — the spec asks for ONE seek plus a read-only line with the
-            // book's THREE parts. The old ruler drew a tick per chapter (12+
-            // here), which read as a second, nearly identical progress bar.
-            BOOK_PART_DIVIDERS.forEach { divider ->
-                val color = if (divider <= progress.bookFraction) {
-                    activeMarker.copy(alpha = 0.72f)
-                } else {
-                    inactiveMarker
-                }
-                drawMarker(divider, color, size.height, 1.5.dp.toPx())
-            }
-            progress.bookmarkMarkers.forEach { marker ->
-                val color = if (marker <= progress.bookFraction) bookmarkColor else bookmarkColor.copy(alpha = 0.55f)
-                // A read-only ruler must not offer a slider-looking dot: the
-                // bookmark is a small tick on the line, not a thumb.
-                drawCircle(color, radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * marker, centerY))
-            }
-        }
-        if (bookmarkTarget != null) {
-            val bookmarkTime = MainViewModel.formatTime(bookmarkTarget.timestampSeconds)
-            val jumpDescription = stringResource(R.string.a11y_player_bookmark_jump, bookmarkTime)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(PaperInkDimens.TouchTarget)
-                    .focusRequester(bookmarkFocusRequester)
-                    .focusable()
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = { onJumpToBookmark(bookmarkTarget) },
-                        onLongClick = onShowAllBookmarks,
-                    )
-                    .clearAndSetSemantics {
-                        contentDescription = jumpDescription
-                        onClick {
-                            onJumpToBookmark(bookmarkTarget)
-                            true
-                        }
-                        onLongClick {
-                            onShowAllBookmarks()
-                            true
-                        }
-                    }
-                    .testTag("jump_to_last_bookmark"),
-                contentAlignment = Alignment.Center,
-            ) {
-                PaperInkIcon(PaperInkIcons.BookmarkFilled, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-            }
         }
     }
 }
 
-private fun DrawScope.drawMarker(fraction: Float, color: Color, height: Float, width: Float) {
-    translate(left = size.width * fraction) {
+private fun DrawScope.drawMarker(x: Float, color: Color, height: Float, width: Float) {
+    translate(left = x) {
         drawLine(
             color = color,
             start = androidx.compose.ui.geometry.Offset(0f, (size.height - height) / 2f),

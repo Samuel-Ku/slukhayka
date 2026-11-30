@@ -279,7 +279,6 @@ class PlayerScreenSnapshotTest {
             onDismiss = {},
             onToggleFavorite = {},
             onToggleDebug = {},
-            onSeek = {},
             onBookSeek = {},
             onPreviousChapter = {},
             onBack = {},

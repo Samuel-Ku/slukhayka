@@ -145,7 +145,6 @@ class PlayerPaneQuickToolsFitTest {
                                 onDismiss = {},
                                 onToggleFavorite = {},
                                 onToggleDebug = {},
-                                onSeek = {},
                                 onBookSeek = {},
                                 onPreviousChapter = {},
                                 onBack = {},

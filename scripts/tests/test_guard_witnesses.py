@@ -227,6 +227,8 @@ GUARD_TESTS = (
     ".test_the_same_new_number_in_two_open_prs_names_both",
     "test_test_count_guard.TestCountGuardTest"
     ".test_removing_a_test_without_a_declared_removal_fails",
+    "test_mutation_evidence.MutationEvidenceTest"
+    ".test_no_evidence_refuses",
 )
 EXPECTED_GUARDS = len(GUARD_TESTS)
 

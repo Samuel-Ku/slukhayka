@@ -22,12 +22,13 @@ class ContentLanguageLabelsTest {
         assertEquals("xx", contentLanguageDisplayName("xx", Locale.forLanguageTag("uk")))
     }
 
-    // #1773 AC-1 / US5: the chip's code is the BCP-47 primary subtag, upper-cased
-    // mechanically — not a curated uk/en list — and a wider catalog language keeps
-    // its own code instead of falling back to a globe with no code.
+    // #1773 AC-1 / US5: the chip's code is mechanical for every language; the
+    // one written exception is Ukrainian, which AC-1 names «UA» (not the
+    // language subtag «UK»). A wider catalog language keeps its own code
+    // instead of falling back to a globe with no code.
     @Test
-    fun `the chip code is the upper-cased BCP-47 primary subtag`() {
-        assertEquals("UK", contentLanguageCode("uk"))
+    fun `the chip code is the upper-cased primary subtag`() {
+        assertEquals("UA", contentLanguageCode("uk"))
         assertEquals("EN", contentLanguageCode("en"))
         assertEquals("DE", contentLanguageCode("de"))
         assertEquals("ZH", contentLanguageCode("zh-Hant"))

@@ -35,14 +35,19 @@ internal fun contentLanguageLabel(tag: String): String = when (tag) {
 }
 
 /**
- * #1773 AC-1 / US5 — the short code beside the chip's glyph is the BCP-47
- * primary subtag, upper-cased: uk→UA, en→EN, de→DE, zh-Hant→ZH.
+ * #1773 AC-1 / US5 — the short code beside the chip's glyph.
  *
- * Mechanical, never a curated uk/en list: a catalog language outside the two
- * flagship ones keeps its own code instead of losing it. An unrecognized tag
- * degrades to its own primary subtag (ADR-0014), never to a blank or a guess.
+ * Every language is its BCP-47 primary subtag, upper-cased: en→EN, de→DE,
+ * zh-Hant→ZH. Mechanical, never a curated catalogue list: a wider language keeps
+ * its own code instead of falling back to a globe with no code, and an
+ * unrecognized tag degrades to its own primary subtag (ADR-0014), never blank.
+ *
+ * AC-1 names the ONE exception explicitly: Ukrainian reads «UA» (the flag's
+ * country code), not the language subtag «UK». That single mapping is the
+ * written criterion, not a list to grow — see the AC's own «UA для української».
  */
 fun contentLanguageCode(tag: String): String {
-    val primary = tag.substringBefore('-').substringBefore('_').trim()
-    return (primary.ifEmpty { tag }).uppercase(Locale.ROOT)
+    val primary = tag.substringBefore('-').substringBefore('_').trim().ifEmpty { tag }
+    val lower = primary.lowercase(Locale.ROOT)
+    return if (lower == "uk") "UA" else lower.uppercase(Locale.ROOT)
 }

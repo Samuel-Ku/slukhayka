@@ -426,6 +426,27 @@ CASES = (
         programs=(Program("FAKE_GH", "pr-snapshot fake gh"),),
     ),
     StandIn(
+        name="підставний gh фікстури test_watch_pr",
+        where=("scripts/tests/test_watch_pr.py",),
+        prefix="WATCH_PR_",
+        programs=(Program("FAKE_GH", "WATCH_PR_LOG"),),
+    ),
+    StandIn(
+        name="підставні gh і opencode фікстури test_glm_review",
+        where=("scripts/tests/test_glm_review.py",),
+        prefix="GLM_REVIEW_",
+        programs=(
+            Program("FAKE_GH", "GLM_REVIEW_LOG"),
+            Program("FAKE_OPENCODE", "GLM_REVIEW_LOG"),
+        ),
+    ),
+    StandIn(
+        name="підставний gh фікстури test_duplicate_pr",
+        where=("scripts/tests/test_duplicate_pr.py",),
+        prefix="DUPLICATE_PR_",
+        programs=(Program("FAKE_GH", "DUPLICATE_PR_LOG"),),
+    ),
+    StandIn(
         name="підставний gh фікстури test_review_pass",
         where=("scripts/tests/test_review_pass.py",),
         prefix="FAKE_GH_",
@@ -889,7 +910,9 @@ class RegistryTest(unittest.TestCase):
             ["scripts/tests/test_android_emulator_readiness.py",
              "scripts/tests/test_branch_hygiene.py",
              "scripts/tests/test_ci_job_time.py",
+             "scripts/tests/test_duplicate_pr.py",
              "scripts/tests/test_empty_shape_mutants.py",
+             "scripts/tests/test_glm_review.py",
              "scripts/tests/test_issue_premise.py",
              "scripts/tests/test_merge_pr.py",
              "scripts/tests/test_mutate.py",
@@ -901,6 +924,7 @@ class RegistryTest(unittest.TestCase):
              "scripts/tests/test_review_pass.py",
              "scripts/tests/test_swarm_bootstrap_check.py",
              "scripts/tests/test_test_wrappers.py",
+             "scripts/tests/test_watch_pr.py",
              "scripts/tests/test_wide_window.py"],
             sorted(found),
         )

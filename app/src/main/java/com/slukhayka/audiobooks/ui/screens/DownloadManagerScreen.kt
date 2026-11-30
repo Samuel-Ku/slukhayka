@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -71,7 +72,6 @@ fun DownloadManagerScreen(
 ) {
     val libraryBooks by viewModel.libraryBooks.collectAsState()
     val queue by viewModel.downloadQueue.collectAsState()
-    val cacheSizeFormatted by viewModel.cacheSizeFormatted.collectAsState()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsState()
     // #1163 — the private copies of local imports are their own figure: app
     // data, but not a download, and never added to the downloads' bytes.
@@ -295,6 +295,7 @@ private fun DownloadQueueRow(
     onCancel: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val resources = LocalContext.current.resources
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -320,7 +321,8 @@ private fun DownloadQueueRow(
             text = downloadQueueDetailText(
                 downloadedChapters = item.downloadedChapters,
                 totalChapters = item.totalChapters,
-                bytesOnDisk = item.bytesOnDisk
+                bytesOnDisk = item.bytesOnDisk,
+                resources = resources
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -497,6 +499,7 @@ private fun RemoveCompletedDialog(
     onDismiss: () -> Unit
 ) {
     val title = stringResource(R.string.download_manager_remove_completed_title)
+    val resources = LocalContext.current.resources
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier
@@ -510,7 +513,7 @@ private fun RemoveCompletedDialog(
                     .semantics { heading() }
             )
         },
-        text = { Text(removeCompletedConfirmText(bookCount)) },
+        text = { Text(removeCompletedConfirmText(bookCount, resources)) },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,

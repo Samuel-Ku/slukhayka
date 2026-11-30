@@ -504,6 +504,34 @@
     <string name="storage_stat_downloads">Pobrania</string>
     <string name="storage_stat_free">Wolne</string>
     <string name="storage_stat_local_copies">Lokalne kopie</string>
+
+    <!-- #1870 — units and destructive confirmations of «Pobrania i pamięć». -->
+    <string name="storage_size_mb">MB</string>
+    <string name="storage_size_gb">GB</string>
+    <plurals name="storage_clear_cache_confirm">
+        <item quantity="one">Usunąć %1$d pobraną książkę, %2$s? Książki pozostaną w bibliotece — trzeba będzie pobrać je ponownie. Lokalne kopie pozostaną.</item>
+        <item quantity="few">Usunąć %1$d pobrane książki, %2$s? Książki pozostaną w bibliotece — trzeba będzie pobrać je ponownie. Lokalne kopie pozostaną.</item>
+        <item quantity="many">Usunąć %1$d pobranych książek, %2$s? Książki pozostaną w bibliotece — trzeba będzie pobrać je ponownie. Lokalne kopie pozostaną.</item>
+        <item quantity="other">Usunąć %1$d pobranych książek, %2$s? Książki pozostaną w bibliotece — trzeba będzie pobrać je ponownie. Lokalne kopie pozostaną.</item>
+    </plurals>
+    <plurals name="storage_remove_completed_confirm">
+        <item quantity="one">Usunąć %1$d ukończone pobranie? Pobrane pliki zostaną usunięte z urządzenia.</item>
+        <item quantity="few">Usunąć %1$d ukończone pobrania? Pobrane pliki zostaną usunięte z urządzenia.</item>
+        <item quantity="many">Usunąć %1$d ukończonych pobrań? Pobrane pliki zostaną usunięte z urządzenia.</item>
+        <item quantity="other">Usunąć %1$d ukończonych pobrań? Pobrane pliki zostaną usunięte z urządzenia.</item>
+    </plurals>
+    <plurals name="storage_queue_detail">
+        <item quantity="one">%1$s · %2$d z %3$d rozdziału</item>
+        <item quantity="few">%1$s · %2$d z %3$d rozdziałów</item>
+        <item quantity="many">%1$s · %2$d z %3$d rozdziałów</item>
+        <item quantity="other">%1$s · %2$d z %3$d rozdziałów</item>
+    </plurals>
+    <plurals name="storage_memory_summary">
+        <item quantity="one">%1$s zajęte · %2$s wolne · %3$d audiobook offline</item>
+        <item quantity="few">%1$s zajęte · %2$s wolne · %3$d audiobooki offline</item>
+        <item quantity="many">%1$s zajęte · %2$s wolne · %3$d audiobooków offline</item>
+        <item quantity="other">%1$s zajęte · %2$s wolne · %3$d audiobooków offline</item>
+    </plurals>
     <string name="storage_title">Pobierania i pamięć</string>
     <string name="submission_channel_add_selected">Dodaj wybrane (%1$d)</string>
     <string name="submission_channel_add_skipped">Dodaj</string>

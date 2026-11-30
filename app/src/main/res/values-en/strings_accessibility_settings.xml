@@ -154,4 +154,25 @@
     <string name="download_manager_remove_title">Remove the download?</string>
     <string name="download_manager_remove_message">Downloaded files for “%1$s” will be deleted from the device. This can’t be undone.</string>
     <string name="download_manager_remove_completed_title">Remove completed downloads?</string>
+
+    <!-- #1870 — the storage surface's byte units and destructive dialogs follow
+         the App Locale; the screen already shows «Downloads»/«Free» here. -->
+    <string name="storage_size_mb">MB</string>
+    <string name="storage_size_gb">GB</string>
+    <plurals name="storage_clear_cache_confirm">
+        <item quantity="one">Delete %1$d downloaded book, %2$s? Books stay in the library — you will have to download them again. Local copies stay.</item>
+        <item quantity="other">Delete %1$d downloaded books, %2$s? Books stay in the library — you will have to download them again. Local copies stay.</item>
+    </plurals>
+    <plurals name="storage_remove_completed_confirm">
+        <item quantity="one">Remove %1$d completed download? Downloaded files will be deleted from the device.</item>
+        <item quantity="other">Remove %1$d completed downloads? Downloaded files will be deleted from the device.</item>
+    </plurals>
+    <plurals name="storage_queue_detail">
+        <item quantity="one">%1$s · %2$d of %3$d chapter</item>
+        <item quantity="other">%1$s · %2$d of %3$d chapters</item>
+    </plurals>
+    <plurals name="storage_memory_summary">
+        <item quantity="one">%1$s used · %2$s free · %3$d audiobook offline</item>
+        <item quantity="other">%1$s used · %2$s free · %3$d audiobooks offline</item>
+    </plurals>
 </resources>

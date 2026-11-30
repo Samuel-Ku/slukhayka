@@ -151,4 +151,35 @@
     <string name="download_manager_remove_title">Прибрати завантаження?</string>
     <string name="download_manager_remove_message">Завантажені файли «%1$s» буде видалено з пристрою. Цю дію не можна скасувати.</string>
     <string name="download_manager_remove_completed_title">Прибрати завершені завантаження?</string>
+
+    <!-- #1870 — the storage surface's byte units and destructive dialogs are
+         resources, not Ukrainian literals: EN reads «2.3 GB»/«Downloads» and
+         PL «2,3 GB»/«Pobrania» on the same screen (ADR-0029, ADR-0033). The
+         Ukrainian wording is unchanged. -->
+    <string name="storage_size_mb">МБ</string>
+    <string name="storage_size_gb">ГБ</string>
+    <plurals name="storage_clear_cache_confirm">
+        <item quantity="one">Видалити %1$d завантажену книгу, %2$s? Книги залишаться в медіатеці — доведеться завантажити знову. Локальні копії лишаються.</item>
+        <item quantity="few">Видалити %1$d завантажені книги, %2$s? Книги залишаться в медіатеці — доведеться завантажити знову. Локальні копії лишаються.</item>
+        <item quantity="many">Видалити %1$d завантажених книг, %2$s? Книги залишаться в медіатеці — доведеться завантажити знову. Локальні копії лишаються.</item>
+        <item quantity="other">Видалити %1$d завантажених книг, %2$s? Книги залишаться в медіатеці — доведеться завантажити знову. Локальні копії лишаються.</item>
+    </plurals>
+    <plurals name="storage_remove_completed_confirm">
+        <item quantity="one">Прибрати %1$d завершене завантаження? Завантажені файли буде видалено з пристрою.</item>
+        <item quantity="few">Прибрати %1$d завершені завантаження? Завантажені файли буде видалено з пристрою.</item>
+        <item quantity="many">Прибрати %1$d завершених завантажень? Завантажені файли буде видалено з пристрою.</item>
+        <item quantity="other">Прибрати %1$d завершених завантажень? Завантажені файли буде видалено з пристрою.</item>
+    </plurals>
+    <plurals name="storage_queue_detail">
+        <item quantity="one">%1$s · %2$d з %3$d розділу</item>
+        <item quantity="few">%1$s · %2$d з %3$d розділів</item>
+        <item quantity="many">%1$s · %2$d з %3$d розділів</item>
+        <item quantity="other">%1$s · %2$d з %3$d розділів</item>
+    </plurals>
+    <plurals name="storage_memory_summary">
+        <item quantity="one">%1$s зайнято · %2$s вільно · %3$d аудіокнига офлайн</item>
+        <item quantity="few">%1$s зайнято · %2$s вільно · %3$d аудіокниги офлайн</item>
+        <item quantity="many">%1$s зайнято · %2$s вільно · %3$d аудіокниг офлайн</item>
+        <item quantity="other">%1$s зайнято · %2$s вільно · %3$d аудіокниг офлайн</item>
+    </plurals>
 </resources>

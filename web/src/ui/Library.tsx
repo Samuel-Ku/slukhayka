@@ -110,15 +110,16 @@ export function Library({
   const [sheetFor, setSheetFor] = useState<LibraryBookView | null>(null);
   const [confirmFor, setConfirmFor] = useState<LibraryBookView | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // The a11y contract: the dialog takes focus when it opens and hands it
-  // back to the ⋮ row that opened it when everything closes.
-  const dialogConfirmRef = useRef<HTMLButtonElement | null>(null);
+  // The a11y contract: the confirmation opens on its safe target (the title),
+  // never on the destructive button, and hands focus back to the ⋮ row that
+  // opened it when everything closes.
+  const dialogTitleRef = useRef<HTMLHeadingElement | null>(null);
   const menuButtonRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const openedFrom = useRef<string | null>(null);
 
   useEffect(() => {
     if (confirmFor !== null) {
-      dialogConfirmRef.current?.focus();
+      dialogTitleRef.current?.focus();
       return;
     }
     if (sheetFor !== null) return;
@@ -377,7 +378,7 @@ export function Library({
             aria-modal="true"
             aria-label={t("deleteConfirmTitle", { title: confirmFor.title })}
           >
-            <h2 className="lib-dialog-title">
+            <h2 ref={dialogTitleRef} tabIndex={-1} className="lib-dialog-title">
               {t("deleteConfirmTitle", { title: confirmFor.title })}
             </h2>
             <p className="lib-dialog-scope">
@@ -395,7 +396,6 @@ export function Library({
               </button>
               <button
                 type="button"
-                ref={dialogConfirmRef}
                 className="lib-dialog-danger"
                 onClick={() => void performDelete(confirmFor)}
               >

@@ -65,4 +65,36 @@ class CastAvailabilityTest {
         assertNull(CastAvailability.refusal(emptyList()))
         assertNull(CastAvailability.refusal(listOf(null, "https://example.org/a.mp3")))
     }
+
+    @Test
+    fun `a local book's disabled affordance explains that it plays from the phone`() {
+        assertEquals(
+            CastAvailability.LOCAL_BOOK_EXPLANATION,
+            CastAvailability.unavailableExplanation("content://tree/books/0.mp3")
+        )
+        assertEquals(
+            CastAvailability.LOCAL_BOOK_EXPLANATION,
+            CastAvailability.unavailableExplanation("file:///data/user/0/copies/0.mp3")
+        )
+    }
+
+    @Test
+    fun `a book with no address keeps the no-stream explanation`() {
+        assertEquals(
+            CastPlaybackController.NO_STREAM_EXPLANATION,
+            CastAvailability.unavailableExplanation("")
+        )
+        assertEquals(
+            CastPlaybackController.NO_STREAM_EXPLANATION,
+            CastAvailability.unavailableExplanation(null)
+        )
+    }
+
+    @Test
+    fun `a streamed book's disabled affordance is not the local explanation`() {
+        assertEquals(
+            CastPlaybackController.NO_STREAM_EXPLANATION,
+            CastAvailability.unavailableExplanation("https://lihtar.in.ua/audio/0.mp3")
+        )
+    }
 }

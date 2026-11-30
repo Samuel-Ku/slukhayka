@@ -71,6 +71,37 @@ class OutcomeMessagesTest {
         )
     }
 
+    @Test
+    fun `local access recovery reports skipped files without claiming a full recovery`() {
+        // AC-4 — a success that could not read some picks names the caveats,
+        // and a clean success claims only the tracks it actually relinked.
+        assertEquals(
+            "Доступ відновлено: 3 файлів цієї книги · 1 чужих файлів не додано · 2 не вдалося прочитати",
+            OutcomeMessages.localAccessRecovery(
+                LocalAccessRecoveryReport(
+                    identityProven = true,
+                    relinkedTracks = 3,
+                    unprovenFiles = 1,
+                    skippedFiles = 2
+                )
+            )
+        )
+        assertEquals(
+            "Доступ відновлено: 3 файлів цієї книги",
+            OutcomeMessages.localAccessRecovery(
+                LocalAccessRecoveryReport(identityProven = true, relinkedTracks = 3)
+            )
+        )
+    }
+
+    @Test
+    fun `a failed recovery door asks for the file or folder again`() {
+        assertEquals(
+            "Не вдалося відновити доступ — виберіть файл або теку заново.",
+            OutcomeMessages.localAccessRecoveryFailed()
+        )
+    }
+
     // --- download outcomes (table-driven matrix) ---------------------------
 
     /**

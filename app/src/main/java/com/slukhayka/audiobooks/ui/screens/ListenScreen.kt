@@ -458,7 +458,11 @@ fun ListenShelvesSheetContent(
                 onToggleVisibility = { if (block.id in hiddenIds) onUnhide(block.id) else onHide(block.id) }
             )
         }
-        if (hiddenIds.isNotEmpty()) {
+        // #1858 / AC-5: restore-all is offered only when a composed row is
+        // actually hidden. Persisted hidden ids whose shelf no longer composes
+        // restore nothing the listener can see, so the button would claim a
+        // remedy the sheet cannot show.
+        if (blocks.any { it.id in hiddenIds }) {
             TextButton(
                 onClick = onRestoreAll,
                 modifier = Modifier

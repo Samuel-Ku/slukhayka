@@ -177,6 +177,10 @@ class ListenShelvesScreenTest {
         openSheet()
         compose.onNodeWithTag("listen_shelves_sheet_heading").assertIsDisplayed()
         compose.onNodeWithTag("listen_shelf_row_TRAVEL").assertDoesNotExist()
+        // #1858 / AC-5: the stale hidden ids have no composed row to restore,
+        // so the sheet must not offer a restore-all that restores nothing the
+        // listener can see — the sheet shows only true facts.
+        compose.onNodeWithTag("listen_shelves_restore_all").assertDoesNotExist()
         closeSheet()
     }
 

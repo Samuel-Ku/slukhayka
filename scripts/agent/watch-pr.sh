@@ -55,12 +55,14 @@ fi
 case "$PR_NUMBER" in
   *[!0-9]*) printf "FAIL  номер PR має бути числом: '%s'\n" "$PR_NUMBER" >&2; exit 2 ;;
 esac
-case "$INTERVAL" in
-  '' | *[!0-9]* | 0)
-    printf "FAIL  інтервал має бути додатним числом: '%s'\n" "$INTERVAL" >&2
-    exit 2
-    ;;
-esac
+if ! [[ "$INTERVAL" =~ ^[0-9]+$ ]]; then
+  printf "FAIL  інтервал має бути додатним числом: '%s'\n" "$INTERVAL" >&2
+  exit 2
+fi
+if [ "$INTERVAL" -le 0 ]; then
+  printf "FAIL  інтервал має бути додатним числом: '%s'\n" "$INTERVAL" >&2
+  exit 2
+fi
 if ! command -v "$GH" >/dev/null 2>&1; then
   printf 'FAIL  gh не знайдено (%s)\n' "$GH" >&2
   exit 2

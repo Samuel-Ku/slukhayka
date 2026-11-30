@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "scripts" / "watch-pr.sh"
+SCRIPT = REPO_ROOT / "scripts" / "agent" / "watch-pr.sh"
 
 FAKE_GH = """#!/bin/sh
 printf '%s\\n' "$*" > "$WATCH_PR_LOG"
@@ -66,6 +66,28 @@ class WatchPrTest(unittest.TestCase):
 
         self.assertEqual(2, completed.returncode)
         self.assertIn("номер PR має бути числом", completed.stderr)
+
+    def test_an_empty_interval_is_refused(self):
+        completed = subprocess.run(
+            [str(SCRIPT), "42", "--interval", ""],
+            capture_output=True,
+            text=True,
+            env=self.env(),
+        )
+
+        self.assertEqual(2, completed.returncode)
+        self.assertIn("інтервал має бути додатним", completed.stderr)
+
+    def test_a_zero_interval_is_refused(self):
+        completed = subprocess.run(
+            [str(SCRIPT), "42", "--interval", "0"],
+            capture_output=True,
+            text=True,
+            env=self.env(),
+        )
+
+        self.assertEqual(2, completed.returncode)
+        self.assertIn("інтервал має бути додатним", completed.stderr)
 
 
 if __name__ == "__main__":

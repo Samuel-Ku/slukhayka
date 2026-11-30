@@ -17,7 +17,7 @@ set -euo pipefail
 GH="${GLM_REVIEW_GH:-gh}"
 OPENCODE="${GLM_REVIEW_OPENCODE:-opencode}"
 MODEL="${GLM_REVIEW_MODEL:-opencode-go/glm-5.3}"
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRATCH="${GLM_REVIEW_TMPDIR:-$HOME/.cache/slukhayka/glm-review}"
 
 usage() {

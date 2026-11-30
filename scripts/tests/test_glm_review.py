@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "scripts" / "glm-review.sh"
+SCRIPT = REPO_ROOT / "scripts" / "agent" / "glm-review.sh"
 
 FAKE_GH = """#!/bin/sh
 printf 'gh %s\\n' "$*" >> "$GLM_REVIEW_LOG"

@@ -20,7 +20,7 @@ Run `python3 scripts/preflight.py --queue` first. It names a bare worktree
 PRs plus the Codex/Factory tasks that live outside git. That one queue read
 replaces a round of `gh pr view` / `gh pr checks`; a task with no local claim
 may still belong to Factory. If CI must finish, wait with
-`scripts/watch-pr.sh <PR>` — one blocking call, not a `sleep` loop.
+`scripts/agent/watch-pr.sh <PR>` — one blocking call, not a `sleep` loop.
 
 **A copy is not `main`.** This file is read from whichever copy you work in — a
 lane, a clone, the repository root — and the root may sit on someone else's
@@ -113,7 +113,7 @@ and CI-gate details are in `docs/runbooks/snapshot-goldens.md`.
 
 Merge only with `scripts/merge-pr.sh` (squash, branch preserved). An independent
 reviewer issues the fresh verdict through `scripts/review-pass.sh`. If Codex has
-no tokens, the two reviews still happen: run `scripts/glm-review.sh <PR> spec`
+no tokens, the two reviews still happen: run `scripts/agent/glm-review.sh <PR> spec`
 and `... standards` (opencode-go/glm-5.3, caveman prompt), post the findings,
 then let an independent reviewer record `review:pass`. See
 `docs/agents/glm-review.md`. For review freshness, CI, conflicts and verdict
@@ -153,7 +153,7 @@ in the same partition and reddened CI; the full matrix on CI stays the
 exhaustive gate, so a local run is for feedback, not for proof of the whole
 suite.
 
-- Waiting for CI: `scripts/watch-pr.sh <PR>` blocks once and returns the
+- Waiting for CI: `scripts/agent/watch-pr.sh <PR>` blocks once and returns the
   result; do not poll with `sleep` plus repeated `gh pr checks`.
 - `scripts/test-changed.sh` is the default entry point. A path no partition
   claims (among them `app/src/main/res/values*/strings.xml`) falls back to the

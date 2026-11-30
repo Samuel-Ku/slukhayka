@@ -2,11 +2,11 @@
 
 Codex-координатор може бути недоступний без токенів. Тоді Spec і Standards
 огляди виконує **opencode-go/glm-5.3 (GLM 5.3)** через
-`scripts/glm-review.sh`; це заміна рев'юера, не заміна вердикту.
+`scripts/agent/glm-review.sh`; це заміна рев'юера, не заміна вердикту.
 
 ```sh
-scripts/glm-review.sh <PR> spec        # друкує тіло огляду
-scripts/glm-review.sh <PR> standards --post
+scripts/agent/glm-review.sh <PR> spec        # друкує тіло огляду
+scripts/agent/glm-review.sh <PR> standards --post
 scripts/review-pass.sh <PR>            # окремо, після двох PASS і зеленого CI
 ```
 

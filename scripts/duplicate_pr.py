@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Refuse a PR that closes an already-closed issue or a merged closing PR.
 
-The queue had three duplicates (#1863 for #1858, #1896 for #1773, #1897 for
-#1774) created after the issue was already merged. A human closed them by hand;
-this guard makes the duplicate visible on the PR itself.
+The queue had duplicates (#1896 for #1773, #1897 for #1774) created after the
+issue was already merged. A human closed them by hand; this guard makes the
+duplicate visible on the PR itself. #1863 landed as a Refs follow-up, not as a
+closing duplicate, and is not counted.
 
 Read-only except the optional explanatory comment. Exit 0 = no duplicate,
 1 = duplicate, 2 = arguments/GitHub unavailable. The CI workflow runs it on

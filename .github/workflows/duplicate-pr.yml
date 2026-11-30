@@ -1,8 +1,9 @@
 name: Duplicate PR guard
 
-# Three retros found the same waste: #1863 duplicated merged #1858, #1896
-# duplicated merged #1773, #1897 duplicated merged #1845. Each cost a full CI
-# cycle and was closed by hand only after a human noticed.
+# Two retros found the same waste: #1896 duplicated #1773 (already merged via
+# #1866), #1897 duplicated #1774 (already merged via #1845). Each cost a full CI
+# cycle and was closed by hand only after a human noticed. #1863 landed as a
+# follow-up with Refs, not as a closing duplicate, and is not counted here.
 #
 # This check runs from the BASE commit (`pull_request_target`), never from the
 # PR head, so a PR cannot rewrite the guard that judges it. It comments on the

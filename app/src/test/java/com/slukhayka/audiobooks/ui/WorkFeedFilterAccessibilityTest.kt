@@ -25,18 +25,22 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.db.GenreFacetOption
 import com.slukhayka.audiobooks.ui.components.RestoreFocusAfterModal
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.screens.HomeModalUnderlay
 import com.slukhayka.audiobooks.ui.screens.WorkFeedFilterSheet
 import com.slukhayka.audiobooks.ui.screens.WorkFeedFilters
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -191,6 +195,55 @@ class WorkFeedFilterAccessibilityTest {
         listOf("\uD83C\uDDFA\uD83C\uDDE6", "\uD83C\uDDEC\uD83C\uDDE7", "\uD83C\uDF10").forEach {
             assertFalse("emoji must not return to the language chip: $it", source.contains(it))
         }
+    }
+
+    // #1773 AC-3: the glyph takes its size from the app's icon scale and is a
+    // fixed dp square, so a 200% system font scale must not grow it (the old
+    // emoji was sized by a dp→sp conversion and grew with the reader's font).
+    @Test
+    fun languageChipGlyphComesFromTheIconScale() {
+        composeLanguageChip(fontScale = 1f)
+        assertChipGlyphHeight(PaperInkIconSizes.Inline)
+    }
+
+    @Test
+    fun languageChipGlyphKeepsItsPhysicalSizeAtTwoHundredPercentFontScale() {
+        composeLanguageChip(fontScale = 2f)
+        assertChipGlyphHeight(PaperInkIconSizes.Inline)
+    }
+
+    private fun composeLanguageChip(fontScale: Float) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = fontScale)
+            ) {
+                AudiobookTheme(darkTheme = true) {
+                    Box(Modifier.width(320.dp)) {
+                        WorkFeedFilters(
+                            selectedGenreIds = emptySet(), sortByTitle = false,
+                            genres = genres, onGenresChange = {}, onSortChange = {},
+                            contentLanguages = setOf("uk")
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun assertChipGlyphHeight(expected: Dp) {
+        val bounds = compose.onNodeWithTag("feed_language_symbol", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val glyphHeight = bounds.bottom - bounds.top
+        assertEquals(
+            "the glyph must keep the icon scale's physical size",
+            expected.value,
+            glyphHeight.value,
+            0.5f
+        )
+        compose.onNodeWithTag("feed_language")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(24.dp)
     }
 
     @Test

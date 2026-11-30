@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performClick
 import androidx.paging.PagingConfig
 import androidx.paging.Pager
@@ -626,5 +627,21 @@ class WorkFeedFilterWiringTest {
         compose.onNodeWithTag("feed_language").performClick()
 
         assertTrue(opened)
+    }
+
+    // #1773 AC-1 / US5: the short code is derived MECHANICALLY from the
+    // Edition language's BCP-47 primary tag, not from a curated uk/en list.
+    // Exactly one language always reads as a glyph plus its own code, so a
+    // catalog language like «de» must not degrade to a globe with no code.
+    @Test
+    fun the_language_chip_derives_the_code_for_any_single_language() {
+        compose.setContent {
+            AudiobookTheme(darkTheme = true) {
+                com.slukhayka.audiobooks.ui.screens.ContentLanguageChip(setOf("de")) {}
+            }
+        }
+
+        compose.onNodeWithTag("feed_language_code", useUnmergedTree = true)
+            .assertTextEquals("DE")
     }
 }

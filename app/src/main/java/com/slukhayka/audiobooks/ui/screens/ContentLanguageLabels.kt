@@ -33,3 +33,16 @@ internal fun contentLanguageLabel(tag: String): String = when (tag) {
     // stays the system locale and would label German «German» under a uk UI).
     else -> contentLanguageDisplayName(tag, LocalConfiguration.current.locales[0])
 }
+
+/**
+ * #1773 AC-1 / US5 — the short code beside the chip's glyph is the BCP-47
+ * primary subtag, upper-cased: uk→UA, en→EN, de→DE, zh-Hant→ZH.
+ *
+ * Mechanical, never a curated uk/en list: a catalog language outside the two
+ * flagship ones keeps its own code instead of losing it. An unrecognized tag
+ * degrades to its own primary subtag (ADR-0014), never to a blank or a guess.
+ */
+fun contentLanguageCode(tag: String): String {
+    val primary = tag.substringBefore('-').substringBefore('_').trim()
+    return (primary.ifEmpty { tag }).uppercase(Locale.ROOT)
+}

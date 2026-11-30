@@ -24,23 +24,24 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 /**
- * Flags describe the Edition language preference, never the interface locale.
+ * The chip's glyph and code describe the Edition language preference, never the
+ * interface locale.
  *
  * Spec-51 (#742) T3: the chip stopped cycling (two languages cycled; forty do
  * not) and became an honest STATE INDICATOR whose tap opens the one «Мови
- * контенту» destination — one tool, one place. Its symbol is the single
- * language's flag when exactly one is chosen, a globe for «Усі» (the empty
- * selection) and for any multi-language subset; the accessible name always
- * spells the selection out, so a partial choice is never silently "All".
+ * контенту» destination — one tool, one place. #1773 (unslop U12) replaced the
+ * emoji flag/globe with the direction's monochrome icon family: exactly one
+ * language is the `Translate` glyph plus that language's short code, while
+ * «Усі» (the empty selection) and any multi-language subset are the `Globe`
+ * glyph with no code. The accessible name always spells the selection out, so
+ * a partial choice is never silently "All".
  */
 @Composable
 internal fun ContentLanguageChip(languages: Set<String>, onClick: () -> Unit) {
     val ordered = orderContentLanguages(languages)
-    val (symbol, code) = when (ordered.singleOrNull()) {
-        "uk" -> PaperInkIcons.Translate to "UA"
-        "en" -> PaperInkIcons.Translate to "EN"
-        else -> PaperInkIcons.Globe to null
-    }
+    val single = ordered.singleOrNull()
+    val symbol = if (single != null) PaperInkIcons.Translate else PaperInkIcons.Globe
+    val code = single?.let(::contentLanguageCode)
     val names = ordered.map { contentLanguageLabel(it) }
     val name = if (names.isEmpty()) {
         stringResource(R.string.content_language_all)

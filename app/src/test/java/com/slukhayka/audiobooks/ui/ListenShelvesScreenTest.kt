@@ -134,8 +134,54 @@ class ListenShelvesScreenTest {
         compose.onNodeWithText(app.getString(R.string.listen_all_shelves_hidden_title))
             .assertDoesNotExist()
         compose.onNodeWithTag("listen_manage_shelves").assertIsDisplayed()
+        // #1858 / AC-5: the management sheet stays reachable, and with nothing
+        // hidden and no shelf composed it offers no restore-all — there is
+        // nothing to restore.
+        openSheet()
+        compose.onNodeWithTag("listen_shelves_sheet_heading").assertIsDisplayed()
+        compose.onNodeWithTag("listen_shelves_restore_all").assertDoesNotExist()
+        closeSheet()
         compose.onNodeWithTag("listen_no_matching_shelves_action").performClick()
         compose.runOnIdle { assertEquals(1, browseClicks) }
+    }
+
+    @Test
+    fun `hidden shelves that no longer compose are no matching shelves, not all hidden`() {
+        showScreen()
+        publish(buildLibraryBooks(listOf(book), emptyList(), emptyMap()))
+
+        // Hide every shelf the library composes: the all-hidden message is true.
+        openSheet()
+        click("listen_shelf_toggle_TRAVEL")
+        click("listen_shelf_toggle_SHORT")
+        closeSheet()
+        compose.onNodeWithText(app.getString(R.string.listen_all_shelves_hidden_title))
+            .assertIsDisplayed()
+
+        // The library changes so nothing composes any more; the hidden ids
+        // persist in prefs, but the sheet has no composed row to restore.
+        val ineligible = book.copy(
+            isDownloaded = false,
+            totalDurationSeconds = 4L * 3600,
+        ).apply {
+            isFavorite = false
+            createdAt = now - 40L * 24 * 3600 * 1000
+        }
+        publish(buildLibraryBooks(listOf(ineligible), emptyList(), emptyMap()))
+
+        compose.onNodeWithText(app.getString(R.string.listen_no_matching_shelves_title))
+            .assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.listen_all_shelves_hidden_title))
+            .assertDoesNotExist()
+        compose.onNodeWithTag("listen_manage_shelves").assertIsDisplayed()
+        openSheet()
+        compose.onNodeWithTag("listen_shelves_sheet_heading").assertIsDisplayed()
+        compose.onNodeWithTag("listen_shelf_row_TRAVEL").assertDoesNotExist()
+        // #1858 / AC-5: the stale hidden ids have no composed row to restore,
+        // so the sheet must not offer a restore-all that restores nothing the
+        // listener can see — the sheet shows only true facts.
+        compose.onNodeWithTag("listen_shelves_restore_all").assertDoesNotExist()
+        closeSheet()
     }
 
     @Test

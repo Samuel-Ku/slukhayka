@@ -86,6 +86,22 @@ class ListenColdStartEmptyStateTest {
     }
 
     @Test
+    fun `persisted hidden ids without a composed shelf are no matching shelves`() {
+        assertEquals(
+            "the sheet has no composed row to restore; that is not a hidden choice",
+            ListenContent.NoMatchingShelves,
+            listenContentFor(
+                libraryLoaded = true,
+                blocksReady = true,
+                allBooksEmpty = false,
+                composedBlocks = 0,
+                dedupedBlocks = 0,
+                hiddenBlockCount = 3,
+            ),
+        )
+    }
+
+    @Test
     fun `all shelves hidden needs hidden ids, not just an empty composer`() {
         assertEquals(
             ListenContent.AllShelvesHidden,

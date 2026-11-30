@@ -29,9 +29,15 @@ internal fun listenContentFor(
     !libraryLoaded || !blocksReady -> ListenContent.Loading
     allBooksEmpty -> ListenContent.FreshInstall
     // After the first real composition zero visible blocks is legitimate, but
-    // only real hidden ids make it "all shelves hidden"; an empty composer is
-    // the honest "no matching shelf yet" state, not a choice the listener made.
+    // "all shelves hidden" needs a composed shelf the listener can restore.
+    // Persisted hidden ids for shelves that no longer compose leave the
+    // management sheet with no row, so that is the honest "no matching shelf"
+    // state, not a choice the screen can undo (#1858, ADR-0014).
     composedBlocks == 0 || dedupedBlocks == 0 ->
-        if (hiddenBlockCount > 0) ListenContent.AllShelvesHidden else ListenContent.NoMatchingShelves
+        if (composedBlocks > 0 && hiddenBlockCount > 0) {
+            ListenContent.AllShelvesHidden
+        } else {
+            ListenContent.NoMatchingShelves
+        }
     else -> ListenContent.Shelves
 }

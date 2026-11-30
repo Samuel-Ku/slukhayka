@@ -6,7 +6,7 @@
  */
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DomainStore } from '../local/domain'
@@ -181,6 +181,41 @@ describe('Listen', () => {
     render(<Listen {...props} />)
     await waitFor(() => expect(screen.queryByText('Інша')).toBeNull())
     expect(await screen.findByText('Герой')).toBeTruthy()
+  })
+
+  it('keeps Tab inside the manage sheet and Escape closes it', async () => {
+    const user = userEvent.setup()
+    render(
+      <Listen
+        domainStore={new DomainStore()}
+        linkStore={new EditionLinkStore()}
+        listening={makeListening([])}
+        prefsStore={new ListenPrefsStore()}
+        recommendationPrefs={new RecommendationPrefsStore()}
+      />,
+    )
+    await screen.findByText('Тут з’являться ваші полиці')
+    await user.click(screen.getByRole('button', { name: 'Керувати полицями' }))
+    const dialog = screen.getByRole('dialog', { name: 'Керувати полицями' })
+    const controls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => !element.hasAttribute('disabled'))
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+
+    // AC-1: Tab from the last control wraps to the first, Shift+Tab back.
+    last.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    first.focus()
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+
+    // AC-2: Escape is the web's Back — it closes the sheet.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('closing the manage sheet returns focus to its opener', async () => {

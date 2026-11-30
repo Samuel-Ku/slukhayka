@@ -27,6 +27,7 @@ import { BookRow, EmptyState, EmptyStateRow, SectionHeader, TabHeader } from './
 import { CollectionDetailSheet, CollectionsRail } from './collectionReading'
 import { buildLibraryViews, type LibraryBookView } from './libraryModel'
 import { composeListenBlocks, deduplicateListenShelves, type ListenBlock } from './listenComposer'
+import { trapFocus } from './focusTrap'
 
 /** One label per block id — the manage sheet's vocabulary. */
 const BLOCK_TITLE_KEYS: Record<ListenBlockId, StringKey> = {
@@ -242,12 +243,15 @@ export function ManageShelvesSheet({ prefs, onClose, onSave }: {
 }) {
   const t = useTranslate()
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     headingRef.current?.focus()
-    // Android dismisses with Back; Escape is the web's Back.
+    // Android dismisses with Back; Escape is the web's Back. The sheet also
+    // declares itself a modal dialog (#1841), so Tab/Shift+Tab stay inside.
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose()
+      else if (event.key === 'Tab') trapFocus(sheetRef.current, event)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -306,6 +310,7 @@ export function ManageShelvesSheet({ prefs, onClose, onSave }: {
   return (
     <div className="lib-dialog-backdrop" onClick={onClose}>
       <div
+        ref={sheetRef}
         className="lib-sheet"
         role="dialog"
         aria-modal="true"

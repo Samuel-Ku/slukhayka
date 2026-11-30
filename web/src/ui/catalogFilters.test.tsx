@@ -6,7 +6,7 @@
  * genre-union feed with honest counts, duration buckets from real
  * durations, and the sheet's focus contract.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
@@ -14,6 +14,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { api } from '../api/client'
 import { setUiLocale } from '../i18n/locale'
 import { Catalog } from './Catalog'
+import { FiltersSheet } from './catalogFilters'
 import type { ParsedCatalog, UnifiedWorkPage } from '../worker/types'
 
 const page: UnifiedWorkPage = {
@@ -218,5 +219,76 @@ describe('W3.3 feed filters', () => {
     const dialog = screen.getByRole('dialog', { name: 'Фільтри' })
     expect(within(dialog).queryByRole('button', { name: 'Казка' })).toBeNull()
     expect(within(dialog).getByRole('button', { name: 'До 5 год' })).toBeTruthy()
+  })
+})
+/**
+ * #1841 (slk-20261129-f87f77) — «Фільтри» declares itself a modal dialog, so
+ * it must behave like one for the keyboard: Tab/Shift+Tab wrap inside the
+ * sheet, focus that lands behind it is pulled back in, and Escape is the
+ * web's Back (it dismisses, never commits).
+ */
+describe('the filters sheet is a keyboard-contained modal', () => {
+  function renderSheet() {
+    const onDismiss = vi.fn()
+    const onDone = vi.fn()
+    render(
+      <FiltersSheet
+        genres={[]}
+        selectedGenreUrls={new Set()}
+        selectedDurations={new Set()}
+        onGenreToggle={vi.fn()}
+        onDurationToggle={vi.fn()}
+        onReset={vi.fn()}
+        onDismiss={onDismiss}
+        onDone={onDone}
+      />
+    )
+    return {
+      dialog: screen.getByRole('dialog', { name: 'Фільтри' }),
+      onDismiss,
+      onDone,
+    }
+  }
+
+  const controlsOf = (dialog: HTMLElement): HTMLElement[] =>
+    Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => !element.hasAttribute('disabled'))
+
+  it('AC-1: wraps Tab and Shift+Tab inside the sheet and never lets focus fall behind it', () => {
+    const { dialog } = renderSheet()
+    const controls = controlsOf(dialog)
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+
+    last.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+
+    first.focus()
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+
+    // A focus that escaped to the page behind is pulled back inside.
+    const behind = document.createElement('button')
+    behind.textContent = 'behind'
+    document.body.appendChild(behind)
+    try {
+      behind.focus()
+      expect(dialog.contains(document.activeElement)).toBe(false)
+      fireEvent.keyDown(document, { key: 'Tab' })
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    } finally {
+      behind.remove()
+    }
+  })
+
+  it('AC-2: Escape dismisses the sheet and never commits through «Готово»', () => {
+    const { onDismiss, onDone } = renderSheet()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
   })
 })

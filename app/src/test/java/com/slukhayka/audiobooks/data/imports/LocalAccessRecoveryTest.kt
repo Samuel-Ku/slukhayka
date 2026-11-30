@@ -208,4 +208,56 @@ class LocalAccessRecoveryTest {
         assertEquals(listOf(0, 1), plan.relinks.map { it.trackIndex })
         assertTrue(plan.relinks.all { it.picked.fileName == "one.mp3" })
     }
+
+    @Test
+    fun `a stale copied file stays healthy while the document address still opens`() {
+        // AC-2 — a by-reference track may keep a dead copy path beside its SAF
+        // address; the address that still opens is what decides readability.
+        val state = stateOf(
+            listOf(
+                LocalAccessRecovery.LocalTrackAddress(
+                    localFilePath = "/gone/01.mp3",
+                    url = "content://tree/books/01.mp3"
+                )
+            ),
+            isLocalFileReady = { false },
+            isDocumentReadable = { true }
+        )
+
+        assertFalse(state.localFilesUnreadable)
+        assertTrue(state.actions().isEmpty())
+    }
+
+    @Test
+    fun `one unreadable track among healthy files still opens the recovery panel`() {
+        // AC-2 — one dead chapter is enough: the book cannot play to the end,
+        // so the panel must not hide behind the chapters that still open.
+        val state = stateOf(
+            listOf(
+                LocalAccessRecovery.LocalTrackAddress("/books/01.mp3", "/books/01.mp3"),
+                LocalAccessRecovery.LocalTrackAddress("/gone/02.mp3", "/gone/02.mp3")
+            ),
+            isLocalFileReady = { it == "/books/01.mp3" },
+            isDocumentReadable = { false }
+        )
+
+        assertTrue(state.recoverable)
+        assertEquals(LocalAccessRecovery.Action.SOURCE_WATCH, state.actions().last())
+    }
+
+    @Test
+    fun `a picked file outside the stored tracks is never paired with any track`() {
+        // AC-5 — the match plan can only pair stored tracks: an extra folder
+        // file is reported, never turned into a new chapter or card.
+        val stored = listOf(LocalAccessRecovery.StoredTrack(trackIndex = 7, contentHash = "aaa"))
+        val picked = listOf(
+            LocalAccessRecovery.PickedFile("01.mp3", "aaa", "content://tree/01"),
+            LocalAccessRecovery.PickedFile("09.mp3", "zzz", "content://tree/09")
+        )
+
+        val plan = LocalAccessRecovery.match(stored, picked)
+
+        assertEquals(listOf(7), plan.relinks.map { it.trackIndex })
+        assertEquals(listOf("09.mp3"), plan.unprovenFiles.map { it.fileName })
+    }
 }

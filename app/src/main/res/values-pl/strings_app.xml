@@ -158,6 +158,7 @@
     <string name="lib_import_retry_body">Zapis przerwany. Plan zachowany — spróbuj ponownie.</string>
     <string name="lib_import_similar">Podobne do „%1$s” (%2$s)</string>
     <string name="lib_import_split_here">Podziel przed tym rozdziałem</string>
+    <string name="lib_import_folder_one_book_hint">Jej pliki staną się rozdziałami. Potwierdź tytuł poniżej.</string>
     <string name="lib_import_title_required">Podaj tytuł książki przed importem.</string>
     <string name="lib_import_will_merge">Zostanie połączone z „%1$s”</string>
     <string name="lib_imported_confirm">To moja książka</string>

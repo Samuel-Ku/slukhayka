@@ -35,6 +35,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 
 /**
  * Remote-cover image with the same genre-tinted typographic fallback as
@@ -97,7 +98,7 @@ fun CatalogCoverImage(
                     imageVector = PaperInkIcons.Headphones,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(PaperInkIconSizes.Chrome)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

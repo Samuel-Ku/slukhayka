@@ -14,7 +14,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +35,8 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.theme.*
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
+import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 @Composable
 fun PlayerDebugOverlay(
@@ -80,10 +83,10 @@ fun PlayerDebugOverlay(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.BugReport,
+                        imageVector = Icons.Outlined.BugReport,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Inline)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -105,7 +108,7 @@ fun PlayerDebugOverlay(
                             .semantics { contentDescription = expandDescription }
                     ) {
                         Icon(
-                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            imageVector = if (isExpanded) PaperInkIcons.ChevronUp else PaperInkIcons.ChevronDown,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -118,7 +121,7 @@ fun PlayerDebugOverlay(
                             .semantics { contentDescription = closeDescription }
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = PaperInkIcons.Close,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -199,10 +202,10 @@ fun PlayerDebugOverlay(
                                         .semantics { contentDescription = copyStreamDescription }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ContentCopy,
+                                        imageVector = Icons.Outlined.ContentCopy,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(PaperInkIconSizes.Inline)
                                     )
                                 }
                             }
@@ -290,10 +293,10 @@ fun PlayerDebugOverlay(
                                             .semantics { contentDescription = copyJournalDescription }
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.ContentCopy,
+                                            imageVector = Icons.Outlined.ContentCopy,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(PaperInkIconSizes.Inline)
                                         )
                                     }
                                 }
@@ -342,9 +345,9 @@ fun PlayerDebugOverlay(
                                     .semantics { contentDescription = retryDescription }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                    imageVector = PaperInkIcons.Refresh,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(PaperInkIconSizes.Inline)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(stringResource(R.string.debug_retry_audio), fontSize = 12.sp)

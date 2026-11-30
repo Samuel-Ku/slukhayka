@@ -102,7 +102,7 @@ fun PaperInkTabHeader(
                 PaperInkIcon(
                     imageVector = PaperInkIcons.Wave,
                     contentDescription = null,
-                    size = 15.dp,
+                    size = PaperInkIconSizes.Inline,
                     tint = colorScheme.tertiary,
                 )
                 Text(

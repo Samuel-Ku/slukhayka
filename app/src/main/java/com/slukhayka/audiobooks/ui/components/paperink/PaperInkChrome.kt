@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 
@@ -144,7 +145,7 @@ fun PaperInkMiniPlayerBar(
                         PaperInkIcon(
                             imageVector = PaperInkIcons.Downloaded,
                             contentDescription = null,
-                            size = 16.dp,
+                            size = PaperInkIconSizes.Inline,
                             tint = colorScheme.primary,
                         )
                     }
@@ -192,9 +193,10 @@ fun PaperInkMiniPlayerBar(
                 PaperInkIcon(
                     imageVector = if (isPlaying) PaperInkIcons.Pause else PaperInkIcons.Play,
                     contentDescription = null,
-                    // 21 dp is the prototype's `.mp-play svg`, measured — one dp
-                    // above the inline token, inside the 48 dp target.
-                    size = 21.dp,
+                    // The prototype's `.mp-play svg` measured 21 dp; the scale's
+                    // Chrome rung (22 dp) is the nearest role, and the glyph
+                    // stays well inside the 48 dp touch target.
+                    size = PaperInkIconSizes.Chrome,
                     tint = colorScheme.onSurface,
                 )
             }
@@ -283,7 +285,7 @@ fun PaperInkNavigationBar(
                                 imageVector = item.icon,
                                 contentDescription = null,
                                 tint = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(23.dp),
+                                modifier = Modifier.size(PaperInkIconSizes.Navigation),
                             )
                         }
                         // F13 — the label follows the reader's text size. The

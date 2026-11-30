@@ -1834,7 +1834,7 @@ private fun PlayerTopBar(
             Icon(
                 PaperInkIcons.ChevronDown,
                 contentDescription = stringResource(R.string.a11y_player_close),
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(PaperInkIconSizes.Play)
             )
         }
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2886,7 +2886,7 @@ internal fun ChapterBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isCurrent) {
-                            Icon(PaperInkIcons.Wave, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(PaperInkIcons.Wave, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(PaperInkIconSizes.Inline))
                             Spacer(Modifier.width(AppDimens.SpaceMd))
                         }
                         Text(

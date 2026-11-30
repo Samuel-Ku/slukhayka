@@ -70,6 +70,7 @@ import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.library.siblingNarrations
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
@@ -217,7 +218,7 @@ fun ChapterRowItem(
                             } else {
                                 MaterialTheme.colorScheme.onPrimary
                             },
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.Inline)
                         )
                     } else {
                         Text(
@@ -286,7 +287,7 @@ fun ChapterRowItem(
                             chapter.title
                         ),
                         tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Inline)
                     )
                 } else {
                     Checkbox(
@@ -302,7 +303,7 @@ fun ChapterRowItem(
                             imageVector = PaperInkIcons.Trash,
                             contentDescription = stringResource(R.string.book_detail_chapter_delete_copy),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.Header)
                         )
                     }
                 }
@@ -367,7 +368,7 @@ fun BookmarkRowItem(
                 imageVector = PaperInkIcons.Bookmark,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(PaperInkIconSizes.Header)
             )
 
             Spacer(modifier = Modifier.width(12.dp))

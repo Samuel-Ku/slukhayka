@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 
 /**
@@ -96,7 +97,7 @@ fun AppTabHeader(
                         PaperInkIcon(
                             imageVector = PaperInkIcons.Wave,
                             contentDescription = null,
-                            size = 15.dp,
+                            size = PaperInkIconSizes.Inline,
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(

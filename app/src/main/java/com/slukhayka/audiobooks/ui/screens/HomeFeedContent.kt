@@ -51,6 +51,7 @@ import com.slukhayka.audiobooks.ui.components.NavigationChip
 import com.slukhayka.audiobooks.ui.components.OpenWebSourceRow
 import com.slukhayka.audiobooks.ui.components.PosterCard
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 import com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
@@ -1006,7 +1007,7 @@ private fun FeedRefreshButton(
         },
         modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
     ) {
-        Icon(imageVector = PaperInkIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(imageVector = PaperInkIcons.Refresh, contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Inline))
         Spacer(modifier = Modifier.width(6.dp))
         Text(label)
     }

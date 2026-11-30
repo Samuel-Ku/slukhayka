@@ -32,12 +32,19 @@ data class RefererRule(
     val scopeHosts: Set<String> = emptySet()
 )
 
+/**
+ * #1774 — the identity of a one-shot method-change announcement. ADR-0038 keeps
+ * the fact table free of user-facing prose: the carrier declares WHICH notice,
+ * the browser surface resolves it to the active language's text (ADR-0029).
+ */
+enum class EntryNotice { METHOD_CHANGED }
+
 /** The ADR-0036 browser-recovery facts of one Browser Source (ADR-0038: same carrier). */
 data class BrowserProfileFacts(
     val pageHosts: Set<String> = emptySet(),
     val audioHosts: Set<String> = emptySet(),
     val homeUrl: String? = null,
-    val entryNotice: String? = null,
+    val entryNotice: EntryNotice? = null,
     val manifestProbe: Boolean = false,
     /** JS regex source of the source's manifest-URL obfuscation token; null = in the clear. */
     val manifestPlaceholder: String? = null,
@@ -144,7 +151,7 @@ object SourceRegistry {
                 pageHosts = setOf("4read.org", "reasd.org"),
                 audioHosts = setOf("4read.org", "reasd.org"),
                 homeUrl = "https://4read.org/",
-                entryNotice = "Метод 4read змінився: для прослуховування потрібен браузер.",
+                entryNotice = EntryNotice.METHOD_CHANGED,
                 manifestProbe = true,
                 // JS regex source `\{v1\}` — the Playerjs obfuscation the capture JS decodes.
                 manifestPlaceholder = "\\{v1\\}",

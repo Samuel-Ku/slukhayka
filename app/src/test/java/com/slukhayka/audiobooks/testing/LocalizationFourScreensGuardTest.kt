@@ -12,8 +12,10 @@ import java.io.File
  * [WebSourceBrowserEnglishChromeTest] walk rendered EN/PL chrome, but some
  * statuses (import failures, blocked navigation, the repair dialog) only exist
  * after WebView callbacks that a Robolectric run never drives. This scan closes
- * that gap at the source: no composition of the four screens may carry a
- * Cyrillic string literal, whatever state it renders in.
+ * that gap at the source: no composition of the four screens — and none of the
+ * data-layer providers whose strings those screens render (the privacy-route
+ * verdicts and the browser's typed entry notice) — may carry a Cyrillic string
+ * literal, whatever state it renders in.
  *
  * Comments are stripped first — a Ukrainian sentence explaining the code is
  * not Ukrainian chrome. The same guard style as
@@ -31,16 +33,24 @@ class LocalizationFourScreensGuardTest {
             ?: error("source root not found from ${System.getProperty("user.dir")}")
     }
 
-    private val screens = listOf(
+    /**
+     * The four screens plus the data-layer providers of the strings they show.
+     * `SourceRegistry` stays out: its Cyrillic display names are proper names
+     * of sources, not interface chrome (the spec's Out of Scope), and its
+     * `entryNotice` is a typed `EntryNotice` once the fact is no longer prose.
+     */
+    private val visibleStringSources = listOf(
         "ui/screens/ProfileScreen.kt",
         "ui/screens/NetworkPrivacyScreen.kt",
         "ui/screens/RecommendationSettingsScreen.kt",
-        "ui/screens/WebSourceBrowserScreen.kt"
+        "ui/screens/WebSourceBrowserScreen.kt",
+        "data/privacy/NetworkPrivacyPolicy.kt",
+        "data/source/BrowserRecoveryProfile.kt"
     )
 
     @Test
     fun `the four localized screens have no hardcoded Ukrainian literals`() {
-        val offenders = screens.flatMap { relative ->
+        val offenders = visibleStringSources.flatMap { relative ->
             val file = sourceRoot.resolve(relative)
             assertTrue("screen composition is missing: $relative", file.isFile)
             cyrillicLiterals(file).map { literal ->

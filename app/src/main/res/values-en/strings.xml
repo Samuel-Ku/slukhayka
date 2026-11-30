@@ -124,6 +124,7 @@
     <string name="browser_add_category_action">Add the category to Explore</string>
     <string name="browser_address_hint">Enter an address…</string>
     <string name="browser_got_it">Got it</string>
+    <string name="browser_entry_notice_method_changed">The %1$s method has changed: listening now needs a browser.</string>
     <string name="browser_in_browser">In browser</string>
     <string name="browser_refresh">Refresh</string>
     <!-- #1774 — the source browser's own status and recovery chrome. -->

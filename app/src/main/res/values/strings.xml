@@ -118,6 +118,7 @@
     <string name="browser_add_category_action">Додати категорію до Огляду</string>
     <string name="browser_address_hint">Введіть адресу…</string>
     <string name="browser_got_it">Зрозуміло</string>
+    <string name="browser_entry_notice_method_changed">Метод %1$s змінився: для прослуховування потрібен браузер.</string>
     <string name="browser_in_browser">В браузері</string>
     <string name="browser_refresh">Оновити</string>
     <!-- #1774 — the source browser's own status and recovery chrome. -->

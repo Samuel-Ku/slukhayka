@@ -2563,9 +2563,9 @@ class MainViewModel @JvmOverloads constructor(
     // (Direct/DoH-on) until it lands and then follows the published value.
     val privacyPrefs: StateFlow<PrivacyPrefs> = App.instance.privacyPrefs
 
-    /** The rejection reason of the last save attempt; null when clean. */
-    private val _privacyError = MutableStateFlow<String?>(null)
-    val privacyError: StateFlow<String?> = _privacyError.asStateFlow()
+    /** The rejection verdict of the last save attempt; null when clean. */
+    private val _privacyError = MutableStateFlow<RouteResolution.InvalidReason?>(null)
+    val privacyError: StateFlow<RouteResolution.InvalidReason?> = _privacyError.asStateFlow()
 
     fun openPrivacySettings() {
         _privacySettingsOpen.value = true

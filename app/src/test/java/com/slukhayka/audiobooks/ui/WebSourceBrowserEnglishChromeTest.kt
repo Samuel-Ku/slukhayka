@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.App
@@ -25,8 +27,10 @@ import org.robolectric.annotation.Config
  * the strings are resolved once in the composable and the callbacks reuse them;
  * this walk proves the rendered chrome is EN/PL.
  *
- * `soundbooks` has no entry notice, so a one-shot Ukrainian source announcement
- * (a data-layer fact, not this screen's composition) cannot colour the check.
+ * The one-shot method-change announcement used to be a Ukrainian literal in the
+ * Source Registry; it is now a typed fact the surface resolves from resources,
+ * so the `4read` walk proves the card speaks the active language and stays
+ * dismissed after «Got it» / «Rozumiem».
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS", sdk = [36])
@@ -37,16 +41,16 @@ class WebSourceBrowserEnglishChromeTest {
 
     private val app = ApplicationProvider.getApplicationContext<App>()
 
-    private fun setScreen() {
+    private fun setScreen(sourceId: String = "soundbooks", displayName: String = "Sound-Books") {
         val viewModel = MainViewModel(app)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Box(Modifier.width(411.dp).height(900.dp)) {
                     WebSourceBrowserScreen(
                         viewModel = viewModel,
-                        sourceId = "soundbooks",
+                        sourceId = sourceId,
                         homeUrl = "https://sound-books.net/",
-                        displayName = "Sound-Books",
+                        displayName = displayName,
                         onClose = {}
                     )
                 }
@@ -67,6 +71,17 @@ class WebSourceBrowserEnglishChromeTest {
     }
 
     @Test
+    fun methodNoticeSpeaksEnglishAndStaysDismissed() {
+        setScreen(sourceId = "4read", displayName = "4read")
+
+        EnglishChromeWalk.assertNoCyrillic(composeTestRule, "source browser method notice")
+        val notice = "The 4read method has changed: listening now needs a browser."
+        composeTestRule.onNodeWithText(notice).assertExists()
+        composeTestRule.onNodeWithText("Got it").performClick()
+        composeTestRule.onNodeWithText(notice).assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "pl-rPL")
     fun browserChromeSpeaksPolish() {
         setScreen()
@@ -77,5 +92,17 @@ class WebSourceBrowserEnglishChromeTest {
             .assertExists()
         composeTestRule.onNodeWithContentDescription("Dodaj kategorię do Przeglądu")
             .assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "pl-rPL")
+    fun methodNoticeSpeaksPolishAndStaysDismissed() {
+        setScreen(sourceId = "4read", displayName = "4read")
+
+        EnglishChromeWalk.assertNoCyrillic(composeTestRule, "source browser method notice (pl)")
+        val notice = "Metoda 4read zmieniła się: do słuchania potrzebna jest przeglądarka."
+        composeTestRule.onNodeWithText(notice).assertExists()
+        composeTestRule.onNodeWithText("Rozumiem").performClick()
+        composeTestRule.onNodeWithText(notice).assertDoesNotExist()
     }
 }

@@ -231,7 +231,10 @@ class SourceRegistryConformanceTest {
                 pageHosts = it.stringSet("pageHosts"),
                 audioHosts = it.stringSet("audioHosts"),
                 homeUrl = it.string("homeUrl").takeIf(String::isNotBlank),
-                entryNotice = it.string("entryNotice").takeIf(String::isNotBlank),
+                // #1774 — the carrier declares the notice's identity, not prose.
+                entryNotice = it.string("entryNotice")
+                    .takeIf(String::isNotBlank)
+                    ?.let(EntryNotice::valueOf),
                 manifestProbe = it.bool("manifestProbe"),
                 manifestPlaceholder = it.string("manifestPlaceholder").takeIf(String::isNotBlank),
                 manifestPlaceholderReplacement = it.string("manifestPlaceholderReplacement").takeIf(String::isNotBlank),

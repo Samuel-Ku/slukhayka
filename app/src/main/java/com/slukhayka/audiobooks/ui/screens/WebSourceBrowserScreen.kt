@@ -41,6 +41,7 @@ import com.slukhayka.audiobooks.data.privacy.BrowserIdentity
 import com.slukhayka.audiobooks.data.privacy.WebViewRouteApplyOutcome
 import com.slukhayka.audiobooks.data.privacy.awaitWebViewRouteApplied
 import com.slukhayka.audiobooks.data.source.BrowserRecoveryProfiles
+import com.slukhayka.audiobooks.data.source.EntryNotice
 import com.slukhayka.audiobooks.data.source.SourceBrowserPolicy
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.theme.*
@@ -139,6 +140,14 @@ fun WebSourceBrowserScreen(
     }
     val recoveryProfile = remember(sourceId) { BrowserRecoveryProfiles.forSource(sourceId) }
     val entryNotice = recoveryProfile.entryNotice
+    // #1774 — the registry declares the notice's identity; the surface speaks
+    // the active interface language (ADR-0029), never a frozen Ukrainian literal.
+    val entryNoticeText = entryNotice?.let { notice ->
+        when (notice) {
+            EntryNotice.METHOD_CHANGED ->
+                stringResource(R.string.browser_entry_notice_method_changed, displayName)
+        }
+    }
     var showMethodNotice by remember(sourceId) {
         mutableStateOf(
             entryNotice != null &&
@@ -905,9 +914,9 @@ fun WebSourceBrowserScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        // ADR-0036 — the announcement text is the source
-                        // profile's [entryNotice]; 4read stays its only bearer.
-                        text = entryNotice.orEmpty(),
+                        // ADR-0036 — the announcement is the source profile's
+                        // typed [entryNotice]; 4read stays its only bearer.
+                        text = entryNoticeText.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f)
                     )

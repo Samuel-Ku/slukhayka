@@ -15,7 +15,8 @@ package com.slukhayka.audiobooks.data.source
  * Field glossary: `pageHosts`/`audioHosts` are the source's own and observed
  * audio hosts; `searchDoor` is the pre-filled search URL builder (null = the
  * source has no door); `homeUrl` is the last-resort door target (4read only);
- * `entryNotice` is the one-shot method-change announcement; `manifestProbe`
+ * `entryNotice` is the typed identity of the one-shot method-change announcement
+ * (the browser surface resolves its text from resources, #1774); `manifestProbe`
  * enables the in-page manifest hunt; `manifestPlaceholder` /
  * `manifestPlaceholderReplacement` express the source's manifest-URL
  * obfuscation (4read's `{v1}` → `/m3u/`); `releaseBrowserDoor` is ADR-0027's
@@ -26,7 +27,7 @@ data class BrowserRecoveryProfile(
     val audioHosts: Set<String> = emptySet(),
     val searchDoor: ((String) -> String)? = null,
     val homeUrl: String? = null,
-    val entryNotice: String? = null,
+    val entryNotice: EntryNotice? = null,
     val manifestProbe: Boolean = false,
     val manifestPlaceholder: String? = null,
     val manifestPlaceholderReplacement: String? = null,

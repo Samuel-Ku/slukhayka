@@ -373,6 +373,54 @@ describe("Library", () => {
     expect(push).toHaveBeenCalled();
   });
 
+  it("the delete confirmation opens on the safe action, not the destructive one", async () => {
+    const user = userEvent.setup();
+    const domain = new DomainStore();
+    const push = vi.fn(async () => undefined);
+    await domain.addLibraryEntry({
+      title: "Лісова пісня",
+      author: "Леся Українка",
+    });
+    render(
+      <Library
+        domainStore={domain}
+        linkStore={new EditionLinkStore()}
+        listening={new MemoryListeningStore()}
+        pushAfterChange={push}
+      />
+    );
+    expect(await screen.findByText("Лісова пісня")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: "Дії з книгою: Лісова пісня" })
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: /Видалити «Лісова пісня» та файли з пристрою/,
+      })
+    );
+
+    // AC-1: the dialog opens on the safe target — its title or «Скасувати» —
+    // and never on the destructive button.
+    const safeTargets = [
+      screen.getByRole("heading", { name: "Видалити «Лісова пісня»?" }),
+      screen.getByRole("button", { name: "Скасувати" }),
+    ];
+    expect(safeTargets).toContain(document.activeElement);
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("button", { name: "Видалити" })
+    );
+
+    // AC-2: one Enter on the safe target deletes nothing — the entry stays
+    // and no tombstone is written.
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("Лісова пісня")).toBeTruthy();
+    expect(
+      (await domain.relationshipOf("лісова пісня|леся українка"))?.state
+    ).toBe("entry");
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("cancelling the confirmation deletes nothing and returns focus to the row", async () => {
     const user = userEvent.setup();
     const domain = new DomainStore();
@@ -403,8 +451,13 @@ describe("Library", () => {
         name: /Видалити «Лісова пісня» та файли з пристрою/,
       })
     );
-    // The dialog took focus when it opened.
-    expect(document.activeElement?.textContent).toBe("Видалити");
+    // The dialog opens on the safe target (its title or «Скасувати»), never
+    // on the destructive button.
+    const safeTargets = [
+      screen.getByRole("heading", { name: "Видалити «Лісова пісня»?" }),
+      screen.getByRole("button", { name: "Скасувати" }),
+    ];
+    expect(safeTargets).toContain(document.activeElement);
     await user.click(screen.getByRole("button", { name: "Скасувати" }));
 
     expect(screen.queryByRole("alertdialog")).toBeNull();

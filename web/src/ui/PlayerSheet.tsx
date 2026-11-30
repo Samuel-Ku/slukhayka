@@ -318,7 +318,9 @@ export function PlayerSheet({
         />
       )}
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <button onClick={() => engine.skip(-15)}>⏪ 15s</button>
+        <button className="player-transport" onClick={() => engine.skip(-15)}>
+          ⏪ 15s
+        </button>
         <button
           aria-label={transportLabel}
           title={transportLabel}
@@ -334,11 +336,23 @@ export function PlayerSheet({
         >
           {isPlaying ? "⏸" : "▶"}
         </button>
-        <button onClick={() => engine.skip(15)}>15s ⏩</button>
+        <button className="player-transport" onClick={() => engine.skip(15)}>
+          15s ⏩
+        </button>
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-        <button onClick={() => engine.prevChapter()}>{t("prev")}</button>
-        <button onClick={() => engine.nextChapter()}>{t("next")}</button>
+        <button
+          className="player-transport"
+          onClick={() => engine.prevChapter()}
+        >
+          {t("prev")}
+        </button>
+        <button
+          className="player-transport"
+          onClick={() => engine.nextChapter()}
+        >
+          {t("next")}
+        </button>
       </div>
       <label
         style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 8 }}

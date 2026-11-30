@@ -340,27 +340,29 @@ class FindingTest(FixtureMixin):
         self.assertIn("«Сьомий випадок»", out)
 
     def test_a_header_price_that_disagrees_with_the_record_is_a_finding(self):
-        """Живий приклад тікета #1308: `146` у шапці `issue_premise.py` став 147.
+        """Живий приклад тікета #1308: число в шапці `issue_premise.py` проти реєстру.
 
         Мутація — рівно та, якою огляд PR #1306 довів щілину: до #1308 цей
-        рядок не бачив ніхто, і заміна проходила зеленим.
+        рядок не бачив ніхто, і заміна проходила зеленим. Літерал іде за
+        реєстром: на #1308 це було `146` → `147`, після переміру 2026-11-30
+        (slk-20261130-900b88) — `149` → `148`.
         """
         self.edit("scripts/issue_premise.py",
-                  "«будь-який збіг-дерево» — 146", "«будь-який збіг-дерево» — 147")
+                  "«будь-який збіг-дерево» — 149", "«будь-який збіг-дерево» — 148")
         code, out, _ = self.check()
         self.assertEqual(1, code)
-        self.assertIn("рядок каже «147»", out)
-        self.assertIn("146", out)
+        self.assertIn("рядок каже «148»", out)
+        self.assertIn("149", out)
 
     def test_the_same_price_in_the_tracker_is_a_finding_too(self):
         """Другий файл тієї самої щілини: `docs/agents/issue-tracker.md`."""
         self.edit("docs/agents/issue-tracker.md",
-                  "«без крапки, будь-який збіг-дерево» — 144",
-                  "«без крапки, будь-який збіг-дерево» — 143")
+                  "«без крапки, будь-який збіг-дерево» — 147",
+                  "«без крапки, будь-який збіг-дерево» — 146")
         code, out, _ = self.check()
         self.assertEqual(1, code)
-        self.assertIn("рядок каже «143»", out)
-        self.assertIn("144", out)
+        self.assertIn("рядок каже «146»", out)
+        self.assertIn("147", out)
 
     def test_a_case_word_in_the_premise_header_is_now_a_finding(self):
         """Критерій #1308: файл у `SCANNED` — і число класу в ньому вже видно."""

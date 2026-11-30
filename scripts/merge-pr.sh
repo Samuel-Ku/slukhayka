@@ -96,6 +96,16 @@ VERDICT_CHECK="${MERGE_PR_VERDICT_CHECK:-Review gate}"
 export MERGE_PR_VERDICT_CHECK="$VERDICT_CHECK"
 GIT="${MERGE_PR_GIT:-git}"
 
+# Спільна з `new-lane.sh` перевірка: `core.bare=true` ламає будь-яку git-команду
+# голим `fatal: ... must be run in a work tree`, і раніше це виявлялося лише
+# після зеленого CI, на самому мерджі. Гейт мусить назвати причину одразу.
+GUARD_REPO="${MERGE_PR_REPO:-$PWD}"
+if [ "$("$GIT" -C "$GUARD_REPO" config --get core.bare 2>/dev/null)" = "true" ] \
+   || ! "$GIT" -C "$GUARD_REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'FAIL  дерево не є робочим (core.bare=true?). Виправ: git config --local core.bare false\n' >&2
+  exit 2
+fi
+
 usage() {
   printf 'usage: scripts/merge-pr.sh <номер-PR> [--dry-run]\n'
   printf '\n'

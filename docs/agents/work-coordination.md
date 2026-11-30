@@ -65,6 +65,7 @@ base/head SHA, стан checks, пов'язані issue, локальні рез
 python3 scripts/pr-snapshot.py                       # компактний вивід
 python3 scripts/pr-snapshot.py --full-json /tmp/prs.json   # повні API-дані окремо
 python3 scripts/pr-snapshot.py --expect-head 1415=<sha>    # чи не зрушив кандидат
+python3 scripts/pr-snapshot.py --factory                  # + задачі Factory поза git
 ```
 
 Приклад:
@@ -84,6 +85,9 @@ snapshot: 2026-10-24T11:00:00+00:00 repo=Samuel-Ku/slukhayka prs=2
   issue, а локальний реєстр мовчить; `local-only` — навпаки; `both` — обидва
   боки знають; `unknown` — GitHub не дав прочитати коментар.
 - `truncated:` — `gh` повернув рівно ліміт (1000) PR, список може бути неповним.
+- `factory:` — задачі Codex/Factory з `~/.local/state/slukhayka-sdlc/tasks`;
+  локальний реєстр резервувань їх не бачить, тому тікет без claim може бути
+  зайнятий. PR, що закриває вже закритий issue, валить `duplicate-pr` workflow.
 - `head-drift:` і код виходу 4 — кандидат зрушив після вашого рішення.
 - Код 2 — невалідний `--expect-head`; код 3 — GitHub недоступний; порожній
   стан ніколи не видається за «PR немає».

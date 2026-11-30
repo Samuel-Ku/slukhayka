@@ -337,6 +337,33 @@ class PrSnapshotTest(unittest.TestCase):
         self.assertIn("github-unavailable", completed.stderr)
         self.assertNotIn("prs=0", completed.stdout)
 
+    def test_factory_tasks_are_mapped_to_issue_and_state(self):
+        factory = self.root / "factory"
+        task = factory / "slk-20261129-35f444"
+        task.mkdir(parents=True)
+        (task / "task.json").write_text(json.dumps({
+            "summary": "GitHub issue #1857",
+            "title": "Міні-плеєр показується на сторінці книги",
+        }), encoding="utf-8")
+        (task / "status.json").write_text(json.dumps({
+            "state": "ui-rework",
+            "status_label": "in progress",
+            "pr_number": "1878",
+            "updated_at": "2026-11-30T00:01:45+00:00",
+        }), encoding="utf-8")
+        fixture = self.fixture([pull(1)])
+
+        completed = run([*self.base_args(fixture),
+                         "--factory", "--factory-dir", str(factory)])
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("factory: 1 task(s)", completed.stdout)
+        self.assertIn(
+            "factory 20261129-35f444 state=ui-rework label=in progress "
+            "issue=#1857 pr=#1878",
+            completed.stdout,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

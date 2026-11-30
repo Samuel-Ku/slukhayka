@@ -1,0 +1,39 @@
+name: Duplicate PR guard
+
+# Three retros found the same waste: #1863 duplicated merged #1858, #1896
+# duplicated merged #1773, #1897 duplicated merged #1845. Each cost a full CI
+# cycle and was closed by hand only after a human noticed.
+#
+# This check runs from the BASE commit (`pull_request_target`), never from the
+# PR head, so a PR cannot rewrite the guard that judges it. It comments on the
+# PR and fails; it never closes a PR. Closing remains a coordinator decision.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+concurrency:
+  group: duplicate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  duplicate-pr:
+    name: Duplicate PR guard
+    if: github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout base (the guard under test)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Check the closing issues are still open
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/duplicate_pr.py "$PR_NUMBER"

@@ -14,7 +14,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,7 +43,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import com.slukhayka.audiobooks.ui.components.ChapterDragAutoScroll
 import com.slukhayka.audiobooks.ui.components.ChapterDragHandle
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -76,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.components.RootSearchField
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkResumeAction
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
@@ -1459,7 +1458,8 @@ internal fun LibraryHeaderActionsInner(
 
 /**
  * F30b — the Книги tab's tab row and its permanently visible search, in ONE
- * band: three tabs on the left, the compact search pill (≥140 dp) on the right.
+ * band: three tabs on the left, the shared 52 dp search row (≥140 dp) on the
+ * right.
  *
  * Why one row. The audited chrome reached the first book at ≈400 dp; moving
  * «Мій рік» to «Статистика» and trimming paddings was not enough with the
@@ -1471,11 +1471,12 @@ internal fun LibraryHeaderActionsInner(
  *
  * The row is inline from 400 dp — and only while three EQUAL tabs can hold the
  * widest label at the current fontScale (#1627 measures «Збережене»/«Shelves»
- * with a TextMeasurer, not with a guess). The search pill is measured from its localized hint, with a 140 dp floor,
- * so the tabs get the width left beside that field and one line is guaranteed only
- * when `3 × widest ≤ that`. Below 400 dp, or when the labels do not fit at
- * enlarged text, the search takes its own 48 dp line under the tabs (the same
- * fallback; #1627 also lets a label wrap there rather than be ellipsized).
+ * with a TextMeasurer, not with a guess). The shared field is measured from its
+ * localized hint plus [PaperInkDimens.SearchFieldLeadingInset], with a 140 dp
+ * floor, so the tabs get the width left beside that field and one line is
+ * guaranteed only when `3 × widest ≤ that`. Below 400 dp, or when the labels do
+ * not fit at enlarged text, the search takes its own line under the tabs (the
+ * same fallback; #1627 also lets a label wrap there rather than be ellipsized).
  * Both branches keep the field visible without any action.
  */
 @Composable
@@ -1521,7 +1522,7 @@ internal fun LibraryTabsWithSearch(
             textMeasurer.measure(
                 text = AnnotatedString(stringResource(R.string.lib_search_short_hint)),
                 style = if (LocalPaperInkDesign.current) PaperInkType.Body else MaterialTheme.typography.bodyMedium
-            ).size.width.toDp() + 44.dp
+            ).size.width.toDp() + PaperInkDimens.SearchFieldLeadingInset
         }.coerceAtLeast(140.dp)
         val inline = maxWidth >= 400.dp && widestTab * 3 <= maxWidth - 32.dp - 4.dp - searchWidth
         if (inline) {
@@ -1575,125 +1576,37 @@ internal fun LibraryTabsWithSearch(
 }
 
 /**
- * Бібліотека's local search (ADR-0033 amended 2026-09-18 / IA §4): **permanently
- * visible, with no reveal toggle**, because the single search pattern is the
- * always-visible field. F30b draws it as a compact pill INSIDE the section-tab
- * row (spec §5's "рядок табів з іконкою пошуку" is superseded by the ADR: the
- * action keeps no toggle and the field stays one tap cheaper), which is what
- * lets the books list start ≤240 dp from the top.
+ * Бібліотека's scope of the one shared [RootSearchField] (ADR-0033 amended
+ * 2026-09-18 / IA §4): **permanently visible, with no reveal toggle**, because
+ * the single search pattern is the always-visible field. F30b keeps it INSIDE
+ * the section-tab row (spec §5's "рядок табів з іконкою пошуку" is superseded
+ * by the ADR: the action keeps no toggle and the field stays one tap cheaper),
+ * which is what lets the books list start ≤240 dp from the top; the shared row
+ * grows that band from 48 to 52 dp and the chrome test holds the ≤240 dp budget.
  *
- * Shape: a 44 dp pill inside a 48 dp touch zone, leading magnifier, short
- * localized hint naming the personal library, a 40 dp ✕ only while a query
- * exists. TalkBack names it with [R.string.a11y_library_search]; typing and the
- * system-Back-clears rule are unchanged (IME Back still owns the first press).
+ * The field used to be its own 44 dp pill in a 48 dp zone with a private icon,
+ * ✕ target and Back handler. Those now live once in [RootSearchField] — 52 dp,
+ * 16 dp corners, the 22 dp secondary-colour magnifier and the 48 dp ✕ — and
+ * only the scope's strings and the tags this root's tests already use remain
+ * here.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrarySearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // The IME owns the first system Back; only the next one clears the query.
-    val keyboardVisible = WindowInsets.isImeVisible
-    val paperInk = com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign.current
-    val colorScheme = MaterialTheme.colorScheme
-    BackHandler(enabled = query.isNotEmpty() && !keyboardVisible) { onQueryChange("") }
-    val searchLabel = stringResource(R.string.a11y_library_search)
-    val hint = stringResource(R.string.lib_search_short_hint)
-    val shape = RoundedCornerShape(
-        if (paperInk) com.slukhayka.audiobooks.ui.theme.PaperInkDimens.RadiusFull
-        else AppDimens.RadiusPill
+    RootSearchField(
+        query = query,
+        onQueryChange = onQueryChange,
+        hint = stringResource(R.string.lib_search_short_hint),
+        label = stringResource(R.string.a11y_library_search),
+        clearContentDescription = stringResource(R.string.a11y_library_clear_search),
+        inputTag = "library_search",
+        surfaceTag = "library_search_zone",
+        clearTag = "library_search_clear",
+        modifier = modifier,
     )
-    val textStyle = if (paperInk) {
-        com.slukhayka.audiobooks.ui.theme.PaperInkType.Body
-    } else {
-        MaterialTheme.typography.bodyMedium
-    }
-    Box(
-        modifier = modifier
-            // The touch target is 48 dp even though the pill draws 44 dp.
-            .height(48.dp)
-            .testTag("library_search_zone"),
-        contentAlignment = Alignment.Center
-    ) {
-        // The pill itself: a painted surface, not the text field, so the
-        // 44 dp visual sits centred in the 48 dp target without shrinking it.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(shape)
-                .background(
-                    if (paperInk) colorScheme.surface else colorScheme.surfaceContainerHighest
-                )
-                .border(1.dp, colorScheme.outlineVariant, shape)
-        )
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = textStyle.copy(color = colorScheme.onSurface),
-            cursorBrush = SolidColor(colorScheme.primary),
-            modifier = Modifier
-                .fillMaxWidth()
-                // A FIXED height, not `heightIn`: the decoration box below
-                // fills its constraints, so an unbounded allowance from the
-                // tab row's BoxWithConstraints stretched the field to the whole
-                // window (F30b review). 48 dp is the touch target; the pill
-                // draws 44 inside it.
-                .height(48.dp)
-                .testTag("library_search")
-                .semantics { contentDescription = searchLabel },
-            decorationBox = { innerTextField ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .padding(start = 10.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = PaperInkIcons.Search,
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(PaperInkIconSizes.Inline)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = hint,
-                                style = textStyle,
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        innerTextField()
-                    }
-                    if (query.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onQueryChange("") },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("library_search_clear")
-                        ) {
-                            Icon(
-                                imageVector = PaperInkIcons.Close,
-                                contentDescription = stringResource(R.string.a11y_library_clear_search),
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(PaperInkIconSizes.Inline)
-                            )
-                        }
-                    }
-                }
-            }
-        )
-    }
 }
 
 @Composable

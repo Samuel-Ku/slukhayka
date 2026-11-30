@@ -145,7 +145,10 @@ class IconSizeTokenGuardTest {
             // #1775 moved the «Огляд» first-run CTA into the shared
             // EmptyStatePrimaryAction, which sizes its glyph from
             // PaperInkIconSizes.Inline; the 18 dp literal left HomeScreen.kt.
-            "ui/screens/HomeScreen.kt" to 3,
+            // #1874 moved the search row into the shared RootSearchField, which
+            // takes its glyphs from PaperInkIconSizes.Chrome/Inline; two more
+            // literals left HomeScreen.kt.
+            "ui/screens/HomeScreen.kt" to 1,
             "ui/screens/LibraryImportSheet.kt" to 1,
             "ui/screens/LibraryRatingScreen.kt" to 1,
             "ui/screens/PeopleScreen.kt" to 2,

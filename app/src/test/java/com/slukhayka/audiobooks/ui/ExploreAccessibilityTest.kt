@@ -1,5 +1,8 @@
 package com.slukhayka.audiobooks.ui
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.GenreFacetOption
@@ -62,6 +67,7 @@ import com.slukhayka.audiobooks.ui.screens.RecommendationDisclosureDialog
 import com.slukhayka.audiobooks.ui.screens.WorkFeedFilters
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import com.slukhayka.audiobooks.ui.components.accessibilityModalBackground
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -130,6 +136,76 @@ class ExploreAccessibilityTest {
         compose.onNodeWithTag("home_search_input").assertIsDisplayed()
         compose.onNodeWithTag("home_search_input")
             .assertTextContains("Пошук книги або автора")
+    }
+
+    /**
+     * ADR-0033 amended 2026-09-18: the system Back clears a typed query first
+     * and only then leaves the root; the shared [RootSearchField] owns that
+     * handler for both roots.
+     */
+    @Test
+    fun systemBackClearsATypedQueryWithoutLeavingTheField() {
+        var query by mutableStateOf("Шевченко")
+        val dispatcher = OnBackPressedDispatcher()
+        compose.setContent {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            CompositionLocalProvider(
+                LocalOnBackPressedDispatcherOwner provides remember(dispatcher) {
+                    object : OnBackPressedDispatcherOwner {
+                        override val onBackPressedDispatcher: OnBackPressedDispatcher = dispatcher
+                        override val lifecycle: Lifecycle = lifecycleOwner.lifecycle
+                    }
+                }
+            ) {
+                AudiobookTheme(darkTheme = true) {
+                    HomeHeader(
+                        searchQuery = query,
+                        onRefresh = {},
+                        onSearchQueryChange = { query = it }
+                    )
+                }
+            }
+        }
+
+        compose.runOnIdle { dispatcher.onBackPressed() }
+
+        compose.onNodeWithTag("home_search_input").assertIsDisplayed()
+        compose.onNodeWithTag("home_search_clear").assertDoesNotExist()
+        compose.onNodeWithTag("home_search_input")
+            .assertTextContains("Пошук книги або автора")
+    }
+
+    @Test
+    fun emptyQueryLeavesBackToTheNavigationContract() {
+        var query by mutableStateOf("")
+        var clears = 0
+        val dispatcher = OnBackPressedDispatcher()
+        compose.setContent {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            CompositionLocalProvider(
+                LocalOnBackPressedDispatcherOwner provides remember(dispatcher) {
+                    object : OnBackPressedDispatcherOwner {
+                        override val onBackPressedDispatcher: OnBackPressedDispatcher = dispatcher
+                        override val lifecycle: Lifecycle = lifecycleOwner.lifecycle
+                    }
+                }
+            ) {
+                AudiobookTheme(darkTheme = true) {
+                    HomeHeader(
+                        searchQuery = query,
+                        onRefresh = {},
+                        onSearchQueryChange = {
+                            clears++
+                            query = it
+                        }
+                    )
+                }
+            }
+        }
+
+        compose.runOnIdle { dispatcher.onBackPressed() }
+
+        assertEquals("an empty field never consumes Back", 0, clears)
     }
 
     @Test

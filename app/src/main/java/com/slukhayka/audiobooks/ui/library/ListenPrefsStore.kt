@@ -46,9 +46,18 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
     override val hiddenBlockIds get() = snapshot().hiddenBlockIds
     override val dismissedBookIds get() = snapshot().dismissedBookIds
 
+    /**
+     * The order a move works on: the same effective order the sheet displays
+     * ([ListenComposer.effectiveOrder]), not the raw persisted list. A prefs
+     * file saved before a shelf id shipped names a partial order, and moving
+     * against it silently no-ops and re-saves the same incomplete list (#1856).
+     */
+    private fun movableOrder(): List<ListenComposer.BlockId> =
+        ListenComposer.effectiveOrder(order)
+
     /** Moves a block one step up (towards the top). No-op when already first. */
     fun moveBlockUp(id: ListenComposer.BlockId) {
-        val current = order.ifEmpty { ListenComposer.DEFAULT_ORDER }.toMutableList()
+        val current = movableOrder().toMutableList()
         val index = current.indexOf(id)
         if (index <= 0) return
         current.removeAt(index)
@@ -58,7 +67,7 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
 
     /** Moves a block one step down (towards the bottom). No-op when already last. */
     fun moveBlockDown(id: ListenComposer.BlockId) {
-        val current = order.ifEmpty { ListenComposer.DEFAULT_ORDER }.toMutableList()
+        val current = movableOrder().toMutableList()
         val index = current.indexOf(id)
         if (index < 0 || index >= current.lastIndex) return
         current.removeAt(index)

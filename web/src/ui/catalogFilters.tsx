@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslate } from '../i18n/locale'
 import type { CatalogCard } from '../worker/types'
 import { DURATION_BUCKETS, type DurationBucket } from './facetModel'
+import { trapFocus } from './focusTrap'
 
 /**
  * W3.3 — the Огляд feed's sticky toolbar + «Фільтри» sheet (spec-42 T1 #302,
@@ -55,8 +56,26 @@ export function FiltersSheet({ genres, selectedGenreUrls, selectedDurations, onG
 }) {
   const t = useTranslate()
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  // #1841 — the dismiss prop changes identity every render; the listener reads
+  // the newest one without re-subscribing (and without re-running the focus).
+  const dismissRef = useRef(onDismiss)
+  dismissRef.current = onDismiss
   useEffect(() => {
     headingRef.current?.focus()
+    // The sheet declares itself a modal dialog, so it behaves like one:
+    // Tab/Shift+Tab stay inside and Escape is the web's Back (it dismisses —
+    // values commit immediately, so there is no draft to discard).
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        dismissRef.current()
+      } else if (event.key === 'Tab') {
+        trapFocus(sheetRef.current, event)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
   const chip = (pressed: boolean): string => `filter-chip${pressed ? ' filter-chip-on' : ''}`
@@ -64,6 +83,7 @@ export function FiltersSheet({ genres, selectedGenreUrls, selectedDurations, onG
   return (
     <div className="lib-dialog-backdrop" onClick={onDone}>
       <div
+        ref={sheetRef}
         className="lib-sheet"
         role="dialog"
         aria-modal="true"

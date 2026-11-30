@@ -6,7 +6,13 @@
  */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainStore } from "../local/domain";
@@ -15,6 +21,7 @@ import type { LocalListeningStateSnapshot } from "../player/localState";
 import type { ListenerDatabase } from "../local/listeningState";
 import { setUiLocale } from "../i18n/locale";
 import { Library } from "./Library";
+import { DeleteBookSheet } from "./DeleteBookSheet";
 
 class MemoryListeningStore implements Pick<
   ListenerDatabase,
@@ -418,5 +425,113 @@ describe("Library", () => {
     );
     expect(relationship?.state).toBe("entry");
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #1841 (slk-20261129-f87f77) — «Видалити книгу» declares itself a modal
+ * dialog: Tab/Shift+Tab stay inside and Escape is the web's Back. Escape only
+ * dismisses — it must never pick a destructive tier.
+ */
+describe("the delete-everything confirmation is a keyboard-contained modal", () => {
+  it("AC-1/AC-2: Tab wraps inside and Escape cancels without deleting", async () => {
+    const user = userEvent.setup();
+    const domain = new DomainStore();
+    await domain.addLibraryEntry({
+      title: "Лісова пісня",
+      author: "Леся Українка",
+    });
+    render(
+      <Library
+        domainStore={domain}
+        linkStore={new EditionLinkStore()}
+        listening={new MemoryListeningStore()}
+        pushAfterChange={vi.fn()}
+      />
+    );
+    expect(await screen.findByText("Лісова пісня")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: "Дії з книгою: Лісова пісня" })
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: /Видалити «Лісова пісня» та файли з пристрою/,
+      })
+    );
+    const dialog = screen.getByRole("alertdialog");
+    const controls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => !element.hasAttribute("disabled"));
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+
+    // AC-1: Tab from the last control wraps to the first, Shift+Tab back.
+    last.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // AC-2: Escape cancels — the book stays and no tombstone is written.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText("Лісова пісня")).toBeTruthy();
+    expect(
+      (await domain.relationshipOf("лісова пісня|леся українка"))?.state
+    ).toBe("entry");
+  });
+});
+
+describe("the deletion options sheet is a keyboard-contained modal", () => {
+  function renderSheet() {
+    const onDismiss = vi.fn();
+    const onRemoveFromLibrary = vi.fn();
+    const onDeleteEverything = vi.fn();
+    render(
+      <DeleteBookSheet
+        workTitle="Заяць"
+        downloads={null}
+        onRemoveFromLibrary={onRemoveFromLibrary}
+        onDeleteEverything={onDeleteEverything}
+        onDismiss={onDismiss}
+      />
+    );
+    return {
+      dialog: screen.getByRole("dialog", { name: "Видалити «Заяць»" }),
+      onDismiss,
+      onRemoveFromLibrary,
+      onDeleteEverything,
+    };
+  }
+
+  it("AC-1: wraps Tab and Shift+Tab inside the sheet", () => {
+    const { dialog } = renderSheet();
+    const controls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => !element.hasAttribute("disabled"));
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it("AC-2: Escape dismisses and never picks a destructive tier", () => {
+    const { onDismiss, onRemoveFromLibrary, onDeleteEverything } =
+      renderSheet();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onRemoveFromLibrary).not.toHaveBeenCalled();
+    expect(onDeleteEverything).not.toHaveBeenCalled();
   });
 });

@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { HybridListeningStateStorage } from '../local/hybridListeningState'
 import type { ListenerDatabase } from '../local/listeningState'
 import { TabHeader } from './components'
+import { trapFocus } from './focusTrap'
 import { useTranslate, useUiLocale } from '../i18n/locale'
 import { formatBytes } from '../i18n/format'
 import {
@@ -163,9 +164,25 @@ export function ClearConfirmation({ title, consequence, confirmLabel, working, o
   onDismiss: () => void
 }) {
   const t = useTranslate()
+  const sheetRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    // #1841 — the confirmation declares itself a modal alertdialog, so
+    // Tab/Shift+Tab stay inside and Escape is the web's Back. Escape only
+    // CANCELS: it never confirms the destructive action. While the action is
+    // in flight (D5) Escape is ignored — the sheet stays and nothing runs twice.
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        if (!working) onDismiss()
+      } else if (event.key === 'Tab') {
+        trapFocus(sheetRef.current, event)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [working, onDismiss])
   return (
     <div className="lib-dialog-backdrop" onClick={onDismiss}>
-      <div className="lib-sheet" role="alertdialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
+      <div ref={sheetRef} className="lib-sheet" role="alertdialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <div className="lib-sheet-head">
           <h3>{title}</h3>
         </div>

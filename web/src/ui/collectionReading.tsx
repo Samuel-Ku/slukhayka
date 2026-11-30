@@ -18,6 +18,7 @@ import type { CollectionsStore } from '../collections/store'
 import { useTranslate } from '../i18n/locale'
 import type { ListenerProfile } from '../identity/listenerIdentity'
 import { SectionHeader } from './components'
+import { trapFocus } from './focusTrap'
 
 /** The real average line, or the honest absence — one rule for every surface. */
 export function CollectionRatingLine({ collection }: { collection: PublishedCollection }) {
@@ -140,6 +141,7 @@ export function CollectionDetailSheet({
 }) {
   const t = useTranslate()
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
   const [myStars, setMyStars] = useState<number | null>(null)
   const [voteBusy, setVoteBusy] = useState(false)
   const [voteError, setVoteError] = useState<string | null>(null)
@@ -156,9 +158,11 @@ export function CollectionDetailSheet({
 
   useEffect(() => {
     headingRef.current?.focus()
-    // Android dismisses with Back; Escape is the web's Back.
+    // Android dismisses with Back; Escape is the web's Back. The sheet also
+    // declares itself a modal dialog (#1841), so Tab/Shift+Tab stay inside.
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose()
+      else if (event.key === 'Tab') trapFocus(sheetRef.current, event)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -215,6 +219,7 @@ export function CollectionDetailSheet({
   return (
     <div className="lib-dialog-backdrop" onClick={onClose}>
       <div
+        ref={sheetRef}
         className="lib-sheet"
         role="dialog"
         aria-modal="true"

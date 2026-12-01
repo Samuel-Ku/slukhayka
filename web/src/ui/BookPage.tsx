@@ -270,7 +270,7 @@ export function BookPage({
               {onPlay && canPlay && (
                 <button
                   onClick={() => { void onPlay(detail, idx, { explicitChapter: true }) }}
-                  aria-label={t('listenChapterAria', { n: idx + 1 })}
+                  aria-label={t('listenChapterAria', { title: chapter.title })}
                   style={{ background: 'var(--accent)', color: 'var(--accent-contrast)', border: 'none', borderRadius: 999, padding: '4px 12px' }}
                 >
                   ▶

@@ -258,7 +258,7 @@ const uk = {
   readBy: " · читає {narrator}",
   chapters: "Розділи",
   noChapters: "Розділів не знайшли — джерело не віддає аудіо для цієї книги.",
-  listenChapterAria: "Слухати розділ {n}",
+  listenChapterAria: "Слухати: {title}",
   otherNarrations: "Інші начитки",
   // W4.1 — the full book page: series + related rows and the reviews block
   // (spec-40 #277-#282; the «Можливо, Тебе зацікавить» heading is Android's
@@ -663,7 +663,7 @@ const en: Strings = {
   readBy: " · read by {narrator}",
   chapters: "Chapters",
   noChapters: "No chapters found — the source serves no audio for this book.",
-  listenChapterAria: "Listen to chapter {n}",
+  listenChapterAria: "Listen: {title}",
   otherNarrations: "Other narrations",
   // W4.1 — the full book page: series + related rows and the reviews block
   maybeInterest: "You may also like",

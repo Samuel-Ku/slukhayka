@@ -128,7 +128,7 @@ async function openBookPageThenOverlay(): Promise<void> {
     })[0]
   );
   await user.click(
-    await screen.findByRole("button", { name: /Слухати розділ 1/ })
+    await screen.findByRole("button", { name: /Слухати: Розділ 1/ })
   );
   await screen.findByRole("dialog", { name: /Розділ 1/ }, { timeout: 3_000 });
 }
@@ -186,7 +186,7 @@ describe("pane close history (#1697)", () => {
     );
     // The book page under the pane is still there (history did not roll back).
     expect(
-      screen.getByRole("button", { name: /Слухати розділ 1/ })
+      screen.getByRole("button", { name: /Слухати: Розділ 1/ })
     ).toBeTruthy();
 
     act(() => {
@@ -195,7 +195,7 @@ describe("pane close history (#1697)", () => {
     // One Back closes the book page — no dead player step in between.
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Слухати розділ 1/ })
+        screen.queryByRole("button", { name: /Слухати: Розділ 1/ })
       ).toBeNull()
     );
     expect(isPlayerOverlayState(history.state)).toBe(false);
@@ -283,7 +283,7 @@ describe("crossing the pane line with the player open (#1688)", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: /Слухати розділ 1/ })
+        screen.getByRole("button", { name: /Слухати: Розділ 1/ })
       ).toBeTruthy()
     );
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -320,16 +320,16 @@ describe("player history witnesses (#1697)", () => {
     });
     await waitFor(() => expect(history.state).toSatisfy(isPlayerOverlayState));
     expect(
-      screen.getByRole("button", { name: /Слухати розділ 1/ })
+      screen.getByRole("button", { name: /Слухати: Розділ 1/ })
     ).toBeTruthy();
 
     // Reopening must NOT fork a second marker (push guard): one ✕ closes.
-    await user.click(screen.getByRole("button", { name: /Слухати розділ 1/ }));
+    await user.click(screen.getByRole("button", { name: /Слухати: Розділ 1/ }));
     await screen.findByRole("dialog", { name: /Розділ 1/ });
     await user.click(screen.getByRole("button", { name: /Закрити/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
-      screen.getByRole("button", { name: /Слухати розділ 1/ })
+      screen.getByRole("button", { name: /Слухати: Розділ 1/ })
     ).toBeTruthy();
   });
 

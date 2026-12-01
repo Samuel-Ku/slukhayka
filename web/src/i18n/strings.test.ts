@@ -15,7 +15,7 @@ describe('strings', () => {
   it('interpolates tokens and leaves unknown params untouched', () => {
     expect(translate('en', 'openBookAria', { title: 'Moby Dick' })).toBe('Open book: Moby Dick')
     expect(translate('uk', 'openBookAria', { title: 'Книга' })).toBe('Відкрити книгу: Книга')
-    expect(translate('en', 'listenChapterAria', { n: 3 })).toBe('Listen to chapter 3')
+    expect(translate('en', 'listenChapterAria', { title: 'Chapter 3' })).toBe('Listen: Chapter 3')
     expect(translate('en', 'openBookAria', {})).toBe('Open book: {title}')
   })
 

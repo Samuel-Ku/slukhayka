@@ -58,7 +58,7 @@ describe('#611 — the book page Chapter row is an explicit pick', () => {
     const user = userEvent.setup()
     const onPlay = renderPage()
 
-    await user.click(await screen.findByRole('button', { name: 'Слухати розділ 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Слухати: Розділ 2' }))
 
     await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1))
     expect(onPlay).toHaveBeenCalledWith(detail, 1, { explicitChapter: true })

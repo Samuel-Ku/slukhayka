@@ -330,7 +330,7 @@ export function PlayerSheet({
             padding: "8px 24px",
             borderRadius: 999,
             background: "var(--accent)",
-            color: "#000",
+            color: "var(--accent-contrast)",
             border: "none",
           }}
         >

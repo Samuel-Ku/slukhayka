@@ -67,6 +67,16 @@ const detail: BookDetail = {
   relatedBooks: [],
 };
 
+/**
+ * The app boots the feed through an IndexedDB warm-cache read before the
+ * transport call; the catalog session budgets that attempt at 15 s
+ * (`CATALOG_REQUEST_BUDGET_MS`), so "still loading" for a moment is the
+ * documented state, not a failure. React Testing Library's 1 s default is
+ * shorter than a real boot on a loaded machine and made the first two cases
+ * flaky; the assertions below are unchanged, only the wait is honest.
+ */
+const BOOT_TIMEOUT_MS = 5_000;
+
 function setViewportWidth(widthPx: number, notify = false): void {
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
@@ -111,9 +121,11 @@ describe("#1236 the list-detail split", () => {
     setViewportWidth(599);
     fullApp();
     const row = (
-      await screen.findAllByRole("button", {
-        name: "Відкрити книгу: Старий і море",
-      })
+      await screen.findAllByRole(
+        "button",
+        { name: "Відкрити книгу: Старий і море" },
+        { timeout: BOOT_TIMEOUT_MS }
+      )
     )[0]!;
     // The compact surface keeps the phone's bottom bar.
     expect(screen.getAllByRole("tab")).toHaveLength(4);
@@ -147,9 +159,11 @@ describe("#1236 the list-detail split", () => {
     const user = userEvent.setup();
     setViewportWidth(600);
     fullApp();
-    await screen.findAllByRole("button", {
-      name: "Відкрити книгу: Старий і море",
-    });
+    await screen.findAllByRole(
+      "button",
+      { name: "Відкрити книгу: Старий і море" },
+      { timeout: BOOT_TIMEOUT_MS }
+    );
 
     // Before a selection the whole width belongs to the list: no pane at all.
     expect(document.querySelector(".list-detail")).toBeNull();
@@ -157,9 +171,11 @@ describe("#1236 the list-detail split", () => {
 
     await user.click(
       (
-        await screen.findAllByRole("button", {
-          name: "Відкрити книгу: Старий і море",
-        })
+        await screen.findAllByRole(
+          "button",
+          { name: "Відкрити книгу: Старий і море" },
+          { timeout: BOOT_TIMEOUT_MS }
+        )
       )[0]!
     );
     await waitFor(() =>
@@ -189,9 +205,11 @@ describe("#1236 the list-detail split", () => {
     fullApp();
     await user.click(
       (
-        await screen.findAllByRole("button", {
-          name: "Відкрити книгу: Старий і море",
-        })
+        await screen.findAllByRole(
+          "button",
+          { name: "Відкрити книгу: Старий і море" },
+          { timeout: BOOT_TIMEOUT_MS }
+        )
       )[0]!
     );
     await waitFor(() =>
@@ -219,9 +237,11 @@ describe("#1236 the list-detail split", () => {
     fullApp();
     await user.click(
       (
-        await screen.findAllByRole("button", {
-          name: "Відкрити книгу: Старий і море",
-        })
+        await screen.findAllByRole(
+          "button",
+          { name: "Відкрити книгу: Старий і море" },
+          { timeout: BOOT_TIMEOUT_MS }
+        )
       )[0]!
     );
     await waitFor(() =>

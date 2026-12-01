@@ -112,7 +112,7 @@ export function MiniPlayer({
         onClick={() => (isPlaying ? engine.pause() : engine.play())}
         style={{
           background: "var(--accent)",
-          color: "#000",
+          color: "var(--accent-contrast)",
           border: "none",
           borderRadius: 999,
         }}

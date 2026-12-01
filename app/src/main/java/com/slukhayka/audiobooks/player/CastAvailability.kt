@@ -29,4 +29,18 @@ object CastAvailability {
         } else {
             null
         }
+
+    /**
+     * AC-6 — what the DISABLED cast affordance tells the listener. A local
+     * book never reaches [CastPlaybackController]'s takeover refusal on the
+     * player screen: there is no address the receiver could fetch, so the
+     * button is drawn disabled and the explanation is shown on the tap. It
+     * must be the same honest refusal, not the "no network track" one.
+     */
+    fun unavailableExplanation(currentUrl: String?): String =
+        if (currentUrl.isNullOrBlank() || currentUrl.startsWith("http", ignoreCase = true)) {
+            CastPlaybackController.NO_STREAM_EXPLANATION
+        } else {
+            LOCAL_BOOK_EXPLANATION
+        }
 }

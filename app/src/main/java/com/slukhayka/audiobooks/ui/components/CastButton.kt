@@ -35,7 +35,8 @@ import com.slukhayka.audiobooks.ui.theme.AppDimens
 @Composable
 fun CastButton(
     castReady: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unavailableExplanation: String = CastPlaybackController.NO_STREAM_EXPLANATION
 ) {
     val context = LocalContext.current
     val unavailableDescription = stringResource(R.string.a11y_cast_unavailable)
@@ -64,7 +65,7 @@ fun CastButton(
             onClick = {
                 Toast.makeText(
                     context,
-                    CastPlaybackController.NO_STREAM_EXPLANATION,
+                    unavailableExplanation,
                     Toast.LENGTH_LONG
                 ).show()
             },

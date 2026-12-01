@@ -72,6 +72,8 @@ import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
 import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.db.ChapterEntity
+import com.slukhayka.audiobooks.player.CastAvailability
+import com.slukhayka.audiobooks.player.CastPlaybackController
 import com.slukhayka.audiobooks.player.CastSessionOutcome
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.player.withLiveDurationFacts
@@ -522,6 +524,12 @@ fun PlayerScreen(
         runCatching { App.instance.castController.isCastAvailable() }.getOrDefault(false) &&
             playerState.currentStreamUrl.let { it.startsWith("https://") || it.startsWith("http://") }
     }
+    // AC-6 — the disabled affordance must name the real reason: a book whose
+    // chapter is a SAF document or a local file plays from the phone, not
+    // «there is no network track» as if it were a streaming book.
+    val castUnavailableExplanation = remember(playerState.currentStreamUrl) {
+        CastAvailability.unavailableExplanation(playerState.currentStreamUrl)
+    }
 
     // #1474 — the temporary «sum of one tap series»: built from the ACTUAL
     // position shift of each «−15 s / +30 s» tap (clamped by the chapter
@@ -764,6 +772,7 @@ fun PlayerScreen(
             onChapters = { activeTool = PlayerQuickTool.Chapters },
             activeTool = activeTool,
             castReady = castReady,
+            castUnavailableExplanation = castUnavailableExplanation,
             lastBookmarkTarget = lastBookmarkTarget,
             onJumpToBookmark = viewModel::jumpToBookmark,
             onShowAllBookmarks = { activeTool = PlayerQuickTool.Bookmarks },
@@ -969,6 +978,7 @@ fun PlayerScreenContent(
     modifier: Modifier = Modifier,
     activeTool: PlayerQuickTool? = null,
     castReady: Boolean = false,
+    castUnavailableExplanation: String = CastPlaybackController.NO_STREAM_EXPLANATION,
     lastBookmarkTarget: BookmarkEntity? = null,
     onJumpToBookmark: (BookmarkEntity) -> Unit = {},
     onShowAllBookmarks: () -> Unit = {},
@@ -1008,6 +1018,7 @@ fun PlayerScreenContent(
             modifier = modifier,
             activeTool = activeTool,
             castReady = castReady,
+            castUnavailableExplanation = castUnavailableExplanation,
             lastBookmarkTarget = lastBookmarkTarget,
             onJumpToBookmark = onJumpToBookmark,
             onShowAllBookmarks = onShowAllBookmarks,
@@ -1065,6 +1076,7 @@ private fun PlayerScreenContentBody(
     modifier: Modifier = Modifier,
     activeTool: PlayerQuickTool? = null,
     castReady: Boolean = false,
+    castUnavailableExplanation: String = CastPlaybackController.NO_STREAM_EXPLANATION,
     lastBookmarkTarget: BookmarkEntity? = null,
     onJumpToBookmark: (BookmarkEntity) -> Unit = {},
     onShowAllBookmarks: () -> Unit = {},
@@ -1169,6 +1181,7 @@ private fun PlayerScreenContentBody(
         Column(modifier = Modifier.fillMaxSize()) {
             PlayerTopBar(
                 castReady = castReady,
+                castUnavailableExplanation = castUnavailableExplanation,
                 bookTitle = book.title,
                 isFavorite = book.isFavorite,
                 isOffline = playerState.isOfflineMode,
@@ -1807,6 +1820,7 @@ private fun PlayerTopBar(
     // columns — the row now has four, and `QuickTool`'s existing `weight(1f)`
     // makes them equal without further work.
     castReady: Boolean,
+    castUnavailableExplanation: String,
     isFavorite: Boolean,
     isOffline: Boolean,
     onDismiss: () -> Unit,
@@ -1851,7 +1865,10 @@ private fun PlayerTopBar(
         }
         // The transport's cast, in the header beside the overflow — the
         // prototype's own arrangement for the player route.
-        CastButton(castReady = castReady)
+        CastButton(
+            castReady = castReady,
+            unavailableExplanation = castUnavailableExplanation
+        )
         Box {
             IconButton(
                 onClick = { showMenu = true },

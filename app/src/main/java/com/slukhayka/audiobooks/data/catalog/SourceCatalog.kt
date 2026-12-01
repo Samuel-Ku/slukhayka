@@ -49,6 +49,8 @@ import com.slukhayka.audiobooks.data.metadata.SearchCoverResolver
 import com.slukhayka.audiobooks.data.metadata.SearchDurationResolver
 import com.slukhayka.audiobooks.data.search.GlobalSearchUpdate
 import com.slukhayka.audiobooks.data.search.SearchCache
+import com.slukhayka.audiobooks.data.search.SearchFreshness
+import com.slukhayka.audiobooks.data.search.SearchQueryKey
 import com.slukhayka.audiobooks.data.search.SearchMatch
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
 import com.slukhayka.audiobooks.data.source.FourReadAdapter
@@ -153,6 +155,11 @@ class SourceCatalog(
     // other consumers, but never suppresses this query's source volley.
     // HTTP/feed caches own transport freshness. Null without Firebase keys.
     private val searchCache: SearchCache? = null,
+    // #524 — collective card lane: an on-demand search consults the shared
+    // delta before issuing any SluhayUA request. Null disables the leg (Room
+    // + targeted path still work).
+    private val collectiveCardStore: com.slukhayka.audiobooks.data.collective.CollectiveCardStore? = null,
+    private val collectiveSyncCursorStore: com.slukhayka.audiobooks.data.collective.CollectiveSyncCursorStore? = null,
     // Catalogue-hydration batch seam: a crawl runs each page's merge-on-write
     // block through this runner so N upserts land as ONE Room transaction —
     // one invalidation of the endless feed's PagingSource instead of two per
@@ -218,6 +225,11 @@ class SourceCatalog(
 ) {
     /** Frozen local-write seam consumed by the later shared delta lane. */
     val facetWriter: LocalFacetWriter = RoomLocalFacetWriter(dao)
+
+    // #524 — in-memory memo of on-demand search results so an identical
+    // repeated miss inside the freshness window never re-issues a live
+    // SluhayUA request. Best-effort, in-process only.
+    private val searchMemo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<GlobalSearchResult>>>()
 
     // ADR-0004 + ADR-0007: the on-open preparation of a chapter-less Edition
     // stores its resolved page through the SAME write module the explicit
@@ -1173,14 +1185,72 @@ class SourceCatalog(
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return@withContext emptyList()
 
+        val memoKey = SearchQueryKey.normalize(cleanQuery)
+        val now0 = System.currentTimeMillis()
+        if (memoKey != null) {
+            val memoized = searchMemo[memoKey]
+            if (memoized != null && now0 - memoized.first < SearchFreshness.FRESHNESS_MILLIS) {
+                return@withContext memoized.second
+            }
+        }
+
         val localSelection = contentLanguageSelection.value
-        val localSearch = searchLocalBooks(cleanQuery)
-        val localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
-        val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
-            .visibleInContentLanguages(localSelection)
+        suspend fun localPass(): Pair<LocalSearchBooks, List<GlobalSearchResult>> {
+            val ls = searchLocalBooks(cleanQuery)
+            val lb = ls.books.filter { contentLanguageVisible(it.language, localSelection) }
+            val lc = orderSearchResults(mergeGlobalSearchResults(lb), cleanQuery, ls.narratorsByUrl)
+                .visibleInContentLanguages(localSelection)
+            return ls to lc
+        }
+        var (localSearch, localCards) = localPass()
+        var localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
         currentCoroutineContext().ensureActive()
+        // #524 — on-demand order: a local Room hit answers without any source
+        // request, including the SluhayUA leg.
+        if (localCards.isNotEmpty()) {
+            Log.d("SourceCatalog", "search path=local_hit local=${localBooks.size} visible=${localCards.size}")
+            onUpdate(GlobalSearchUpdate(localCards, isSearchingSources = false))
+            try { searchCache?.putResults(cleanQuery, localCards) } catch (_: Exception) { }
+            if (memoKey != null) searchMemo[memoKey] = System.currentTimeMillis() to localCards
+            return@withContext localCards
+        }
+        // Fresh shared delta before any source request.
+        if (collectiveCardStore != null) {
+            try {
+                val sync = com.slukhayka.audiobooks.data.collective.CollectiveDeltaSync(
+                    collectiveCardStore,
+                    { card -> applyCollectiveCard(card) != null },
+                    collectiveSyncCursorStore ?: com.slukhayka.audiobooks.data.collective.InMemoryCollectiveSyncCursorStore()
+                )
+                sync.syncOnce()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("SourceCatalog", "collective delta sync skipped", failure)
+            }
+            val (ls2, lc2) = localPass()
+            localSearch = ls2
+            localCards = lc2
+            localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
+            if (localCards.isNotEmpty()) {
+                Log.d("SourceCatalog", "search path=shared_delta local=${localBooks.size} visible=${localCards.size}")
+                onUpdate(GlobalSearchUpdate(localCards, isSearchingSources = false))
+                try { searchCache?.putResults(cleanQuery, localCards) } catch (_: Exception) { }
+                if (memoKey != null) searchMemo[memoKey] = System.currentTimeMillis() to localCards
+                return@withContext localCards
+            }
+        }
         Log.d("SourceCatalog", "search path=local_pending local=${localBooks.size} visible=${localCards.size}")
         onUpdate(GlobalSearchUpdate(localCards, isSearchingSources = true))
+
+        // #524 — shared search cache before any live source request.
+        val cachedResults = try { searchCache?.getResults(cleanQuery) } catch (_: Exception) { null }
+        if (cachedResults != null) {
+            val visibleCached = cachedResults.visibleInContentLanguages(contentLanguageSelection.value)
+            if (memoKey != null) searchMemo[memoKey] = System.currentTimeMillis() to visibleCached
+            onUpdate(GlobalSearchUpdate(visibleCached, isSearchingSources = false))
+            return@withContext visibleCached
+        }
 
         val updateMutex = Mutex()
         val received = mutableListOf<SourceSearchOutcome>()
@@ -1248,6 +1318,7 @@ class SourceCatalog(
         currentCoroutineContext().ensureActive()
         Log.d("SourceCatalog", "search path=settled local=${localBooks.size} live=${live.size} merged=${merged.size} visible=${visible.size} failed=$failures")
         onUpdate(GlobalSearchUpdate(visible, isSearchingSources = false, hasSourceFailures = failures > 0))
+        if (memoKey != null) searchMemo[memoKey] = System.currentTimeMillis() to visible
         visible
     }
 

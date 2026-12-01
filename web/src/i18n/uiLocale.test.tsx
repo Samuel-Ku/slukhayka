@@ -90,7 +90,7 @@ describe('en locale flows', () => {
 
     await waitFor(() => expect(screen.getByText('Pride and Prejudice')).toBeTruthy())
     expect(screen.getByText('Chapters')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Listen to chapter 1' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Listen: Chapter 1' })).toBeTruthy()
     expect(screen.getByText(/read by Reader/)).toBeTruthy()
 
     const body = document.body.textContent ?? ''

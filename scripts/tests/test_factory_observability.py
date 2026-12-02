@@ -118,6 +118,16 @@ class FactoryObservabilityTest(unittest.TestCase):
         self.assertIn("recovered-a", retro)
         self.assertNotIn("diagnostic-incident", retro)
 
+    def test_dashboard_keeps_verified_go_route_alias_but_hides_other_at_identifiers(self):
+        secondary = "opencode-go/beam-contributor@secondary"
+        self.event("secondary-run", "run-finished", NOW-55, route=secondary,
+                   status="completed", run="run-a")
+        self.event("private-run", "run-finished", NOW-51, route="provider/operator@private",
+                   status="failed")
+        page = self.invoke("dashboard").stdout
+        self.assertIn(secondary, page)
+        self.assertNotIn("operator@private", page)
+
 
     def test_last_successful_sources_are_visible_after_independent_outages(self):
         cache = self.root / "private-cache.json"

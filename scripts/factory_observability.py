@@ -53,6 +53,12 @@ def identifier(value):
     return None
 
 
+def route_identifier(value):
+    if value == "opencode-go/beam-contributor@secondary":
+        return value
+    return identifier(value)
+
+
 def number(value):
     if type(value) is int and value > 0:
         return value
@@ -252,7 +258,7 @@ def project_events(rows):
         yield {
             "id": identity, "at": timestamp, "task": identifier(row["task_id"]),
             "kind": kind, "actor": identifier(row["actor"]),
-            "incident": identifier(payload.get("incident")), "route": identifier(payload.get("route")),
+            "incident": identifier(payload.get("incident")), "route": route_identifier(payload.get("route")),
             "reason": RECOVERY_HOLDS.get(kind) or identifier(payload.get("reason")),
             "scope": identifier(payload.get("scope")),
             "status": identifier(payload.get("status")),
@@ -273,7 +279,7 @@ def blocked_routes(value):
         return []
     return sorted({
         route for item in value
-        if isinstance(item, dict) and (route := identifier(item.get("route")))
+        if isinstance(item, dict) and (route := route_identifier(item.get("route")))
     })
 
 

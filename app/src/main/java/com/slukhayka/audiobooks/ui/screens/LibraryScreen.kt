@@ -125,6 +125,8 @@ import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import com.slukhayka.audiobooks.ui.library.LibraryReturnFocusEffect
 import com.slukhayka.audiobooks.ui.library.libraryWorkKeysAt
 import com.slukhayka.audiobooks.ui.library.projectLibraryBooks
+import com.slukhayka.audiobooks.ui.library.libraryHeaderBookCount
+import com.slukhayka.audiobooks.ui.library.libraryHeaderTotalSeconds
 import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.screens.collections.ListenerCollectionPage
 import com.slukhayka.audiobooks.ui.screens.collections.MyCollectionsBlock
@@ -1911,11 +1913,14 @@ internal fun LazyGridScope.libraryGridContent(
 /** «58 книг · 143 год 20 хв» — the honest size of the whole library. */
 @Composable
 private fun librarySizeLabel(books: List<LibraryBook>): String {
-    val count = books.size
+    // ADR-0048 / #1890 — the header counts Works, not narrations. The count and
+    // the duration are facts of the model ([libraryHeaderBookCount] /
+    // [libraryHeaderTotalSeconds]); the plural and the formatted time are chrome.
+    val count = libraryHeaderBookCount(books)
     // spec-46 T08 (#569) — the plural lives in the resource table, so the EN
     // build says «58 books» instead of a hardcoded Ukrainian form.
     val countLabel = pluralStringResource(R.plurals.book_count, count, count)
-    val total = books.sumOf { it.totalDurationSeconds }
+    val total = libraryHeaderTotalSeconds(books)
     return if (total > 0L) {
         "$countLabel · ${formatRemainingTime(total, stringRemainingTimeUnits())}"
     } else {

@@ -468,3 +468,14 @@ private fun primaryBook(members: List<LibraryBook>): LibraryBook =
         // No progress anywhere: the card still needs ONE voice, and it must not
         // depend on the order the rows happened to arrive in — the id decides.
         ?: members.minByOrNull { it.book.id }!!
+
+/**
+ * Header fact for the library subtitle (ADR-0014 / #1890): how many books the
+ * header should name. Counts Works (one per [WorkBookCard]), not raw rows, so a
+ * Work with several narrations counts once.
+ */
+fun libraryHeaderBookCount(books: List<LibraryBook>): Int = workBookCards(books).size
+
+/** Header total duration: one primary narration per Work. */
+fun libraryHeaderTotalSeconds(books: List<LibraryBook>): Long =
+    workBookCards(books).sumOf { it.primary.totalDurationSeconds }

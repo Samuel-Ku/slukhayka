@@ -59,6 +59,8 @@ def overlay(model_id, models):
   config:
     provider: openrouter
     model: {model_id}
+- id: session-title-llm
+  disabled: true
 """
 
 

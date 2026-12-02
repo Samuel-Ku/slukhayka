@@ -111,7 +111,7 @@ def run_case(model, case, dsh, profile):
 
     with tempfile.TemporaryDirectory(prefix="factory-review-") as work:
         patch_file = Path(work) / "model.yml"
-        patch_file.write_text(patch + "- id: session-title-llm\n  disabled: true\n", encoding="utf-8")
+        patch_file.write_text(patch, encoding="utf-8")
         started = time.monotonic()
         try:
             run = subprocess.run(

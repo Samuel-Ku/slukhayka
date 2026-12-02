@@ -84,17 +84,34 @@ python3 scripts/factory_observability.py retro \
 Ключ DSH надходить зі сховища облікових даних воркера через
 `DSH_OPENROUTER_API_KEY`.
 
-Для другої думки запусти на воркері:
+Список кандидатів ClawLabs, які є в поточному каталозі OpenRouter з нульовою
+ціною та підтримкою інструментів:
 
 ```bash
-python3 scripts/factory_review_benchmark.py --model flint --case code-blocker
-python3 scripts/factory_review_benchmark.py --model flint --case clean
-python3 scripts/factory_review_benchmark.py --model flint --case missing-evidence
+python3 scripts/factory_free_catalog.py --list-candidates
+```
+
+Для калібрування на синтетичних пакетах запусти на воркері та збережи
+квитанції в каталозі пілота:
+
+```bash
+python3 scripts/factory_review_benchmark.py --model flint --case code-blocker > blocker.json
+python3 scripts/factory_review_benchmark.py --model flint --case clean > clean.json
+python3 scripts/factory_review_benchmark.py --model flint --case missing-evidence > missing.json
 ```
 
 Повтори той самий пакет для `ernie`, `gemma` і `nemotron` в межах квоти.
 Звір хеші пакетів і вердикти. Результати показують класифікацію контрольних
-випадків. Перед допуском до ролі потрібна окрема жива проба на її публічному
+випадків. Для другої думки на спірному вердикті або ризикованій зміні
+передай чинний SHA публічного PR та успішні квитанції обраної моделі:
+
+```bash
+python3 scripts/factory_reserve_review.py "$pr" "$head_sha" --model flint \
+  --trigger disputed-verdict --calibration blocker.json \
+  --calibration clean.json --calibration missing.json
+```
+
+Перед допуском до ролі потрібна окрема жива проба на її публічному
 пакеті. При `429` дочекайся паузи, яку повернув провайдер. Якщо область
 ліміту невідома, збережи існуючу паузу квоти. Відсутній адаптер потребує
 перевірки профілю DSH.

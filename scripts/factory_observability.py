@@ -247,8 +247,10 @@ TASK_EVENTS = {
 def http_counts(payload):
     requests, rate_limited = payload.get("http_requests"), payload.get("http_429")
     if type(requests) is not int or requests < 0:
-        return None, None
-    if type(rate_limited) is not int or not 0 <= rate_limited <= requests:
+        requests = None
+    if type(rate_limited) is not int or rate_limited < 0:
+        return requests, None
+    if requests is not None and rate_limited > requests:
         return requests, None
     return requests, rate_limited
 
@@ -378,10 +380,10 @@ def provider_metrics(events):
         evidence.update({field: event[field] for field in fields if event[field] is not None})
         if event["http_requests"] is not None:
             evidence["http_requests"] = event["http_requests"]
-            if event["http_429"] is not None:
-                evidence["http_429"] = event["http_429"]
-            elif evidence.get("http_429", 0) > event["http_requests"]:
-                evidence.pop("http_429")
+        if event["http_429"] is not None:
+            evidence["http_429"] = event["http_429"]
+        if "http_requests" in evidence and evidence.get("http_429", 0) > evidence["http_requests"]:
+            evidence.pop("http_429")
     by_route = defaultdict(list)
     for run in by_run.values():
         by_route[(run["route"], run.get("key_alias"), run.get("quota_group"))].append(run)

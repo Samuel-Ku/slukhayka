@@ -33,6 +33,24 @@ class FreeCatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog.overlay(self.model["id"], [self.model])
 
+    def test_malformed_provider_metadata_cannot_confirm_a_free_route(self):
+        for field, value in (
+            ("supported_parameters", "tools"),
+            ("supported_parameters", {"tools": True}),
+            ("supported_parameters", ["tools", {}]),
+            ("pricing", []),
+            ("pricing", {"prompt": "NaN", "completion": "0"}),
+            ("pricing", {"prompt": "0", "completion": "0", "request": None}),
+        ):
+            model = {**self.model, field: value}
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                catalog.overlay(self.model["id"], [None, model])
+
+    def test_discovery_ignores_malformed_rows_and_keeps_confirmed_candidates(self):
+        ranked = [None, {"id": self.model["id"], "rank": 1}]
+        official = [[], {"id": {}, "pricing": None}, self.model]
+        self.assertEqual(catalog.candidates(ranked, official), [self.model["id"]])
+
     def test_dynamic_router_and_missing_models_are_rejected(self):
         for model in ("openrouter/free", "google/delisted:free"):
             with self.subTest(model=model), self.assertRaises(ValueError):

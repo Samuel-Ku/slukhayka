@@ -146,7 +146,7 @@ class FactoryObservabilityTest(unittest.TestCase):
         )
         self.event(
             "secondary-unmeasured", "run-finished", NOW-52, run="run-c", route=secondary,
-            key_alias="secondary", quota_group="go-secondary", http_requests=True, http_429=3,
+            key_alias="secondary", quota_group="go-secondary", http_requests=True, http_429=-3,
         )
         self.event(
             "diagnostic", "run-finished", NOW-51, run="run-d", route=primary, diagnostic=True,
@@ -174,6 +174,16 @@ class FactoryObservabilityTest(unittest.TestCase):
         self.assertIn("Запуски DSH", page)
         self.assertIn("HTTP-запити", page)
         self.assertIn("Невідомо для 1 із 2 запусків", page)
+
+    def test_dashboard_preserves_http_429_when_request_counter_is_unknown(self):
+        route = "openrouter/recursive/flint-v1.0:free"
+        self.event(
+            "partial", "run-finished", NOW-55, run="run-a", route=route, http_429=1,
+        )
+        snapshot = json.loads(self.invoke("snapshot").stdout)
+        row, = snapshot["provider_metrics"]
+        self.assertEqual(row["http_requests"], {"total": None, "measured_runs": 0})
+        self.assertEqual(row["http_429"], {"total": 1, "measured_runs": 1})
 
 
     def test_last_successful_sources_are_visible_after_independent_outages(self):

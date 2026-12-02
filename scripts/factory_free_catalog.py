@@ -13,17 +13,24 @@ MODEL_ID = re.compile(r"[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*:free")
 
 
 def overlay(model_id, models):
-    if not MODEL_ID.fullmatch(model_id):
+    if not isinstance(model_id, str) or not MODEL_ID.fullmatch(model_id):
         raise ValueError("use a pinned OpenRouter :free model")
-    model = next((entry for entry in models if entry.get("id") == model_id), None)
-    if not model or "tools" not in model.get("supported_parameters", []):
+    if not isinstance(models, list):
+        raise ValueError("expected an OpenRouter catalog list")
+    model = next((entry for entry in models if isinstance(entry, dict) and entry.get("id") == model_id), {})
+    parameters = model.get("supported_parameters")
+    if (not isinstance(parameters, list) or not all(isinstance(item, str) for item in parameters)
+            or "tools" not in parameters):
         raise ValueError("catalog does not confirm the requested model with tool support")
-    pricing = model.get("pricing", {})
+    pricing = model.get("pricing")
+    if not isinstance(pricing, dict) or not {"prompt", "completion"} <= pricing.keys():
+        raise ValueError("catalog does not confirm zero pricing")
     try:
-        free = {"prompt", "completion"} <= pricing.keys() and all(
-            Decimal(str(value)) == 0 for value in pricing.values()
+        free = all(
+            type(value) in (str, int, float) and Decimal(str(value)) == 0
+            for value in pricing.values()
         )
-    except (AttributeError, InvalidOperation):
+    except InvalidOperation:
         free = False
     if not free:
         raise ValueError("catalog does not confirm zero pricing")
@@ -57,9 +64,14 @@ def overlay(model_id, models):
 
 def candidates(ranked_models, official_models):
     """Keep the upstream ranking after checking the official catalog."""
-    catalog = {model["id"]: model for model in official_models}
+    if not isinstance(ranked_models, list) or not isinstance(official_models, list):
+        raise ValueError("expected catalog and ranking lists")
+    catalog = {model["id"]: model for model in official_models
+               if isinstance(model, dict) and isinstance(model.get("id"), str)}
     ranked = {}
     for candidate in ranked_models:
+        if not isinstance(candidate, dict):
+            continue
         model_id, rank = candidate.get("id"), candidate.get("rank")
         if not isinstance(model_id, str) or type(rank) is not int or rank < 1:
             continue

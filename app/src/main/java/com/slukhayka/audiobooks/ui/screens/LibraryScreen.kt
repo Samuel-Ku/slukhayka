@@ -53,10 +53,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -64,6 +66,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -2123,6 +2126,12 @@ private fun libraryEntryStateDescription(
     ).joinToString(". ")
 }
 
+private fun availabilitySupportsRecheck(availability: AvailabilityView?): Boolean =
+    when (availability?.status) {
+        null, AvailabilityStatus.CHECKING, AvailabilityStatus.FOUND -> false
+        AvailabilityStatus.NOT_FOUND, AvailabilityStatus.REFUSED -> true
+    }
+
 /**
  * The unified book card (wayfinder #39): cover, title, author, series+volume,
  * progress, remaining time, download status and a small source badge. The
@@ -2182,6 +2191,11 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_open_book,
         book.book.title
     )
+    val recheckLabel = stringResource(
+        com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
+        book.book.title
+    )
+    val canRecheck = availabilitySupportsRecheck(availability) && onRecheck != null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
     // a11y contract), and the two actions a listener uses most — play now and
@@ -2218,6 +2232,14 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
+                        if (canRecheck) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(recheckLabel) {
+                                    onRecheck.invoke()
+                                    true
+                                }
+                            )
+                        }
                     }
             ) {
                 LibraryBookGridContent(book, availability, onRecheck, downloadCount, showAbandoned)
@@ -2242,6 +2264,14 @@ fun LibraryBookCard(
                         onClick(label = openLabel) {
                             performOpen()
                             true
+                        }
+                        if (canRecheck) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(recheckLabel) {
+                                    onRecheck.invoke()
+                                    true
+                                }
+                            )
                         }
                     }
             ) {
@@ -2371,14 +2401,27 @@ fun LibraryBookCard(
                                 // problem Work, under the progress hairline; a
                                 // clean Work has none. Spec-56 T2: a tap asks for
                                 // a fresh, bounded re-check.
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                val canRecheckFootnote = availabilitySupportsRecheck(availability) && onRecheck != null
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
+                                        .requiredHeightIn(min = 32.dp)
+                                        .testTag("availability_recheck_${book.book.id}")
                                         .padding(bottom = AppDimens.SpaceXs)
-                                        .clickable(enabled = onRecheck != null) { onRecheck?.invoke() }
-                                )
+                                        .then(
+                                            if (canRecheckFootnote) {
+                                                Modifier.clickable { onRecheck.invoke() }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             // Always rendered, so every row is the same height: an
                             // unknown duration shows the honest «—» instead of a
@@ -2523,16 +2566,29 @@ private fun LibraryBookGridContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 availabilityLabel(availability)?.let { label ->
-                    Text(
-                        text = label,
-                        style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    val canRecheckGrid = availabilitySupportsRecheck(availability) && onRecheck != null
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(enabled = onRecheck != null) { onRecheck?.invoke() }
-                    )
+                            .requiredHeightIn(min = 32.dp)
+                            .testTag("availability_recheck_${book.book.id}")
+                            .then(
+                                if (canRecheckGrid) {
+                                    Modifier.clickable { onRecheck.invoke() }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Text(
+                            text = label,
+                            style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 // C4: the canonical provenance chip (the local SourceBadge
                 // was a pixel-duplicate of MetadataChip(source=…)).

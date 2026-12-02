@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
@@ -618,5 +619,54 @@ class LibraryAccessibilityTest {
         composeTestRule.runOnIdle { dispatcher.onBackPressed() }
 
         assertEquals("an empty field never consumes Back", 0, clears)
+    }
+
+    @Test
+    fun availabilityRecheckExposesCustomActionAndMinimumTouchTarget() {
+        val availability = com.slukhayka.audiobooks.data.availability.AvailabilityView(
+            status = com.slukhayka.audiobooks.data.availability.AvailabilityStatus.NOT_FOUND,
+            sourceId = "",
+            observedAtMs = 1_700_000_000_000L
+        )
+        var rechecks = 0
+        var gridMode by mutableStateOf(false)
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                LibraryBookCard(
+                    book = fixtureBook,
+                    grid = gridMode,
+                    onClick = {},
+                    availability = availability,
+                    onRecheck = { rechecks++ }
+                )
+            }
+        }
+
+        fun assertRecheckActionAndTarget() {
+            val cardNode = composeTestRule
+                .onNodeWithTag("library_book_item_${fixtureBook.book.id}")
+                .fetchSemanticsNode()
+            val customActions = cardNode.config
+                .getOrNull(SemanticsActions.CustomActions)
+                .orEmpty()
+            assertTrue(
+                "TalkBack custom action for recheck must be present",
+                customActions.isNotEmpty()
+            )
+            customActions.first().action()
+            assertEquals(1, rechecks)
+
+            composeTestRule.onNodeWithTag(
+                "availability_recheck_${fixtureBook.book.id}",
+                useUnmergedTree = true
+            ).assertHeightIsAtLeast(24.dp)
+        }
+
+        assertRecheckActionAndTarget()
+
+        rechecks = 0
+        composeTestRule.runOnIdle { gridMode = true }
+        composeTestRule.waitForIdle()
+        assertRecheckActionAndTarget()
     }
 }

@@ -83,7 +83,16 @@ fun CatalogBrowseMap(onGenres: () -> Unit, onAuthors: () -> Unit, onSeries: () -
     }
 }
 
-internal fun catalogLanguageLabel(tag: String): String {
-    val locale = java.util.Locale.forLanguageTag(tag)
-    return locale.getDisplayLanguage(locale).takeIf { it.isNotBlank() } ?: tag
+/**
+ * Spec: catalog language names render in the CURRENT App Locale (the same
+ * dimension as [contentLanguageDisplayName]), not in the language's own locale.
+ * Pure over an explicit [locale] so the rule is JVM-testable.
+ */
+fun catalogLanguageDisplayName(tag: String, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+    val name = java.util.Locale.forLanguageTag(tag).getDisplayLanguage(locale)
+    return name.takeIf { it.isNotBlank() } ?: tag
 }
+
+/** Alias kept for the existing call sites and tests. */
+fun catalogLanguageLabel(tag: String, locale: java.util.Locale = java.util.Locale.getDefault()): String =
+    catalogLanguageDisplayName(tag, locale)

@@ -1,5 +1,6 @@
 """Factory observability through its read-only command-line entry point."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -128,6 +129,63 @@ class FactoryObservabilityTest(unittest.TestCase):
         self.assertIn(secondary, page)
         self.assertNotIn("operator@private", page)
 
+    def test_dashboard_reports_measured_http_counts_separately_from_dsh_runs(self):
+        primary = "opencode-go/iceman-contributor-free"
+        secondary = primary + "@secondary"
+        self.event(
+            "primary-finished", "run-finished", NOW-55, run="run-a", route=primary,
+            key_alias="primary", quota_group="go-primary", requested_model="iceman-contributor-free",
+            served_model="iceman", http_requests=2, http_429=1,
+        )
+        self.event(
+            "same-run-recorded-later", "run-finished", NOW-54, run="run-a", route=primary,
+            key_alias="primary", quota_group="go-primary", requested_model="iceman-contributor-free",
+        )
+        self.event(
+            "secondary-finished", "run-finished", NOW-53, run="run-b", route=secondary,
+            key_alias="secondary", quota_group="go-secondary", http_requests=1, http_429=0,
+        )
+        self.event(
+            "secondary-unmeasured", "run-finished", NOW-52, run="run-c", route=secondary,
+            key_alias="secondary", quota_group="go-secondary", http_requests=True, http_429=-3,
+        )
+        self.event(
+            "diagnostic", "run-finished", NOW-51, run="run-d", route=primary, diagnostic=True,
+            http_requests=50, http_429=49,
+        )
+        self.event(
+            "future", "run-finished", NOW+1, run="run-e", route=primary,
+            http_requests=20, http_429=20,
+        )
+
+        snapshot = json.loads(self.invoke("snapshot").stdout)
+        metrics = {row["route"]: row for row in snapshot["provider_metrics"]}
+        self.assertEqual(len(metrics), 2)
+        self.assertEqual(metrics[primary]["dsh_runs"], 1)
+        self.assertEqual(metrics[primary]["http_requests"], {"total": 2, "measured_runs": 1})
+        self.assertEqual(metrics[primary]["http_429"], {"total": 1, "measured_runs": 1})
+        self.assertEqual(metrics[primary]["requested_models"], ["iceman-contributor-free"])
+        self.assertEqual(metrics[primary]["served_models"], ["iceman"])
+        self.assertEqual(metrics[secondary]["quota_group"], "go-secondary")
+        self.assertEqual(metrics[secondary]["dsh_runs"], 2)
+        self.assertEqual(metrics[secondary]["http_requests"], {"total": 1, "measured_runs": 1})
+        self.assertEqual(metrics[secondary]["http_429"], {"total": 0, "measured_runs": 1})
+
+        page = self.invoke("dashboard").stdout
+        self.assertIn("Запуски DSH", page)
+        self.assertIn("HTTP-запити", page)
+        self.assertIn("Невідомо для 1 із 2 запусків", page)
+
+    def test_dashboard_preserves_http_429_when_request_counter_is_unknown(self):
+        route = "openrouter/recursive/flint-v1.0:free"
+        self.event(
+            "partial", "run-finished", NOW-55, run="run-a", route=route, http_429=1,
+        )
+        snapshot = json.loads(self.invoke("snapshot").stdout)
+        row, = snapshot["provider_metrics"]
+        self.assertEqual(row["http_requests"], {"total": None, "measured_runs": 0})
+        self.assertEqual(row["http_429"], {"total": 1, "measured_runs": 1})
+
 
     def test_last_successful_sources_are_visible_after_independent_outages(self):
         cache = self.root / "private-cache.json"
@@ -187,7 +245,7 @@ class FactoryObservabilityTest(unittest.TestCase):
     def test_legacy_journal_reports_coverage_instead_of_inventing_history(self):
         self.connection.close()
         self.database.unlink()
-        with sqlite3.connect(self.database) as legacy:
+        with closing(sqlite3.connect(self.database)) as legacy, legacy:
             legacy.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, state TEXT)")
             legacy.execute("INSERT INTO tasks VALUES (?, ?)", (TASK, "blocked"))
         snapshot = json.loads(self.invoke("snapshot").stdout)

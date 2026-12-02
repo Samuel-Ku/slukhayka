@@ -1,0 +1,430 @@
+diff --git a/sdlc.py b/sdlc.py
+index 766bf0e..7f42a76 100644
+--- a/sdlc.py
++++ b/sdlc.py
+@@ -331,13 +331,13 @@ def provider_pause_seconds(ts: int | None = None, error: object = None) -> int:
+     return max(minimum, seconds_until_utc_reset(ts, margin))
+
+
+-RATE_LIMIT_MARKERS = ('rate limit', 'rate_limit_error', 'ratelimit')
++RATE_LIMIT_MARKERS = ('rate limit', 'rate_limit:', 'rate_limit_error', 'ratelimit')
+
+
+ def is_rate_limit_error(error: object) -> bool:
+     text = str(error or '').lower()
+     return any(marker in text for marker in RATE_LIMIT_MARKERS) or bool(
+-        re.search(r'(?:^\s*|\bhttp\s+|\b(?:status|code|error)\s*[:=]\s*)429\b', text))
++        re.search(r'(?:^\s*|\bhttp\s+|\b(?:status|code|error|rate_limit)\s*[:=]\s*)429\b', text))
+
+
+ # Free routes hold independent quotas: OpenCode's workspace day budget and the
+@@ -445,6 +445,22 @@ def current_go_catalog(db) -> list[str]:
+     return models
+
+
++def current_openrouter_overlay(model: str) -> bytes | None:
++    """Build the exact overlay allowed by the current official zero-price catalog."""
++    import urllib.request
++    try:
++        # Keep older deployed runtimes working if only the engine patch is installed.
++        # An OpenRouter route cannot run without this validator.
++        import factory_free_catalog
++        with urllib.request.urlopen(factory_free_catalog.CATALOG, timeout=15) as response:
++            entries = json.load(response)['data']
++        if not isinstance(entries, list):
++            return None
++        return factory_free_catalog.overlay(model, [e for e in entries if isinstance(e, dict)]).encode()
++    except (ImportError, OSError, TypeError, ValueError, KeyError):
++        return None
++
++
+ def route_patch(route: str) -> Path | None:
+     """The overlay that selects this route on the shared headless profile, if any."""
+     raw = route_policy()['patches'].get(route)
+@@ -670,7 +686,7 @@ def route_fault_reason(error: object) -> str | None:
+     text = str(error or '').lower()
+     if 'changes_requested' in text or 'non_red' in text:
+         return None
+-    if 'no adapter registered for provider' in text:
++    if 'no adapter registered for provider' in text or text.startswith('no_adapter:'):
+         return 'adapter-unavailable'
+     if 'sign up for free' in text or 'registration required' in text:
+         return 'provider-access'
+@@ -686,7 +702,8 @@ def route_fault_reason(error: object) -> str | None:
+                                           'route overlay unavailable')) or re.search(r'\bmodel\b.*\bis not available\b', text):
+         return 'model-unavailable'
+     if is_rate_limit_error(text):
+-        return 'rate-limit'
++        upstream_pool = re.search(r'"limit_source"\s*:\s*"upstream_provider_shared_pool"', text)
++        return 'model-rate-limit' if upstream_pool else 'rate-limit'
+     if re.match(r'^\s*(?:http\s+)?50[0234]\b', text) or any(
+             marker in text for marker in ('econnrefused', 'connection refused', 'network is unreachable',
+                                           'temporary failure in name resolution')):
+@@ -694,11 +711,12 @@ def route_fault_reason(error: object) -> str | None:
+     return None
+
+
+-ROUTE_FAULT_SCOPES = {'rate-limit': 'quota', 'credential-rejected': 'key',
++ROUTE_FAULT_SCOPES = {'rate-limit': 'quota', 'model-rate-limit': 'model', 'credential-rejected': 'key',
+                       'provider-access': 'provider', 'model-deprecated': 'model',
+                       'adapter-unavailable': 'provider', 'model-unavailable': 'model',
+                       'transient': 'route'}
+-TEMPORARY_ROUTE_FAULTS = frozenset({'rate-limit', 'transient'})
++RATE_LIMIT_FAULTS = frozenset({'rate-limit', 'model-rate-limit'})
++TEMPORARY_ROUTE_FAULTS = RATE_LIMIT_FAULTS | {'transient'}
+ AUTOMATIC_ROUTE_PROBES = 3
+
+
+@@ -715,7 +733,7 @@ def matches_route_incident(row, route: str) -> bool:
+         return route_provider(original) == route_provider(route)
+     if row['reason'] == 'adapter-unavailable':
+         return original.split('/', 1)[0] == route.split('/', 1)[0]
+-    if row['reason'] in ('model-deprecated', 'model-unavailable'):
++    if row['reason'] in ('model-deprecated', 'model-unavailable', 'model-rate-limit'):
+         return (route_provider(original), route_model(original)) == (route_provider(route), route_model(route))
+     return original == route
+
+@@ -737,8 +755,10 @@ def route_quarantined(incident) -> bool:
+
+
+ def incident_event(db, role, kind, task_id, incident, route, reason, retry_at, **fields):
+-    event(db, role, kind, task_id, incident=incident, route=route, reason=reason,
+-          scope=ROUTE_FAULT_SCOPES[reason], next_at=retry_at or None, key_alias=route_key_alias(route), **fields)
++    event(db, role, kind, task_id, incident=incident, route=route,
++          reason='rate-limit' if reason in RATE_LIMIT_FAULTS else reason,
++          scope=ROUTE_FAULT_SCOPES[reason], next_at=retry_at or None,
++          key_alias=route_key_alias(route), quota_group=route_quota_group(route), **fields)
+
+
+ def record_route_incident(db, role, task_id, route, result, reason):
+@@ -2034,7 +2054,15 @@ def parse_events(stdout: str) -> dict:
+             if terminal_completed:
+                 final_text = ev.get('text') or final_text
+             else:
+-                err = (reason.get('error') or {}).get('message') or jdump(reason)[:500]
++                details = reason.get('error') or {}
++                if not isinstance(details, dict):
++                    details = {}
++                err = details.get('message') or jdump(reason)[:500]
++                code = details.get('code')
++                if code in ('RATE_LIMIT', 'NO_ADAPTER'):
++                    err = f'{code}: {err}'
++                elif details.get('status') == 429:
++                    err = f'HTTP 429: {err}'
+                 errors.append(err)
+     return {'usage': usage, 'text': final_text, 'session': session, 'errors': errors,
+             'tool_calls': tool_calls, 'terminal_completed': terminal_completed}
+@@ -2047,7 +2075,7 @@ def cost_of(model: str, usage: dict) -> float:
+
+ def _run_role_once(db, role: str, route: str, brief: str, cwd: Path, permission: str,
+                    add_dirs: list[Path], task_id: str | None, action_id: str | None,
+-                   stage: str) -> dict:
++                   stage: str, *, catalog_overlay: bytes | None = None) -> dict:
+     """One attempt on one route: its own runs row, log and honest model id."""
+     model = route_model(route)
+     env = dict(os.environ)
+@@ -2065,6 +2093,10 @@ def _run_role_once(db, role: str, route: str, brief: str, cwd: Path, permission:
+     brief_dir = ROOT / 'briefs'
+     brief_dir.mkdir(parents=True, exist_ok=True)
+     overlay = attested[0] if attested is not None else route_patch(route)
++    if catalog_overlay is not None:
++        # Use the verified bytes, not a path that may change before DSH reads it.
++        overlay = brief_dir / f'{run_id}.catalog-openrouter.yml'
++        atomic_write(overlay, catalog_overlay)
+     if secondary:
+         # DSH managed credentials take precedence over the environment. Refer
+         # to a distinct credential name so its managed primary cannot mask a
+@@ -2123,7 +2155,9 @@ def _run_role_once(db, role: str, route: str, brief: str, cwd: Path, permission:
+                 finished - started, parsed['session'], (parsed['text'] or '')[:6000], error[:1000], run_id))
+     db.execute('UPDATE tasks SET attempts=attempts+1, updated_at=? WHERE id=?', (now(), task_id)) if task_id else None
+     event(db, role, 'run-finished', task_id, run=run_id, stage=stage, status=status,
+-          model=model, route=route, cost_usd=cost, wall_seconds=finished - started, error=error[:300])
++          model=model, route=route, requested_model=model, key_alias=route_key_alias(route),
++          quota_group=route_quota_group(route), cost_usd=cost,
++          wall_seconds=finished - started, error=error[:300])
+     return {'run_id': run_id, 'status': status, 'text': parsed['text'], 'usage': parsed['usage'],
+             'cost_usd': cost, 'wall_seconds': finished - started, 'session': parsed['session'],
+             'error': error, 'log_path': str(log_path), 'route': route,
+@@ -2134,6 +2168,8 @@ def route_allowed_for_task(db, route: str, task_id: str | None, stage: str,
+                            data_scope: str | None = None) -> bool:
+     if not zero_cost_route(route):
+         return False
++    if route.startswith('openrouter/'):
++        return data_scope == 'public'
+     if catalog_go_route(route):
+         return data_scope == 'public' or (stage == 'finding' and data_scope == 'owner-finding-minimal'
+             and route_policy().get('minimal_owner_finding_route') == route)
+@@ -2233,7 +2269,8 @@ def run_role(db, role: str, brief: str, cwd: Path, permission: str, add_dirs: li
+             event(db, role, 'route-exhausted', task_id, stage=stage, retry_in=wait,
+                   action=action_id, blocked=[{'route': s['route'], 'why': s['why']} for s in blocked])
+             status = ('rate_limited' if skipped and all(
+-                s['fault'] in (None, 'rate-limit') and not s['quarantined'] for s in skipped)
++                (s['fault'] is None or s['fault'] in RATE_LIMIT_FAULTS)
++                and not s['quarantined'] for s in skipped)
+                       else 'route_unavailable')
+             return {'run_id': None, 'status': status, 'retry_in': wait, 'route': None,
+                     'text': '', 'usage': {'input': 0, 'output': 0}, 'cost_usd': 0.0,
+@@ -2242,16 +2279,24 @@ def run_role(db, role: str, brief: str, cwd: Path, permission: str, add_dirs: li
+         if go_route_needs_current_price(route) and route_model(route) not in current_go_catalog(db):
+             excluded[route] = 'Go catalog does not confirm a free model with tools'
+             continue
+-        directory = route_policy().get('quota_slot_directory') if route.startswith('opencode-go/') else None
+         group = route_quota_group(route)
+-        if directory and not group:
++        directory = route_policy().get('quota_slot_directory')
++        if directory and not group and route.startswith('opencode-go/'):
+             excluded[route] = 'OpenCode Go quota group is not configured'
+             continue
+-        with go_catalog.quota_slot(directory, group) as acquired:
++        with go_catalog.quota_slot(directory if group else None, group) as acquired:
+             if not acquired:
+                 busy.add(route)
+                 excluded[route] = 'another DSH run holds this quota'
+                 continue
++            runtime_options = {}
++            if route.startswith('openrouter/'):
++                overlay = verified_route_overlay(route, role)
++                catalog_overlay = current_openrouter_overlay(route_model(route))
++                if overlay is None or overlay[1] != catalog_overlay:
++                    excluded[route] = 'OpenRouter catalog does not confirm the verified zero-cost tool overlay'
++                    continue
++                runtime_options['catalog_overlay'] = catalog_overlay
+             if not renew_role_lease(db, action_id, role, stage):
+                 return {'run_id': None, 'status': 'lease_lost', 'route': None, 'text': '',
+                         'usage': {'input': 0, 'output': 0}, 'cost_usd': 0.0, 'wall_seconds': 0,
+@@ -2261,7 +2306,7 @@ def run_role(db, role: str, brief: str, cwd: Path, permission: str, add_dirs: li
+                 continue
+             try:
+                 result = _run_role_once(db, role, route, brief, cwd, permission, add_dirs,
+-                                        task_id, action_id, stage)
++                                        task_id, action_id, stage, **runtime_options)
+             except Exception:
+                 finish_route_probe(db, role, task_id, route, token, {'status': 'failed'})
+                 raise
+diff --git a/tests/test_route_limits.py b/tests/test_route_limits.py
+new file mode 100644
+index 0000000..cef9918
+--- /dev/null
++++ b/tests/test_route_limits.py
+@@ -0,0 +1,165 @@
++"""Role-level recovery fixtures for DSH provider faults."""
++
++from contextlib import contextmanager
++import json
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++import sdlc
++import factory_free_catalog
++
++
++class RouteLimitTest(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.tmp = Path(temp.name)
++        for setting in ('ROOT', 'CONF'):
++            override = patch.object(sdlc, setting, self.tmp)
++            override.start()
++            self.addCleanup(override.stop)
++        self.db = sdlc.connect()
++        self.addCleanup(self.db.close)
++
++    def _routes(self, **routes):
++        (self.tmp / 'config.json').write_text(json.dumps({'free_model_routes': routes}))
++
++    def _openrouter_overlay(self, model):
++        if model.startswith('our-free-model/'):
++            return b''
++        model = model.removeprefix('openrouter/')
++        models = [{'id': model, 'supported_parameters': ['tools'], 'context_length': 30000,
++                   'pricing': {'prompt': '0', 'completion': '0'}}]
++        return factory_free_catalog.overlay(model, models).encode()
++
++    def test_openrouter_rejects_restricted_role_even_if_explicitly_whitelisted(self):
++        route = 'openrouter/google/gemma-4-31b-it:free'
++        self._routes(order=[route], zero_cost_routes=[route], restricted_routes=[route])
++        with patch.object(sdlc, 'verified_route_overlay', return_value=(self.tmp, b'')), \
++                patch.object(sdlc, '_run_role_once') as attempts:
++            result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                   stage='qa', data_scope='restricted')
++        self.assertEqual('route_unavailable', result['status'])
++        attempts.assert_not_called()
++
++    def test_openrouter_rechecks_price_even_with_a_hash_verified_overlay(self):
++        route = 'openrouter/google/gemma-4-31b-it:free'
++        self._routes(order=[route], zero_cost_routes=[route])
++        priced = {'data': [{'id': route.removeprefix('openrouter/'), 'context_length': 30000,
++                            'supported_parameters': ['tools'],
++                            'pricing': {'prompt': '1', 'completion': '0'}}]}
++        response = unittest.mock.MagicMock()
++        response.__enter__.return_value.read.return_value = json.dumps(priced).encode()
++        with patch('urllib.request.urlopen', return_value=response), \
++                patch.object(sdlc, 'verified_route_overlay',
++                             return_value=(self.tmp, self._openrouter_overlay(route))), \
++                patch.object(sdlc, '_run_role_once') as attempts:
++            result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                   stage='qa', data_scope='public')
++        self.assertEqual('route_unavailable', result['status'])
++        attempts.assert_not_called()
++
++    def test_openrouter_shared_upstream_429_keeps_other_model_in_same_quota_eligible(self):
++        gemma = 'openrouter/google/gemma-4-31b-it:free'
++        flint = 'openrouter/recursive/flint-v1.0:free'
++        self._routes(order=[gemma, flint], zero_cost_routes=[gemma, flint],
++                     quota_groups={gemma: 'openrouter-free', flint: 'openrouter-free'})
++        refused = {
++            'run_id': 'run-gemma', 'status': 'failed', 'route': gemma,
++            'error': ('RATE_LIMIT: 429: {"message":"Provider returned error","code":429,'
++                      '"metadata":{"limit_source":"upstream_provider_shared_pool"}}; Retry-After: 75'),
++        }
++        success = {'run_id': 'run-flint', 'status': 'completed', 'route': flint, 'error': ''}
++        with patch.object(sdlc, 'verified_route_overlay',
++                          side_effect=lambda route, *args: (self.tmp, self._openrouter_overlay(route))), \
++                patch.object(sdlc, 'current_openrouter_overlay', self._openrouter_overlay, create=True), \
++                patch.object(sdlc, '_run_role_once', side_effect=[refused, success]) as attempts:
++            result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                   stage='qa', data_scope='public')
++            available = sdlc.route_status(self.db)['available']
++        self.assertEqual('completed', result['status'])
++        self.assertEqual(flint, result['route'])
++        self.assertEqual([gemma, flint], [call.args[2] for call in attempts.call_args_list])
++        self.assertGreaterEqual(sdlc.route_pauses(self.db)[gemma], sdlc.now() + 74)
++        self.assertEqual([flint], available)
++
++    def test_dsh_structured_rate_limit_is_not_a_failed_role(self):
++        route = sdlc.PRIMARY_ROUTE
++        self._routes(order=[route])
++        payload = {'type': 'final', 'reason': {'kind': 'error', 'error': {
++            'code': 'RATE_LIMIT', 'status': 429, 'message': 'Quota exhausted; Retry-After: 70',
++        }}}
++
++        def dsh(*_, stdout, **kwargs):
++            stdout.write(json.dumps(payload).encode())
++            return subprocess.CompletedProcess(['dsh'], 1, stderr=b'')
++
++        with patch.object(sdlc.subprocess, 'run', side_effect=dsh):
++            result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                   stage='qa', data_scope='public')
++        self.assertEqual('rate_limited', result['status'])
++        self.assertGreaterEqual(result['retry_in'], 69)
++        self.assertLessEqual(result['retry_in'], 70)
++
++    def test_account_rate_limit_parks_other_routes_in_that_quota(self):
++        gemma = 'openrouter/google/gemma-4-31b-it:free'
++        flint = 'openrouter/recursive/flint-v1.0:free'
++        kilo = 'our-free-model/kilo-auto/free'
++        self._routes(order=[gemma, flint, kilo], zero_cost_routes=[gemma, flint],
++                     quota_groups={gemma: 'openrouter-free', flint: 'openrouter-free', kilo: 'kilo'})
++        limited = {'run_id': 'run-a', 'status': 'failed', 'route': gemma,
++                   'error': 'RATE_LIMIT: 429: {"metadata":{"limit_source":"account_quota"}}'}
++        success = {'run_id': 'run-kilo', 'status': 'completed', 'route': kilo, 'error': ''}
++        with patch.object(sdlc, 'verified_route_overlay',
++                          side_effect=lambda route, *args: (self.tmp, self._openrouter_overlay(route))), \
++                patch.object(sdlc, 'current_openrouter_overlay', self._openrouter_overlay), \
++                patch.object(sdlc, '_run_role_once', side_effect=[limited, success]) as attempts:
++            result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                   stage='qa', data_scope='public')
++        self.assertEqual('completed', result['status'])
++        self.assertEqual(kilo, result['route'])
++        self.assertEqual([gemma, kilo], [call.args[2] for call in attempts.call_args_list])
++
++    def test_busy_provider_group_falls_through_to_an_independent_group(self):
++        gemma = 'openrouter/google/gemma-4-31b-it:free'
++        kilo = 'our-free-model/kilo-auto/free'
++        locks = self.tmp / 'quota-locks'
++        self._routes(order=[gemma, kilo], zero_cost_routes=[gemma], quota_slot_directory=str(locks),
++                     quota_groups={gemma: 'openrouter-free', kilo: 'kilo'})
++        success = {'run_id': 'run-kilo', 'status': 'completed', 'route': kilo, 'error': ''}
++        with sdlc.go_catalog.quota_slot(locks, 'openrouter-free') as held:
++            self.assertTrue(held)
++            with patch.object(sdlc, 'verified_route_overlay',
++                              side_effect=lambda route, *args: (self.tmp, self._openrouter_overlay(route))), \
++                    patch.object(sdlc, 'current_openrouter_overlay', self._openrouter_overlay), \
++                    patch.object(sdlc, '_run_role_once', return_value=success) as attempts:
++                result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                       stage='qa', data_scope='public')
++        self.assertEqual('completed', result['status'])
++        self.assertEqual(kilo, result['route'])
++        self.assertEqual([kilo], [call.args[2] for call in attempts.call_args_list])
++
++    def test_quota_is_rechecked_after_lock_before_child_launch(self):
++        beam = sdlc.PRIMARY_ROUTE
++        kilo = 'our-free-model/kilo-auto/free'
++        self._routes(order=[beam, kilo], quota_slot_directory=str(self.tmp / 'locks'),
++                     quota_groups={beam: 'go-primary', kilo: 'kilo'})
++        success = {'run_id': 'run-kilo', 'status': 'completed', 'route': kilo, 'error': ''}
++
++        @contextmanager
++        def slot(_directory, group):
++            if group == 'go-primary':
++                sdlc.park_route(self.db, beam, 120)
++            yield True
++
++        with patch.object(sdlc.go_catalog, 'quota_slot', slot), \
++                patch.object(sdlc, 'verified_route_overlay', return_value=(self.tmp, b'')), \
++                patch.object(sdlc, '_run_role_once', return_value=success) as attempts:
++            result = sdlc.run_role(self.db, 'qa', 'brief', self.tmp, 'read-only', [],
++                                   stage='qa', data_scope='public')
++        self.assertEqual('completed', result['status'])
++        self.assertEqual(kilo, result['route'])
++        self.assertEqual([kilo], [call.args[2] for call in attempts.call_args_list])
+diff --git a/tests/test_sdlc.py b/tests/test_sdlc.py
+index ed93f2b..3312111 100644
+--- a/tests/test_sdlc.py
++++ b/tests/test_sdlc.py
+@@ -15,6 +15,7 @@ import re
+ import uuid
+ from datetime import datetime, timezone
+ from pathlib import Path
++from unittest.mock import patch
+
+ os.environ.setdefault('SDL_ROOT', tempfile.mkdtemp(prefix='sdlc-test-'))
+ spec = importlib.util.spec_from_file_location('sdlc', '/home/stealth/.config/slukhayka-sdlc/sdlc.py')
+@@ -694,6 +695,14 @@ class FreeModelModeTest(unittest.TestCase):
+         self.assertTrue(sdlc.dispatcher_due(self.db))
+
+     def _routes(self, **policy):
++        kilo = 'our-free-model/kilo-auto/free'
++        if kilo in policy.get('order', []):
++            overlay = self.tmp / 'kilo.yml'
++            overlay.write_text('- id: agent-default-model\n  config:\n    provider: our-free-model\n'
++                               '    model: kilo-auto/free\n')
++            policy['patches'] = {kilo: str(overlay)}
++            policy['verified_routes'] = {kilo: {'roles': ['qa', 'product'],
++                                               'overlay_sha256': sdlc.sha256_bytes(overlay.read_bytes())}}
+         cfg = json.loads((self.tmp / 'config.json').read_text())
+         cfg['free_model_routes'] = policy
+         (self.tmp / 'config.json').write_text(json.dumps(cfg))
+@@ -1315,6 +1324,9 @@ class LaneSchedulerTest(unittest.TestCase):
+     """Lanes: zone-exclusive writes, bounded caps, queue (not error) on limit."""
+
+     def setUp(self):
++        available = patch.object(sdlc, 'role_has_route', return_value=True)
++        available.start()
++        self.addCleanup(available.stop)
+         self.tmp = Path(tempfile.mkdtemp(prefix='lanes-'))
+         sdlc.ROOT = self.tmp
+         self.db = sdlc.connect()
+@@ -1415,6 +1427,9 @@ class NoBudgetCapTest(unittest.TestCase):
+     """Owner decision: no spending cap. Cost is measured, work is never blocked."""
+
+     def setUp(self):
++        available = patch.object(sdlc, 'role_has_route', return_value=True)
++        available.start()
++        self.addCleanup(available.stop)
+         self.tmp = Path(tempfile.mkdtemp(prefix='nobudget-'))
+         sdlc.ROOT = self.tmp
+         self.db = sdlc.connect()
+@@ -2990,6 +3005,8 @@ class DecisionJournalConcurrencyTest(unittest.TestCase):
+
+     def test_parallel_writers_keep_one_header(self):
+         tmp = Path(tempfile.mkdtemp(prefix='decisions-race-'))
++        with patch.object(sdlc, 'ROOT', tmp):
++            sdlc.connect().close()
+         script = (
+             'import importlib.util, sys\n'
+             'spec = importlib.util.spec_from_file_location("sdlc", sys.argv[1])\n'

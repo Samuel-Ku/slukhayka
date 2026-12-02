@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+from statistics import median
 import tempfile
 import time
 from zoneinfo import ZoneInfo
@@ -219,6 +220,7 @@ ROUTE_EVENTS = {
     "route-probe-started", "route-probe-finished", "route-switch",
 }
 LEGACY_EVENTS = {"rate-limited", "infra-failure", "provider-route-repair", "stage-blocked"}
+ROUND_VERDICTS = ("kept", "reverted", "watch")
 TASK_EVENTS = {
     "task-created", "specified", "lane-queued", "lane-launched", "run-finished",
     "pr-open", "qa-passed", "review-spec-recorded", "review-standards-recorded",
@@ -250,6 +252,21 @@ def project_events(rows):
         }
 
 
+def project_rounds(rows, as_of):
+    rounds = []
+    for row in rows:
+        at = number(row["ts"])
+        identity = identifier(row["id"])
+        if row["kind"] != "round-recorded" or not (at and at <= as_of and identity):
+            continue
+        payload = document(row["payload_json"])
+        round_number = number(payload.get("round"))
+        verdict = payload.get("verdict")
+        if round_number and verdict in ROUND_VERDICTS:
+            rounds.append({"id": identity, "at": at, "round": round_number, "verdict": verdict})
+    return sorted(rounds, key=lambda decision: (decision["at"], decision["id"]))
+
+
 def group_incidents(events):
     grouped = {}
     phases = {"route-incident-opened": 0, "route-incident-recovered": 2}
@@ -258,12 +275,14 @@ def group_incidents(events):
         if event["kind"] not in ROUTE_EVENTS or not identity:
             continue
         incident = grouped.setdefault(identity, {
-            "id": identity, "first_at": event["at"], "last_at": event["at"], "tasks": [],
+            "id": identity, "first_at": event["at"], "last_at": event["at"], "opened_at": None, "tasks": [],
             "diagnostic": event["diagnostic"], "route": None, "reason": None,
             "scope": None, "next_at": None, "recovery": None, "events": [], "owner": None,
         })
         incident["last_at"] = event["at"]
         incident["diagnostic"] = incident["diagnostic"] or event["diagnostic"]
+        if event["kind"] == "route-incident-opened" and incident["opened_at"] is None:
+            incident["opened_at"] = event["at"]
         if event["kind"] in {"route-incident-opened", "route-incident-updated"}:
             for key in ("route", "reason", "scope", "next_at"):
                 if event[key] is not None:
@@ -311,6 +330,9 @@ def projection(tables, coverage, pulls, github, as_of):
         "version": VERSION, "captured_at": as_of, "age_seconds": 0, "stale": False,
         "sources": {"journal": coverage, "github": github},
         "tasks": tasks, "incidents": group_incidents(events),
+        "rounds": project_rounds(tables["events"], as_of),
+        "incident_coverage_start": min((event["at"] for event in events
+                                        if event["kind"] in ROUTE_EVENTS and not event["diagnostic"]), default=None),
         "legacy_signals": [event for event in events if event["kind"] in LEGACY_EVENTS],
         "route_outcomes": [{
             key: event[key] for key in ("at", "route", "status", "reason", "diagnostic")
@@ -450,24 +472,62 @@ document.getElementById("filter").addEventListener("input", (event) => {{
 def week_metrics(snapshot, start, end):
     incidents = [
         incident for incident in snapshot["incidents"]
-        if start <= incident["first_at"] < end and not incident["diagnostic"]
+        if start <= (incident.get("opened_at") or 0) < end and not incident["diagnostic"]
     ]
     events = [
         event for event in snapshot["legacy_signals"]
         if start <= event["at"] < end and not event["diagnostic"]
     ]
     durations = [
-        incident["recovery"]["at"] - incident["first_at"] for incident in incidents
-        if incident["recovery"] and incident["recovery"]["at"] < end
+        incident["recovery"]["at"] - incident["opened_at"] for incident in incidents
+        if incident["recovery"] and incident["opened_at"] <= incident["recovery"]["at"] < end
     ]
-    return incidents, Counter(event["kind"] for event in events), durations
+    repeats = Counter()
+    for incident in snapshot["incidents"]:
+        if incident["diagnostic"] or not incident["scope"]:
+            continue
+        failures = {
+            event["attempt"] or event["id"] for event in incident["events"]
+            if event["kind"] == "route-incident-updated"
+            and event["result"] == "refused" and start <= event["at"] < end
+        }
+        if failures:
+            repeats[(incident["scope"], incident["route"])] += len(failures)
+    return incidents, Counter(event["kind"] for event in events), durations, repeats
+
+
+def compare_weeks(previous, current, comparable):
+    previous_durations, previous_repeats = previous
+    current_durations, current_repeats = current
+    if not comparable:
+        observation = ["- Порівняння відновлення й повторів потребує двох вікон із покриттям структурованими подіями."]
+        if current_durations:
+            observation.append(f"- Медіана часу за записаними відновленнями поточного вікна · "
+                               f"{median(current_durations):g} с ({len(current_durations)}).")
+        if current_repeats:
+            observation.append(f"- Записані повторні відмови поточного вікна · {sum(current_repeats.values())}.")
+        return observation
+    lines = []
+    if previous_durations and current_durations:
+        lines.append(f"- Медіана часу до відновлення, попереднє → поточне · "
+                     f"{median(previous_durations):g} с → {median(current_durations):g} с "
+                     f"({len(previous_durations)} → {len(current_durations)} відновлень).")
+    else:
+        lines.append("- Для медіани потрібне підтверджене відновлення в кожному вікні.")
+    lines.append(f"- Повторні відмови в тій самій області, попереднє → поточне · "
+                 f"{sum(previous_repeats.values())} → {sum(current_repeats.values())}.")
+    for scope, route in sorted(previous_repeats.keys() | current_repeats.keys(),
+                               key=lambda key: (-current_repeats[key], -previous_repeats[key], str(key))):
+        label = f"{scope} · `{route}`" if route else scope
+        lines.append(f"  - {label} · {previous_repeats[scope, route]} → {current_repeats[scope, route]}.")
+    return lines
 
 
 def render_retro(snapshot, as_of):
     end = datetime.fromtimestamp(as_of, WARSAW)
     start, previous = (int((end - timedelta(days=days)).timestamp()) for days in (7, 14))
-    incidents, signals, durations = week_metrics(snapshot, start, as_of)
-    prev_incidents, prev_signals, _ = week_metrics(snapshot, previous, start)
+    incidents, signals, durations, repeats = week_metrics(snapshot, start, as_of)
+    prev_incidents, prev_signals, prev_durations, prev_repeats = week_metrics(snapshot, previous, start)
     first = snapshot["event_coverage_start"]
     coverage = snapshot["sources"]["journal"]["events"]
     incident_data = coverage["available"] and "payload_json" not in coverage["missing_columns"]
@@ -475,7 +535,9 @@ def render_retro(snapshot, as_of):
     recovery_count = len(durations) if incident_data else "невідомо"
     signal_count = signals["rate-limited"] if coverage["available"] else "невідомо"
     complete = incident_data and first is not None and first <= start and not snapshot["stale"]
-    previous_complete = incident_data and first is not None and first <= previous
+    instrumented_from = snapshot.get("incident_coverage_start")
+    previous_complete = incident_data and first is not None and first <= previous and snapshot["captured_at"] >= start
+    comparable = complete and previous_complete and instrumented_from is not None and instrumented_from <= previous
     previous_text = (f"{len(prev_incidents)} інцидентів, {prev_signals['rate-limited']} сигналів 429"
                      if previous_complete else "повного покриття попереднього тижня немає")
     lines = [
@@ -491,6 +553,13 @@ def render_retro(snapshot, as_of):
         f"- Відкриті рішення на час зрізу · {snapshot['open_decisions'] if snapshot['open_decisions'] is not None else 'невідомо'}.",
         "",
     ]
+    if instrumented_from is None or instrumented_from > start:
+        lines.extend(["Покриття структурованими інцидентами не підтверджене. "
+                      "Історичні сигнали показані окремо.", ""])
+    if instrumented_from is not None:
+        lines.extend([f"Перший структурований запис · {timestamp(instrumented_from)}.", ""])
+    lines.extend(compare_weeks((prev_durations, prev_repeats), (durations, repeats), comparable))
+    lines.append("")
     route_outcomes = [event for event in snapshot["route_outcomes"] if start <= event["at"] < as_of]
     routes = summarize_routes(route_outcomes)
     if routes:
@@ -499,13 +568,21 @@ def render_retro(snapshot, as_of):
             outcomes = ", ".join(f"{status} {count}" for status, count in sorted(counts.items()))
             lines.append(f"- `{route}` · {outcomes}.")
         lines.append("")
+    rounds = [decision for decision in snapshot.get("rounds", []) if previous <= decision["at"] < as_of]
+    if rounds:
+        lines.extend(["## Записані рішення", ""])
+        for decision in rounds:
+            window = "поточне вікно" if decision["at"] >= start else "попереднє вікно"
+            lines.append(f'- Раунд {decision["round"]} · {decision["verdict"]} · {window} · '
+                         f'{timestamp(decision["at"])} · подія `{decision["id"]}`.')
+        lines.append("")
     lines.extend(["## Що перевірити", ""])
     sorted_incidents = sorted(incidents, key=lambda item: (-len(item["tasks"]), item["first_at"]))
     tasks = {task["id"]: task for task in snapshot["tasks"]}
     for incident in sorted_incidents[:3]:
         recovery = incident["recovery"]
-        if recovery and recovery["at"] < as_of:
-            outcome = f'відновлення за {recovery["at"] - incident["first_at"]} с, подія `{recovery["event"]}`'
+        if recovery and incident["opened_at"] <= recovery["at"] < as_of:
+            outcome = f'відновлення за {recovery["at"] - incident["opened_at"]} с, подія `{recovery["event"]}`'
         else:
             outcome = "підтвердження відновлення ще немає"
         evidence = []

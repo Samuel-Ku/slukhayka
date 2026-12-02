@@ -188,5 +188,45 @@ class FactoryObservabilityTest(unittest.TestCase):
         self.assertIn("Інциденти: невідомо", retro)
 
 
+    def test_weekly_compares_scoped_repeats_and_recovery_with_recorded_decisions(self):
+        day = 86400
+        scope = {"route": "opencode/beam", "reason": "rate-limit", "scope": "account"}
+        self.event("pre-window", "route-probe-started", NOW-15*day, incident="old-probe", **scope)
+        for label, opened, repeated, seconds in (
+            ("previous", NOW-9*day, 1, 120), ("current", NOW-day, 2, 60),
+        ):
+            self.event(f"open-{label}", "route-incident-opened", opened,
+                       incident=label, attempt=f"attempt-{label}-start", **scope)
+            for index in range(repeated):
+                self.event(f"repeat-{label}-{index}", "route-incident-updated", opened+index+1,
+                           incident=label, attempt=f"attempt-{label}-{index}", result="refused", **scope)
+            self.event(f"recheck-{label}", "route-incident-updated", opened+30,
+                       incident=label, attempt=f"attempt-{label}-schedule", result="recheck-scheduled", **scope)
+            self.event(f"recovered-{label}", "route-incident-recovered", opened+seconds,
+                       incident=label, result="completed", **scope)
+        self.event("probe-without-opening", "route-probe-started", NOW-day,
+                   incident="partial-probe", **scope)
+        self.event("round-previous", "round-recorded", NOW-9*day, round=4, verdict="kept", note="secret-marker")
+        self.event("round-current", "round-recorded", NOW-day, round=5, verdict="watch")
+        self.event("unknown-decision", "round-recorded", NOW-day, round=6, verdict="secret-marker")
+        retro = self.invoke("retro").stdout
+        self.assertIn("Інциденти: 1.", retro)
+        self.assertIn("120 с → 60 с", retro)
+        self.assertIn("Повторні відмови в тій самій області, попереднє → поточне · 1 → 2.", retro)
+        self.assertIn("round-previous", retro)
+        self.assertIn("round-current", retro)
+        self.assertIn("kept", retro)
+        self.assertIn("watch", retro)
+        self.assertNotIn("secret-marker", retro)
+        self.assertNotIn("unknown-decision", retro)
+
+    def test_weekly_zero_incidents_does_not_hide_uninstrumented_failures(self):
+        self.event("some-historical-429", "rate-limited", NOW-50, error="secret-marker")
+        retro = self.invoke("retro").stdout
+        self.assertIn("Покриття структурованими інцидентами не підтверджене", retro)
+        self.assertIn("Історичні сигнали 429: 1", retro)
+        self.assertNotIn("secret-marker", retro)
+
+
 if __name__ == "__main__":
     unittest.main()

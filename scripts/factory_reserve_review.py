@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import sqlite3
+import stat
 import sys
 import time
 import urllib.error
@@ -72,7 +73,10 @@ def verify_calibration(paths, model, now):
         raise ValueError("one successful calibration receipt per case is required")
     matched = set()
     for path in paths:
-        with path.open("rb") as source:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ValueError("calibration receipt must be a regular file")
             body = source.read(16385)
         if len(body) > 16384:
             raise ValueError("calibration receipt is oversized")
@@ -93,8 +97,25 @@ def verify_calibration(paths, model, now):
         matched.add(case)
 
 
+def private_state(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("reserve state directory must be private and owned by the current user")
+
+
+def require_private_file(info):
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError("reserve state files must be private, regular, owner-only files with one link")
+
+
 def ledger(path):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for entry in (path, *(path.with_name(path.name + suffix) for suffix in ("-journal", "-wal", "-shm"))):
+        try:
+            require_private_file(entry.lstat())
+        except FileNotFoundError:
+            continue
     db = sqlite3.connect(path)
     db.execute("""CREATE TABLE IF NOT EXISTS reviews (
         pr INTEGER, head TEXT, started INTEGER NOT NULL, trigger TEXT NOT NULL,
@@ -197,8 +218,11 @@ def main(argv=None):
         key = os.environ.get("DSH_OPENROUTER_API_KEY", "").strip()
         if not key:
             raise ValueError("DSH_OPENROUTER_API_KEY is unavailable")
-        STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (STATE / "reserve-review.lock").open("a") as lock:
+        private_state(STATE)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        lock_fd = os.open(STATE / "reserve-review.lock", flags, 0o600)
+        with os.fdopen(lock_fd, "wb") as lock:
+            require_private_file(os.fstat(lock.fileno()))
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

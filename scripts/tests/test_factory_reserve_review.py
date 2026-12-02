@@ -142,9 +142,52 @@ class FactoryReserveReviewTest(unittest.TestCase):
         self.assertIn("rolling 24-hour window", error)
         self.assertEqual(2, len(self.model_calls()))
 
+    def test_refuses_a_symlink_calibration_even_if_its_target_is_valid(self):
+        path = self.root / "clean.json"
+        target = path.rename(self.root / "clean-real.json")
+        path.symlink_to(target)
+        self.assertEqual(1, self.invoke()[0])
+        self.assertEqual([], self.sent)
+
+    def test_refuses_nonregular_calibration_without_reading_it(self):
+        path = self.root / "clean.json"
+        path.unlink()
+        path.mkdir()
+        self.assertEqual(1, self.invoke()[0])
+        self.assertEqual([], self.sent)
+
+    def test_refuses_nonprivate_or_symlink_state_directory(self):
+        self.state.mkdir(mode=0o755)
+        self.assertEqual(1, self.invoke()[0])
+        self.state.rmdir()
+        actual = self.root / "actual"
+        actual.mkdir(mode=0o700)
+        self.state.symlink_to(actual, target_is_directory=True)
+        self.assertEqual(1, self.invoke()[0])
+        self.assertEqual([], self.sent)
+
+    def test_refuses_unsafe_state_entries_before_network(self):
+        self.state.mkdir(mode=0o700)
+        target = self.root / "outside"
+        target.write_text("unchanged")
+        target.chmod(0o600)
+        for name in ("reserve-review.lock", "reserve-review.sqlite3", "reserve-review.sqlite3-journal"):
+            path = self.state / name
+            for create in (path.symlink_to, path.hardlink_to):
+                with self.subTest(path=name, create=create.__name__):
+                    create(target)
+                    self.assertEqual(1, self.invoke()[0])
+                    path.unlink()
+            path.mkdir()
+            self.assertEqual(1, self.invoke()[0])
+            path.rmdir()
+        self.assertEqual([], self.sent)
+        self.assertEqual("unchanged", target.read_text())
+
     def test_refuses_concurrent_provider_request_before_network(self):
-        self.state.mkdir()
+        self.state.mkdir(mode=0o700)
         with (self.state / "reserve-review.lock").open("a") as in_flight:
+            Path(in_flight.name).chmod(0o600)
             fcntl.flock(in_flight, fcntl.LOCK_EX | fcntl.LOCK_NB)
             code, _, error = self.invoke()
         self.assertEqual(1, code)

@@ -682,10 +682,18 @@ fun LibraryScreen(
                             )
                         }
 
-                        libraryProjection.shownBooks.isEmpty() -> EmptyState(
-                            icon = PaperInkIcons.Search,
+                        libraryProjection.shownBooks.isEmpty() -> EmptyStatePanel(
                             title = stringResource(R.string.lib_no_results_title),
-                            body = stringResource(R.string.lib_no_results_body)
+                            body = stringResource(R.string.lib_no_results_body),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            quietAction = {
+                                if (query.isNotBlank()) {
+                                    EmptyStateQuietAction(
+                                        text = stringResource(R.string.a11y_library_clear_search),
+                                        onClick = { query = "" },
+                                    )
+                                }
+                            }
                         )
 
                         // #1206 — the book area is `LibraryBookGrid`, the same

@@ -37,3 +37,11 @@ class FreeCatalogTests(unittest.TestCase):
         for model in ("openrouter/free", "google/delisted:free"):
             with self.subTest(model=model), self.assertRaises(ValueError):
                 catalog.overlay(model, [self.model])
+
+    def test_discovery_only_ranks_models_confirmed_by_official_catalog(self):
+        faster = {**self.model, "id": "test/model:free"}
+        paid = {**self.model, "id": "test/paid:free", "pricing": {"prompt": "1", "completion": "0"}}
+        ranked = [{"id": self.model["id"], "rank": 4}, {"id": paid["id"], "rank": 1},
+                  {"id": faster["id"], "rank": 2}, {"id": "test/missing:free", "rank": 3}]
+        self.assertEqual(catalog.candidates(ranked, [self.model, paid, faster]),
+                         [faster["id"], self.model["id"]])

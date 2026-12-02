@@ -10,9 +10,11 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from scripts import sdlc
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+import sdlc
 
-CLI = Path(__file__).resolve().parents[1] / "factory_observability.py"
+CLI = SCRIPTS / "factory_observability.py"
 NOW = 1_800_000_000
 TASK = "slk-20261129-aaaaaa"
 OLD_HEAD = "a" * 40

@@ -145,6 +145,7 @@ def main(argv=None):
     parser.add_argument("--profile", default="slukhayka-sdlc")
     args = parser.parse_args(argv)
     result = run_case(MODELS[args.model], args.case, args.dsh, args.profile)
+    result["checked_at"] = int(time.time())
     print(json.dumps(result, sort_keys=True))
     return 0 if result["status"] == "matched" else 1
 

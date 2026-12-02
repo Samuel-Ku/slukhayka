@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
+import com.slukhayka.audiobooks.ui.components.NavigationChip
 
 @Composable
 fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean) -> Unit) {
@@ -78,7 +79,7 @@ fun CatalogBrowseMap(onGenres: () -> Unit, onAuthors: () -> Unit, onSeries: () -
         R.string.catalog1826_series to onSeries, R.string.catalog1826_languages to onLanguages)
     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(routes) { (label, action) ->
-            TextButton(onClick = action, modifier = Modifier.testTag("catalog_browse_${when (label) { R.string.catalog1826_authors -> "authors"; R.string.catalog1826_series -> "series"; R.string.catalog1826_languages -> "languages"; else -> "genres" }}"), contentPadding = PaddingValues(horizontal = 4.dp)) { Text(stringResource(label), maxLines = 1) }
+            NavigationChip(title = stringResource(label), onClick = action)
         }
     }
 }

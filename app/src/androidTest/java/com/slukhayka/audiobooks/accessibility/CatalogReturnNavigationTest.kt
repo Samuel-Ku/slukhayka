@@ -105,7 +105,7 @@ class CatalogReturnNavigationTest {
                 durationSeconds = 1800, language = "uk", seriesTitle = "Дзеркальний цикл", seriesIndex = 1).work.id
         }
         rule.runOnUiThread { vm.updateSearchQuery(""); vm.selectBook(null); vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(true) }
-        rule.onNodeWithTag("catalog_browse_series").performClick()
+        rule.onNodeWithTag("navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.catalog1826_series)}").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithText("Дзеркальний цикл").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Дзеркальний цикл").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("series_neighbour_$workId").fetchSemanticsNodes().isNotEmpty() }
@@ -117,7 +117,7 @@ class CatalogReturnNavigationTest {
         rule.onNodeWithTag("series_neighbour_$workId").assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
         androidx.test.espresso.Espresso.pressBack()
-        rule.onNodeWithTag("catalog_browse_authors").performClick()
+        rule.onNodeWithTag("navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.catalog1826_authors)}").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithText("Автор дзеркального циклу").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Автор дзеркального циклу").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithTag("person_work_$workId").fetchSemanticsNodes().isNotEmpty() }
@@ -182,7 +182,7 @@ class CatalogReturnNavigationTest {
             }
         }
         rule.runOnUiThread { vm.selectTab(SelectedTab.EXPLORE); vm.setCatalogOverviewMode(true) }
-        rule.onNodeWithTag("catalog_browse_series").performClick()
+        rule.onNodeWithTag("navigation_chip_${rule.activity.getString(com.slukhayka.audiobooks.R.string.catalog1826_series)}").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithText("Змішаний цикл").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Змішаний цикл").performClick()
         rule.waitUntil(15000) { rule.onAllNodesWithText("Змішаний том 3").fetchSemanticsNodes().isNotEmpty() }

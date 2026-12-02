@@ -1,0 +1,190 @@
+"""Factory observability through its read-only command-line entry point."""
+
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+from scripts import sdlc
+
+CLI = Path(__file__).resolve().parents[1] / "factory_observability.py"
+NOW = 1_800_000_000
+TASK = "slk-20261129-aaaaaa"
+OLD_HEAD = "a" * 40
+NEW_HEAD = "b" * 40
+
+
+class FactoryObservabilityTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.database = self.root / "state.sqlite3"
+        self.connection = sqlite3.connect(self.database)
+        self.addCleanup(self.connection.close)
+        self.connection.executescript(sdlc.SCHEMA)
+        self.connection.execute(
+            "INSERT INTO tasks (id,title,state,pr_number,head_sha,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (TASK, "Internal title credential=secret-marker", "qa-passed", 1924, OLD_HEAD, NOW-100, NOW-20),
+        )
+        self.connection.execute(
+            "INSERT INTO actions (id,task_id,stage,role,state,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            ("check-a", TASK, "review-spec", "spec-reviewer", "running", NOW-90, NOW-30),
+        )
+        self.connection.execute(
+            "INSERT INTO runs (id,task_id,action_id,stage,role,model,session_id,started_at,finished_at,"
+            "status,error,result_text,log_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("run-a", TASK, "check-a", "review-spec", "spec-reviewer", "beam-contributor",
+             "session-a", NOW-80, NOW-40, "completed", "secret-marker", "secret-marker", "/secret-marker"),
+        )
+        self.connection.execute(
+            "INSERT INTO reviews (id,task_id,pr_number,head_sha,axis,verdict,artifact_sha256,reviewer_run,"
+            "created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("review-a", TASK, 1924, OLD_HEAD, "spec", "PASS", "c"*64, "run-a", NOW-40),
+        )
+        self.connection.commit()
+
+    def invoke(self, mode, *args, now=NOW, success=True):
+        result = subprocess.run(
+            [sys.executable, str(CLI), mode, "--database", str(self.database), "--as-of", str(now), *map(str, args)],
+            capture_output=True, text=True, check=False,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def test_snapshot_matches_reviews_to_current_pr_head_and_omits_raw_text(self):
+        github = self.root / "github.json"
+        github.write_text(json.dumps({
+            "repo": "Samuel-Ku/slukhayka",
+            "capturedAt": "2027-01-15T08:00:00Z",
+            "pullRequests": [{
+                "number": 1924, "headRefOid": NEW_HEAD, "mergeStateStatus": "BLOCKED",
+                "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "FAILURE"}],
+            }],
+        }))
+        stdout = self.invoke("snapshot", "--github-snapshot", github).stdout
+        self.assertNotIn("secret-marker", stdout)
+        task = json.loads(stdout)["tasks"][0]
+        self.assertEqual(task["current_roles"], ["spec-reviewer"])
+        self.assertEqual(task["pull"]["head"], NEW_HEAD)
+        self.assertEqual(task["pull"]["checks"]["failed"], 1)
+        self.assertEqual(task["reviews"][0]["head_status"], "historical")
+        self.assertEqual(task["attempts"][0]["queue_seconds"], 10)
+        self.assertEqual(task["attempts"][0]["run_seconds"], 40)
+        self.assertEqual(task["attempts"][0]["session"], "session-a")
+
+
+    def event(self, identity, kind, when, **payload):
+        self.connection.execute(
+            "INSERT INTO events VALUES (?,?,?,?,?,?)",
+            (identity, when, "dispatcher", kind, TASK, json.dumps(payload)),
+        )
+        self.connection.commit()
+
+    def test_dashboard_and_retro_share_incident_and_recovery_evidence(self):
+        self.event("open-a", "route-incident-opened", NOW-180,
+                   incident="incident-a", route="opencode/beam", reason="rate-limit",
+                   scope="account", key_alias="primary", raw_error="secret-marker")
+        self.event("update-a", "route-incident-updated", NOW-160,
+                   incident="incident-a", route="opencode/beam", next_at=NOW-50)
+        self.event("probe-a", "route-probe-finished", NOW-120,
+                   incident="incident-a", route="opencode/beam", result="passed")
+        self.event("recovered-a", "route-incident-recovered", NOW-110,
+                   incident="incident-a", route="opencode/beam", result="completed")
+        self.event("diagnostic-a", "route-incident-opened", NOW-90,
+                   incident="diagnostic-incident", route="opencode/beam", diagnostic=True)
+        self.event("finished-a", "run-finished", NOW-55, route="opencode/beam",
+                   status="failed", reason="provider-not-registered", error="secret-marker")
+        page = self.invoke("dashboard").stdout
+        self.assertIn("incident-a", page)
+        self.assertIn("opencode/beam", page)
+        self.assertIn("recovered-a", page)
+        self.assertIn("diagnostic-incident", page)
+        self.assertNotIn("secret-marker", page)
+        retro = self.invoke("retro").stdout
+        self.assertIn("Інциденти: 1", retro)
+        self.assertIn("70 с", retro)
+        self.assertIn("provider-not-registered", retro)
+        self.assertIn("recovered-a", retro)
+        self.assertNotIn("diagnostic-incident", retro)
+
+
+    def test_last_successful_sources_are_visible_after_independent_outages(self):
+        cache = self.root / "private-cache.json"
+        github = self.root / "github.json"
+        github.write_text(json.dumps({
+            "repo": "Samuel-Ku/slukhayka",
+            "capturedAt": "2027-01-15T08:00:00Z",
+            "pullRequests": [{"number": 1924, "headRefOid": NEW_HEAD}],
+        }))
+        flags = ("--cache", cache, "--github-snapshot", github)
+        self.invoke("snapshot", *flags)
+        self.assertEqual(cache.stat().st_mode & 0o777, 0o600)
+        github.unlink()
+        current = json.loads(self.invoke("snapshot", *flags, now=NOW+20).stdout)
+        self.assertFalse(current["stale"])
+        self.assertEqual(current["sources"]["github"]["status"], "stale")
+        self.assertEqual(current["tasks"][0]["pull"]["head"], NEW_HEAD)
+        self.connection.close()
+        self.database.unlink()
+        earlier = json.loads(self.invoke("snapshot", *flags, now=NOW+80).stdout)
+        self.assertTrue(earlier["stale"])
+        self.assertEqual(earlier["age_seconds"], 60)
+        self.assertEqual(earlier["tasks"][0]["id"], TASK)
+        dashboard = self.invoke("dashboard", *flags, now=NOW+80).stdout
+        self.assertIn("збережений зріз, вік 60 с", dashboard)
+
+    def test_refuses_to_write_output_over_the_journal(self):
+        original = self.database.read_bytes()
+        result = self.invoke("dashboard", "--output", self.database, success=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.database.read_bytes(), original)
+
+
+    def test_running_dashboard_serves_html_on_loopback_only(self):
+        cache = self.root / "private-cache.json"
+        self.invoke("snapshot", "--cache", cache)
+        self.connection.close()
+        self.database.unlink()
+        with subprocess.Popen(
+            [sys.executable, str(CLI), "serve", "--database", str(self.database), "--cache", str(cache), "--port", "0"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as process:
+            try:
+                url = process.stdout.readline().strip()
+                self.assertRegex(url, r"^http://127[.]0[.]0[.]1:[0-9]+/$")
+                with urlopen(url, timeout=3) as response:
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertIn(TASK, response.read().decode())
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(url + "private-cache.json", timeout=3)
+                self.assertEqual(error.exception.code, 404)
+                error.exception.close()
+            finally:
+                process.terminate()
+                process.wait(timeout=3)
+
+    def test_legacy_journal_reports_coverage_instead_of_inventing_history(self):
+        self.connection.close()
+        self.database.unlink()
+        with sqlite3.connect(self.database) as legacy:
+            legacy.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, state TEXT)")
+            legacy.execute("INSERT INTO tasks VALUES (?, ?)", (TASK, "blocked"))
+        snapshot = json.loads(self.invoke("snapshot").stdout)
+        self.assertEqual(snapshot["tasks"][0]["state"], "blocked")
+        self.assertFalse(snapshot["sources"]["journal"]["reviews"]["available"])
+        retro = self.invoke("retro").stdout
+        self.assertIn("Покриття неповне", retro)
+        self.assertIn("Інциденти: невідомо", retro)
+
+
+if __name__ == "__main__":
+    unittest.main()

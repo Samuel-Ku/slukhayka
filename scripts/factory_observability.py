@@ -221,6 +221,14 @@ ROUTE_EVENTS = {
 }
 LEGACY_EVENTS = {"rate-limited", "infra-failure", "provider-route-repair", "stage-blocked"}
 ROUND_VERDICTS = ("kept", "reverted", "watch")
+RECOVERY_HOLDS = {
+    "action-recovery-held": "uncertain-session",
+    "route-exhausted": "no-eligible-route",
+}
+RECOVERY_HINTS = {
+    "uncertain-session": ("Невідомий стан сесії", "Звірити стан попередньої сесії."),
+    "no-eligible-route": ("Немає доступного маршруту", "Перевірити дозволені маршрути при наступній спробі."),
+}
 TASK_EVENTS = {
     "task-created", "specified", "lane-queued", "lane-launched", "run-finished",
     "pr-open", "qa-passed", "review-spec-recorded", "review-standards-recorded",
@@ -234,22 +242,63 @@ def project_events(rows):
         timestamp = number(row["ts"])
         identity = identifier(row["id"])
         kind = row["kind"]
-        if not (timestamp and identity and kind in ROUTE_EVENTS | LEGACY_EVENTS | TASK_EVENTS):
+        if not (timestamp and identity and kind in ROUTE_EVENTS | LEGACY_EVENTS | TASK_EVENTS | RECOVERY_HOLDS.keys()):
             continue
         payload = document(row["payload_json"])
         slack_url = payload.get("permalink") or payload.get("slack_permalink")
+        next_at = number(payload.get("next_at"))
+        if kind == "route-exhausted" and (retry_in := number(payload.get("retry_in"))):
+            next_at = timestamp + retry_in
         yield {
             "id": identity, "at": timestamp, "task": identifier(row["task_id"]),
             "kind": kind, "actor": identifier(row["actor"]),
             "incident": identifier(payload.get("incident")), "route": identifier(payload.get("route")),
-            "reason": identifier(payload.get("reason")), "scope": identifier(payload.get("scope")),
+            "reason": RECOVERY_HOLDS.get(kind) or identifier(payload.get("reason")),
+            "scope": identifier(payload.get("scope")),
             "status": identifier(payload.get("status")),
             "attempt": identifier(payload.get("attempt") or payload.get("run")),
+            "action": identifier(payload.get("action")),
+            "stage": identifier(payload.get("stage")),
+            "session": identifier(payload.get("session")) if kind == "action-recovery-held" else None,
+            "blocked_routes": blocked_routes(payload.get("blocked")) if kind == "route-exhausted" else [],
             "key_alias": identifier(payload.get("key_alias")), "result": identifier(payload.get("result")),
-            "next_at": number(payload.get("next_at")), "head": sha(payload.get("head") or payload.get("head_sha")),
+            "next_at": next_at, "head": sha(payload.get("head") or payload.get("head_sha")),
             "slack_url": slack_url if isinstance(slack_url, str) and SLACK_URL.fullmatch(slack_url) else None,
             "diagnostic": payload.get("diagnostic") is True or payload.get("result") == "diagnostic",
         }
+
+
+def blocked_routes(value):
+    if not isinstance(value, list):
+        return []
+    return sorted({
+        route for item in value
+        if isinstance(item, dict) and (route := identifier(item.get("route")))
+    })
+
+
+def current_recovery(task, actions):
+    for event in reversed(task["events"]):
+        kind = event["kind"]
+        if event["diagnostic"] or kind not in RECOVERY_HOLDS:
+            continue
+        matching = [action for action in actions
+                    if action["id"] == event["action"]
+                    or (event["action"] is None and action["stage"] == event["stage"])]
+        state = "failed" if kind == "action-recovery-held" else "queued"
+        if kind == "action-recovery-held" and task["state"] != "blocked":
+            continue
+        for action in matching:
+            if action["state"] != state:
+                continue
+            if any(attempt["action"] == action["id"]
+                   and (attempt["started_at"] or 0) > event["at"] for attempt in task["attempts"]):
+                continue
+            if (kind == "route-exhausted" and event["next_at"] and number(action["next_at"])
+                    and (number(action["updated_at"]) or 0) > event["at"] and action["next_at"] != event["next_at"]):
+                continue
+            return {key: event[key] for key in ("id", "at", "reason", "stage", "session", "next_at", "blocked_routes")}
+    return None
 
 
 def project_rounds(rows, as_of):
@@ -311,19 +360,23 @@ def projection(tables, coverage, pulls, github, as_of):
     ]
     events = list(project_events(tables["events"]))
     event_by_task = defaultdict(list)
-    heartbeat_by_run = {}
+    heartbeat_by_run, route_by_run = {}, {}
     for event in events:
         if event["at"] > as_of:
             continue
         event_by_task[event["task"]].append(event)
         if event["attempt"] and event["kind"].endswith("-heartbeat"):
             heartbeat_by_run[event["attempt"]] = event["at"]
+        if event["attempt"] and event["route"] and event["kind"] in {"lane-launched", "run-finished"}:
+            route_by_run[event["attempt"]] = event["route"]
     for task in tasks:
         task["events"] = event_by_task[task["id"]]
+        task["recovery"] = current_recovery(task, actions[task["id"]])
         if task["events"]:
             task["last_activity_at"] = max(task["last_activity_at"] or 0, task["events"][-1]["at"])
         for attempt in task["attempts"]:
             attempt["heartbeat_at"] = heartbeat_by_run.get(attempt["id"])
+            attempt["route"] = route_by_run.get(attempt["id"])
     tasks.sort(key=lambda task: (-(task["last_activity_at"] or 0), task["id"]))
     events = [event for event in events if event["at"] <= as_of]
     return {
@@ -359,11 +412,27 @@ def cell(value):
 def event_rows(events):
     rows = []
     for event in events:
-        attributes = " · ".join(cell(event[key]) for key in ("route", "key_alias", "reason", "status", "result") if event[key])
+        attributes = " · ".join(cell(event[key]) for key in ("stage", "session", "route", "key_alias", "reason", "status", "result") if event.get(key))
+        blocked = ", ".join(event.get("blocked_routes") or ())
+        if blocked:
+            attributes += " · " + cell(blocked)
         evidence = link(event["slack_url"], "Slack")
         rows.append(f'<li><time>{timestamp(event["at"])}</time> · {cell(event["kind"])} · '
                     f'<code>{cell(event["id"])}</code> {attributes} {evidence}</li>')
     return "<ol>" + "".join(rows) + "</ol>" if rows else "<p>Подій немає у зрізі.</p>"
+
+
+def recovery_html(recovery):
+    if not recovery:
+        return ""
+    label, hint = RECOVERY_HINTS[recovery["reason"]]
+    details = (
+        label, recovery["stage"], recovery["session"], ", ".join(recovery["blocked_routes"]),
+        timestamp(recovery["next_at"]) if recovery["next_at"] else None,
+    )
+    text = " · ".join(cell(detail) for detail in details if detail)
+    return (f'<dt>Пауза відновлення</dt><dd>{text}<br>{hint} '
+            f'<code>{cell(recovery["id"])}</code></dd>')
 
 
 def task_html(task):
@@ -380,7 +449,7 @@ def task_html(task):
     attempts = "".join(
         "<tr>" + "".join(f"<td>{value}</td>" for value in (
             cell(run["role"]), cell(run["stage"]), cell(run["id"]), cell(run["session"]), cell(run["model"]),
-            cell(run["status"]), timestamp(run["started_at"]), timestamp(run["heartbeat_at"]),
+            cell(run.get("route")), cell(run["status"]), timestamp(run["started_at"]), timestamp(run["heartbeat_at"]),
             cell(run["queue_seconds"]), cell(run["run_seconds"]),
         )) + "</tr>" for run in task["attempts"]
     )
@@ -395,13 +464,14 @@ def task_html(task):
 <p>{links}</p>
 <dl><dt>Поточні ролі</dt><dd>{cell(", ".join(task["current_roles"]) or None)}</dd>
 <dt>Наступна роль</dt><dd>{cell(task["next_role"])} · {timestamp(task["next_at"])}</dd>
+{recovery_html(task.get("recovery"))}
 <dt>Остання дія</dt><dd>{timestamp(task["last_activity_at"])}</dd>
 <dt>GitHub</dt><dd>{github} · {ci} <code>{cell(pr["head"])}</code></dd>
 <dt>Запис про злиття</dt><dd><code>{cell(pr["recorded_merge_sha"])}</code></dd>
 <dt>Релізна стадія</dt><dd>{release}</dd></dl>
 <h3>Огляди</h3>{f"<ul>{reviews}</ul>" if reviews else "<p>Доказів немає у зрізі.</p>"}
 <h3>Спроби</h3>
-{f'<div class="scroll"><table><thead><tr><th>Роль</th><th>Стадія</th><th>Спроба</th><th>Сесія</th><th>Модель</th><th>Стан</th><th>Початок</th><th>Останній сигнал</th><th>У черзі, с</th><th>Робота, с</th></tr></thead><tbody>{attempts}</tbody></table></div>' if attempts else "<p>Спроб немає у зрізі.</p>"}
+{f'<div class="scroll"><table><thead><tr><th>Роль</th><th>Стадія</th><th>Спроба</th><th>Сесія</th><th>Модель</th><th>Маршрут</th><th>Стан</th><th>Початок</th><th>Останній сигнал</th><th>У черзі, с</th><th>Робота, с</th></tr></thead><tbody>{attempts}</tbody></table></div>' if attempts else "<p>Спроб немає у зрізі.</p>"}
 <h3>Передачі та події</h3>{event_rows(task["events"])}
 </details>"""
 

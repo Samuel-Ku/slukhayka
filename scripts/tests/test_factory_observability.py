@@ -228,5 +228,40 @@ class FactoryObservabilityTest(unittest.TestCase):
         self.assertNotIn("secret-marker", retro)
 
 
+    def test_dashboard_shows_current_recovery_evidence_and_safe_route(self):
+        self.connection.execute("UPDATE actions SET state='queued', next_at=?, updated_at=?", (NOW+65, NOW-25))
+        self.connection.commit()
+        self.event("finish-with-route", "run-finished", NOW-40, run="run-a", route="opencode/beam")
+        self.event("exhausted", "route-exhausted", NOW-25, action="check-a", stage="review-spec", retry_in=90, blocked=[
+            {"route": "opencode/beam", "why": "secret-marker"},
+            {"route": "other/free", "why": "unsupported-role"},
+        ])
+        first = json.loads(self.invoke("snapshot").stdout)["tasks"][0]
+        self.assertEqual(first["recovery"]["reason"], "no-eligible-route")
+        self.assertEqual(first["recovery"]["next_at"], NOW+65)
+        self.assertEqual(first["recovery"]["stage"], "review-spec")
+        self.assertEqual(first["attempts"][0]["route"], "opencode/beam")
+        self.assertNotIn("secret-marker", json.dumps(first))
+        page = self.invoke("dashboard").stdout
+        self.assertIn("Немає доступного маршруту", page)
+        self.assertIn("other/free", page)
+        self.connection.execute("UPDATE actions SET state='failed', updated_at=?", (NOW-10,))
+        self.connection.execute("UPDATE tasks SET state='blocked', updated_at=?", (NOW-10,))
+        self.connection.commit()
+        self.event("held", "action-recovery-held", NOW-10, action="check-a", attempt="run-a",
+                   session="session-safe", stage="review-spec", reason="uncertain-session", error="secret-marker")
+        task = json.loads(self.invoke("snapshot").stdout)["tasks"][0]
+        self.assertEqual(task["recovery"]["reason"], "uncertain-session")
+        self.assertEqual(task["recovery"]["session"], "session-safe")
+        self.assertIsNone(task["recovery"]["next_at"])
+        self.assertIn("Невідомий стан сесії", self.invoke("dashboard").stdout)
+        self.connection.execute("UPDATE actions SET state='done', updated_at=?", (NOW-5,))
+        self.connection.execute("UPDATE tasks SET state='done', updated_at=?", (NOW-5,))
+        self.connection.commit()
+        finished = json.loads(self.invoke("snapshot").stdout)["tasks"][0]
+        self.assertIsNone(finished["recovery"])
+        self.assertTrue(any(event["id"] == "held" for event in finished["events"]))
+
+
 if __name__ == "__main__":
     unittest.main()

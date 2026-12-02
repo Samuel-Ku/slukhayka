@@ -54,7 +54,8 @@ def identifier(value):
 
 
 def route_identifier(value):
-    if value == "opencode-go/beam-contributor@secondary":
+    if value in ("opencode-go/beam-contributor@secondary",
+                 "opencode-go/iceman-contributor-free@secondary"):
         return value
     return identifier(value)
 
@@ -243,6 +244,15 @@ TASK_EVENTS = {
 }
 
 
+def http_counts(payload):
+    requests, rate_limited = payload.get("http_requests"), payload.get("http_429")
+    if type(requests) is not int or requests < 0:
+        return None, None
+    if type(rate_limited) is not int or not 0 <= rate_limited <= requests:
+        return requests, None
+    return requests, rate_limited
+
+
 def project_events(rows):
     for row in sorted(rows, key=lambda row: (number(row["ts"]) or 0, str(row["id"]))):
         timestamp = number(row["ts"])
@@ -251,6 +261,7 @@ def project_events(rows):
         if not (timestamp and identity and kind in ROUTE_EVENTS | LEGACY_EVENTS | TASK_EVENTS | RECOVERY_HOLDS.keys()):
             continue
         payload = document(row["payload_json"])
+        requests, rate_limited = http_counts(payload)
         slack_url = payload.get("permalink") or payload.get("slack_permalink")
         next_at = number(payload.get("next_at"))
         if kind == "route-exhausted" and (retry_in := number(payload.get("retry_in"))):
@@ -268,6 +279,10 @@ def project_events(rows):
             "session": identifier(payload.get("session")) if kind == "action-recovery-held" else None,
             "blocked_routes": blocked_routes(payload.get("blocked")) if kind == "route-exhausted" else [],
             "key_alias": identifier(payload.get("key_alias")), "result": identifier(payload.get("result")),
+            "quota_group": identifier(payload.get("quota_group")),
+            "requested_model": identifier(payload.get("requested_model")),
+            "served_model": identifier(payload.get("served_model")),
+            "http_requests": requests, "http_429": rate_limited,
             "next_at": next_at, "head": sha(payload.get("head") or payload.get("head_sha")),
             "slack_url": slack_url if isinstance(slack_url, str) and SLACK_URL.fullmatch(slack_url) else None,
             "diagnostic": payload.get("diagnostic") is True or payload.get("result") == "diagnostic",
@@ -353,6 +368,37 @@ def group_incidents(events):
     return list(grouped.values())
 
 
+def provider_metrics(events):
+    by_run = {}
+    fields = ("route", "key_alias", "quota_group", "requested_model", "served_model")
+    for event in events:
+        if event["kind"] != "run-finished" or not event["route"] or event["diagnostic"]:
+            continue
+        evidence = by_run.setdefault((event["route"], event["attempt"] or event["id"]), {})
+        evidence.update({field: event[field] for field in fields if event[field] is not None})
+        if event["http_requests"] is not None:
+            evidence["http_requests"] = event["http_requests"]
+            if event["http_429"] is not None:
+                evidence["http_429"] = event["http_429"]
+            elif evidence.get("http_429", 0) > event["http_requests"]:
+                evidence.pop("http_429")
+    by_route = defaultdict(list)
+    for run in by_run.values():
+        by_route[(run["route"], run.get("key_alias"), run.get("quota_group"))].append(run)
+    metrics = []
+    for (route, key_alias, quota), runs in sorted(
+        by_route.items(), key=lambda item: tuple(value or "" for value in item[0])
+    ):
+        row = {"route": route, "key_alias": key_alias, "quota_group": quota, "dsh_runs": len(runs)}
+        for field in ("http_requests", "http_429"):
+            values = [run[field] for run in runs if field in run]
+            row[field] = {"total": sum(values) if values else None, "measured_runs": len(values)}
+        for field in ("requested_model", "served_model"):
+            row[field + "s"] = sorted({run[field] for run in runs if field in run})
+        metrics.append(row)
+    return metrics
+
+
 def projection(tables, coverage, pulls, github, as_of):
     actions = group_by_task(tables["actions"])
     runs = group_by_task(tables["runs"])
@@ -393,6 +439,7 @@ def projection(tables, coverage, pulls, github, as_of):
         "incident_coverage_start": min((event["at"] for event in events
                                         if event["kind"] in ROUTE_EVENTS and not event["diagnostic"]), default=None),
         "legacy_signals": [event for event in events if event["kind"] in LEGACY_EVENTS],
+        "provider_metrics": provider_metrics(events),
         "route_outcomes": [{
             key: event[key] for key in ("at", "route", "status", "reason", "diagnostic")
         } for event in events if event["kind"] == "run-finished" and event["route"]],
@@ -418,7 +465,11 @@ def cell(value):
 def event_rows(events):
     rows = []
     for event in events:
-        attributes = " · ".join(cell(event[key]) for key in ("stage", "session", "route", "key_alias", "reason", "status", "result") if event.get(key))
+        attributes = " · ".join(
+            cell(event[key]) for key in
+            ("stage", "session", "route", "key_alias", "quota_group", "reason", "status", "result")
+            if event.get(key)
+        )
         blocked = ", ".join(event.get("blocked_routes") or ())
         if blocked:
             attributes += " · " + cell(blocked)
@@ -493,6 +544,33 @@ def summarize_routes(outcomes):
     return sorted(by_route.items())
 
 
+def provider_metrics_html(metrics):
+    if not metrics:
+        return "<p>Метрик провайдерів у зрізі немає.</p>"
+
+    def measured(value, runs):
+        unknown = runs - value["measured_runs"]
+        if not unknown:
+            return cell(value["total"])
+        coverage = f"Невідомо для {unknown} із {runs} запусків"
+        return f'{cell(value["total"])} · {coverage}' if value["total"] is not None else coverage
+
+    rows = "".join(
+        f'<tr><td><code>{cell(row["route"])}</code></td>'
+        f'<td>{cell(row["key_alias"])}</td><td>{cell(row["quota_group"])}</td>'
+        f'<td>{cell(", ".join(row["requested_models"]) or None)}</td>'
+        f'<td>{cell(", ".join(row["served_models"]) or None)}</td>'
+        f'<td>{row["dsh_runs"]}</td><td>{measured(row["http_requests"], row["dsh_runs"])}</td>'
+        f'<td>{measured(row["http_429"], row["dsh_runs"])}</td></tr>'
+        for row in metrics
+    )
+    return (
+        '<div class="scroll"><table><thead><tr><th>Маршрут</th><th>Ключ</th><th>Квота</th>'
+        '<th>Запитана модель</th><th>Модель відповіді</th><th>Запуски DSH з результатом</th>'
+        f'<th>HTTP-запити</th><th>HTTP 429</th></tr></thead><tbody>{rows}</tbody></table></div>'
+    )
+
+
 def render_dashboard(snapshot):
     age = f' · збережений зріз, вік {snapshot["age_seconds"]} с' if snapshot["stale"] else ""
     github = snapshot["sources"]["github"]
@@ -531,6 +609,7 @@ code{{overflow-wrap:anywhere}} :focus-visible{{outline:2px solid #245238;outline
 <p>GitHub · {cell(github["status"])} · {timestamp(github["captured_at"])}{f" · Обмежені дані: {cell(coverage)}" if coverage else ""}</p></header>
 <main><section><h2>Інциденти</h2>{incidents or "<p>Інцидентів у цьому зрізі немає.</p>"}</section>
 <section><h2>Маршрути у журналі</h2>
+{provider_metrics_html(snapshot.get("provider_metrics", []))}
 {f'<ul>{routes}</ul>' if routes else "<p>Результатів з ідентифікатором маршруту немає у зрізі.</p>"}</section>
 <section><h2>Задачі</h2><label for="filter">ID задачі, номер PR, роль або стан</label>
 <input id="filter" type="search" autocomplete="off">

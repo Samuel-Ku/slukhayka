@@ -628,6 +628,7 @@ export function Catalog({
                   setQuery("");
                 }}
                 style={pillStyle(source === s.id)}
+                aria-pressed={source === s.id}
               >
                 {s.id === "all" ? t("allSources") : s.label}
               </button>

@@ -1,5 +1,6 @@
 """Factory observability through its read-only command-line entry point."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -244,7 +245,7 @@ class FactoryObservabilityTest(unittest.TestCase):
     def test_legacy_journal_reports_coverage_instead_of_inventing_history(self):
         self.connection.close()
         self.database.unlink()
-        with sqlite3.connect(self.database) as legacy:
+        with closing(sqlite3.connect(self.database)) as legacy, legacy:
             legacy.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, state TEXT)")
             legacy.execute("INSERT INTO tasks VALUES (?, ?)", (TASK, "blocked"))
         snapshot = json.loads(self.invoke("snapshot").stdout)

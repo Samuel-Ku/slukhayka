@@ -977,6 +977,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Verify the recorded tree and current candidate prices
+        uses: ./.github/scripts
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+
       - name: Run the script unit tests
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
 

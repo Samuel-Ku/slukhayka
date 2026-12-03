@@ -1,0 +1,17 @@
+name: Verify the recorded and candidate tree prices
+description: Check the immutable price record and the explicit candidate before script tests.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if [[ ! ${CANDIDATE_SHA:-} =~ ^[0-9a-f]{40}$ ]]; then
+          printf '%s\n' 'CANDIDATE_SHA must be a full lowercase commit SHA' >&2
+          exit 2
+        fi
+        recorded=$(python3 -c 'import re, sys; sys.path.insert(0, "scripts"); import issue_premise; value = issue_premise.PRICE_REF; re.fullmatch(r"[0-9a-f]{40}", value) or sys.exit("PRICE_REF must be a full lowercase commit SHA"); print(value)')
+        if ! git cat-file -e "$recorded^{commit}" 2>/dev/null; then
+          git fetch --no-tags --depth=1 origin "$recorded"
+        fi
+        python3 scripts/issue_premise.py --verify-price-record --ref "$recorded"
+        python3 scripts/issue_premise.py --verify-price-record --ref "$CANDIDATE_SHA"

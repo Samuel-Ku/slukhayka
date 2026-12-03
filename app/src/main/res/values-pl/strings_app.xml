@@ -836,4 +836,21 @@
         <item quantity="many">%1$d książek</item>
         <item quantity="other">%1$d książki</item>
     </plurals>
+    <!-- slk-20261203-70f638: 16 keys added for EN parity -->
+    <string name="a11y_book_detail_open_site">Otwórz „%1$s” na stronie</string>
+    <string name="a11y_library_play_book">Słuchaj książki %1$s</string>
+    <string name="book_detail_browser_needed">Wymagana przeglądarka</string>
+    <string name="book_detail_reorder_chapters">Kolejność rozdziałów</string>
+    <string name="book_detail_reorder_hint">Przesuwaj rozdziały strzałkami. Twoja pozycja i zakładki pozostaną bez zmian.</string>
+    <string name="book_detail_review_save_published">Recenzja opublikowana.</string>
+    <string name="book_detail_select_chapters">Wybierz rozdziały</string>
+    <string name="book_detail_selection_cancel">Anuluj wybór</string>
+    <string name="lib_bookmarks_count">Zakładki (%1$d)</string>
+    <string name="lib_books_count">Książki (%1$d)</string>
+    <string name="lib_import_folder_one_book">Cały folder to jedna książka</string>
+    <string name="lib_import_folder_one_book_hint">Pliki staną się rozdziałami. Potwierdź tytuł poniżej.</string>
+    <string name="lib_import_rename_book">Nazwa książki</string>
+    <string name="lib_import_save">Zapisz</string>
+    <string name="lib_import_title_label">Tytuł</string>
+    <string name="listen_progress_percent_remaining">%1$d%% · %2$s</string>
 </resources>

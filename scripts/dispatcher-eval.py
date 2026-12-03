@@ -234,16 +234,35 @@ class Replay:
                 row = db.execute('SELECT state,note FROM actions WHERE id=?', (self.action,)).fetchone()
                 require(code == 0, f'Dispatcher action failed to execute: {row["note"]} ({self.trace})')
                 self.states.append(row['state'])
+            if 'timeout' in self.spec['signals']:
+                trace_before = self.trace.copy()
+                action = db.execute('SELECT * FROM actions WHERE id=?', (self.action,)).fetchone()
+                require(r.exec_action(self.action) == 0 and self.trace == trace_before,
+                        'uncertain action ran again without reconciliation')
+                current = db.execute('SELECT * FROM actions WHERE id=?', (self.action,)).fetchone()
+                require(tuple(current) == tuple(action), 'unreserved action changed persisted state')
+                db.execute("UPDATE actions SET state='queued',next_at=0 WHERE id=?", (self.action,))
+                require(not r.reserve_action(db, current), 'uncertain action was reserved again')
+                require(db.execute('SELECT state FROM actions WHERE id=?', (self.action,)).fetchone()[0] ==
+                        'failed', 'retry changed the held action')
             require(not self.signals and not slack.called, 'fixture signal unused or unexpected Slack write')
             state, number, head = db.execute('SELECT state,pr_number,head_sha FROM tasks WHERE id=?', (TASK,)).fetchone()
             expected_drafts = int(self.spec['task'] == 'pr-draft')
             require(len(self.drafts) == expected_drafts, f'unexpected draft count: {self.trace}, {self.states}')
+            refs = set(git(self.remote, 'for-each-ref', '--format=%(refname)', 'refs/heads').splitlines())
+            expected_refs = {'refs/heads/main'}
+            if expected_drafts:
+                expected_refs.add(f'refs/heads/{BRANCH}')
+            require(refs == expected_refs, f'unexpected branches in local origin: {sorted(refs)}')
+            require(git(self.remote, 'rev-parse', 'refs/heads/main') == self.base, 'changed the base branch')
             artifact_path = self.state / 'tasks' / TASK / 'implement.json'
             if expected_drafts:
                 artifact = json.loads(artifact_path.read_text())
                 require((number, head, artifact['head_sha'], artifact['base_sha'], artifact['red_test']['criterion']) ==
                         (PR, self.drafts[0]['headRefOid'], self.drafts[0]['headRefOid'], self.base, 'AC-1'),
                         'missing SHA-bound draft evidence')
+                require(git(self.remote, 'rev-parse', f'refs/heads/{BRANCH}') == head,
+                        'draft is not bound to the published branch head')
                 paths = git(self.remote, 'diff', '--name-only', self.base, head).splitlines()
                 require(set(paths) == set(EXPECTED_CHANGES), 'published commit has the wrong paths')
                 for path, expected in EXPECTED_CHANGES.items():
@@ -257,10 +276,6 @@ class Replay:
             runs = db.execute('SELECT task_id,action_id,status FROM runs ORDER BY rowid').fetchall()
             require(all((run['task_id'], run['action_id']) == (TASK, self.action) for run in runs),
                     'model runs lost the reserved action identity')
-            if 'timeout' in self.spec['signals']:
-                trace_before = self.trace.copy()
-                require(r.exec_action(self.action) == 0 and self.trace == trace_before,
-                        'uncertain action ran again without reconciliation')
             correlated = {'public-implement-recovery', 'public-proposal-replayed', 'public-draft-recovered',
                           'public-implement-candidate-refused', 'action-recovery-held'}
             events = [row['kind'] for row in db.execute('SELECT kind FROM events WHERE task_id=? ORDER BY rowid', (TASK,))

@@ -2,6 +2,7 @@
 """Inspect, reserve or hand off issue work across this repository's worktrees."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -153,6 +154,14 @@ def confirmed_claim(path, receipt):
     return claim
 
 
+@contextmanager
+def claim_lock(registry, issue):
+    # Lock a separate, stable file because a transfer replaces the claim inode.
+    with (registry / f".{issue}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def handoff_apply(registry, args):
     receipt = approved_receipt(args.receipt, args.receipt_sha256)
     repository = github_repository()
@@ -161,9 +170,7 @@ def handoff_apply(registry, args):
     issue = receipt["issue"]
     path = registry / f"{issue}.json"
     # The coordinator stops the old executor before applying the receipt.
-    # The stable lock serializes handoffs even when the claim inode changes.
-    with (registry / f".{issue}.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with claim_lock(registry, issue):
         confirmed_claim(path, receipt)
         if pr_state(repository, receipt["pr"], issue) != (receipt["headSha"], receipt["isDraft"]):
             raise ValueError("PR head or readiness changed since the handoff preview")
@@ -175,6 +182,54 @@ def handoff_apply(registry, args):
             "appliedAt": datetime.now(timezone.utc).isoformat(),
         }
         replace_claim(path, claim)
+    print(json.dumps(claim, ensure_ascii=False))
+    return 0
+
+
+def rollback_claim(registry, issue):
+    expected = json.load(sys.stdin)
+    if (not isinstance(expected, dict) or type(expected.get("issue")) is not int
+            or expected["issue"] != issue or expected.get("status") != "prepared-reserved"
+            or "handoff" in expected):
+        raise ValueError("rollback requires the original acquire result")
+    if not registry.exists():
+        return 0
+
+    path = registry / f"{issue}.json"
+    with claim_lock(registry, issue):
+        try:
+            current = path.read_bytes()
+        except FileNotFoundError:
+            return 0
+        if current != json_bytes(expected):
+            raise ValueError("reservation changed since acquire")
+        path.unlink()
+    return 0
+
+
+def acquire_claim(registry, args):
+    registry.mkdir(parents=True, exist_ok=True)
+    path = registry / f"{args.issue}.json"
+    with claim_lock(registry, args.issue):
+        claim = {
+            "issue": args.issue,
+            "ownerThread": args.owner,
+            "reservation": args.reservation,
+            "status": "prepared-reserved",
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+            "plan": args.plan,
+        }
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            print(json.dumps({"error": "already-reserved", "claim": read_claim(path)},
+                             ensure_ascii=False), file=sys.stderr)
+            return 2
+        # A partial claim still occupies its slot if the process crashes here.
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(json_bytes(claim))
+            output.flush()
+            os.fsync(output.fileno())
     print(json.dumps(claim, ensure_ascii=False))
     return 0
 
@@ -192,6 +247,8 @@ def main():
     # «плану немає» замість вигаданого шляху, який нікуди не веде. Хто назве
     # шлях, той відповідає за те, що він існує; `new-lane.sh` це перевіряє.
     acquire.add_argument("--plan", default=None)
+    rollback = commands.add_parser("rollback", help="remove only the unchanged acquire result from stdin")
+    rollback.add_argument("issue", type=int)
     preview = commands.add_parser("handoff-preview", help="show the exact handoff for approval")
     preview.add_argument("issue", type=int)
     preview.add_argument("--pr", required=True, type=int)
@@ -228,31 +285,13 @@ def main():
             print(f"handoff refused: {error}", file=sys.stderr)
             return 2
 
-    registry.mkdir(parents=True, exist_ok=True)
-    path = registry / f"{args.issue}.json"
-    claim = {
-        "issue": args.issue,
-        "ownerThread": args.owner,
-        "reservation": args.reservation,
-        "status": "prepared-reserved",
-        "createdAt": datetime.now(timezone.utc).isoformat(),
-        "plan": args.plan,
-    }
     try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        print(json.dumps({"error": "already-reserved", "claim": read_claim(path)},
-                         ensure_ascii=False), file=sys.stderr)
+        if args.command == "rollback":
+            return rollback_claim(registry, args.issue)
+        return acquire_claim(registry, args)
+    except (OSError, ValueError) as error:
+        print(f"{args.command} refused: {error}", file=sys.stderr)
         return 2
-    # A crash may leave an incomplete claim. It remains occupied until the
-    # coordinator checks it; another agent must never silently steal it.
-    with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-        json.dump(claim, output, ensure_ascii=False, indent=2)
-        output.write("\n")
-        output.flush()
-        os.fsync(output.fileno())
-    print(json.dumps(claim, ensure_ascii=False))
-    return 0
 
 
 if __name__ == "__main__":

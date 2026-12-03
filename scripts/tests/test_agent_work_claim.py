@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
@@ -15,21 +16,33 @@ HEAD = "a" * 40
 
 # Exercise the CLI and real Git metadata with a local substitute for the GitHub read.
 CLI_WITH_GITHUB_FIXTURE = """
+import fcntl
 from pathlib import Path
 import runpy
 import subprocess
 import sys
+import time
 from unittest.mock import patch
 
 response = Path(sys.argv[1])
 sys.argv = sys.argv[2:]
 real_check_output = subprocess.check_output
+real_flock = fcntl.flock
+race_probe = response.with_name("probe-contention")
+observed = response.with_name("rollback-lock")
 
 def check_output(command, **kwargs):
     if command[0] == "gh":
         assert command[:7] == [
             "gh", "pr", "view", "31", "--repo", "Samuel-Ku/slukhayka", "--json",
         ], command
+        if sys.argv[1] == "handoff-apply" and race_probe.exists():
+            observed.with_name("handoff-has-lock").touch()
+            deadline = time.monotonic() + 5
+            while not observed.exists():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("rollback never reached the claim lock")
+                time.sleep(0.01)
         replacement = response.with_name("claim-replacement.json")
         if replacement.exists():
             path = response.parent / ".git" / "agent-work-claims" / "18.json"
@@ -37,7 +50,19 @@ def check_output(command, **kwargs):
         return response.read_text(encoding="utf-8")
     return real_check_output(command, **kwargs)
 
-with patch.object(subprocess, "check_output", side_effect=check_output):
+def flock(lock, mode):
+    if sys.argv[1] == "rollback" and race_probe.exists():
+        try:
+            real_flock(lock, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            observed.write_text("busy", encoding="utf-8")
+        else:
+            observed.write_text("free", encoding="utf-8")
+            return
+    real_flock(lock, mode)
+
+with (patch.object(subprocess, "check_output", side_effect=check_output),
+      patch.object(fcntl, "flock", side_effect=flock)):
     runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
@@ -72,10 +97,11 @@ class HandoffTest(unittest.TestCase):
         }
         self.response.write_text(json.dumps({**data, **overrides}), encoding="utf-8")
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, stdin=None):
         return subprocess.run(
             [sys.executable, "-c", CLI_WITH_GITHUB_FIXTURE, str(self.response), str(SCRIPT), *args],
-            cwd=self.repo, env=self.env, capture_output=True, encoding="utf-8", timeout=10,
+            cwd=self.repo, env=self.env, capture_output=True, encoding="utf-8",
+            input=stdin, timeout=10,
         )
 
     def preview(self):
@@ -157,6 +183,39 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("reservation changed", result.stderr)
         self.assertEqual(self.claim_path.read_text(encoding="utf-8"), modified)
+
+    def test_rollback_waits_for_handoff_and_preserves_the_new_owner(self):
+        digest = self.approve()
+        (self.repo / "probe-contention").touch()
+        marker = self.repo / "handoff-has-lock"
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            handoff = workers.submit(self.apply, digest)
+            deadline = time.monotonic() + 5
+            while not marker.exists() and not handoff.done() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(marker.exists(), "handoff did not enter the protected GitHub read")
+            rollback = self.run_cli("rollback", "18", stdin=self.original.decode("utf-8"))
+            applied = handoff.result()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual((self.repo / "rollback-lock").read_text(encoding="utf-8"), "busy")
+        self.assertEqual(rollback.returncode, 2, rollback.stderr)
+        self.assertIn("reservation changed", rollback.stderr)
+        self.assertEqual(json.loads(self.claim_path.read_bytes())["ownerThread"], "chat:current")
+
+    def test_rollback_refuses_a_later_acquire_with_the_same_owner_and_name(self):
+        acquired = self.original.decode("utf-8")
+        rollback = self.run_cli("rollback", "18", stdin=acquired)
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        self.assertFalse(self.claim_path.exists())
+        retried = self.run_cli("acquire", "18", "--owner", "factory:task", "--reservation", "slot")
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        new_record = self.claim_path.read_bytes()
+
+        rollback = self.run_cli("rollback", "18", stdin=acquired)
+
+        self.assertEqual(rollback.returncode, 2, rollback.stderr)
+        self.assertEqual(self.claim_path.read_bytes(), new_record)
 
     def test_preview_requires_linked_issue_in_same_repository(self):
         self.set_pull(closingIssuesReferences=[

@@ -350,27 +350,6 @@ CLAIM_FILE="$COMMON/agent-work-claims/$ISSUE.json"
 WORKTREE_CREATED=false
 CLAIM_CREATED=false
 
-# Чи це НАШ запис резервування — порівнюється РОЗІБРАНИЙ JSON, а не рядок файлу
-# (#1340). Рядкове порівняння (`grep -Fq "\"reservation\": \"$RESERVATION\""`)
-# не бачило назви з лапкою: `json.dump` екранує її як `\"`, рядок не збігається —
-# і файл лишався на диску, хоч відкат казав «резервування прибрано». Значення
-# поля не залежить від екранування, тож назва з лапкою прибирається так само, як
-# звичайна. Передача змінює власника зі збереженням назви резервування, тому
-# звіряємо обидва поля. Відкат працює тільки з власним записом.
-claim_is_ours() {
-  "$PYTHON" -c '
-import json, sys
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        claim = json.load(handle)
-except (OSError, ValueError):
-    sys.exit(1)
-sys.exit(0 if isinstance(claim, dict)
-         and claim.get("reservation") == sys.argv[2]
-         and claim.get("ownerThread") == sys.argv[3] else 1)
-' "$CLAIM_FILE" "$RESERVATION" "$OWNER"
-}
-
 # Факт про резервування ставить САМ відкат, і ставить його ПІСЛЯ спроби
 # прибирання: повідомлення мусить називати те, що лишилося на диску, а не те,
 # що відкат мав намір зробити (#1340). Кожне місце, яке кличе `rollback`,
@@ -429,14 +408,9 @@ rollback() {
     ROLLBACK_LANE_FACT="копії немає — цей прогін її не створював"
   fi
   if [ "$CLAIM_CREATED" = true ]; then
-    # Прибираємо рівно той запис, який створили самі: чужий запис із тим самим
-    # номером неможливий (acquire атомарний), але перевірка лишається — інакше
-    # відкат був би примусовим звільненням, якого в механізмі немає.
-    if [ -f "$CLAIM_FILE" ] && claim_is_ours; then
-      # Збій `rm` тут не сміє валити відкат кодом 1 («у копії є що втрачати»):
-      # справжній стан назве перевірка нижче.
-      rm -f -- "$CLAIM_FILE" 2>/dev/null || true
-    fi
+    # Під тим самим блокуванням, що й передача, прибираємо власний незмінений запис.
+    (cd "$REPO" &&
+      "$PYTHON" "$SCRIPT_DIR/agent-work-claim.py" rollback "$ISSUE" <<< "$CLAIM_OUT") 2>/dev/null || true
     if [ -f "$CLAIM_FILE" ]; then
       ROLLBACK_CLAIM_FACT="резервування ЛИШИЛОСЯ: $CLAIM_FILE — воно не наше (чуже або нерозібране) чи його не вдалося прибрати; зніми його руками, якщо це справді наше"
     else

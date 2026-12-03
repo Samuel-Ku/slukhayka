@@ -20,6 +20,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -431,17 +432,16 @@ class RollbackTest(LaneTest):
         self.git("push", "-q", "origin", "main")
 
     def refuse_removing_the_claim(self):
-        """Фікстура `rm`: відмовляє рівно на шляху запису резервування."""
-        fake_rm = self.bin / "rm"
-        fake_rm.write_text(
+        """Фікстура відхиляє виклик відкату резервації."""
+        python = self.bin / "claim-python"
+        python.write_text(
             "#!/bin/sh\n"
-            "for arg in \"$@\"; do\n"
-            "  case \"$arg\" in *agent-work-claims*) exit 1 ;; esac\n"
-            "done\n"
-            "exec /bin/rm \"$@\"\n",
+            "if [ \"${2:-}\" = rollback ]; then exit 1; fi\n"
+            f"exec {shlex.quote(sys.executable)} \"$@\"\n",
             encoding="utf-8",
         )
-        fake_rm.chmod(0o755)
+        python.chmod(0o755)
+        return {"NEW_LANE_PYTHON": str(python)}
 
     def test_a_rollback_with_a_plain_reservation_removes_the_claim(self):
         """Бік (а): звичайна назва — запис прибрано, і це названо."""
@@ -500,14 +500,13 @@ class RollbackTest(LaneTest):
     def test_a_claim_that_cannot_be_removed_is_named_not_hidden(self):
         """Другий бік правди: якщо запис лишився, це НАЗВАНО.
 
-        `rm`, який відмовляє, — не екзотика: права, чужа тека, нерозібраний
-        запис. Повідомлення мусить назвати файл, а не повторити «прибрано» —
-        інакше відкат обіцяє стан, якого немає.
+        Помилка видалення або зміна власника лишають резервацію на диску.
+        Повідомлення має назвати шлях до запису, який лишився.
         """
         self.break_the_base()
-        self.refuse_removing_the_claim()
+        environment = self.refuse_removing_the_claim()
 
-        result = self.create_lane("--reservation", "probe", expect=2)
+        result = self.create_lane("--reservation", "probe", expect=2, env=environment)
 
         self.assertIn("резервування ЛИШИЛОСЯ", result.stderr)
         self.assertIn(str(self.claim_path()), result.stderr)

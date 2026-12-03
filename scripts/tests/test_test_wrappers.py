@@ -1,3 +1,4 @@
+import sys
 import os
 import shutil
 import signal
@@ -518,6 +519,58 @@ class ChangedTestWrapperWebCheckTest(unittest.TestCase):
             text=True,
             env=self.environment(),
         )
+
+    def write_python_script_check(self, exit_status=0):
+        target = self.bin / "python3"
+        target.write_text(
+            "#!" + sys.executable + "\n"
+            "import os, subprocess, sys\n"
+            "if sys.argv[1:3] == ['-m', 'unittest']:\n"
+            "    with open(os.environ['WRAPPER_TEST_LOG'], 'a') as log:\n"
+            "        log.write('python3 ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+            f"    sys.exit({exit_status})\n"
+            "sys.exit(subprocess.call([" + repr(sys.executable) + "] + sys.argv[1:]))\n",
+            encoding="utf-8",
+        )
+        target.chmod(target.stat().st_mode | stat.S_IXUSR)
+
+    def test_script_path_runs_exact_ci_suite_without_android(self):
+        self.write_python_script_check()
+        self.write_gradle()
+        result = self.run_changed("--changed-file", "scripts/agent-work-claim.py")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["python3 -m unittest discover -s scripts/tests -p test_*.py"],
+                         self.log.read_text().splitlines())
+
+    def test_script_failure_stops_android_fallback(self):
+        self.write_python_script_check(exit_status=9)
+        self.write_gradle()
+        result = self.run_changed("--changed-file", "scripts/test-changed.sh")
+        self.assertEqual(9, result.returncode, result.stderr)
+        self.assertEqual(["python3 -m unittest discover -s scripts/tests -p test_*.py"],
+                         self.log.read_text().splitlines())
+
+    def test_script_and_web_paths_run_both_checks_once(self):
+        self.write_python_script_check()
+        self.write_web_command("npm")
+        self.write_web_command("npx")
+        self.write_gradle()
+        result = self.run_changed("--changed-file", "scripts/agent-work-claim.py",
+                                  "--changed-file", "web/src/ui/Catalog.tsx")
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.log.read_text().splitlines()
+        self.assertEqual("python3 -m unittest discover -s scripts/tests -p test_*.py", calls[0])
+        self.assertEqual(4, len(calls))
+        self.assertFalse(any(call.startswith("gradle ") for call in calls))
+
+    def test_successful_script_check_retains_android_build_runner_fallback(self):
+        self.write_python_script_check()
+        self.write_gradle()
+        result = self.run_changed("--changed-file", "scripts/test-changed.sh")
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.log.read_text().splitlines()
+        self.assertEqual("python3 -m unittest discover -s scripts/tests -p test_*.py", calls[0])
+        self.assertTrue(any(call.startswith("gradle ") for call in calls[1:]))
 
     def test_web_path_runs_the_web_check_and_no_android_partition(self):
         self.write_web_command("npm")

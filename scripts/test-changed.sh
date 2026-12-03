@@ -83,6 +83,12 @@ for path in "${changed_files[@]}"; do
 done
 selection=$(python3 "${selector_arguments[@]}") || exit $?
 
+# Run the same script suite as CI before any Android fallback. A failing
+# script check stops here instead of spending the Android build slot.
+if [[ $(python3 -c 'import json,sys; print("yes" if "scripts" in json.loads(sys.argv[1]).get("checks", []) else "no")' "$selection") == yes ]]; then
+  (cd "$repo_root" && python3 -m unittest discover -s scripts/tests -p "test_*.py") || exit $?
+fi
+
 if [[ $(python3 -c 'import json,sys; print("yes" if json.loads(sys.argv[1])["fullSuite"] else "no")' "$selection") == yes ]]; then
   reason=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["reason"])' "$selection")
   printf '%s\n' "Changed-test selection fell back to the full suite: $reason"
@@ -134,6 +140,7 @@ for check in json.loads(sys.argv[1]).get("checks", []):
 # .github/workflows/ci.yml.
 while IFS= read -r check; do
   case "$check" in
+    scripts) ;; # already checked before the full-suite fallback
     web)
       (cd "$repo_root/web" && npm ci && npx tsc --noEmit && npx vitest run) || exit $?
       ;;

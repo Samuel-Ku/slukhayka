@@ -372,6 +372,43 @@ class TestPartitionsCliTest(unittest.TestCase):
                 result = self.run_cli("select", "--changed-file", changed_file)
                 self.assertTrue(json.loads(result.stdout)["fullSuite"])
 
+    def test_script_tooling_runs_its_suite_without_android(self):
+        self.seed_three_partitions()
+        for path in ("scripts/agent-work-claim.py", "scripts/review-pass.sh",
+                     "scripts/tests/test_issue_premise.py"):
+            with self.subTest(path=path):
+                payload = json.loads(self.run_cli("select", "--changed-file", path).stdout)
+                self.assertFalse(payload["fullSuite"])
+                self.assertEqual(["scripts"], payload["checks"])
+                self.assertEqual({}, payload["partitions"])
+
+    def test_script_build_runner_keeps_both_checks(self):
+        self.seed_three_partitions()
+        for path in ("scripts/test-changed.sh", "scripts/test_partitions.py"):
+            payload = json.loads(self.run_cli("select", "--changed-file", path).stdout)
+            self.assertTrue(payload["fullSuite"])
+            self.assertEqual(["scripts"], payload["checks"])
+
+    def test_scripts_mix_with_web_and_android_paths(self):
+        self.seed_three_partitions()
+        payload = json.loads(self.run_cli(
+            "select", "--changed-file", "scripts/agent-work-claim.py",
+            "--changed-file", "web/src/ui/Catalog.tsx",
+            "--changed-file", "app/src/main/java/com/slukhayka/audiobooks/player/A.kt",
+        ).stdout)
+        self.assertFalse(payload["fullSuite"])
+        self.assertEqual(["scripts", "web"], payload["checks"])
+        self.assertEqual({"pure-jvm"}, set(payload["partitions"]))
+
+    def test_script_check_survives_unknown_android_module(self):
+        self.seed_three_partitions()
+        payload = json.loads(self.run_cli(
+            "select", "--changed-file", "scripts/agent-work-claim.py",
+            "--changed-file", "app/src/main/java/uncovered/A.kt",
+        ).stdout)
+        self.assertTrue(payload["fullSuite"])
+        self.assertEqual(["scripts"], payload["checks"])
+
     def test_no_changed_files_falls_back_to_full_suite(self):
         self.seed_three_partitions()
 

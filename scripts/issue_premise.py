@@ -202,7 +202,8 @@
 
       python3 scripts/issue_premise.py --measure-bare-trees
 
-  На `origin/main` (`9b7658dd`, 2026-11-30) числа такі, і це **дані з реєстру**
+  Вимір на `4ca9e91d` (2026-12-03) додав по одному до шести класів:
+  нове єдине ім’я — `docs/audits/2026-11-29-unify-search-field`. Числа такі, і це **дані з реєстру**
   `PRICES` (нижче), а не проза: шапка мусить дорівнювати реєстру, і розходження
   ловить `scripts/doc_numbers.py` — і цей файл, і `docs/agents/issue-tracker.md`
   стоять у його `SCANNED`, а рядки нижче — у `FIGURES`. Реєстр переміряно
@@ -232,26 +233,25 @@
   `.husky/`, 2026-10-19 #1352 — `scripts/swarm`, 2026-10-18 #1303 —
   `scripts/systemd`).
 
-    «ціна правила про теку» — 84 (односегментних імен-тек без розширення, не
+    «ціна правила про теку» — 85 (односегментних імен-тек без розширення, не
     кореневих, чия єдина коротка форма — дерево: серед них `drawable`,
     `generator`, `workflows`, `main`)
-    «без крапки в імені» — 82 (різниця — `.aistudio` і `.husky`)
-    «разом із кореневими» — 88 (кореневі `.github`, `app`, `docs`, `gradle`,
+    «без крапки в імені» — 83 (різниця — `.aistudio` і `.husky`)
+    «разом із кореневими» — 89 (кореневі `.github`, `app`, `docs`, `gradle`,
     `web` **не платять** сьогодні: точний шлях знаходить їх першим)
-    «без крапки, разом із кореневими» — 85
-    «будь-який збіг-дерево» — 149 (замість єдиного збігу)
-    «без крапки, будь-який збіг-дерево» — 147 (різниця знову — `.aistudio`
+    «без крапки, разом із кореневими» — 86
+    «будь-який збіг-дерево» — 150 (замість єдиного збігу)
+    «без крапки, будь-який збіг-дерево» — 148 (різниця знову — `.aistudio`
     і `.husky`)
 
   **Що з цього тримає гейт, а що ні (окремий тікет #1308).** Числа вище —
   дані: `doc_numbers.py` читає `PRICES` і вимагає, щоб шапка дорівнювала
-  реєстру, тож розходження шапки з реєстром — знахідка. Сам реєстр гейт не
-  перевіряє прогоном: git він не кличе, бо копія дерева, у якій біжить кожен
-  сторож (`tmp_budget.link_tree`), `.git` не містить, а в CI немає `origin/main`
-  — джерело, яке кличе git, дало б у цих двох середовищах нуль і почервонило б
-  усе, що на нього спирається. Чи реєстр правдивий, показує прогоном
-  `test_issue_premise.PriceRecordTest` там, де ref читається; де не читається —
-  це названо вголос, а не видано за перевірене. Числа `gh`-вікна
+  реєстру, тож розходження шапки з реєстром — знахідка. Сам реєстр відтворює
+  `test_issue_premise.PriceRecordTest` на незмінному `PRICE_REF`. Копії сторожів
+  без історії Git можуть пропустити цей свідок. CI окремо викликає
+  `--verify-price-record --ref <SHA>` для записаної ревізії та поточного
+  кандидата; недоступна ревізія там дає код 2, розходження — код 1.
+  Числа `gh`-вікна
   (`--scan 200`) входять у `FIGURES` від #1328 — через ЗАПИС `SCAN_WINDOW`
   (нижче), а не через прогін: у гейта немає ні `gh`, ні мережі, і саме тому
   джерелом стає запис, як і в `PRICES`. Різниця між двома реєстрами названа
@@ -960,16 +960,16 @@ NEIGHBOUR_CLASSES = (
 # реєстром — знахідка. Чи реєстр правдивий, доводить прогоном
 # `test_issue_premise.PriceRecordTest` там, де ref читається.
 #
-# Чому реєстр, а не виклик git у гейті: копія дерева, у якій біжить кожен
-# сторож (`tmp_budget.link_tree`), `.git` не містить, а в CI чекаут не має
-# `origin/main` (раннер фетчить merge-ref). Джерело, яке кличе git, дало б в
-# обох середовищах нуль і почервонило б усе, що на нього спирається, — тому
-# гейт читає ДАНІ, а правдивість даних перевіряє окремий свідок на дереві.
-PRICE_REF = "9b7658dd"
-PRICE_DATE = "2026-11-30"
+# doc_numbers checks linked fixture trees without Git history, so it reads
+# this record. PriceRecordTest reproduces PRICE_REF where history exists;
+# CI explicitly verifies both PRICE_REF and its candidate SHA without skips.
+PRICE_REF = "4ca9e91d62ea11c7694c00739fe4031633fd3e82"
+PRICE_DATE = "2026-12-03"
 PRICE_COMMAND = "python3 scripts/issue_premise.py --measure-bare-trees"
 
-# Реєстр переміряно 2026-11-30 на `9b7658dd` (origin/main; той самий вимір на
+# Поточний запис: 2026-12-03, `4ca9e91d`; нова унікальна тека
+# `docs/audits/2026-11-29-unify-search-field` додала по одному до всіх класів.
+# Перед тим реєстр переміряно 2026-11-30 на `9b7658dd` (origin/main; той самий вимір на
 # `380cd7a7` дав ті самі шість чисел), бо дерево виросло від `1d40a85c`:
 #   * `.github/gradle` — кореневе `gradle` перестало бути єдиною короткою
 #     формою, тож числа з кореневими −1 (89 → 88), і без крапки теж −1
@@ -999,12 +999,12 @@ PRICE_COMMAND = "python3 scripts/issue_premise.py --measure-bare-trees"
 # `web/evidence/1236-web`, `icons`, `ui/components/paperink` тощо
 # (`07194d4d` = 78/76/83/80/135/133; 2026-10-24 — `.husky/`).
 PRICES = (
-    ("ціна правила про теку", 84),
-    ("без крапки в імені", 82),
-    ("разом із кореневими", 88),
-    ("без крапки, разом із кореневими", 85),
-    ("будь-який збіг-дерево", 149),
-    ("без крапки, будь-який збіг-дерево", 147),
+    ("ціна правила про теку", 85),
+    ("без крапки в імені", 83),
+    ("разом із кореневими", 89),
+    ("без крапки, разом із кореневими", 86),
+    ("будь-який збіг-дерево", 150),
+    ("без крапки, будь-який збіг-дерево", 148),
 )
 
 
@@ -1757,6 +1757,25 @@ def measure_prose_numbers(limit: int, ref: str, repo: Path = REPO_ROOT) -> int:
     return 0
 
 
+def verify_price_record(ref: str, repo: Path = REPO_ROOT) -> int:
+    """Check a named tree against the record; unavailable history is an error."""
+    ok, revision = resolve_main_ref(ref, repo)
+    if not ok:
+        print(f"НЕВІДОМО: ref {ref} не читається — реєстр не перевірено", file=sys.stderr)
+        return 2
+    actual = measured_prices(revision, repo)
+    print(f"PRICES: дерево {revision}, запис {PRICE_REF} ({PRICE_DATE})")
+    if actual != PRICES:
+        print("FAIL: дерево змінило ціну; переміряй --measure-bare-trees "
+              f"--ref {revision} і онови PRICES та відповідні шапки")
+        for (name, expected), (_, measured) in zip(PRICES, actual):
+            if expected != measured:
+                print(f"  {name}: запис {expected}, вимір {measured}")
+        return 1
+    print("PASS: усі класи збігаються з записом")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="issue_premise.py",
@@ -1764,6 +1783,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--body-file", help="файл із тілом issue, або `-` для stdin")
+    source.add_argument("--verify-price-record", action="store_true",
+                        help="звірити PRICES з явним --ref без пропуску перевірки")
     source.add_argument("--issue", type=int, help="номер issue: тіло читається через `gh issue view`")
     source.add_argument(
         "--scan",
@@ -1818,6 +1839,8 @@ def main(argv: list[str] | None = None) -> int:
     # `--issue` доходять до `git` саме там (`resolve_main_ref`), і без цього
     # відсутній `git` лишався б стеком на найзвичайнішому шляху.
     try:
+        if args.verify_price_record:
+            return verify_price_record(args.ref, args.repo)
         if args.measure_head is not None:
             return measure_head(args.measure_head, args.scan_limit, args.ref, args.repo)
         if args.measure_bare_trees:

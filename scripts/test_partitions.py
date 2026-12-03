@@ -218,6 +218,15 @@ def is_documentation_only(path: str) -> bool:
     return path.startswith(DOCUMENTATION_PREFIX) or path.endswith(DOCUMENTATION_SUFFIXES)
 
 
+def is_script_only(path: str) -> bool:
+    # Python tooling and its fixtures have their own CI suite. The selector
+    # and build runner still affect Android test execution itself.
+    return (path.startswith("scripts/") and
+            (path.endswith(".py") or path.startswith("scripts/tests/fixtures/")
+             or path in ("scripts/review-pass.sh", "scripts/merge-pr.sh", "scripts/new-lane.sh"))
+            and path not in ("scripts/test_partitions.py", "scripts/resolve-jdk.py"))
+
+
 def is_shared_or_unknown(path: str) -> bool:
     return path in SHARED_FILES or path.startswith(SHARED_PREFIXES)
 
@@ -272,19 +281,23 @@ def ancestor_packages(package: str) -> list[str]:
 def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str, object]:
     if not changed_files:
         return {"fullSuite": True, "partitions": {}, "reason": "no changed files"}
-    if any(is_shared_or_unknown(path) for path in changed_files):
-        return {"fullSuite": True, "partitions": {}, "reason": "shared infrastructure changed"}
+    script_checks = ["scripts"] if any(path.startswith("scripts/") for path in changed_files) else []
+    if any(is_shared_or_unknown(path) and not is_script_only(path) for path in changed_files):
+        return {"fullSuite": True, "partitions": {}, "checks": script_checks,
+                "reason": "shared infrastructure changed"}
     if all(is_documentation_only(path) for path in changed_files):
         return {"fullSuite": False, "partitions": {}, "reason": "documentation only"}
 
     selected: dict[str, set[str]] = {}
-    checks: set[str] = set()
+    checks: set[str] = set(script_checks)
     by_fqcn = {test_class.fqcn: test_class for test_class in test_classes}
     for path in changed_files:
+        if is_script_only(path):
+            continue
         exact_fqcns = changed_test_fqcns(test_classes, path)
         if exact_fqcns is not None:
             if not exact_fqcns:
-                return {"fullSuite": True, "partitions": {}, "reason": "unknown changed test"}
+                return {"fullSuite": True, "partitions": {}, "checks": sorted(checks), "reason": "unknown changed test"}
             for fqcn in exact_fqcns:
                 test_class = by_fqcn[fqcn]
                 selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
@@ -318,7 +331,7 @@ def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str,
                 if rendered_by:
                     selected.setdefault("compose-roborazzi", set()).update(rendered_by)
                     continue
-            return {"fullSuite": True, "partitions": {}, "reason": "unmapped changed path"}
+            return {"fullSuite": True, "partitions": {}, "checks": sorted(checks), "reason": "unmapped changed path"}
 
         # A change in package P can break a test declared in P or in any
         # package below it, and also one declared in a package above it: a
@@ -338,7 +351,7 @@ def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str,
             None,
         )
         if nearest is None:
-            return {"fullSuite": True, "partitions": {}, "reason": "no tests for changed module"}
+            return {"fullSuite": True, "partitions": {}, "checks": sorted(checks), "reason": "no tests for changed module"}
         matches = [
             test_class
             for test_class in test_classes
@@ -351,10 +364,12 @@ def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str,
         for test_class in matches:
             selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
 
+    descriptions = ["Python script suite" if check == "scripts" else web_check_description()
+                    for check in sorted(checks)]
     if checks and not selected:
-        reason = f"changed paths map to the {web_check_description()}"
+        reason = "changed paths map to " + " and ".join(descriptions)
     elif checks:
-        reason = f"matched changed logical modules and the {web_check_description()}"
+        reason = "matched changed logical modules and " + " and ".join(descriptions)
     else:
         reason = "matched changed logical modules"
     result: dict[str, object] = {

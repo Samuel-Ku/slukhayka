@@ -976,6 +976,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Verify the recorded tree and current candidate prices
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          recorded=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import issue_premise; print(issue_premise.PRICE_REF)')
+          python3 scripts/issue_premise.py --verify-price-record --ref "$recorded"
+          python3 scripts/issue_premise.py --verify-price-record --ref "$CANDIDATE_SHA"
 
       - name: Run the script unit tests
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"

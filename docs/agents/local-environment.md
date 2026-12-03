@@ -336,6 +336,21 @@ The check needs a Node toolchain, and `npm ci` installs what
 `package.json`). It needs nothing else: no `local.properties`, no JDK, no
 emulator.
 
+## Script verification
+
+`scripts/test-changed.sh --changed-file scripts/agent-work-claim.py` runs
+`python3 -m unittest discover -s scripts/tests -p "test_*.py"`, the same command
+as CI. Python tools, their fixtures and coordination shell tools need no JDK.
+Changes to the selector, build wrappers or unknown shell tools retain the
+Android full-suite fallback as well; the script suite runs first and stops
+execution on failure. Mixed web and Android diffs retain their existing checks.
+
+The price registry has two checks: the unit witness reproduces immutable
+`PRICE_REF`; CI also checks its explicit candidate SHA, with full Git history.
+`python3 scripts/issue_premise.py --verify-price-record --ref <SHA>` refuses
+unavailable history instead of skipping. Registry refresh steps live in
+`docs/agents/issue-tracker.md`.
+
 ## Room native SDK cohorts
 
 `room-native-sdk35`, `room-native-sdk36` and `room-native-default` are not a

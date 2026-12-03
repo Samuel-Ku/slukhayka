@@ -139,7 +139,7 @@ class Replay:
             return {}
         return {'red_test': {'classification': 'GOOD_RED', 'fails_before_product_code': True,
                              'criterion': 'AC-1', 'exit_code': 1, 'command': 'fixture red',
-                             'failing_line': 'expected 48 dp', 'log_sha256': 'c' * 64},
+                             'failing_line': 'expected modifier.height(48.dp)', 'log_sha256': 'c' * 64},
                 'fix_record': {'symptom': 'too short', 'root_cause': 'height',
                                'test': 'regression', 'patch': 'height'},
                 'tests': [{'command': 'fixture green', 'exit_code': 0, 'log_sha256': 'd' * 64}]}

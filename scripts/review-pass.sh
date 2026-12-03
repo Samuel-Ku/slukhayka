@@ -41,7 +41,7 @@
 # Вердикт ставить оглядач, а не автор PR (docs/agents/work-coordination.md,
 # «Вердикт огляду і мердж»); скрипт лише робить це перепроставлення машинним.
 #
-# Виклик: scripts/review-pass.sh <номер-PR>
+# Виклик: scripts/review-pass.sh <номер-PR> [--expect-head <повний-SHA>]
 # Змінні: REVIEW_PASS_GH — шлях до gh (типово `gh`; потрібен для тестів),
 #         REVIEW_PASS_LABEL — назва мітки вердикту (типово `review:pass`).
 # Коди виходу: 0 — вердикт перепроставлено; 1 — відмова (мітки немає в
@@ -54,20 +54,32 @@ LABEL="${REVIEW_PASS_LABEL:-review:pass}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
-  printf 'usage: scripts/review-pass.sh <номер-PR>\n'
+  printf 'usage: scripts/review-pass.sh <номер-PR> [--expect-head <повний-SHA>]\n'
   printf '\n'
   printf "Перепроставляє вердикт огляду: знімає мітку '%s' і ставить назад,\n" "$LABEL"
   printf 'щоб подія `labeled` створилася завжди, і друкує нову позначку часу\n'
   printf 'разом із HEAD-ревізією, яку вона засвідчує.\n'
+  printf 'Передай --expect-head з повним SHA, перевіреним під час огляду.\n'
   printf 'Іншу назву мітки дає REVIEW_PASS_LABEL.\n'
   printf 'Коди виходу: 0 — вердикт перепроставлено; 1 — відмова;\n'
   printf '             2 — зробити не вдалося (аргументи, gh, мережа).\n'
 }
 
 PR_NUMBER=""
-for argument in "$@"; do
+EXPECTED_HEAD=""
+while [ "$#" -gt 0 ]; do
+  argument="$1"
+  shift
   case "$argument" in
     -h | --help) usage; exit 0 ;;
+    --expect-head)
+      if [[ -n "$EXPECTED_HEAD" || ! ${1:-} =~ ^[0-9a-f]{40}$ ]]; then
+        printf 'FAIL  --expect-head приймає один повний SHA коміту.\n' >&2
+        exit 2
+      fi
+      EXPECTED_HEAD="$1"
+      shift
+      ;;
     -*) printf 'FAIL  невідомий прапорець: %s\n' "$argument" >&2; usage >&2; exit 2 ;;
     *)
       if [ -n "$PR_NUMBER" ]; then
@@ -224,6 +236,11 @@ while IFS='=' read -r key value; do
     head_ref) HEAD_REF="$value" ;;
   esac
 done <<<"$PR_FACTS"
+
+if [ -n "$EXPECTED_HEAD" ] && [ "$HEAD_SHA" != "$EXPECTED_HEAD" ]; then
+  refuse "PR #$PR_NUMBER має HEAD $HEAD_SHA. Огляд погоджено для $EXPECTED_HEAD." \
+    "звір нову ревізію і повтори незалежний огляд."
+fi
 
 HEAD_SHORT="${HEAD_SHA:0:7}"
 

@@ -423,7 +423,7 @@ class ReviewPassTest(unittest.TestCase):
         """
         self.write_fixtures(labels=(LABEL,), timeline=[labeled(STALE_VERDICT_AT)])
 
-        result = self.review_pass("1215")
+        result = self.review_pass("1215", "--expect-head", HEAD)
 
         self.assertEqual(0, result.returncode, result.stderr)
         events = self.labeled_events()
@@ -526,6 +526,18 @@ class ReviewPassTest(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stdout)
         self.assertIn("змінив HEAD", result.stderr)
         self.assertEqual([], self.mutating_calls())
+
+    def test_refuses_a_stale_approved_head_before_mutating_its_label(self):
+        current = "0" * 40
+        self.write_fixtures(pr=pr_payload(head=current))
+
+        result = self.review_pass("1215", "--expect-head", HEAD)
+
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn(current, result.stderr)
+        self.assertIn(HEAD, result.stderr)
+        self.assertEqual([], self.mutating_calls())
+        self.assertIn(LABEL, self.labels_on_pr())
 
     def test_rechecks_readiness_between_removing_and_adding_the_label(self):
         self.write_fixtures()
@@ -638,6 +650,10 @@ class ReviewPassTest(unittest.TestCase):
             ({}, ["abc"]),
             ({}, ["12", "13"]),
             ({}, ["12", "--bogus"]),
+            ({}, ["12", "--expect-head"]),
+            ({}, ["12", "--expect-head", HEAD_SHORT]),
+            ({}, ["12", "--expect-head", "g" * 40]),
+            ({}, ["12", "--expect-head", HEAD, "--expect-head", HEAD]),
             # Мітка йде в шлях REST-запиту: складне ім'я не підтримуємо свідомо.
             ({"REVIEW_PASS_LABEL": "review pass"}, ["12"]),
         )

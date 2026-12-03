@@ -346,7 +346,7 @@ Android full-suite fallback as well; the script suite runs first and stops
 execution on failure. Mixed web and Android diffs retain their existing checks.
 
 The price registry has two checks: the unit witness reproduces immutable
-`PRICE_REF`; CI also checks its explicit candidate SHA, with full Git history.
+`PRICE_REF`; CI also checks its explicit candidate SHA; a missing recorded commit is fetched at depth one.
 `python3 scripts/issue_premise.py --verify-price-record --ref <SHA>` refuses
 unavailable history instead of skipping. Registry refresh steps live in
 `docs/agents/issue-tracker.md`.

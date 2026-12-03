@@ -224,7 +224,7 @@ def is_script_only(path: str) -> bool:
     return (path.startswith("scripts/") and
             (path.endswith(".py") or path.startswith("scripts/tests/fixtures/")
              or path in ("scripts/review-pass.sh", "scripts/merge-pr.sh", "scripts/new-lane.sh"))
-            and path not in ("scripts/test_partitions.py", "scripts/resolve-jdk.py"))
+            and path != "scripts/test_partitions.py")
 
 
 def is_shared_or_unknown(path: str) -> bool:

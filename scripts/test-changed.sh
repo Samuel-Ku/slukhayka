@@ -134,10 +134,8 @@ for check in json.loads(sys.argv[1]).get("checks", []):
     print(check)
 ' "$selection" > "$scratch/checks"
 
-# A path the selector maps to a named check instead of a partition. Only the
-# web tree has one today: it needs no JDK, so the full Android matrix would be
-# the wrong answer for it. Steps mirror the `web` job in
-# .github/workflows/ci.yml.
+# Non-JVM checks selected by path. The Python suite already ran above,
+# before any Android fallback. Web steps mirror the web job in CI.
 while IFS= read -r check; do
   case "$check" in
     scripts) ;; # already checked before the full-suite fallback

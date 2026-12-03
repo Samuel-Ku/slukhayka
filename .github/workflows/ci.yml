@@ -980,6 +980,9 @@ jobs:
       - name: Run the script unit tests
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
 
+      - name: Check for hardcoded home paths in scripts
+        run: python3 scripts/check_hardcoded_home_paths.py
+
   # Back on PRs (2026-09): the journey failed 6/6 and was made push-only to
   # stop a constant red mark on pull requests. The cause is fixed — the 40dp
   # author/narrator touch targets (an -8dp row overlap clipping them) and the

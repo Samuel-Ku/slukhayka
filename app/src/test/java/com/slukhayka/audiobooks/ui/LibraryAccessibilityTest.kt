@@ -53,6 +53,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -692,10 +693,16 @@ class LibraryAccessibilityTest {
                 assertEquals(0, opens)
             }
 
-            card.performClick()
+            card.performSemanticsAction(SemanticsActions.OnClick)
             composeTestRule.runOnIdle {
                 assertEquals(2, rechecks)
                 assertEquals(1, opens)
+            }
+
+            card.performTouchInput { click(percentOffset(0.25f, 0.15f)) }
+            composeTestRule.runOnIdle {
+                assertEquals(2, rechecks)
+                assertEquals(2, opens)
             }
         }
     }

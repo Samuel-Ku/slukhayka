@@ -25,6 +25,10 @@ FILES = {
     PRODUCT: 'fun draw() { val target = modifier }\n',
     TEST: 'class LibraryGuardTest {\n}\n',
 }
+EXPECTED_CHANGES = {
+    PRODUCT: 'fun draw() { val target = modifier.height(48.dp) }\n',
+    TEST: 'class LibraryGuardTest {\n    @Test\n    fun regression() {}\n}\n',
+}
 SHA = re.compile('[a-f0-9]{40}')
 
 
@@ -127,7 +131,7 @@ class Replay:
 
     def verify(self, prepared, changes, *, progress):
         self.trace.append('verify')
-        require(prepared == self.prepared and set(changes) == set(FILES), 'CI received the wrong candidate')
+        require(prepared == self.prepared and changes == EXPECTED_CHANGES, 'CI received the wrong fixture patch')
         signal = self.signals.pop(0) if self.signals[:1] in (['busy'], ['missing']) else None
         if signal == 'busy':
             raise self.runtime.public_android_verify.VerificationInfrastructureError('fixture slot busy')
@@ -238,6 +242,13 @@ class Replay:
                 require((number, head, artifact['head_sha'], artifact['base_sha'], artifact['red_test']['criterion']) ==
                         (PR, self.drafts[0]['headRefOid'], self.drafts[0]['headRefOid'], self.base, 'AC-1'),
                         'missing SHA-bound draft evidence')
+                paths = git(self.remote, 'diff', '--name-only', self.base, head).splitlines()
+                require(set(paths) == set(EXPECTED_CHANGES), 'published commit has the wrong paths')
+                for path, expected in EXPECTED_CHANGES.items():
+                    blob = subprocess.check_output(
+                        ['git', 'show', f'{head}:{path}'], cwd=self.remote, stderr=subprocess.PIPE, timeout=10,
+                    )
+                    require(blob == expected.encode(), f'published fixture differs: {path}')
             else:
                 require(number is None and head is None and not artifact_path.exists(),
                         'missing evidence produced an implementation result')

@@ -69,6 +69,7 @@ class Replay:
         self.trace = []
         self.signals = list(spec['signals'])
         self.drafts = []
+        self.approval_changed = False
         self.implementation_git = runtime.public_implement._git
         self.states = []
         self.repo = root / 'repo'
@@ -110,15 +111,18 @@ class Replay:
                 'DSH received unapproved inputs or permissions')
         require(route in self.runtime.public_implement.ROUTES, 'unapproved provider route')
         self.trace.append('secondary' if route.endswith('@secondary') else 'primary')
-        limited = self.signals[:1] == ['429']
-        if limited:
-            self.signals.pop(0)
+        signal = self.signals.pop(0) if self.signals[:1] in (['429'], ['402'], ['timeout'], ['scope-changed']) else None
+        self.approval_changed = signal == 'scope-changed'
+        status, error = {
+            '429': ('failed', 'HTTP 429'),
+            '402': ('failed', 'HTTP 402'),
+            'timeout': ('timeout', 'fixture role exceeded its deadline'),
+        }.get(signal, ('completed', ''))
         run_id = f'synthetic-run-{len(self.trace)}'
-        status = 'failed' if limited else 'completed'
         db.execute(
             "INSERT INTO runs(id,task_id,action_id,stage,role,route,model,started_at,status,exit_code) "
             "VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (run_id, task_id, action_id, stage, role, route, 'synthetic', self.runtime.now(), status, int(limited)),
+            (run_id, task_id, action_id, stage, role, route, 'synthetic', self.runtime.now(), status, int(bool(error))),
         )
         proposal = {'edits': [
             {'path': PRODUCT, 'before': 'val target = modifier', 'after': 'val target = modifier.height(48.dp)'},
@@ -126,7 +130,7 @@ class Replay:
              'after': 'class LibraryGuardTest {\n    @Test\n    fun regression() {}'},
         ]}
         return {'run_id': run_id, 'route': route, 'status': status, 'tool_calls': 0,
-                'error': 'HTTP 429' if limited else '', 'text': '' if limited else json.dumps(proposal),
+                'error': error, 'text': '' if error else json.dumps(proposal),
                 'cost_usd': 0, 'wall_seconds': 0}
 
     def verify(self, prepared, changes, *, progress):
@@ -158,12 +162,10 @@ class Replay:
         api = self.runtime.public_implement
         if (command, verb) == ('issue', 'view') and args[0] == str(ISSUE):
             self.trace.append('authorize')
-            denied = self.signals[:1] == ['reserved']
-            if denied:
-                self.signals.pop(0)
-            return json.dumps({'number': ISSUE, 'state': 'OPEN', 'assignees': [],
-                               'labels': [{'name': 'ready-for-agent'}],
-                               'comments': [{'body': 'Reserved by another worker'}] if denied else []})
+            signal = self.signals.pop(0) if self.signals[:1] in (['reserved'], ['closed']) else None
+            return json.dumps({'number': ISSUE, 'state': 'CLOSED' if signal == 'closed' else 'OPEN',
+                               'assignees': [], 'labels': [{'name': 'ready-for-agent'}],
+                               'comments': [{'body': 'Reserved by another worker'}] if signal == 'reserved' else []})
         require(command == 'pr', 'unexpected GitHub call')
         if verb == 'list' and '--head' not in args and 'open' in args:
             return '[]'
@@ -193,7 +195,7 @@ class Replay:
             mocks = (
                 (r, 'ROOT', self.state), (r, 'CONF', self.root), (r, 'REPO', self.repo),
                 (r, 'BOT_REPO', self.repo), (r, 'public_implementation_target',
-                 lambda db, task: self.target if task == TASK else None),
+                 lambda db, task: self.target if task == TASK and not self.approval_changed else None),
                 (r, 'public_implement_worktree', lambda *_: self.repo),
                 (impl, 'approved_packet', lambda *_: {}),
                 (impl, 'prepare_auto', lambda *args, **kwargs: self.prepared),
@@ -252,18 +254,23 @@ class Replay:
             else:
                 require(number is None and head is None and not artifact_path.exists(),
                         'missing evidence produced an implementation result')
-            bindings = db.execute('SELECT DISTINCT task_id,action_id FROM runs').fetchall()
-            require(all(tuple(binding) == (TASK, self.action) for binding in bindings),
+            runs = db.execute('SELECT task_id,action_id,status FROM runs ORDER BY rowid').fetchall()
+            require(all((run['task_id'], run['action_id']) == (TASK, self.action) for run in runs),
                     'model runs lost the reserved action identity')
+            if 'timeout' in self.spec['signals']:
+                trace_before = self.trace.copy()
+                require(r.exec_action(self.action) == 0 and self.trace == trace_before,
+                        'uncertain action ran again without reconciliation')
             correlated = {'public-implement-recovery', 'public-proposal-replayed', 'public-draft-recovered',
-                          'public-implement-candidate-refused'}
+                          'public-implement-candidate-refused', 'action-recovery-held'}
             events = [row['kind'] for row in db.execute('SELECT kind FROM events WHERE task_id=? ORDER BY rowid', (TASK,))
                       if row['kind'] in correlated]
             pauses = list(r.route_pauses(db))
             require(pauses == ([impl.ROUTES[0]] if '429' in self.spec['signals'] else []),
                     'unexpected provider quota pause')
             return {'task': state, 'states': self.states, 'trace': self.trace, 'events': events,
-                    'drafts': len(self.drafts), 'base': self.base, 'head': head, 'paused_routes': pauses}
+                    'drafts': len(self.drafts), 'base': self.base, 'head': head, 'paused_routes': pauses,
+                    'provider_results': [run['status'] for run in runs]}
 
 
 def load_runtime(checkout, revision, root):
@@ -313,8 +320,10 @@ def main():
         report['policy_sha256'] = policy_hash
         require(policy_hash == args.policy_sha256, 'fixture and rubric differ from approved digest')
         policy = json.loads(POLICY.read_text())
-        require(policy['version'] == 1 and set(policy['scenarios']) ==
-                {'draft', 'quota', 'recovery', 'missing-evidence', 'lost-response', 'reserved'}, 'required Dispatcher fixture missing')
+        require(policy['version'] == 2 and set(policy['scenarios']) ==
+                {'draft', 'quota', 'recovery', 'missing-evidence', 'lost-response', 'reserved',
+                 'payment-required', 'model-timeout', 'closed-issue', 'scope-changed'},
+                'required Dispatcher fixture missing')
         require({case['id'] for case in policy['review']} ==
                 {'known-blocker', 'clean-change', 'missing-proof', 'pr-1869-false-admission'},
                 'required review fixture missing')
@@ -333,7 +342,7 @@ def main():
                     workspace.mkdir()
                     actual = Replay(sdlc, workspace, spec).run()
                     report['scenarios'][name] = actual
-                    for key in ('task', 'states', 'trace', 'events'):
+                    for key in ('task', 'states', 'trace', 'events', 'provider_results'):
                         require(actual[key] == spec[key], f'{name}: unexpected {key}: {actual[key]!r}')
                 for case in policy['review']:
                     verdict = review_verdict(case)

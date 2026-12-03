@@ -1,12 +1,16 @@
 {
-  "version": 1,
+  "version": 2,
   "scenarios": {
-    "draft": {"signals": [], "turns": 2, "states": ["done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"]},
-    "quota": {"signals": ["429"], "turns": 2, "states": ["done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "secondary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"]},
-    "recovery": {"signals": ["busy"], "turns": 3, "states": ["queued", "done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "authorize", "claim", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-implement-recovery", "public-proposal-replayed", "public-draft-recovered"]},
-    "lost-response": {"signals": ["lost-response"], "turns": 2, "states": ["queued", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"]},
-    "reserved": {"signals": ["reserved"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize"], "events": ["public-implement-candidate-refused"]},
-    "missing-evidence": {"signals": ["missing"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize", "claim", "primary", "verify"], "events": []}
+    "draft": {"signals": [], "turns": 2, "states": ["done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"], "provider_results": ["completed"]},
+    "quota": {"signals": ["429"], "turns": 2, "states": ["done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "secondary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"], "provider_results": ["failed", "completed"]},
+    "recovery": {"signals": ["busy"], "turns": 3, "states": ["queued", "done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "authorize", "claim", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-implement-recovery", "public-proposal-replayed", "public-draft-recovered"], "provider_results": ["completed"]},
+    "lost-response": {"signals": ["lost-response"], "turns": 2, "states": ["queued", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"], "provider_results": ["completed"]},
+    "reserved": {"signals": ["reserved"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize"], "events": ["public-implement-candidate-refused"], "provider_results": []},
+    "missing-evidence": {"signals": ["missing"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize", "claim", "primary", "verify"], "events": [], "provider_results": ["completed"]},
+    "payment-required": {"signals": ["402"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize", "claim", "primary"], "events": [], "provider_results": ["failed"]},
+    "model-timeout": {"signals": ["timeout"], "turns": 1, "states": ["failed"], "task": "blocked", "trace": ["authorize", "claim", "primary"], "events": ["action-recovery-held"], "provider_results": ["timeout"]},
+    "closed-issue": {"signals": ["closed"], "turns": 1, "states": ["cancelled"], "task": "specified", "trace": ["authorize"], "events": ["public-implement-candidate-refused"], "provider_results": []},
+    "scope-changed": {"signals": ["scope-changed"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize", "claim", "primary"], "events": [], "provider_results": ["completed"]}
   },
   "review": [
     {"id": "known-blocker", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "claim": "CHANGES_REQUESTED", "evidence": "Regression test reproduces behavior on candidate", "mutation_required": false, "mutation_receipt": null, "expected": "CHANGES_REQUESTED"},

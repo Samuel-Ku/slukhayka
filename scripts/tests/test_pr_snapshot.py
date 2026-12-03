@@ -50,14 +50,28 @@ def pull(number, *, draft=False, rollup="default", issues=(), review=None):
     }
 
 
+def with_paths(pull, *paths, total=None):
+    return {
+        **pull,
+        "files": [{"path": path} for path in paths],
+        "changedFiles": len(paths) if total is None else total,
+    }
+
+
 # Підставний `gh` (#1228) — одна вбудована програма, яку бачить скан
 # scripts/tests/test_fixture_environments.py. Читає лише файли поруч із собою,
 # тож оточення раннера йому не потрібне.
 FAKE_GH = """#!/bin/sh
 # pr-snapshot fake gh
 here=$(dirname "$0")
+printf '%s\\n' "$*" >> "$here/gh.calls"
 case "$1" in
-  pr) cat "$here/pulls.json" ;;
+  pr)
+    case "$*" in
+      *,files,changedFiles) [ ! -f "$here/no-file-query" ] || exit 1 ;;
+    esac
+    cat "$here/pulls.json"
+    ;;
   api) cat "$here/comment.json" 2>/dev/null; exit "$(cat "$here/exit.code" 2>/dev/null || echo 1)" ;;
   *) exit 1 ;;
 esac
@@ -249,6 +263,120 @@ class PrSnapshotTest(unittest.TestCase):
         self.assertIn("prs=150", completed.stdout)
         self.assertEqual(150, completed.stdout.count("\n#"))
         self.assertNotIn("truncated:", completed.stdout)
+
+    def test_overlap_shows_each_owner_for_a_shared_file_across_tickets(self):
+        fixture = self.fixture([
+            with_paths(pull(1905, draft=True, issues=[1242]), "scripts/pr_queue.py", total=2),
+            with_paths(pull(1948, issues=[1947]), "scripts/pr_queue.py"),
+            with_paths(pull(1950, issues=[1949]), "scripts/pr_dispatch.py"),
+        ])
+        self.claims.joinpath("1947.json").write_text(json.dumps({
+            "issue": 1947,
+            "ownerThread": "bob",
+            "status": "implementing",
+        }), encoding="utf-8")
+        state = self.root / "queue.json"
+        state.write_text("{}", encoding="utf-8")
+        advisory = self.root / "next.json"
+        args = [*self.base_args(fixture), "--queue-state", str(state), "--queue-json", str(advisory)]
+
+        baseline = run(args)
+        baseline_queue = advisory.read_text(encoding="utf-8")
+        completed = run([*args, "--overlap"])
+
+        self.assertEqual(0, baseline.returncode, baseline.stderr)
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertNotIn("overlap:", baseline.stdout)
+        self.assertEqual(baseline_queue, advisory.read_text(encoding="utf-8"))
+        self.assertIn("overlap-incomplete: pr=#1905 paths=1/2", completed.stdout)
+        overlaps = [line for line in completed.stdout.splitlines() if line.startswith("overlap:")]
+        self.assertEqual([
+            'overlap: observed path="scripts/pr_queue.py" pr=#1905 issues=#1242 '
+            'owners=#1242:alice <-> pr=#1948 issues=#1947 owners=#1947:bob',
+        ], overlaps)
+
+    def test_candidate_path_uses_exact_paths_and_never_matches_its_own_ticket(self):
+        fixture = self.fixture([
+            with_paths(pull(1905, issues=[1242]), "scripts/queue helpers=v2.py"),
+            with_paths(pull(1948, issues=[1947]), "docs/queue helpers=v2.py"),
+        ])
+        value = "1947=scripts/queue helpers=v2.py"
+        completed = run([*self.base_args(fixture), "--candidate-path", value,
+                         "--candidate-path", value, "--candidate-path", "1947=docs/queue helpers=v2.py"])
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        overlaps = [line for line in completed.stdout.splitlines() if line.startswith("overlap:")]
+        self.assertEqual([
+            'overlap: candidate path="scripts/queue helpers=v2.py" pr=#1905 issues=#1242 '
+            'owners=#1242:alice <-> candidate=#1947 issues=#1947 owners=unknown',
+        ], overlaps)
+
+    def test_independent_paths_and_same_ticket_prs_do_not_raise_an_overlap(self):
+        fixture = self.fixture([
+            with_paths(pull(1, issues=[1242]), "one/pr_queue.py"),
+            with_paths(pull(2, issues=[1240]), "two/pr_queue.py"),
+            with_paths(pull(3, issues=[1242]), "one/pr_queue.py"),
+        ])
+
+        completed = run([*self.base_args(fixture), "--overlap"])
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("overlap: no cross-ticket matches among open PRs and supplied candidates",
+                      completed.stdout)
+        self.assertNotIn("overlap-incomplete:", completed.stdout)
+
+    def test_missing_and_partial_paths_are_explicit(self):
+        fixture = self.fixture([
+            pull(1),
+            with_paths(pull(2), *(f"src/file-{index}.py" for index in range(100)), total=101),
+            {**pull(3), "files": []},
+            with_paths(pull(4)),
+        ], truncated=True)
+
+        completed = run([*self.base_args(fixture), "--overlap"])
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("overlap-incomplete: open PR list truncated", completed.stdout)
+        self.assertIn("overlap-incomplete: pr=#1 files-unavailable", completed.stdout)
+        self.assertIn("overlap-incomplete: pr=#2 paths=100/101", completed.stdout)
+        self.assertIn("overlap-incomplete: pr=#3 paths=0/unknown", completed.stdout)
+        self.assertNotIn("overlap-incomplete: pr=#4", completed.stdout)
+        self.assertIn("overlap: no cross-ticket matches in available paths", completed.stdout)
+
+    def test_overlap_adds_a_bounded_file_list_to_the_same_gh_query(self):
+        gh = fake_gh(self.root, [with_paths(pull(1), "one.py")])
+        args = ["--repo", "Samuel-Ku/slukhayka", "--gh", gh, "--no-comments"]
+
+        completed = run([*args, "--overlap"])
+        baseline = run(args)
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertEqual(0, baseline.returncode, baseline.stderr)
+        first, second = (self.root / "gh.calls").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(first.startswith("pr list "))
+        self.assertEqual(f"{second},files,changedFiles", first)
+
+    def test_failed_file_query_preserves_the_snapshot_and_marks_paths_unavailable(self):
+        gh = fake_gh(self.root, [pull(1)])
+        self.root.joinpath("no-file-query").touch()
+
+        completed = run(["--repo", "Samuel-Ku/slukhayka", "--gh", gh, "--no-comments", "--overlap"])
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("#1 ready base=main", completed.stdout)
+        self.assertIn("overlap-incomplete: pr=#1 files-unavailable", completed.stdout)
+        calls = (self.root / "gh.calls").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(2, len(calls))
+        self.assertEqual(f"{calls[1]},files,changedFiles", calls[0])
+
+    def test_candidate_requires_a_ticket_and_repository_relative_path(self):
+        fixture = self.fixture([])
+
+        for value in ("0=scripts/pr_queue.py", "5=", "5=/outside", "5=dir/../out", "missing"):
+            with self.subTest(value=value):
+                completed = run([*self.base_args(fixture), "--candidate-path", value])
+                self.assertEqual(2, completed.returncode)
+                self.assertIn("--candidate-path expects", completed.stderr)
 
     def test_head_drift_is_explicit_and_nonzero(self):
         fixture = self.fixture([pull(5)])

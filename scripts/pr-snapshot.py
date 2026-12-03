@@ -6,6 +6,8 @@ are open, are they drafts, what are the exact base/head SHAs, which checks are
 pending or failed, which issues they close, who locally reserved that work and
 what the last GitHub comment on those issues says. Full GitHub payloads are
 written to a caller-chosen file, never to stdout, so the main output stays small.
+Use --overlap to compare published PR paths or --candidate-path ISSUE=PATH
+to include a planned file before opening a PR.
 Nothing here mutates git, the index, the working tree, reservations, issues or
 PRs — it only reads.
 """
@@ -16,6 +18,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from itertools import combinations
 
 from pr_queue import queue_snapshot
 
@@ -80,7 +83,7 @@ def load_claims(registry):
     return claims
 
 
-def fetch_prs(repo, gh="gh", fixture=None):
+def fetch_prs(repo, gh="gh", fixture=None, include_files=False):
     """Returns (pulls, fixture comments, truncated flag)."""
     if fixture:
         try:
@@ -101,6 +104,18 @@ def fetch_prs(repo, gh="gh", fixture=None):
         "number,title,isDraft,baseRefName,baseRefOid,headRefOid,url,statusCheckRollup,"
         "closingIssuesReferences,labels,reviewDecision",
     ]
+    if include_files:
+        # gh fetches the first 100 paths in the same PR query. The total lets
+        # the report identify an incomplete list without per-PR requests.
+        try:
+            return _read_pr_list([*command[:-1], command[-1] + ",files,changedFiles"])
+        except GithubUnavailable:
+            # A failed advisory read must not discard the ordinary snapshot.
+            pass
+    return _read_pr_list(command)
+
+
+def _read_pr_list(command):
     try:
         completed = subprocess.run(command, capture_output=True, text=True, check=True)
     except (OSError, subprocess.CalledProcessError) as error:
@@ -268,6 +283,85 @@ def parse_expect_head(values, parser):
     return expected
 
 
+def parse_candidate_paths(values, parser):
+    candidates = {}
+    for raw in values:
+        issue_text, _, path = raw.partition("=")
+        try:
+            issue = int(issue_text) if issue_text.isdecimal() else 0
+        except ValueError:
+            issue = 0
+        if (issue <= 0
+                or any(part in ("", ".", "..") for part in path.split("/"))):
+            parser.error(f"--candidate-path expects ISSUE=repo/relative/path, got {raw!r}")
+        candidates.setdefault(issue, set()).add(path)
+    return candidates
+
+
+def pull_paths(pull):
+    """Return observed paths and a coverage gap, if any."""
+    files = pull.get("files")
+    if not isinstance(files, list):
+        return set(), "files-unavailable"
+    paths = {
+        item["path"] for item in files
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"]
+    }
+    total = pull.get("changedFiles")
+    if type(total) is not int or total < 0:
+        return paths, f"paths={len(paths)}/unknown"
+    if len(paths) != total or len(files) != total:
+        return paths, f"paths={len(paths)}/{total}"
+    return paths, None
+
+
+def overlap_participant(number, issues, claims):
+    source = f"pr=#{number}" if number is not None else f"candidate=#{min(issues)}"
+    issue_text = ",".join(f"#{issue}" for issue in sorted(issues)) or "none"
+    owners = ",".join(
+        f"#{issue}:{claims[issue].get('ownerThread') or 'unknown'}"
+        for issue in sorted(issues) if issue in claims
+    ) or "unknown"
+    return f"{source} issues={issue_text} owners={owners}"
+
+
+def print_overlaps(pulls, candidates, claims, truncated):
+    """Report exact path matches across tickets as coordination advice."""
+    by_path = {}
+    incomplete = truncated
+    if truncated:
+        print("overlap-incomplete: open PR list truncated")
+    for pull in sorted(pulls, key=lambda item: item.get("number", 0)):
+        number = pull["number"]
+        paths, gap = pull_paths(pull)
+        if gap:
+            print(f"overlap-incomplete: pr=#{number} {gap}")
+            incomplete = True
+        issues = set(linked_issues(pull))
+        for path in paths:
+            by_path.setdefault(path, []).append((number, issues))
+    for issue, paths in sorted(candidates.items()):
+        for path in paths:
+            by_path.setdefault(path, []).append((None, {issue}))
+
+    matched = False
+    for path, participants in sorted(by_path.items()):
+        for (left_pr, left_issues), (right_pr, right_issues) in combinations(participants, 2):
+            if left_issues & right_issues:
+                continue  # Same ticket already has its own duplicate-PR check.
+            kind = "observed" if left_pr is not None and right_pr is not None else "candidate"
+            left = overlap_participant(left_pr, left_issues, claims)
+            right = overlap_participant(right_pr, right_issues, claims)
+            path_text = json.dumps(path, ensure_ascii=False)
+            print(f"overlap: {kind} path={path_text} {left} <-> {right}")
+            matched = True
+    if not matched:
+        if incomplete:
+            print("overlap: no cross-ticket matches in available paths")
+        else:
+            print("overlap: no cross-ticket matches among open PRs and supplied candidates")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help="owner/name; derived from the git remote by default")
@@ -285,14 +379,26 @@ def main(argv=None):
     )
     parser.add_argument("--queue-state", help="local JSON handoff receipts; see docs/agents/pr-loop.md")
     parser.add_argument("--queue-json", help="write advisory next steps as JSON (requires --queue-state)")
+    parser.add_argument(
+        "--overlap", action="store_true",
+        help="show advisory overlaps in files changed by open PRs",
+    )
+    parser.add_argument(
+        "--candidate-path", action="append", default=[], metavar="ISSUE=PATH",
+        help="include an exact planned repository-relative path (repeatable, implies --overlap)",
+    )
     args = parser.parse_args(argv)
     if args.queue_json and not args.queue_state:
         parser.error("--queue-json requires --queue-state")
     expected_heads = parse_expect_head(args.expect_head, parser)
+    candidates = parse_candidate_paths(args.candidate_path, parser)
+    include_files = args.overlap or bool(candidates)
 
     try:
         repo = args.repo or repo_from_remote()
-        pulls, fixture_comments, truncated = fetch_prs(repo, gh=args.gh, fixture=args.fixture)
+        pulls, fixture_comments, truncated = fetch_prs(
+            repo, gh=args.gh, fixture=args.fixture, include_files=include_files,
+        )
     except GithubUnavailable as error:
         print(json.dumps({"error": "github-unavailable", "detail": str(error)},
                          ensure_ascii=False), file=sys.stderr)
@@ -341,6 +447,9 @@ def main(argv=None):
             }, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+    if include_files:
+        print_overlaps(pulls, candidates, claims, truncated)
 
     if args.queue_state:
         try:

@@ -465,4 +465,35 @@ class WorkFeedPageQueryCountTest {
             observed.counted.none { it.isFeedPageSelect() || it.isFeedServiceCount() }
         )
     }
+
+    @Test
+    fun `the from listeners rail costs one statement regardless of toggle state`() {
+        // #831 AC-8 — the rail is one read, no per-row lookup. The toggle is UI
+        // state; the rail query itself stays a single SELECT.
+        seedWorks(total = 30, withGroupSource = 10)
+        runBlocking {
+            val dao = db.audiobookDao()
+            // mark a few non-group works as verified listener submissions
+            dao.insertVerifiedListenerProvenance(
+                com.slukhayka.audiobooks.data.db.VerifiedListenerProvenanceEntity(
+                    "https://sound-books.net/book-15", 1_000L
+                )
+            )
+            dao.insertVerifiedListenerProvenance(
+                com.slukhayka.audiobooks.data.db.VerifiedListenerProvenanceEntity(
+                    "https://sound-books.net/book-16", 2_000L
+                )
+            )
+        }
+
+        statements.clear()
+        val rows = runBlocking { db.audiobookDao().fromListenersRailRows(limit = 30) }
+        val observed = classify()
+        assertTrue("рейка має показати позначені роботи", rows.isNotEmpty())
+        assertEquals(
+            "рейка «Від слухачів» — один SELECT, без N+1:\n" + observed.describe(),
+            1,
+            observed.counted.size
+        )
+    }
 }

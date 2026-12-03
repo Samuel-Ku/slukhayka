@@ -590,7 +590,22 @@ class App : Application() {
      * local import alive and disables publication honestly.
      */
     val submissionVerification: com.slukhayka.audiobooks.data.ingest.SubmissionVerification by lazy {
-        com.slukhayka.audiobooks.data.ingest.SubmissionVerification()
+        com.slukhayka.audiobooks.data.ingest.SubmissionVerification(
+            provenance = com.slukhayka.audiobooks.data.ingest.FileVerifiedSubmissionProvenanceStore(
+                java.io.File(filesDir, "verified-submissions.properties")
+            ),
+            onVerified = { _, sourceUrl, verifiedAt ->
+                val canonical = sourceUrl?.trim()?.lowercase()?.removeSuffix("/") ?: return@SubmissionVerification
+                if (canonical.isBlank()) return@SubmissionVerification
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    runCatching {
+                        audiobookDao.insertVerifiedListenerProvenance(
+                            com.slukhayka.audiobooks.data.db.VerifiedListenerProvenanceEntity(canonical, verifiedAt)
+                        )
+                    }
+                }
+            }
+        )
     }
     val submissionPolicy: com.slukhayka.audiobooks.data.ingest.SubmissionPolicy? by lazy {
         sharedMetaStore?.let {

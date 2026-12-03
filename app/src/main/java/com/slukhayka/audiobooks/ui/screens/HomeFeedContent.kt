@@ -122,6 +122,8 @@ fun LazyListScope.homeFeedContent(
     // this file (and therefore in the order test) while HomeScreen supplies
     // the rail's data and callbacks.
     publicCollectionsRail: (@Composable () -> Unit)? = null,
+    // #831 AC-4 — one «Від слухачів» rail among the existing rails.
+    fromListenersRail: (@Composable () -> Unit)? = null,
     onRecommendationFeedback: (RecommendationEngine.Recommendation, String) -> Unit = { _, _ -> },
     showRecommendationConsent: Boolean = false,
     onOpenRecommendationConsent: () -> Unit = {},
@@ -661,6 +663,12 @@ fun LazyListScope.homeFeedContent(
         }
     }
 
+    // #831 AC-4 — one «Від слухачів» rail among the existing rails.
+    if (fromListenersRail != null) {
+        item(key = "from_listeners_rail") { fromListenersRail() }
+        emitUpdateBanner()
+    }
+
     // Spec-51 (#1507): the public-collections rail is the last curated block;
     // it used to be emitted by HomeScreen AFTER this function, i.e. after the
     // whole endless feed, and was unreachable until the listener scrolled the
@@ -849,24 +857,13 @@ fun LazyListScope.homeFeedContent(
                     }
                 },
                 badges = {
-                    // #831 AC2 — the provenance chip rides the SAME canonical
-                    // `MetadataChip` slot as the language chips (ADR-0033: one
-                    // vocabulary, no second badge component). It states a FACT
-                    // of origin, never a quality rank: «Зі спільної бібліотеки»
-                    // means the audio came from the registered community group,
-                    // which is all it claims.
-                    //
-                    // Only the shared-library half can be shown today: the
-                    // listener half needs a PERSISTED playback verdict, and
-                    // that write-back is #605 (`SubmissionVerification` is
-                    // in-memory per process). An entry that is not from the
-                    // group therefore renders NO origin chip rather than a
-                    // guessed one — ADR-0035 forbids inventing the claim.
-                    //
-                    // The flag is resolved in the page query, so this costs
-                    // no extra read per row (AC5).
+                    // #831 AC-1/AC-6 — provenance chip in the same metadata-chip
+                    // slot (ADR-0033). Precedence: shared library wins when both.
                     if (row.fromSharedLibrary) {
                         MetadataChip(text = stringResource(R.string.feed_origin_shared_library))
+                        Spacer(modifier = Modifier.width(4.dp))
+                    } else if (row.fromListeners) {
+                        MetadataChip(text = stringResource(R.string.feed_origin_from_listeners))
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     // Spec-45 (#405) T7 (#495): the rendition's known

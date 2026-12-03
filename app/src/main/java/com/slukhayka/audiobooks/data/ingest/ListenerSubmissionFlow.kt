@@ -783,7 +783,7 @@ class ListenerSubmissionFlow(
         if (sourceId.isBlank()) return Verdict.NoPending
         val active = store.bySourceId(sourceId) ?: return Verdict.NoPending
         if (active.state != SubmissionState.State.AWAITING_PLAY) return Verdict.NoPending
-        verification?.record(sourceId, actualPlaybackStarted = true)
+        verification?.record(sourceId, actualPlaybackStarted = true, sourceUrl = active.url)
         val submitter = runCatching { submitterId.invoke() }.getOrNull()
             ?: return settleRefused(sourceId, Reason.SHARED_BASE_UNAVAILABLE)
         val pub = publisher ?: return settleRefused(sourceId, Reason.SHARED_BASE_UNAVAILABLE)

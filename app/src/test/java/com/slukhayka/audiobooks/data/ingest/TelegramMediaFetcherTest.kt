@@ -1,7 +1,10 @@
 package com.slukhayka.audiobooks.data.ingest
 
+import com.slukhayka.audiobooks.data.source.SourceRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,5 +99,33 @@ class TelegramMediaFetcherTest {
     fun `the join deep link comes from the source registry, not from code`() {
         assertEquals("https://t.me/slukhayka", TelegramSessionPolicy.joinDeepLink())
         assertNull(TelegramSessionPolicy.refusalFor(TelegramSessionState.Connected))
+    }
+
+    @Test
+    fun `a group message is pinned to the registry chat id, not to its link spelling`() {
+        // AC-3: a message resolved from another group must never earn the
+        // shared-library mark just because its link looks like ours. Reflection
+        // keeps this test compilable against the old policy, where the missing
+        // seam is itself the failure.
+        val check = runCatching {
+            CommunityOriginClassifier.javaClass.getMethod(
+                "isRegisteredGroupChat",
+                Long::class.javaPrimitiveType
+            )
+        }.getOrNull()
+        assertNotNull("group identity must be checked against the registry chat id", check)
+
+        val registered = SourceRegistry.facts(TelegramSessionPolicy.SOURCE_ID)
+            ?.telegramProfile?.chatId
+        assertNotNull("the registered group must have a chat id", registered)
+
+        assertFalse(
+            "a look-alike chat earns NO shared-library mark",
+            check!!.invoke(CommunityOriginClassifier, registered as Long - 1L) as Boolean
+        )
+        assertTrue(
+            "the resolved chat id of our group earns the mark",
+            check.invoke(CommunityOriginClassifier, registered) as Boolean
+        )
     }
 }

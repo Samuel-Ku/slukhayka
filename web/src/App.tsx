@@ -71,11 +71,12 @@ import {
 } from "./ui/LibraryBookDetail";
 
 /**
- * #583 W1.1 (R-W7) — the bottom bar is Android's `SelectedTab` verbatim:
- * Слухати / Огляд / Медіатека / Налаштування, in the enum's order. The
- * chosen tab persists (ui/selectedTab); «Профіль» is not a tab — the
- * recovery code and the sync switch live in the Налаштування direction
- * (ui/Settings). The interim landing tab is Огляд.
+ * #583 W1.1 (R-W7) — the bottom bar carries the three working roots
+ * (Слухати / Огляд / Медіатека); Налаштування is reached through the gear in
+ * the header (ADR-0049, slk-20261203-f61b84). The chosen tab persists
+ * (ui/selectedTab); «Профіль» is not a tab — the recovery code and the sync
+ * switch live in the Налаштування direction (ui/Settings). The interim landing
+ * tab is Огляд.
  */
 
 /** One label per tab, in the same i18n keys the Android resources mirror. */
@@ -99,10 +100,9 @@ const TAB_ICONS: Record<SelectedTab, string> = {
  * is a gear destination, not a fifth root (ADR-0049). The web has three real
  * working roots today (Слухати / Огляд / Медіатека); the shared map's fourth,
  * «Друзі», belongs to the social layer that web does not ship, and the ticket
- * explicitly keeps new root sections out of this slice. The compact bar below
- * is the legacy web structure (its fourth item is Settings) and is left
- * untouched; the rail is the shared map as far as this client can honestly
- * draw it.
+ * explicitly keeps new root sections out of this slice. The compact bar now
+ * mirrors the same three roots (slk-20261203-f61b84); Settings is reached
+ * only through the gear in the header, matching the rail.
  */
 const ROOT_TABS: readonly SelectedTab[] = ["listen", "explore", "library"];
 
@@ -1056,7 +1056,7 @@ export function App({
       {playerOpen && !playerPane && playerSheet}
       {layout === "compact" && book === null && !playerOpen && (
         <nav className="tab-bar" role="tablist">
-          {SELECTED_TAB_ORDER.map((id) => (
+          {ROOT_TABS.map((id) => (
             <button
               key={id}
               type="button"

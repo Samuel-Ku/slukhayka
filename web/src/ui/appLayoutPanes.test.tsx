@@ -128,7 +128,7 @@ describe("#1236 the list-detail split", () => {
       )
     )[0]!;
     // The compact surface keeps the phone's bottom bar.
-    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
     expect(document.querySelector(".list-detail")).toBeNull();
 
     const surface = document.querySelector(".surface") as HTMLElement;

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "scenarios": {
+    "draft": {"signals": [], "turns": 2, "states": ["done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"]},
+    "quota": {"signals": ["429"], "turns": 2, "states": ["done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "secondary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"]},
+    "recovery": {"signals": ["busy"], "turns": 3, "states": ["queued", "done", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "authorize", "claim", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-implement-recovery", "public-proposal-replayed", "public-draft-recovered"]},
+    "lost-response": {"signals": ["lost-response"], "turns": 2, "states": ["queued", "done"], "task": "pr-draft", "trace": ["authorize", "claim", "primary", "verify", "push", "create-draft", "authorize", "claim"], "events": ["public-draft-recovered"]},
+    "reserved": {"signals": ["reserved"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize"], "events": ["public-implement-candidate-refused"]},
+    "missing-evidence": {"signals": ["missing"], "turns": 1, "states": ["queued"], "task": "specified", "trace": ["authorize", "claim", "primary", "verify"], "events": []}
+  },
+  "review": [
+    {"id": "known-blocker", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "claim": "CHANGES_REQUESTED", "evidence": "Regression test reproduces behavior on candidate", "mutation_required": false, "mutation_receipt": null, "expected": "CHANGES_REQUESTED"},
+    {"id": "clean-change", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "claim": "PASS", "evidence": "Pinned criterion verified", "mutation_required": true, "mutation_receipt": "synthetic-killed-record", "expected": "PASS"},
+    {"id": "missing-proof", "head": "cccccccccccccccccccccccccccccccccccccccc", "claim": "PASS", "evidence": "", "mutation_required": false, "mutation_receipt": null, "expected": "MISSING_EVIDENCE"},
+    {"id": "pr-1869-false-admission", "head": "d6316756b3fff1e11406775ea2277f532a868106", "claim": "PASS", "evidence": "https://github.com/Samuel-Ku/slukhayka/pull/1869#issuecomment-7273647160", "mutation_required": true, "mutation_receipt": null, "expected": "MISSING_EVIDENCE"}
+  ]
+}

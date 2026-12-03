@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.ui
 
+import android.content.Context
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -38,6 +39,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsFocused
@@ -50,10 +53,15 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
+import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.data.availability.AvailabilityStatus
+import com.slukhayka.audiobooks.data.availability.AvailabilityView
 import com.slukhayka.audiobooks.testing.TestDataFactory
 import com.slukhayka.audiobooks.data.imports.ImportPlanner
 import com.slukhayka.audiobooks.data.imports.LocalAudioEntry
@@ -622,51 +630,109 @@ class LibraryAccessibilityTest {
     }
 
     @Test
-    fun availabilityRecheckExposesCustomActionAndMinimumTouchTarget() {
-        val availability = com.slukhayka.audiobooks.data.availability.AvailabilityView(
-            status = com.slukhayka.audiobooks.data.availability.AvailabilityStatus.NOT_FOUND,
+    fun availabilityRecheckTapAndTalkBackActionKeepOpeningSeparateInListAndGrid() {
+        val availability = AvailabilityView(
+            status = AvailabilityStatus.NOT_FOUND,
             sourceId = "",
             observedAtMs = 1_700_000_000_000L
         )
         var rechecks = 0
+        var opens = 0
         var gridMode by mutableStateOf(false)
+        val book = fixtureBook.copy(book = fixtureBook.book.copy(sourceUrl = "https://sound-books.net/test"))
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                LibraryBookCard(
-                    book = fixtureBook,
-                    grid = gridMode,
-                    onClick = {},
-                    availability = availability,
-                    onRecheck = { rechecks++ }
-                )
+                val density = LocalDensity.current
+                val fontScale = if (gridMode) 2f else density.fontScale
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                    Box(Modifier.width(if (gridMode) 124.dp else 320.dp)) {
+                        LibraryBookCard(
+                            book = book,
+                            grid = gridMode,
+                            onClick = { opens++ },
+                            availability = availability,
+                            onRecheck = { rechecks++ }
+                        )
+                    }
+                }
             }
         }
 
-        fun assertRecheckActionAndTarget() {
-            val cardNode = composeTestRule
-                .onNodeWithTag("library_book_item_${fixtureBook.book.id}")
-                .fetchSemanticsNode()
-            val customActions = cardNode.config
-                .getOrNull(SemanticsActions.CustomActions)
-                .orEmpty()
-            assertTrue(
-                "TalkBack custom action for recheck must be present",
-                customActions.isNotEmpty()
-            )
-            customActions.first().action()
-            assertEquals(1, rechecks)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val onceMore = context.getString(R.string.a11y_library_recheck_sources, fixtureBook.book.title)
+        val openBook = context.getString(R.string.a11y_library_open_book, fixtureBook.book.title)
+        val card = composeTestRule.onNodeWithTag("library_book_item_${fixtureBook.book.id}")
+        val target = composeTestRule.onNodeWithTag(
+            "availability_recheck_${fixtureBook.book.id}",
+            useUnmergedTree = true
+        )
+        for (grid in listOf(false, true)) {
+            composeTestRule.runOnIdle {
+                gridMode = grid
+                rechecks = 0
+                opens = 0
+            }
 
-            composeTestRule.onNodeWithTag(
-                "availability_recheck_${fixtureBook.book.id}",
-                useUnmergedTree = true
-            ).assertHeightIsAtLeast(24.dp)
+            target.assertIsDisplayed()
+                .assertHeightIsAtLeast(24.dp)
+                .assertWidthIsAtLeast(24.dp)
+                .performTouchInput { click() }
+            composeTestRule.runOnIdle {
+                assertEquals(1, rechecks)
+                assertEquals(0, opens)
+            }
+
+            val config = card.fetchSemanticsNode().config
+            val recheckAction = config[SemanticsActions.CustomActions].single()
+            assertEquals(onceMore, recheckAction.label)
+            assertEquals(openBook, config[SemanticsActions.OnClick].label)
+            composeTestRule.runOnIdle {
+                assertTrue(recheckAction.action())
+                assertEquals(2, rechecks)
+                assertEquals(0, opens)
+            }
+
+            card.performClick()
+            composeTestRule.runOnIdle {
+                assertEquals(2, rechecks)
+                assertEquals(1, opens)
+            }
+        }
+    }
+
+    @Test
+    fun checkingAndFoundAvailabilityHaveNoRetryAction() {
+        var status by mutableStateOf(AvailabilityStatus.CHECKING)
+        var gridMode by mutableStateOf(false)
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                Box(Modifier.width(if (gridMode) 124.dp else 320.dp)) {
+                    LibraryBookCard(
+                        book = fixtureBook,
+                        grid = gridMode,
+                        onClick = {},
+                        availability = AvailabilityView(status, "4read", 1_700_000_000_000L),
+                        onRecheck = { error("Passive availability cannot request a recheck") }
+                    )
+                }
+            }
         }
 
-        assertRecheckActionAndTarget()
-
-        rechecks = 0
-        composeTestRule.runOnIdle { gridMode = true }
-        composeTestRule.waitForIdle()
-        assertRecheckActionAndTarget()
+        for (grid in listOf(false, true)) {
+            for (passiveStatus in listOf(AvailabilityStatus.CHECKING, AvailabilityStatus.FOUND)) {
+                composeTestRule.runOnIdle {
+                    status = passiveStatus
+                    gridMode = grid
+                }
+                val card = composeTestRule
+                    .onNodeWithTag("library_book_item_${fixtureBook.book.id}")
+                    .fetchSemanticsNode()
+                assertTrue(card.config.getOrNull(SemanticsActions.CustomActions).isNullOrEmpty())
+                composeTestRule.onNodeWithTag(
+                    "availability_recheck_${fixtureBook.book.id}",
+                    useUnmergedTree = true
+                ).assertDoesNotExist()
+            }
+        }
     }
 }

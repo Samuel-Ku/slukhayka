@@ -66,9 +66,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -2195,7 +2195,7 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
         book.book.title
     )
-    val canRecheck = availabilitySupportsRecheck(availability) && onRecheck != null
+    val recheck = if (availabilitySupportsRecheck(availability)) onRecheck else null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
     // a11y contract), and the two actions a listener uses most — play now and
@@ -2232,17 +2232,17 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
-                        if (canRecheck) {
+                        if (recheck != null) {
                             customActions = listOf(
                                 CustomAccessibilityAction(recheckLabel) {
-                                    onRecheck.invoke()
+                                    recheck()
                                     true
                                 }
                             )
                         }
                     }
             ) {
-                LibraryBookGridContent(book, availability, onRecheck, downloadCount, showAbandoned)
+                LibraryBookGridContent(book, availability, recheck, downloadCount, showAbandoned)
             }
         } else {
             // F30a — the list form is ONE canonical row that owns its whole
@@ -2265,10 +2265,10 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
-                        if (canRecheck) {
+                        if (recheck != null) {
                             customActions = listOf(
                                 CustomAccessibilityAction(recheckLabel) {
-                                    onRecheck.invoke()
+                                    recheck()
                                     true
                                 }
                             )
@@ -2401,27 +2401,13 @@ fun LibraryBookCard(
                                 // problem Work, under the progress hairline; a
                                 // clean Work has none. Spec-56 T2: a tap asks for
                                 // a fresh, bounded re-check.
-                                val canRecheckFootnote = availabilitySupportsRecheck(availability) && onRecheck != null
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .requiredHeightIn(min = 32.dp)
-                                        .testTag("availability_recheck_${book.book.id}")
-                                        .padding(bottom = AppDimens.SpaceXs)
-                                        .then(
-                                            if (canRecheckFootnote) {
-                                                Modifier.clickable { onRecheck.invoke() }
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                LibraryAvailabilityStatus(
+                                    label = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    bookId = book.book.id,
+                                    onRecheck = recheck,
+                                    modifier = Modifier.padding(bottom = AppDimens.SpaceXs)
+                                )
                             }
                             // Always rendered, so every row is the same height: an
                             // unknown duration shows the honest «—» instead of a
@@ -2440,6 +2426,52 @@ fun LibraryBookCard(
                     )
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryAvailabilityStatus(
+    label: String,
+    style: TextStyle,
+    bookId: String,
+    onRecheck: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE
+) {
+    val color = if (onRecheck != null) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val actionModifier = if (onRecheck != null) {
+        Modifier
+            .sizeIn(minWidth = AppDimens.MinTouchTarget)
+            .testTag("availability_recheck_$bookId")
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onRecheck)
+    } else {
+        Modifier
+    }
+    Row(
+        modifier = modifier.heightIn(min = 32.dp).then(actionModifier),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.SpaceXs, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onRecheck != null) {
+            Icon(
+                imageVector = PaperInkIcons.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(PaperInkIconSizes.Inline),
+                tint = color
+            )
+        }
+        Text(
+            text = label,
+            style = style,
+            color = color,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -2566,33 +2598,22 @@ private fun LibraryBookGridContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 availabilityLabel(availability)?.let { label ->
-                    val canRecheckGrid = availabilitySupportsRecheck(availability) && onRecheck != null
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .requiredHeightIn(min = 32.dp)
-                            .testTag("availability_recheck_${book.book.id}")
-                            .then(
-                                if (canRecheckGrid) {
-                                    Modifier.clickable { onRecheck.invoke() }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    ) {
-                        Text(
-                            text = label,
-                            style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    LibraryAvailabilityStatus(
+                        label = label,
+                        style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.labelSmall,
+                        bookId = book.book.id,
+                        onRecheck = onRecheck,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
+                    )
                 }
                 // C4: the canonical provenance chip (the local SourceBadge
                 // was a pixel-duplicate of MetadataChip(source=…)).
-                librarySourceName(book)?.let { MetadataChip(source = it) }
+                librarySourceName(book)?.let { name ->
+                    // Keep the retry target usable when the brand is wide at larger font scales.
+                    val chipModifier = if (onRecheck != null) Modifier.weight(1f, fill = false) else Modifier
+                    MetadataChip(modifier = chipModifier, source = name)
+                }
                 // #397 — the offline marker rides the artwork (LibraryCoverOfflineBadge).
             }
         }

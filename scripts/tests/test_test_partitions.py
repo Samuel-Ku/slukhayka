@@ -384,7 +384,10 @@ class TestPartitionsCliTest(unittest.TestCase):
 
     def test_script_build_runner_keeps_both_checks(self):
         self.seed_three_partitions()
-        for path in ("scripts/test-changed.sh", "scripts/test_partitions.py"):
+        for path in ("scripts/test-changed.sh", "scripts/test_partitions.py",
+                     "scripts/tmp_budget.py", "scripts/build-slot-guard.py",
+                     "scripts/build-slot-status.py", "scripts/device_ci.py",
+                     "scripts/poco_ci_worker.py", "scripts/swarm/remote_run.py"):
             payload = json.loads(self.run_cli("select", "--changed-file", path).stdout)
             self.assertTrue(payload["fullSuite"])
             self.assertEqual(["scripts"], payload["checks"])

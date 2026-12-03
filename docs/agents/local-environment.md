@@ -341,7 +341,8 @@ emulator.
 `scripts/test-changed.sh --changed-file scripts/agent-work-claim.py` runs
 `python3 -m unittest discover -s scripts/tests -p "test_*.py"`, the same command
 as CI. Python tools, their fixtures and coordination shell tools need no JDK.
-Changes to the selector, build wrappers or unknown shell tools retain the
+Changes to the selector, temporary-run directory helper, shared build slot,
+device/remote runners, build wrappers or unknown shell tools retain the
 Android full-suite fallback as well; the script suite runs first and stops
 execution on failure. Mixed web and Android diffs retain their existing checks.
 

@@ -566,11 +566,15 @@ class ChangedTestWrapperWebCheckTest(unittest.TestCase):
     def test_successful_script_check_retains_android_build_runner_fallback(self):
         self.write_python_script_check()
         self.write_gradle()
-        result = self.run_changed("--changed-file", "scripts/test-changed.sh")
-        self.assertEqual(0, result.returncode, result.stderr)
-        calls = self.log.read_text().splitlines()
-        self.assertEqual("python3 -m unittest discover -s scripts/tests -p test_*.py", calls[0])
-        self.assertTrue(any(call.startswith("gradle ") for call in calls[1:]))
+        for path in ("scripts/test-changed.sh", "scripts/tmp_budget.py",
+                     "scripts/build-slot-guard.py"):
+            with self.subTest(path=path):
+                self.log.unlink(missing_ok=True)
+                result = self.run_changed("--changed-file", path)
+                self.assertEqual(0, result.returncode, result.stderr)
+                calls = self.log.read_text().splitlines()
+                self.assertEqual("python3 -m unittest discover -s scripts/tests -p test_*.py", calls[0])
+                self.assertEqual(6, sum(call.startswith("gradle ") for call in calls[1:]))
 
     def test_web_path_runs_the_web_check_and_no_android_partition(self):
         self.write_web_command("npm")

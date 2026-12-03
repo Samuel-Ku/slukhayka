@@ -218,13 +218,26 @@ def is_documentation_only(path: str) -> bool:
     return path.startswith(DOCUMENTATION_PREFIX) or path.endswith(DOCUMENTATION_SUFFIXES)
 
 
+# These Python tools participate in the Android runner or its shared slot.
+# They retain the same full Android fallback as the shell build wrappers.
+ANDROID_RUNNER_SCRIPTS = {
+    "scripts/test_partitions.py",
+    "scripts/tmp_budget.py",
+    "scripts/build-slot-guard.py",
+    "scripts/build-slot-status.py",
+    "scripts/device_ci.py",
+    "scripts/poco_ci_worker.py",
+    "scripts/swarm/remote_run.py",
+}
+
+
 def is_script_only(path: str) -> bool:
     # Python tooling and its fixtures have their own CI suite. The selector
     # and build runner still affect Android test execution itself.
     return (path.startswith("scripts/") and
             (path.endswith(".py") or path.startswith("scripts/tests/fixtures/")
              or path in ("scripts/review-pass.sh", "scripts/merge-pr.sh", "scripts/new-lane.sh"))
-            and path != "scripts/test_partitions.py")
+            and path not in ANDROID_RUNNER_SCRIPTS)
 
 
 def is_shared_or_unknown(path: str) -> bool:

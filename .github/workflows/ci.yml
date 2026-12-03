@@ -978,15 +978,9 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Verify the recorded tree and current candidate prices
+        uses: ./.github/scripts
         env:
           CANDIDATE_SHA: ${{ github.sha }}
-        run: |
-          recorded=$(python3 -c 'import re, sys; sys.path.insert(0, "scripts"); import issue_premise; value = issue_premise.PRICE_REF; re.fullmatch(r"[0-9a-f]{40}", value) or sys.exit("PRICE_REF must be a full lowercase commit SHA"); print(value)')
-          if ! git cat-file -e "$recorded^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "$recorded"
-          fi
-          python3 scripts/issue_premise.py --verify-price-record --ref "$recorded"
-          python3 scripts/issue_premise.py --verify-price-record --ref "$CANDIDATE_SHA"
 
       - name: Run the script unit tests
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"

@@ -456,6 +456,30 @@ class RollbackTest(LaneTest):
         self.assertFalse(self.lane_path().exists(),
                          "«копію прибрано» мусить мати теку, якої справді немає")
 
+    def test_rollback_preserves_a_claim_transferred_to_another_owner(self):
+        guard = self.repo / "scripts" / "guard_witnesses.py"
+        guard.write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "if '--count' in sys.argv:\n"
+            f"    path = Path({str(self.claim_path())!r})\n"
+            "    claim = json.loads(path.read_text(encoding='utf-8'))\n"
+            "    claim['ownerThread'] = 'next-coordinator'\n"
+            "    path.write_text(json.dumps(claim), encoding='utf-8')\n"
+            "    sys.exit(2)\n"
+            "print(0)\n",
+            encoding="utf-8",
+        )
+        self.git("add", "-A")
+        self.commit("змінити власника перед відкатом")
+        self.git("push", "-q", "origin", "main")
+
+        result = self.create_lane("--reservation", "probe", expect=2)
+
+        self.assertIn("резервування ЛИШИЛОСЯ", result.stderr)
+        claim = json.loads(self.claim_path().read_text(encoding="utf-8"))
+        self.assertEqual(("next-coordinator", "probe"), (claim["ownerThread"], claim["reservation"]))
+
     def test_a_quoted_reservation_is_removed_too(self):
         """Бік (б), і він ЧЕРВОНИЙ на старій поведінці.
 

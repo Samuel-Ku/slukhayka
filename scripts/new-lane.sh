@@ -355,8 +355,8 @@ CLAIM_CREATED=false
 # не бачило назви з лапкою: `json.dump` екранує її як `\"`, рядок не збігається —
 # і файл лишався на диску, хоч відкат казав «резервування прибрано». Значення
 # поля не залежить від екранування, тож назва з лапкою прибирається так само, як
-# звичайна. Нерозібраний або чужий запис своїм не вважається — примусового
-# звільнення в механізмі немає.
+# звичайна. Передача змінює власника зі збереженням назви резервування, тому
+# звіряємо обидва поля. Відкат працює тільки з власним записом.
 claim_is_ours() {
   "$PYTHON" -c '
 import json, sys
@@ -365,8 +365,10 @@ try:
         claim = json.load(handle)
 except (OSError, ValueError):
     sys.exit(1)
-sys.exit(0 if claim.get("reservation") == sys.argv[2] else 1)
-' "$CLAIM_FILE" "$RESERVATION"
+sys.exit(0 if isinstance(claim, dict)
+         and claim.get("reservation") == sys.argv[2]
+         and claim.get("ownerThread") == sys.argv[3] else 1)
+' "$CLAIM_FILE" "$RESERVATION" "$OWNER"
 }
 
 # Факт про резервування ставить САМ відкат, і ставить його ПІСЛЯ спроби

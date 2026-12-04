@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 107 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 108 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -2039,6 +2039,21 @@ GUARDS = (
                 file="scripts/whereami.sh",
                 find="if [ \"$ONLY_MAIN\" = \"0\" ] && [ \"$ONLY_HERE\" = \"0\" ]; then\n    exit 0\nfi\nexit 1",
                 replace="if [ \"$ONLY_MAIN\" = \"0\" ] && [ \"$ONLY_HERE\" = \"0\" ]; then\n    exit 0\nfi\nexit 0",
+            ),
+        ),
+    ),
+    Guard(
+        test="test_mutation_evidence.MutationEvidenceTest"
+             ".test_no_evidence_refuses",
+        protects="мутаційне свідчення на рев'юваному коміті: сторож без запису "
+                 "mulate.sh (verdict mutational, outcome killed, headMatches) не "
+                 "може отримати свіжий вердикт; знята перевірка verdict робить "
+                 "його зеленим на непідтвердженому дереві",
+        edits=(
+            Edit(
+                file="scripts/mutation_evidence.py",
+                find='    if verdict != "mutational":\n',
+                replace='    if False:  # mutated\n',
             ),
         ),
     ),

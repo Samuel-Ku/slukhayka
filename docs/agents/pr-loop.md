@@ -44,6 +44,16 @@ python3 scripts/pr-snapshot.py --queue-state .worktrees/pr-queue.json --queue-js
 усі rerun attempts чи незавершений rebase. Це робота незалежного оглядача
 та чинних `review-pass.sh`/`merge-pr.sh`. Порожні checks означають невідомість.
 
+### Квитанція Review gate
+
+Коли базовий скрипт підтримує `--receipt`, job Review gate зберігає
+`review-gate.json` в артефакті `review-gate-receipt-<run-id>-<attempt>`. Для
+історичного зрізу звір репозиторій, PR, SHA та номер спроби з фактичним
+запуском GitHub. `head_sha` — перевірена ревізія. `event_head_sha` належить
+події запуску та дає змогу зв’язати `unavailable` з її ревізією.
+Стара версія базового скрипта виконує перевірку звичайним викликом. Для
+такого запуску причина в аналітиці лишається невідомою.
+
 ## Робота виконавця
 
 DSH готує зміни, тести й PR на доступному воркері за `machines.md` та

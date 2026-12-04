@@ -36,14 +36,18 @@ Env: REVIEW_GATE_GH — path to `gh` (default `gh`; tests point it at a fake).
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 DEFAULT_LABEL = "review:pass"
+FULL_HEAD = re.compile(r"[0-9a-f]{40}")
 
 
 class CannotVerify(Exception):
@@ -129,7 +133,7 @@ def _ready_revision(pr: dict) -> tuple[str, str]:
         raise CannotVerify("gh pr view: невідомий стан чернетки")
     head = pr.get("headRefOid")
     branch = pr.get("headRefName")
-    if not isinstance(head, str) or re.fullmatch(r"[0-9a-f]{40}", head) is None:
+    if not isinstance(head, str) or FULL_HEAD.fullmatch(head) is None:
         raise CannotVerify("gh pr view не назвав повний head SHA")
     if not isinstance(branch, str) or not branch or any(c in branch for c in "\0\r\n"):
         raise CannotVerify("gh pr view не назвав гілку HEAD")
@@ -187,14 +191,36 @@ def _timeline_moments(
     return max(verdicts), (max(rewrites) if rewrites else None)
 
 
-def verdict(gh: str, pr: str, label: str, repo: str) -> str:
+@dataclass(frozen=True)
+class Verdict:
+    code: int
+    reason: str
+    message: str
+    head: str | None = None
+
+
+def verdict(gh: str, pr: str, label: str, repo: str, *, expected_head: str | None = None) -> Verdict:
     state = _pr_state(gh, pr, repo)
-    head_sha, _ = _ready_revision(state)
-    labels = state.get("labels") or []
-    if not any(isinstance(item, dict) and item.get("name") == label for item in labels):
-        return (
+    observed = state.get("headRefOid")
+    head = observed if isinstance(observed, str) and FULL_HEAD.fullmatch(observed) else None
+    if expected_head is not None and head != expected_head:
+        raise CannotVerify("HEAD події GitHub відрізняється від поточного HEAD PR")
+    try:
+        head_sha, _ = _ready_revision(state)
+    except NotReady as error:
+        reason = "closed" if state["state"] in ("CLOSED", "MERGED") else "draft"
+        return Verdict(1, reason, f"FAIL  {error}", head)
+    labels = state.get("labels")
+    if not isinstance(labels, list) or any(
+        not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in labels
+    ):
+        raise CannotVerify("gh pr view: не вдалося прочитати мітки PR")
+    if not any(item["name"] == label for item in labels):
+        return Verdict(
+            1, "awaiting-review",
             f"FAIL  на PR немає мітки '{label}' — незалежний огляд не дав PASS "
-            "(мітку ставить оглядач, не автор PR)"
+            "(мітку ставить оглядач, не автор PR)",
+            head_sha,
         )
     try:
         label_at, force_push_at = _timeline_moments(gh, repo, pr, label)
@@ -202,27 +228,56 @@ def verdict(gh: str, pr: str, label: str, repo: str) -> str:
         raise CannotVerify(f"мітка '{label}' є в PR, але події labeled у стрічці немає")
     head_at = _head_committed_at(gh, repo, head_sha)
     if label_at < head_at:
-        return (
+        return Verdict(
+            1, "stale-verdict",
             f"FAIL  вердикт '{label}' старіший за HEAD ({label_at.isoformat()} < "
-            f"{head_at.isoformat()}) — після останнього коміту огляду не було"
+            f"{head_at.isoformat()}) — після останнього коміту огляду не було",
+            head_sha,
         )
     if force_push_at is not None and label_at < force_push_at:
-        return (
+        return Verdict(
+            1, "stale-verdict",
             f"FAIL  після вердикту '{label}' ({label_at.isoformat()}) гілку "
             f"перезаписали ({force_push_at.isoformat()}) — огляд був для іншої "
-            "ревізії"
+            "ревізії",
+            head_sha,
         )
-    return (
+    return Verdict(
+        0, "pass",
         f"PASS  свіжий вердикт '{label}': {label_at.isoformat()} ≥ HEAD "
-        f"{head_sha[:12]} ({head_at.isoformat()})"
+        f"{head_sha[:12]} ({head_at.isoformat()})",
+        head_sha,
     )
+
+
+def _execution_number(name: str) -> int | None:
+    value = os.environ.get(name, "")
+    return int(value) if re.fullmatch(r"[1-9][0-9]{0,18}", value) else None
+
+
+def write_receipt(path: Path, repo: str | None, pr: int, result: Verdict, event_head: str | None) -> None:
+    job = os.environ.get("GITHUB_JOB")
+    receipt = {
+        "schema_version": 1,
+        "source": "review-gate",
+        "repository": repo,
+        "pr": pr,
+        "head_sha": result.head,
+        "event_head_sha": event_head,
+        "review_gate_reason": result.reason,
+        "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "run_id": _execution_number("GITHUB_RUN_ID"),
+        "attempt": _execution_number("GITHUB_RUN_ATTEMPT"),
+        "job": "review-gate" if job == "review-gate" else None,
+    }
+    path.write_text(json.dumps(receipt, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:
     arguments = list(argv[1:])
     if not arguments or arguments[0] in ("-h", "--help"):
         print(
-            "usage: scripts/review_gate.py <номер-PR>\n"
+            "usage: scripts/review_gate.py <номер-PR> [--receipt FILE] [--expect-head SHA]\n"
             "       scripts/review_gate.py --preflight <файл-gh-pr-view>\n\n"
             "Механічний мердж-гейт: свіжий review:pass на поточному HEAD.\n"
             "Коди виходу: 0 — PASS; 1 — відмова; 2 — перевірити не вдалося.",
@@ -233,13 +288,18 @@ def main(argv: list[str]) -> int:
     if preflight and len(arguments) != 2:
         print("FAIL  --preflight приймає один файл gh pr view", file=sys.stderr)
         return 2
-    if not preflight and len(arguments) != 1:
-        print("FAIL  зайвий аргумент: review_gate.py приймає лише номер PR", file=sys.stderr)
-        return 2
-    pr = arguments[0]
-    if not preflight and not pr.isdigit():
-        print(f"FAIL  номер PR мусить бути числом, отримано {pr!r}", file=sys.stderr)
-        return 2
+    if not preflight:
+        parser = argparse.ArgumentParser(add_help=False)
+        parser.add_argument("pr")
+        parser.add_argument("--receipt", type=Path)
+        parser.add_argument("--expect-head")
+        args = parser.parse_args(arguments)
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", args.pr):
+            print(f"FAIL  номер PR мусить бути числом, отримано {args.pr!r}", file=sys.stderr)
+            return 2
+        if args.expect_head is not None and FULL_HEAD.fullmatch(args.expect_head) is None:
+            print("FAIL  --expect-head приймає повний SHA", file=sys.stderr)
+            return 2
     gh = os.environ.get("REVIEW_GATE_GH", "gh")
     label = os.environ.get("REVIEW_GATE_LABEL", DEFAULT_LABEL)
     repo = os.environ.get("REVIEW_GATE_REPO") or None
@@ -250,18 +310,23 @@ def main(argv: list[str]) -> int:
             print(f"head_sha={head}\nhead_ref={branch}")
             return 0
         repo = _repo_name(gh, repo)
-        message = verdict(gh, pr, label, repo)
+        result = verdict(gh, args.pr, label, repo, expected_head=args.expect_head)
     except NotReady as error:
-        print(f"FAIL  {error}", file=sys.stderr if preflight else sys.stdout)
+        print(f"FAIL  {error}", file=sys.stderr)
         return 1
     except (CannotVerify, OSError, UnicodeError) as error:
         if preflight:
             print(f"FAIL  перевірити готовність PR не вдалося: {error}", file=sys.stderr)
             return 2
-        print(f"FAIL  перевірити вердикт не вдалося: {error}", file=sys.stderr)
-        return 2
-    print(message)
-    return 0 if message.startswith("PASS") else 1
+        result = Verdict(2, "unavailable", f"FAIL  перевірити вердикт не вдалося: {error}")
+    print(result.message, file=sys.stderr if result.code == 2 else sys.stdout)
+    if args.receipt is not None:
+        try:
+            write_receipt(args.receipt, repo, int(args.pr), result, args.expect_head)
+        except OSError as error:
+            print(f"FAIL  не вдалося записати результат огляду: {error}", file=sys.stderr)
+            return 2
+    return result.code
 
 
 if __name__ == "__main__":

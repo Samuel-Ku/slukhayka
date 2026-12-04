@@ -43,8 +43,8 @@ describe("App tab bar", () => {
       "Медіатека",
       "Налаштування",
     ]);
-    // The persisted default lands on Огляд until W2.1 fills Слухати.
-    expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+    // The persisted default lands on Слухати.
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
     // A bound session's profile sub-screen belongs to Налаштування now —
     // the bar carries no fourth «Профіль» destination.
     expect(tabs.filter((tab) => tab.textContent === "Профіль")).toHaveLength(0);
@@ -95,7 +95,7 @@ describe("App tab bar", () => {
     render(<App profile={profile} />);
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
     const tabs = screen.getAllByRole("tab");
-    expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
   });
 
   it("on a wide window draws the rail with the working roots, Settings behind the gear", async () => {

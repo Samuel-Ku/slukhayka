@@ -65,6 +65,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          RECEIPT_PATH: ${{ runner.temp }}/review-gate.json
         run: |
           set -eu
           gate=base/scripts/review_gate.py
@@ -72,4 +74,17 @@ jobs:
             echo "::warning::base commit has no scripts/review_gate.py yet — bootstrap run from the PR copy; PRs whose frozen base predates the merge keep this fallback, which is why merge-pr.sh refuses gate-file edits unless the owner allows them"
             gate=pr/scripts/review_gate.py
           fi
-          python3 "$gate" "$PR_NUMBER"
+          help="$(python3 "$gate" --help)"
+          if [[ "$help" == *"--receipt FILE"* ]]; then
+            python3 "$gate" "$PR_NUMBER" --expect-head "$PR_HEAD" --receipt "$RECEIPT_PATH"
+          else
+            python3 "$gate" "$PR_NUMBER"
+          fi
+
+      - name: Save review gate receipt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-gate-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review-gate.json
+          if-no-files-found: ignore

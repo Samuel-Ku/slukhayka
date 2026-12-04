@@ -11,11 +11,14 @@
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -92,7 +95,6 @@ class ReviewGateTest(unittest.TestCase):
         self.gh.chmod(self.gh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     def tearDown(self):
-        import shutil
         shutil.rmtree(self.temp, ignore_errors=True)
 
     def run_gate(self, *arguments, **environment):
@@ -109,6 +111,95 @@ class ReviewGateTest(unittest.TestCase):
             capture_output=True, text=True, env=env, check=False,
         )
         return completed.returncode, completed.stdout, completed.stderr
+
+    def test_receipt_classifies_with_the_same_verdict_and_pins_the_head(self):
+        label = "review:pass"
+        cases = (
+            (pr_json(), "[]", "awaiting-review", 1),
+            (pr_json(draft=True), "[]", "draft", 1),
+            (pr_json(state="MERGED"), "[]", "closed", 1),
+            (pr_json(labels=(label,)), timeline(("labeled", label, "2026-10-27T09:00:00Z")), "stale-verdict", 1),
+            (pr_json(labels=(label,)), timeline(("labeled", label, "2026-10-27T11:00:00Z")), "pass", 0),
+        )
+        for data, events, reason, exit_code in cases:
+            with self.subTest(reason=reason):
+                path = Path(self.temp) / "review-gate.json"
+                code, output, error = self.run_gate(
+                    "55", "--expect-head", HEAD_SHA, "--receipt", str(path),
+                    FAKE_PR_JSON=data, FAKE_TIMELINE_JSON=events, GITHUB_RUN_ID="1138",
+                    GITHUB_RUN_ATTEMPT="2", GITHUB_JOB="review-gate",
+                )
+                self.assertEqual(code, exit_code, output + error)
+                self.assertEqual(output.startswith("PASS"), exit_code == 0)
+                receipt = json.loads(path.read_text())
+                observed = datetime.fromisoformat(receipt.pop("observed_at"))
+                self.assertEqual(observed.utcoffset().total_seconds(), 0)
+                self.assertEqual(receipt, {
+                    "schema_version": 1, "source": "review-gate", "repository": "owner/repo",
+                    "pr": 55, "head_sha": HEAD_SHA, "event_head_sha": HEAD_SHA, "review_gate_reason": reason,
+                    "run_id": 1138, "attempt": 2, "job": "review-gate",
+                })
+
+    def test_an_outdated_workflow_head_never_gets_a_pass_receipt(self):
+        path = Path(self.temp) / "receipt.json"
+        label = "review:pass"
+        code, output, error = self.run_gate(
+            "55", "--expect-head", "a" * 40, "--receipt", str(path),
+            FAKE_PR_JSON=pr_json(labels=(label,)),
+            FAKE_TIMELINE_JSON=timeline(("labeled", label, "2026-10-27T11:00:00Z")),
+        )
+        self.assertEqual(code, 2, output + error)
+        self.assertIn("відрізняється", error)
+        receipt = json.loads(path.read_text())
+        self.assertEqual(receipt["review_gate_reason"], "unavailable")
+        self.assertIsNone(receipt["head_sha"])
+        self.assertEqual(receipt["event_head_sha"], "a" * 40)
+
+    def test_invalid_remote_labels_leave_unavailable_receipt_without_log_text(self):
+        path = Path(self.temp) / "receipt.json"
+        broken = json.loads(pr_json())
+        broken["labels"] = "confidential-error-detail"
+        code, output, error = self.run_gate(
+            "55", "--receipt", str(path), FAKE_PR_JSON=json.dumps(broken),
+        )
+        self.assertEqual(code, 2, output + error)
+        raw = path.read_text()
+        self.assertEqual(json.loads(raw)["review_gate_reason"], "unavailable")
+        self.assertNotIn("confidential-error-detail", raw)
+
+    def test_workflow_uses_legacy_base_or_exact_receipt_without_invoking_pr_copy(self):
+        workflow = (REPO_ROOT / ".github" / "workflows" / "review-gate.yml").read_text()
+        command = textwrap.dedent(
+            workflow.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+        )
+        self.assertIn("review-gate-receipt-", workflow)
+        root = Path(self.temp)
+        base = root / "base" / "scripts" / "review_gate.py"
+        branch = root / "pr" / "scripts" / "review_gate.py"
+        for path in (base, branch):
+            path.parent.mkdir(parents=True)
+        branch.write_text("raise SystemExit('must use the base checkout')\n")
+        base.write_text(
+            "import sys\n"
+            "if sys.argv[1:] not in (['--help'], ['55']): raise SystemExit(17)\n"
+            "print('legacy help' if '--help' in sys.argv else 'legacy verdict')\n"
+        )
+        receipt = root / "review-gate.json"
+        env = {
+            **os.environ, "PR_NUMBER": "55", "PR_HEAD": HEAD_SHA, "RECEIPT_PATH": str(receipt),
+            "REVIEW_GATE_GH": str(self.gh), "GITHUB_REPOSITORY": "owner/repo", "FAKE_PR_JSON": pr_json(),
+        }
+        legacy = subprocess.run(["bash", "-c", command], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(legacy.returncode, 0, legacy.stdout + legacy.stderr)
+        self.assertEqual(legacy.stdout.strip(), "legacy verdict")
+        self.assertFalse(receipt.exists())
+
+        shutil.copyfile(REVIEW_GATE, base)
+        current = subprocess.run(["bash", "-c", command], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(current.returncode, 1, current.stdout + current.stderr)
+        data = json.loads(receipt.read_text())
+        self.assertEqual((data["pr"], data["head_sha"], data["review_gate_reason"]),
+                         (55, HEAD_SHA, "awaiting-review"))
 
     def test_a_fresh_label_passes(self):
         code, out, _ = self.run_gate(

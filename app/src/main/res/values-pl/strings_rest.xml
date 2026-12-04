@@ -627,4 +627,23 @@
     <string name="discovery_duration_five_ten">5–10 godzin</string>
     <string name="discovery_duration_ten_twenty">10–20 godzin</string>
     <string name="discovery_duration_over_twenty">20 godzin lub więcej</string>
+    <!-- slk-20261203-70f638: 18 keys added for EN parity -->
+    <string name="a11y_manual_add_candidate">Wybierz kandydata %1$s</string>
+    <string name="a11y_player_error_title">Książka niedostępna</string>
+    <string name="a11y_player_find_alternative">Znajdź „%1$s” w innym źródle</string>
+    <string name="a11y_player_retry">Ponów odtwarzanie %1$s</string>
+    <string name="bookdetail_wrong_universe">Zły wszechświat?</string>
+    <string name="browser_in_browser">W przeglądarce</string>
+    <string name="collective_block_provenance">Źródło: %1$s</string>
+    <string name="empty_tag"></string>
+    <string name="feed_origin_from_listeners">Od słuchaczy</string>
+    <string name="manual_add_search_partial">Baza odpowiedziała tylko częściowo — pokazujemy, co udało się pobrać</string>
+    <string name="player_alternative_book_missing">Nie znaleziono książki w bibliotece</string>
+    <string name="player_alternative_chapters_unavailable">Rozdziały źródła nie zostały otwarte</string>
+    <string name="player_alternative_different_narration">Znaleziono inną narrację — wymagane potwierdzenie</string>
+    <string name="player_alternative_no_results">Nie znaleziono w żadnym innym źródle</string>
+    <string name="player_alternative_source_unresponsive">Źródło nie odpowiedziało — spróbuj ponownie</string>
+    <string name="player_find_alternative">Znajdź w innym źródle</string>
+    <string name="player_find_alternative_found">Odtwarzanie z innego źródła (%1$s)</string>
+    <string name="player_find_alternative_searching">Szukamy w innych źródłach…</string>
 </resources>

@@ -74,7 +74,17 @@ def release_notes(repo, head, tag):
     return base64.b64decode(note['content'])
 
 
-def publish(repo, data, directory):
+def current_draft(repo, tag):
+    result = subprocess.run(('gh','release','view',tag,'--repo',repo,'--json','isDraft,assets,body,url'),
+                            text=True,capture_output=True,timeout=60)
+    if result.returncode:
+        if 'release not found' in result.stderr.lower():
+            return None
+        raise RuntimeError('could not inspect the existing release draft')
+    return json.loads(result.stdout)
+
+
+def publish(repo, data, directory, *, clock=time.time):
     tag, head = data['tag'], data['head']
     current = api(f'repos/{repo}/releases/latest')
     version, latest = TAG.fullmatch(tag), TAG.fullmatch(current['tag_name'])
@@ -104,20 +114,34 @@ def publish(repo, data, directory):
         raise ValueError('the release tag already points to a different commit')
     if not advertised:
         gh('api','-X','POST',f'repos/{repo}/git/refs','-f','ref='+tag_ref,'-f','sha='+head)
-    draft_url = gh('release', 'create', tag, str(apk), str(checksum), '--repo', repo, '--verify-tag', '--target', head,
-                   '--title', f'Слухайка {tag}', '--notes-file', str(notes), '--draft').strip()
-    draft = gh('release', 'view', tag, '--repo', repo, '--json', 'isDraft,targetCommitish,assets')
-    record = json.loads(draft)
+    record = current_draft(repo,tag)
+    if record is None:
+        gh('release','create',tag,'--repo',repo,'--verify-tag','--target',head,
+           '--title',f'Слухайка {tag}','--notes-file',str(notes),'--draft')
+        record = current_draft(repo,tag)
     ref = api(f'repos/{repo}/git/ref/tags/{tag}')
-    if (not record['isDraft'] or ref['object']['sha']!=head
-            or {asset['name'] for asset in record['assets']} != {apk.name, checksum.name}):
-        raise ValueError('the draft release did not retain the approved commit and assets')
+    expected = {apk.name:apk,checksum.name:checksum}
+    if (not record or not record['isDraft'] or ref['object']['sha']!=head
+            or record['body'].strip()!=notes.read_text().strip()):
+        raise ValueError('the existing release draft is not for the approved commit and notes')
+    present = {asset['name'] for asset in record['assets']}
+    if not present <= expected.keys():
+        raise ValueError('the release draft contains unrelated assets')
+    for name in sorted(expected.keys()-present):
+        gh('release','upload',tag,str(expected[name]),'--repo',repo)
     with tempfile.TemporaryDirectory(dir=directory,prefix='draft-asset-') as downloaded:
-        gh('release','download',tag,'--repo',repo,'--pattern',apk.name,'--dir',downloaded)
-        if sha256(Path(downloaded)/apk.name)!=data['apk_sha256']:
-            raise ValueError('the draft APK does not match the phone-approved binary')
-    gh('release', 'edit', tag, '--repo', repo, '--draft=false')
-    return draft_url
+        gh('release','download',tag,'--repo',repo,'--pattern',apk.name,'--pattern',checksum.name,'--dir',downloaded)
+        verified = Path(downloaded)
+        if any(sha256(verified/name)!=sha256(path) for name,path in expected.items()):
+            raise ValueError('the draft assets do not match the phone-approved binary and checksum')
+    if not 0 <= int(clock())-data['approved_at'] <= MAX_AGE:
+        raise ValueError('phone approval expired before publication')
+    branch = api(f'repos/{repo}/branches/{quote(ci["head_branch"], safe="")}')
+    ref = api(f'repos/{repo}/git/ref/tags/{tag}')
+    if branch['commit']['sha']!=head or ref['object']['sha']!=head:
+        raise ValueError('approved release revision changed before publication')
+    gh('release','edit',tag,'--repo',repo,'--draft=false')
+    return record['url']
 
 
 def main():

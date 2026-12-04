@@ -58,34 +58,40 @@ class ApproveCandidateTest(unittest.TestCase):
                 publisher.publish(self.repo, self.manifest(), Path('/unused'))
             download.assert_not_called()
 
-    def test_publishes_only_after_verifying_uploaded_draft_asset(self):
+    def test_resumes_the_exact_draft_and_rechecks_before_publication(self):
         data = self.manifest()
         names = [f'slukhayka-{self.tag}.apk', f'slukhayka-{self.tag}.apk.sha256']
         with tempfile.TemporaryDirectory() as scratch:
             path = Path(scratch)
             (path / names[0]).write_bytes(self.apk)
             expected_calls = []
+            draft = {'isDraft': True, 'assets': [{'name': names[0]}], 'body': 'Notes', 'url': 'approved-draft'}
+            branch_heads = iter([self.head, 'c' * 40, self.head, self.head])
 
             def api(resource):
                 if resource.endswith('/releases/latest'):
                     return {'tag_name': 'v1.6.2'}
                 if '/branches/' in resource:
-                    return {'commit': {'sha': self.head}}
+                    return {'commit': {'sha': next(branch_heads)}}
                 return {'object': {'sha': self.head}}
 
             def cli(*args):
                 expected_calls.append(args[:2])
-                if args[:2] == ('release', 'view'):
-                    return json.dumps({'isDraft': True, 'assets': [{'name': name} for name in names]})
+                if args[:2] == ('release', 'upload'):
+                    draft['assets'].append({'name': names[1]})
                 if args[:2] == ('release', 'download'):
-                    (Path(args[-1]) / names[0]).write_bytes(self.apk)
-                return 'https://github.com/Samuel-Ku/slukhayka/releases/tag/v1.6.3'
+                    for name in names:
+                        (Path(args[-1]) / name).write_bytes((path / name).read_bytes())
+                return ''
 
             with (patch.object(publisher, 'api', side_effect=api),
                   patch.object(publisher, 'checked_run', return_value={'head_branch': 'release/1.6.3'}),
                   patch.object(publisher, 'download'), patch.object(publisher, 'release_notes', return_value=b'Notes'),
-                  patch.object(publisher.subprocess, 'check_output', return_value=''),
+                  patch.object(publisher.subprocess, 'check_output', return_value=f'{self.head}\trefs/tags/{self.tag}'),
+                  patch.object(publisher, 'current_draft', return_value=draft),
                   patch.object(publisher, 'gh', side_effect=cli)):
-                publisher.publish(self.repo, data, path)
-            self.assertEqual([('api', '-X'), ('release', 'create'), ('release', 'view'),
-                              ('release', 'download'), ('release', 'edit')], expected_calls)
+                with self.assertRaisesRegex(ValueError, 'revision changed'):
+                    publisher.publish(self.repo, data, path, clock=lambda: self.now)
+                self.assertEqual([('release','upload'),('release','download')],expected_calls)
+                self.assertEqual('approved-draft',publisher.publish(self.repo,data,path,clock=lambda:self.now))
+            self.assertEqual([('release','upload'),('release','download'),('release','download'),('release','edit')],expected_calls)

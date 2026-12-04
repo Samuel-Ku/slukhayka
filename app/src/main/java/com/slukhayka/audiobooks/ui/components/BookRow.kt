@@ -209,7 +209,15 @@ fun BookRow(
                         }
                     )
                     .padding(
-                        horizontal = if (paperInk) {
+                        // #1235 — a compact row IS the narrow list pane (a
+                        // 192–208 dp column): the full 20 dp page inset on both
+                        // sides would leave the title under 90 dp there. The
+                        // compact row keeps the tighter 16 dp inset and the
+                        // direction's compact cover, so the title still gets
+                        // the text column the contract names.
+                        horizontal = if (paperInk && compact) {
+                            com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpaceLg
+                        } else if (paperInk) {
                             com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpacePage
                         } else {
                             horizontalPadding
@@ -219,7 +227,11 @@ fun BookRow(
                 verticalAlignment = rowVerticalAlignment
             ) {
                 if (!compact) leading?.invoke(this)
-                val paperCoverModifier = if (paperInk && dense) {
+                val paperCoverModifier = if (paperInk && compact) {
+                    Modifier
+                        .width(com.slukhayka.audiobooks.ui.theme.PaperInkDimens.CoverCompactWidth)
+                        .height(com.slukhayka.audiobooks.ui.theme.PaperInkDimens.CoverCompactHeight)
+                } else if (paperInk && dense) {
                     Modifier.width(50.dp).height(75.dp)
                 } else if (paperInk) {
                     Modifier.width(58.dp).height(87.dp)

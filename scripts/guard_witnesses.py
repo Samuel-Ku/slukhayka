@@ -714,19 +714,18 @@ GUARDS = (
         protects="ЦІНУ правила про теку в шапках (#1308): число в шапці "
                  "`issue_premise.py` (і те саме в `docs/agents/issue-tracker.md`) "
                  "мусить дорівнювати реєстру `PRICES`. До #1308 ці файли не читав "
-                 "жоден гейт, і заміна 146 на 147 — у шапці механізму та в доку — "
+                 "жоден гейт, і заміна 144 на 145 — у шапці механізму та в доку — "
                  "проходила зеленим, хоч шапка й обіцяла протилежне",
         edits=(
             # Живий приклад тікета, відтворений оглядом PR #1306 і автором:
-            # шапка каже число, якого реєстр не має. Сторож мусить почервоніти
-            # саме на цьому рядку, а не лишитися зеленим, як було до #1308.
-            # Числа зсунулися 2026-10-29, вдруге 2026-11-27 і втретє
-            # 2026-11-30 разом із реєстром: мутація рухається за реєстром,
-            # інакше вона перестала б ловити розходження.
+            # шапка каже 145, реєстр — 144. Сторож мусить почервоніти саме на
+            # цьому рядку, а не лишитися зеленим, як було до #1308. Числа
+            # зсунулися 2026-10-29 разом із реєстром: мутація
+            # рухається за реєстром, інакше вона перестала б ловити розходження.
             Edit(
                 file="scripts/issue_premise.py",
-                find="«будь-який збіг-дерево» — 149",
-                replace="«будь-який збіг-дерево» — 148",
+                find="«будь-який збіг-дерево» — 144",
+                replace="«будь-який збіг-дерево» — 145",
             ),
         ),
     ),
@@ -2134,6 +2133,13 @@ def apply_edits(root: Path, guard_relative: str, span: tuple[int, int],
     """
     texts: dict[str, str] = {}
     changed: list[str] = []
+    # The copy's root may arrive UNRESOLVED: on macOS `mkdtemp` hands back
+    # `/var/folders/…`, and `/var` is a symlink to `/private/var`, so every
+    # `path.resolve()` left the root and each mutation refused with "веде поза
+    # корінь" — the shape of a real regression. Measured 2026-12-05: the three
+    # mechanism tests in `test_named_boundaries` red on that refusal, and
+    # `TMPDIR` on a real path turned all 24 green.
+    root = root.resolve()
     for edit in edits:
         path = (root / edit.file).resolve()
         if not path.is_relative_to(root):

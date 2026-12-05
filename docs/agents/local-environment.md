@@ -600,6 +600,17 @@ is that machine, not the change: run the command on the worker
 (`scripts/swarm/remote-run.sh`), and read a red suite there as **unrun**, not as
 a verdict. Sorting those two apart by hand is the cost this row spends.
 
+**A red is pre-existing only on a fresh copy.** Create one with
+`git worktree add` at `origin/main` (or `scripts/new-lane.sh`), check that
+`git status --porcelain` is empty, and run the *same* command there. A reused
+copy is not a proof: a mutation worktree may still carry the mutation it ran, and
+a `TMPDIR` under a symlinked path (`/var` on macOS) reddens a pin by refusing
+every mutant, so the red reads exactly like a regression. Measured 2026-12-05:
+this session "proved" `test_named_boundaries` red on `origin/main` from a reused
+`/tmp/mutwt`, while a clean copy at the same commit was green — the red was the
+branch's own fifteenth heading, and a `TMPDIR` under `/var` had passed for a
+defect.
+
 ### The job's time is measured where its limit applies
 
 `script-tests` **is capped by** `timeout-minutes: 8` — **480 s**, and that number is

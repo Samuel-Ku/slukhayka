@@ -12,11 +12,16 @@
 | воркер `dragonborn` | `192.168.2.167` | `viktoriyayastremska` | `~/.ssh/id_ed25519_omarchy` | 12 ядер / 31 ГБ | **тихий режим**: 6 ядер із 12 (`taskset 0-5`), `nice +10`, `-Xmx4g`, `workers.max=2`, `parallel=false` |
 
 
-`ssh dragonborn` уже налаштований у `~/.ssh/config` (`Host`, `User`,
-`IdentityFile`). У workspace-write пісочниці системний
-`/etc/ssh/ssh_config.d` може дати `Bad owner or permissions`; тоді
-використовуйте `ssh -F ~/.ssh/config dragonborn`, а для git —
-`GIT_SSH_COMMAND='ssh -F ~/.ssh/config'`.
+## Звідки читають цей файл
+
+Таблиця вище — з погляду хаба: «ця машина» в ній — `omarchy`. З іншої копії,
+зокрема з Mac, де працює FreeMilk, «ця машина» — не хаб, і типовий ключ воркера
+(`~/.ssh/id_ed25519_omarchy`) там відсутній. Звідти хаб дістають профілем
+`dsh-agent` (`~/.ssh/agent/slukhayka-dsh/config`, `stealth@100.105.252.1`), а
+воркера — лише через хаб: `ssh dsh-agent ssh viktoriyayastremska@192.168.2.167`.
+Тому `run-issue.sh` і `remote-run.sh` із такого Mac не йдуть, і перший симптом —
+`Permission denied (publickey)`, хоч ключ воркера прийнято. `sdlc status` (див.
+`swarm.md`) — те, що питають першим, а не журнал таймера.
 
 ## Як це використовує раннер
 

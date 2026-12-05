@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 import com.slukhayka.audiobooks.ui.displayAuthor
@@ -261,7 +262,7 @@ fun PosterCard(
                                 imageVector = downloadIcon,
                                 contentDescription = downloadContentDescription,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(PaperInkIconSizes.Inline)
                             )
                         }
                     }
@@ -304,7 +305,7 @@ fun PosterCard(
                                 imageVector = PaperInkIcons.Close,
                                 contentDescription = dismissContentDescription,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(PaperInkIconSizes.Inline)
                             )
                         }
                     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 
 /**
  * #704 (T6) — the showcase pin toggle on an earned award.
@@ -67,7 +68,7 @@ fun AchievementPinButton(
             imageVector = if (isPinned) PaperInkIcons.Star else PaperInkIcons.StarOutline,
             contentDescription = null,
             tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(PaperInkIconSizes.Header)
         )
     }
 }

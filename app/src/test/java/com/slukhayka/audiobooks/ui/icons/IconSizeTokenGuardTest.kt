@@ -23,11 +23,13 @@ import java.io.File
  * **Named limit.** The allowance is per FILE, not per line, because the same
  * files are edited by every migration ticket and by unrelated UI work: a
  * line-keyed list would go stale on a rebase and turn a moved line into a
- * failure. The price is that replacing one literal with another in an
- * already-allowlisted file passes — the guard stops NEW drift, it does not
- * re-open accepted debt. Shrinking the numbers is the tickets' job.
+ * failure.
  *
- * Nothing is repainted by this ticket: every snapshot stays byte-identical.
+ * #1778 (batch B + contract) closed the debt: every production UI file now
+ * names a [PaperInkIconSizes] role, so [ALLOWANCE] is empty and any literal at
+ * any call site fails. The map remains as the mechanism's only documented
+ * escape hatch; `no file keeps a budget it no longer needs` and
+ * `the allowance is empty` are the two tests a re-added entry has to get past.
  */
 class IconSizeTokenGuardTest {
 
@@ -66,6 +68,17 @@ class IconSizeTokenGuardTest {
                     "$file: allowed $allowed, present ${budget[file] ?: 0}"
                 },
             stale.isEmpty()
+        )
+    }
+
+    @Test
+    fun `the allowance is empty — every production icon names a role`() {
+        assertTrue(
+            "The debt #1772 opened and #1776/#1778 paid off is closed: a production " +
+                "UI file may not carry a literal-size budget at all. A re-added entry " +
+                "is visible here and in the stale-budget test. Present: " +
+                ALLOWANCE.entries.joinToString { (file, allowed) -> "$file: $allowed" },
+            ALLOWANCE.isEmpty()
         )
     }
 
@@ -118,48 +131,11 @@ class IconSizeTokenGuardTest {
 
         /**
          * Literal-sized icon call sites per file when the guard was introduced
-         * (69 across 30 files). Both migration tickets delete entries from this
-         * map; nothing raises a number.
-         *
-         * #1776 removed «Слухати» and «Медіатека» entirely (3 + 8 call sites now
-         * name a [PaperInkIconSizes] role), so neither screen appears here: a
-         * file absent from the map has a budget of 0.
+         * (69 across 30 files). #1776 migrated «Слухати» й «Медіатека»;
+         * #1778 migrated the remaining 28 surfaces and left this map empty, so
+         * every production UI file has a budget of 0. Nothing raises a number,
+         * and `the allowance is empty` makes a re-added entry fail.
          */
-        val ALLOWANCE: Map<String, Int> = mapOf(
-            "ui/components/AppTabHeader.kt" to 1,
-            "ui/components/BookRow.kt" to 3,
-            "ui/components/BookmarkDialog.kt" to 1,
-            "ui/components/CatalogCoverImage.kt" to 1,
-            "ui/components/DesignSystem.kt" to 1,
-            "ui/components/PlayerDebugOverlay.kt" to 4,
-            "ui/components/PosterCard.kt" to 2,
-            "ui/components/SleepTimerSheet.kt" to 1,
-            "ui/components/UpdateBanner.kt" to 2,
-            "ui/components/paperink/PaperInkCards.kt" to 1,
-            "ui/components/paperink/PaperInkChrome.kt" to 3,
-            "ui/components/paperink/PaperInkTabHeader.kt" to 1,
-            "ui/screens/AchievementPinButton.kt" to 1,
-            "ui/screens/BookDetailReviews.kt" to 5,
-            "ui/screens/BookDetailScreen.kt" to 1,
-            "ui/screens/HomeFeedContent.kt" to 1,
-            // #1775 moved the «Огляд» first-run CTA into the shared
-            // EmptyStatePrimaryAction, which sizes its glyph from
-            // PaperInkIconSizes.Inline; the 18 dp literal left HomeScreen.kt.
-            // #1874 moved the search row into the shared RootSearchField, which
-            // takes its glyphs from PaperInkIconSizes.Chrome/Inline; two more
-            // literals left HomeScreen.kt.
-            "ui/screens/HomeScreen.kt" to 1,
-            "ui/screens/LibraryImportSheet.kt" to 1,
-            "ui/screens/LibraryRatingScreen.kt" to 1,
-            "ui/screens/PeopleScreen.kt" to 2,
-            "ui/screens/PersonBookmarkButton.kt" to 1,
-            "ui/screens/PlayerScreen.kt" to 2,
-            "ui/screens/StorageDestinationScreen.kt" to 3,
-            "ui/screens/WebSourceBrowserScreen.kt" to 5,
-            "ui/screens/bookdetail/BookDetailActions.kt" to 1,
-            "ui/screens/bookdetail/BookDetailDeleteModals.kt" to 1,
-            "ui/screens/bookdetail/BookDetailRows.kt" to 4,
-            "ui/screens/collections/PublicCollectionsRail.kt" to 1,
-        )
+        val ALLOWANCE: Map<String, Int> = emptyMap()
     }
 }

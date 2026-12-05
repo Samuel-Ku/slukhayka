@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 
 /**
  * #400 — ★/☆ bookmark button for a person (author or narrator).
@@ -85,7 +86,7 @@ fun PersonBookmarkButton(
             contentDescription = null,
             tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
-                .size(24.dp)
+                .size(PaperInkIconSizes.Header)
                 .testTag("person_bookmark_icon")
         )
     }

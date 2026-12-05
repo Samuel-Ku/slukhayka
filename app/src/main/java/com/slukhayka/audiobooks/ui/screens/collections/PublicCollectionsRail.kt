@@ -32,6 +32,7 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.achievements.ShowcaseAwardSnapshot
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.components.EmptyStateRow
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import java.util.Locale
@@ -53,7 +54,7 @@ internal fun CollectionRatingLine(
             PaperInkIcon(
                 imageVector = PaperInkIcons.Star,
                 contentDescription = null,
-                size = 14.dp,
+                size = PaperInkIconSizes.Inline,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(4.dp))

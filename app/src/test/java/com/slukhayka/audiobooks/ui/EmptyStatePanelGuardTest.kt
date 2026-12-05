@@ -60,6 +60,15 @@ class EmptyStatePanelGuardTest {
     )
 
     @Test
+    fun `library search no results renders one shared glyph-free panel`() {
+        val searchPanels = calls(read("ui/screens/LibraryScreen.kt")).filter { arguments ->
+            arguments.contains("R.string.lib_no_results_title") && arguments.contains("R.string.lib_no_results_body")
+        }
+        assertEquals("Library search needs the canonical empty panel", 1, searchPanels.size)
+        assertTrue("Library search panel has no glyph slot", searchPanels.none { passesGlyphArgument(it) })
+    }
+
+    @Test
     fun `every migrated surface renders the shared empty-state panel`() {
         val missing = migratedSurfaces.filter { path ->
             calls(read(path)).isEmpty()

@@ -47,6 +47,7 @@
 
 import contextlib
 import io
+import re
 import shutil
 import sys
 import tempfile
@@ -187,11 +188,34 @@ class FixtureMixin(unittest.TestCase):
             | d.cited_scripts(REPO_ROOT, d.SCANNED)
             | set(d.discovery_files(REPO_ROOT))
             | d.cited_scripts(REPO_ROOT, d.discovery_files(REPO_ROOT))
+            | set(d.agent_docs(REPO_ROOT))
         )
+        # Крапкова форма читає модулі, а не скрипти: підставлене дерево копіює
+        # рівно ті `scripts/tests/<модуль>.py`, які документи агентів цитують.
+        for relative in d.agent_docs(REPO_ROOT):
+            path = REPO_ROOT / relative
+            if not path.is_file():
+                continue
+            for match in d.UNITTEST.finditer(path.read_text(encoding="utf-8")):
+                stem = match.group(1).rsplit(".", 1)[-1]
+                wanted.add("scripts/tests/%s.py" % stem)
         for relative in sorted(wanted):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / relative, target)
+
+    def price(self, relative, anchor):
+        """Число реєстру з документа — те, яке тест редагує, а не стале в прозі.
+
+        Число реєстру міряють заново (`#1885` переміряв PRICES на `origin/main`:
+        `144` → `149`), і тест, що пінить старе число, червоніє без мутації —
+        тоді зеленого мутанта не відрізнити від зламаного сторожа. Тому тест
+        читає число з документа, а не з власної прози.
+        """
+        text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+        match = re.search(re.escape(anchor) + r" — (\d+)", text)
+        self.assertIsNotNone(match, "немає числа %r у %s" % (anchor, relative))
+        return int(match.group(1))
 
     def edit(self, relative, find, replace, count=1):
         path = self.root / relative
@@ -345,29 +369,34 @@ class FindingTest(FixtureMixin):
         self.assertIn("«Сьомий випадок»", out)
 
     def test_a_header_price_that_disagrees_with_the_record_is_a_finding(self):
-        """Живий приклад тікета #1308: число в шапці `issue_premise.py` проти реєстру.
+        """Живий приклад тікета #1308: число в шапці `issue_premise.py` пливе.
 
         Мутація — рівно та, якою огляд PR #1306 довів щілину: до #1308 цей
-        рядок не бачив ніхто, і заміна проходила зеленим. Літерал іде за
-        реєстром: на #1308 це було `146` → `147`, після переміру 2026-11-30
-        (slk-20261130-900b88) — `149` → `148`.
+        рядок не бачив ніхто, і заміна проходила зеленим. Число читається з
+        документа: `#1885` переміряв реєстр (`144` → `149`), і стале число
+        зробило б тест червоним без мутації.
         """
+        price = self.price("scripts/issue_premise.py", "«будь-який збіг-дерево»")
         self.edit("scripts/issue_premise.py",
-                  "«будь-який збіг-дерево» — 149", "«будь-який збіг-дерево» — 148")
+                  "«будь-який збіг-дерево» — %d" % price,
+                  "«будь-який збіг-дерево» — %d" % (price + 1))
         code, out, _ = self.check()
         self.assertEqual(1, code)
-        self.assertIn("рядок каже «148»", out)
-        self.assertIn("149", out)
+        self.assertIn("рядок каже «%d»" % (price + 1), out)
+        self.assertIn(str(price), out)
 
     def test_the_same_price_in_the_tracker_is_a_finding_too(self):
         """Другий файл тієї самої щілини: `docs/agents/issue-tracker.md`."""
+        price = self.price(
+            "docs/agents/issue-tracker.md", "«без крапки, будь-який збіг-дерево»"
+        )
         self.edit("docs/agents/issue-tracker.md",
-                  "«без крапки, будь-який збіг-дерево» — 147",
-                  "«без крапки, будь-який збіг-дерево» — 146")
+                  "«без крапки, будь-який збіг-дерево» — %d" % price,
+                  "«без крапки, будь-який збіг-дерево» — %d" % (price - 1))
         code, out, _ = self.check()
         self.assertEqual(1, code)
-        self.assertIn("рядок каже «146»", out)
-        self.assertIn("147", out)
+        self.assertIn("рядок каже «%d»" % (price - 1), out)
+        self.assertIn(str(price), out)
 
     def test_a_case_word_in_the_premise_header_is_now_a_finding(self):
         """Критерій #1308: файл у `SCANNED` — і число класу в ньому вже видно."""
@@ -494,6 +523,16 @@ class CommandTest(FixtureMixin):
         self.assertIn("команда, якої немає в дереві", out)
         self.assertIn("scripts/no-such-thing.py", out)
 
+    def test_a_cited_test_module_that_does_not_exist_is_a_finding(self):
+        """Крапкова форма: команда є, а модуля немає — це діра, не згода."""
+        self.edit("docs/agents/manual-qa.md",
+                  "python3 -m unittest scripts.tests.test_factory_manual_qa",
+                  "python3 -m unittest scripts.tests.test_no_such_module")
+        code, out, _ = self.check()
+        self.assertEqual(1, code)
+        self.assertIn("тест-модуль, якого немає в дереві", out)
+        self.assertIn("scripts.tests.test_no_such_module", out)
+
     def test_options_belong_to_the_command_before_them(self):
         """Рядок із двома скриптами — одна команда: опція належить тій, що перед нею."""
         code, _, err = self.check()
@@ -575,8 +614,10 @@ class NumberShapeTest(FixtureMixin):
 
     def test_a_record_line_with_two_numbers_is_an_unknown(self):
         """Шапка обіцяє «рівно одне число» — і для запису виміру теж."""
+        price = self.price("docs/agents/issue-tracker.md", "«ціна правила про теку»")
         self.edit("docs/agents/issue-tracker.md",
-                  "«ціна правила про теку» — 84", "«ціна правила про теку» — 84 і 200")
+                  "«ціна правила про теку» — %d" % price,
+                  "«ціна правила про теку» — %d і 200" % price)
         code, _, err = self.check()
         self.assertEqual(2, code)
         self.assertIn("а мусить рівно одне", err)

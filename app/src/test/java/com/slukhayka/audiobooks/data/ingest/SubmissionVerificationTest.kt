@@ -48,4 +48,26 @@ class SubmissionVerificationTest {
         assertFalse(verification.isVerified("yt-b"))
         assertTrue(verification.isVerified("yt-a"))
     }
+
+    @Test
+    fun `a real verdict survives a fresh verification instance`() {
+        // AC-2: a process restart builds a NEW SubmissionVerification. The
+        // verdict that earned «Від слухачів» must not die with the old instance.
+        val sourceId = "yt-restart-${System.nanoTime()}"
+        SubmissionVerification { 1_000L }.record(sourceId, actualPlaybackStarted = true)
+
+        val restarted = SubmissionVerification { 2_000L }
+
+        assertEquals("a restart must not erase what the listener played", 1_000L, restarted.verifiedAt(sourceId))
+    }
+
+    @Test
+    fun `a prepared probe never creates a persisted verdict`() {
+        val sourceId = "yt-probe-${System.nanoTime()}"
+        SubmissionVerification { 3_000L }.record(sourceId, actualPlaybackStarted = false)
+
+        val restarted = SubmissionVerification { 4_000L }
+
+        assertNull("only a real playing event may persist a verdict", restarted.verifiedAt(sourceId))
+    }
 }

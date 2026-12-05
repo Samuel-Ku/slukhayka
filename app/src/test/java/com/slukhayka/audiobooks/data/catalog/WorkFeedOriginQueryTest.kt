@@ -202,4 +202,34 @@ class WorkFeedOriginQueryTest {
         )
         assertTrue(titlesWithSharedOnly(only = false).contains("Книга only-group"))
     }
+
+    /** #831 AC-5 — the rail's toggle narrows to shared library, not the whole feed. */
+    @Test
+    fun `from listeners narrowing keeps only verified listener works`() = runBlocking {
+        seedWork("group", "https://t.me/slukhayka")
+        seedWork("listener", "https://sound-books.net/listener-book")
+        seedWork("other", "https://other.example/book")
+        // mark the listener work as verified
+        db.audiobookDao().insertVerifiedListenerProvenance(
+            com.slukhayka.audiobooks.data.db.VerifiedListenerProvenanceEntity(
+                "https://sound-books.net/listener-book", 1_000L
+            )
+        )
+
+        val narrowed = db.audiobookDao()
+            .pagedWorksFeedRecent(
+                emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+                0, 0, emptyList(), 0, 0, 1
+            )
+            .load(
+                androidx.paging.PagingSource.LoadParams.Refresh(
+                    key = null, loadSize = 50, placeholdersEnabled = false
+                )
+            )
+            .let { r -> check(r is androidx.paging.PagingSource.LoadResult.Page); r.data }
+
+        assertTrue(narrowed.any { it.workId == "listener" })
+        assertTrue("group work not a listener-verified submission", narrowed.none { it.workId == "group" })
+        assertTrue(narrowed.none { it.workId == "other" })
+    }
 }

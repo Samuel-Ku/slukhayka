@@ -6923,6 +6923,19 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
+    // #831 AC-4 — origin-marked rows for the «Від слухачів» rail.
+    private val _fromListenersRailRows = MutableStateFlow<List<com.slukhayka.audiobooks.data.db.WorkFeedRow>>(emptyList())
+    val fromListenersRailRows: StateFlow<List<com.slukhayka.audiobooks.data.db.WorkFeedRow>> =
+        _fromListenersRailRows.asStateFlow()
+
+    fun loadFromListenersRail(limit: Int = 30) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _fromListenersRailRows.value = runCatching {
+                App.instance.audiobookDao.fromListenersRailRows(limit)
+            }.getOrDefault(emptyList())
+        }
+    }
+
     // #693 — the shared "open a public collection" surface any screen raises.
     private val _publicCollectionSheetId = MutableStateFlow<String?>(null)
     val publicCollectionSheetId: StateFlow<String?> = _publicCollectionSheetId.asStateFlow()

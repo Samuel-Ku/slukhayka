@@ -733,9 +733,10 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
                     ) {
                         item {
-                            LibrarySavedSectionHeader(
-                                text = stringResource(R.string.lib_section_people),
-                                testTag = "library_saved_people_header",
+                            AppSectionHeader(
+                                title = stringResource(R.string.lib_section_people),
+                                level = SectionHeaderLevel.SECTION,
+                                modifier = Modifier.testTag("library_saved_people_header"),
                             )
                         }
                         if (bookmarkedPeople.isEmpty()) {
@@ -797,9 +798,10 @@ fun LibraryScreen(
                             }
                         }
                         item {
-                            LibrarySavedSectionHeader(
-                                text = stringResource(R.string.lib_section_bookmarks),
-                                testTag = "library_saved_bookmarks_header",
+                            AppSectionHeader(
+                                title = stringResource(R.string.lib_section_bookmarks),
+                                level = SectionHeaderLevel.SECTION,
+                                modifier = Modifier.testTag("library_saved_bookmarks_header"),
                             )
                         }
                         if (allBookmarks.isEmpty()) {
@@ -3358,21 +3360,6 @@ internal fun movedOrder(size: Int, from: Int, to: Int): List<Int> {
  * The heading now names its role explicitly, and [LibrarySavedHeaderInkTest]
  * pins both the role and an ink snapshot.
  */
-@Composable
-internal fun LibrarySavedSectionHeader(
-    text: String,
-    testTag: String,
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag(testTag),
-    )
-}
-
 /**
  * #401 — one bookmarked person row in the Медіатека «Люди» tab.
  * Always bookmarked (this list only shows bookmarked people);

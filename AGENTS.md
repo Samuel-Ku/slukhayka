@@ -26,6 +26,10 @@ guidance file in its set (`AGENTS.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 merged a PR without ever reading the merge gate; `--no-fetch` is the explicit
 offline opt-out and is only as fresh as the local ref.
 
+`scripts/branch-sync.py sync` advances the copy itself — `main` and every
+clean lane of it — and prunes what is already in `main`; `plan` prints what
+it would do, and the nightly timer runs it (see the branch-hygiene runbook).
+
 When a path that should exist is missing, `scripts/whereami.sh` prints the
 branch, ahead/behind `origin/main`, the file-set difference (only-in-main /
 only-here) and the uncommitted count in one read. Its exit code is about the

@@ -13,6 +13,15 @@ AI agents working in this repository should first read:
 All other guidance lives in the documentation tree; this file only points to
 it. The repository welcomes external contributions (see `CONTRIBUTING.md`).
 
+## Session start
+
+Run `python3 scripts/preflight.py --queue` first. It names a bare worktree
+(`core.bare=true`) and an unwritable `/tmp` before they bite, and prints open
+PRs plus the Codex/Factory tasks that live outside git. That one queue read
+replaces a round of `gh pr view` / `gh pr checks`; a task with no local claim
+may still belong to Factory. If CI must finish, wait with
+`scripts/agent/watch-pr.sh <PR>` — one blocking call, not a `sleep` loop.
+
 **A copy is not `main`.** This file is read from whichever copy you work in — a
 lane, a clone, the repository root — and the root may sit on someone else's
 branch with uncommitted edits. When the question is about the state of the
@@ -67,11 +76,13 @@ uncommitted change on someone else's machine cannot pass for the repository —
 
 Before starting or delegating issue work, read `docs/agents/work-coordination.md`
 and check the shared issue reservations, including the latest issue comments.
-`scripts/pr-snapshot.py` answers that in one read — open PRs with base/head and
-pending/failed checks, the reservations of the issues each PR closes, and the
-last comment on them — instead of a round of `gh pr view` / `gh pr checks` per
-question. A reservation outside that set is not shown: the whole registry is
-`python3 scripts/agent-work-claim.py status`.
+`python3 scripts/pr-snapshot.py --factory` answers that in one read — open PRs
+with base/head and pending/failed checks, the reservations of the issues each PR
+closes, the last comment on them, and the Factory task titles/states that do not
+appear in the local registry. A reservation outside that set is not shown: the
+whole registry is `python3 scripts/agent-work-claim.py status`. A PR that closes
+an already-closed issue is refused by the `duplicate-pr` workflow; do not reopen
+it unless the change is genuinely distinct.
 
 ### Triage labels
 
@@ -101,10 +112,13 @@ and CI-gate details are in `docs/runbooks/snapshot-goldens.md`.
 ## The merge gate
 
 Merge only with `scripts/merge-pr.sh` (squash, branch preserved). An independent
-reviewer issues the fresh verdict through `scripts/review-pass.sh`. For review
-freshness, CI, conflicts and verdict renewal read
-`docs/agents/work-coordination.md`; for a recurring PR queue or DSH handoff
-read `docs/agents/pr-loop.md`.
+reviewer issues the fresh verdict through `scripts/review-pass.sh`. If Codex has
+no tokens, the two reviews still happen: run `scripts/agent/glm-review.sh <PR> spec`
+and `... standards` (opencode-go/glm-5.3, caveman prompt), post the findings,
+then let an independent reviewer record `review:pass`. See
+`docs/agents/glm-review.md`. For review freshness, CI, conflicts and verdict
+renewal read `docs/agents/work-coordination.md`; for a recurring PR queue or DSH
+handoff read `docs/agents/pr-loop.md`.
 
 ## Remote worker
 
@@ -139,6 +153,8 @@ in the same partition and reddened CI; the full matrix on CI stays the
 exhaustive gate, so a local run is for feedback, not for proof of the whole
 suite.
 
+- Waiting for CI: `scripts/agent/watch-pr.sh <PR>` blocks once and returns the
+  result; do not poll with `sleep` plus repeated `gh pr checks`.
 - `scripts/test-changed.sh` is the default entry point. A path no partition
   claims (among them `app/src/main/res/values*/strings.xml`) falls back to the
   full suite; run it and say so. `web/**` is the one exception: it maps to the

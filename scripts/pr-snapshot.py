@@ -17,6 +17,7 @@ head drift or closure, and 5 on timeout. It does not replace the merge gate.
 import argparse
 from datetime import datetime, timezone
 import json
+import re
 import subprocess
 import sys
 import time
@@ -33,6 +34,8 @@ SKIPPED_STATES = {"SKIPPED", "NEUTRAL"}
 # `gh pr list --limit`; a full page means the list may be truncated and says so.
 PR_LIMIT = 1000
 COMMENTS_PER_PAGE = 100
+FACTORY_DEFAULT = Path.home() / ".local" / "state" / "slukhayka-sdlc" / "tasks"
+ISSUE_IN_SUMMARY = re.compile(r"#(\d+)")
 
 
 class GithubUnavailable(Exception):
@@ -209,6 +212,47 @@ def divergence(claims_for_issues, comment_texts):
     return "none"
 
 
+
+def load_factory(directory):
+    """Factory/Codex tasks live outside git; the queue is incomplete without them."""
+    if directory is None or not directory.is_dir():
+        return None
+    tasks = []
+    for task_dir in sorted(directory.iterdir()):
+        if not task_dir.is_dir():
+            continue
+        try:
+            task = json.loads((task_dir / "task.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        try:
+            status = json.loads((task_dir / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            status = {}
+        summary = task.get("summary") or ""
+        match = ISSUE_IN_SUMMARY.search(summary)
+        tasks.append({
+            "slug": task_dir.name.removeprefix("slk-"),
+            "issue": int(match.group(1)) if match else None,
+            "state": status.get("state") or "unknown",
+            "label": status.get("status_label") or "unknown",
+            "pr": status.get("pr_number"),
+            "updated": status.get("updated_at") or "",
+            "title": (task.get("title") or "").strip(),
+        })
+    tasks.sort(key=lambda task: (task["updated"], task["slug"]), reverse=True)
+    return tasks
+
+
+def factory_line(task):
+    issue = f"#{task['issue']}" if task["issue"] else "none"
+    pull = f"#{task['pr']}" if task["pr"] else "none"
+    title = (task["title"][:90] + "…") if len(task["title"]) > 90 else task["title"]
+    return (
+        f"factory {task['slug']} state={task['state']} label={task['label']} "
+        f"issue={issue} pr={pull} title={title}"
+    )
+
 def compact_line(pull, claims, comment_texts=None):
     number = pull.get("number")
     ready = "draft" if pull.get("isDraft") else "ready"
@@ -365,6 +409,14 @@ def main(argv=None):
         help="skip the last GitHub comment lookup for linked issues",
     )
     parser.add_argument(
+        "--factory", action="store_true",
+        help="also print Codex/Factory tasks (outside git) with issue and state",
+    )
+    parser.add_argument(
+        "--factory-dir", default=str(FACTORY_DEFAULT),
+        help="Factory task directory (default: ~/.local/state/slukhayka-sdlc/tasks)",
+    )
+    parser.add_argument(
         "--expect-head", action="append", default=[], metavar="NUMBER=SHA",
         help="fail when a PR's head no longer matches the expected SHA (repeatable)",
     )
@@ -429,6 +481,15 @@ def main(argv=None):
             comment_for(issue) for issue in linked_issues(pull)
         ]
         print(compact_line(pull, claims, comment_texts=texts))
+
+    factory_tasks = load_factory(Path(args.factory_dir)) if args.factory else None
+    if args.factory:
+        if factory_tasks is None:
+            print(f"factory: unavailable ({args.factory_dir})")
+        else:
+            print(f"factory: {len(factory_tasks)} task(s) in {args.factory_dir}")
+            for task in factory_tasks:
+                print(factory_line(task))
 
     if args.full_json:
         destination = Path(args.full_json)

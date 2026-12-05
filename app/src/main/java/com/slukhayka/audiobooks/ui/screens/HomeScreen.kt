@@ -621,7 +621,10 @@ fun HomeScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         openedPublicCollection?.let { open ->
             val publicCatalogueBooks = rememberCatalogueCollectionBooks(sourceCatalog, open.bookIds)
-            val isOwn = isOwnPublicCollection(open.authorId, listenerProfile?.uid)
+            // #1821 — the author state of this sheet: no self-rating, no
+            // report; a hidden own collection keeps only its delete (US25,
+            // US34). The rule is the book page's, so both surfaces agree.
+            val authorActions = publicCollectionAuthorActions(open.authorId, listenerProfile?.uid)
             com.slukhayka.audiobooks.ui.screens.collections.CollectionPage(
                 title = open.title,
                 onClose = { viewModel.closePublicCollection() },
@@ -662,26 +665,40 @@ fun HomeScreen(
                         viewModel.closePublicCollection()
                     },
                     myStars = publicCollectionMyVote,
-                    isOwn = isOwn,
-                    onVote = { stars ->
-                        viewModel.voteCollection(
-                            open.bookIds.firstOrNull().orEmpty(),
-                            open.documentId,
-                            open.collectionId,
-                            stars
-                        )
-                    },
-                    onReport = if (isOwn) {
-                        null
+                    isOwn = authorActions.isOwn,
+                    // The component hides the stars for an author; the callback
+                    // is withheld too, so no author action can reach the vote
+                    // (AC-4) even if the drawing ever changed.
+                    onVote = if (authorActions.isOwn) {
+                        ({ _: Int -> })
                     } else {
+                        { stars ->
+                            viewModel.voteCollection(
+                                open.bookIds.firstOrNull().orEmpty(),
+                                open.documentId,
+                                open.collectionId,
+                                stars
+                            )
+                        }
+                    },
+                    onReport = if (authorActions.canReport) {
                         {
-                        viewModel.reportCollection(
-                            open.bookIds.firstOrNull().orEmpty(),
-                            open.documentId,
-                            open.collectionId
-                        )
+                            viewModel.reportCollection(
+                                open.bookIds.firstOrNull().orEmpty(),
+                                open.documentId,
+                                open.collectionId
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    // #696/#1821 — the author's only action on a hidden own
+                    // collection is the delete already owned by the ViewModel.
+                    onDelete = if (authorActions.canDelete) {
+                        { viewModel.deleteOwnPublishedCollection(open.documentId) }
+                    } else {
+                        null
                     }
-                }
                 )
             }
         }
@@ -1849,3 +1866,34 @@ private fun com.slukhayka.audiobooks.data.collections.PublishedCollection.toRail
 internal fun isOwnPublicCollection(authorId: String, uid: String?): Boolean =
     !uid.isNullOrBlank() &&
         authorId == com.slukhayka.audiobooks.data.collections.CuratorIdentity.authorId(uid)
+
+/**
+ * #1821 — what the Listen collection sheet may offer the listener reading it.
+ *
+ * The sheet already knows how to draw every state; what it cannot know is who
+ * is looking. These are the actions the Listen call site feeds it:
+ *
+ *  - the author gets no report — an author never rates or reports themselves
+ *    (US25), and an honest average is the community's alone (ADR-0014);
+ *  - the author keeps the delete, drawn only on a collection hidden by reports
+ *    (US34) — the only action left to its owner;
+ *  - everyone else keeps the report and never gets the delete.
+ */
+internal data class PublicCollectionAuthorActions(
+    val isOwn: Boolean,
+    val canReport: Boolean,
+    val canDelete: Boolean
+)
+
+/** #1821 — the one authorship decision behind [PublicCollectionAuthorActions]. */
+internal fun publicCollectionAuthorActions(
+    authorId: String,
+    uid: String?
+): PublicCollectionAuthorActions {
+    val isOwn = isOwnPublicCollection(authorId, uid)
+    return PublicCollectionAuthorActions(
+        isOwn = isOwn,
+        canReport = !isOwn,
+        canDelete = isOwn
+    )
+}

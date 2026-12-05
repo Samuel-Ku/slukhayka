@@ -350,8 +350,15 @@ def main(argv=None):
         if options.state:
             facts = json.loads(Path(options.state).read_text(encoding="utf-8"))
         else:
+            root = options.root
             if not options.no_fetch:
-                fetched = git("fetch", "origin", "--prune", check=False)
+                # fetch мусить іти в ТІЙ копії, яку просили: інакше він оновлює
+                # ref поточної теки, а `collect` міряє стару базу — і `sync`
+                # мовчки не робить нічого.
+                root = git(
+                    "rev-parse", "--show-toplevel", cwd=options.root
+                ).stdout.strip()
+                fetched = git("fetch", "origin", "--prune", cwd=root, check=False)
                 if fetched.returncode:
                     print(
                         "branch-sync: fetch не пройшов: %s"
@@ -359,7 +366,7 @@ def main(argv=None):
                         file=sys.stderr,
                     )
                     return 2
-            facts = collect(options.root)
+            facts = collect(root)
     except (GitError, OSError, ValueError, json.JSONDecodeError) as error:
         print("branch-sync: %s" % error, file=sys.stderr)
         return 2

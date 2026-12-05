@@ -182,8 +182,8 @@ class SyncTest(unittest.TestCase):
         run("clone", "-q", str(self.origin), str(self.clone))
         run("config", "user.email", "t@example.com", cwd=self.clone)
         run("config", "user.name", "t", cwd=self.clone)
-        run("checkout", "-q", "-b", "t1-a", cwd=self.clone)
-        self.lane = self.clone.parent / "lane"
+        run("branch", "t1-a", cwd=self.clone)
+        self.lane = self.clone / ".worktrees" / "lane"
         run("worktree", "add", "-q", str(self.lane), "t1-a", cwd=self.clone)
         (self.origin / "README.md").write_text("другий\n", encoding="utf-8")
         run("commit", "-q", "-am", "другий", cwd=self.origin)

@@ -19,6 +19,15 @@ code execution to the network». Наявний `dsh-remote-plugin` — пуль
 хід завершився `completed`). Жодних нових портів назовні: hub сам ініціює
 з'єднання.
 
+Контракт цього виводу — в офіційному README пакета, розділи «Exit mapping» і
+«Help and task errors»: `0` лише для завершеного `turn/end`, `1` для решти
+(включно з `aborted` та `error`); збій пише `dsh: <code>: <message>` у stderr, а
+прямий збій драйвера — `dsh: <message>`; порожній аргумент і порожній pipe
+відхиляються до запуску. У типовому режимі той самий stderr несе ще й потік
+міркувань під заголовком `dsh: reasoning:`, тож розбір збою читає лише рядки
+`dsh:` без цього заголовка — інакше згадка коду в міркуваннях моделі стає
+вердиктом. [Headless README](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md)
+
 Наслідки цього вибору, названі прямо:
 
 - **немає cancel і немає таймауту сесії** — ріже hub (`timeout` з обох боків,

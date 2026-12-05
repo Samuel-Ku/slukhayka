@@ -182,7 +182,12 @@ class FixtureMixin(unittest.TestCase):
         # Копіюється РІВНО те, що механізм читає: скановані файли й скрипти, на
         # які вони посилаються. Копіювати все `scripts/` — це та сама ціна, що
         # й повний реєстр, а кожен тест тут платить її за себе.
-        wanted = set(FIXTURE_FILES) | d.cited_scripts(REPO_ROOT, d.SCANNED)
+        wanted = (
+            set(FIXTURE_FILES)
+            | d.cited_scripts(REPO_ROOT, d.SCANNED)
+            | set(d.discovery_files(REPO_ROOT))
+            | d.cited_scripts(REPO_ROOT, d.discovery_files(REPO_ROOT))
+        )
         for relative in sorted(wanted):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -438,6 +443,33 @@ class RefusalTest(FixtureMixin):
         code, _, err = self.check()
         self.assertEqual(2, code)
         self.assertIn("немає файлу: scripts/declared_fields.py", err)
+
+
+class DiscoveryTest(FixtureMixin):
+    """Знімок сесії: шлях мусить існувати, а число — ні, бо це знімок."""
+
+    def snapshot(self, text):
+        snapshot = self.root / "docs/discovery/example-2026-12-04/notes.md"
+        snapshot.parent.mkdir(parents=True)
+        snapshot.write_text(text, encoding="utf-8")
+
+    def test_a_snapshot_that_names_a_missing_script_is_a_finding(self):
+        """Живий приклад: `dsh-roles.md` вів до `scripts/check.sh`, якого немає."""
+        self.snapshot("Перевірка йде через `scripts/check.sh`.\n")
+        code, out, _ = self.check()
+        self.assertEqual(1, code)
+        self.assertIn("scripts/check.sh", out)
+
+    def test_a_snapshot_that_names_a_real_script_is_green(self):
+        self.snapshot("Команда `python3 scripts/doc_numbers.py --list` існує.\n")
+        code, out, err = self.check()
+        self.assertEqual(0, code, "stdout=%r stderr=%r" % (out, err))
+
+    def test_a_snapshot_keeps_a_number_nobody_derives(self):
+        """Знімок — датований запис: числа про приватний Dispatcher лишаються."""
+        self.snapshot("Пілот пройшов триста сорок два тести й вісім запусків.\n")
+        code, out, err = self.check()
+        self.assertEqual(0, code, "stdout=%r stderr=%r" % (out, err))
 
 
 class CommandTest(FixtureMixin):

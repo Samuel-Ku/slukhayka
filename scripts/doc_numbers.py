@@ -13,6 +13,12 @@ that does not check"». Спільне в усіх: **число в доку, я
 `python3 scripts/guard_witnesses.py --check` — **опції, якої не існує**. Тому
 друга половина механізму перевіряє команди, а не лише числа.
 
+Третя половина — **путівник у знімках** (`docs/discovery/**`): датований запис
+сесії не має чисел, які хтось відтворить, тож у ньому перевіряється ЛИШЕ шлях —
+скрипт із код-спана мусить існувати в дереві. Так знайшлися `check.sh` і
+`sdlc.py`, названі командами цього дерева, яких у ньому немає: огляд побачив це
+очима, а не гейтом.
+
 Три варіанти, які тікет просив розглянути, і що з них вийшло:
 
   (а) **лінтер, який вимагає команду біля кожного числа**, — форми немає, і це
@@ -970,6 +976,42 @@ def command_findings(root: Path, scanned) -> tuple[list[str], list[str]]:
 
 
 # --------------------------------------------------------------------------
+# Путівник у знімках: шлях у `docs/discovery/**` мусить існувати
+# --------------------------------------------------------------------------
+
+# Знімок (`docs/discovery/<тема>-<дата>/`) — датований запис сесії, і його числа
+# про приватний Dispatcher ніхто не відтворить, тож у ньому перевіряється ЛИШЕ
+# шлях: скрипт, названий у код-спані, мусить існувати в дереві. Інакше
+# «команда, якої немає» читається як інструкція — так `dsh-roles.md` вів до
+# `scripts/check.sh`, якого немає ні тут, ні на `origin/main`, і це знайшлося
+# очима, а не гейтом. Знімок лишається знімком: `SCANNED` із його числами
+# вимагав би реєстру, якого ніхто не відтворить.
+DISCOVERY = "docs/discovery"
+
+
+def discovery_files(root: Path = ROOT) -> list[str]:
+    """Знімки сесій під `docs/discovery/`, відносними шляхами дерева."""
+    base = root / DISCOVERY
+    if not base.is_dir():
+        return []
+    return sorted(path.relative_to(root).as_posix() for path in base.rglob("*.md"))
+
+
+def discovery_findings(root: Path = ROOT) -> list[str]:
+    """Скрипт, названий у знімку, мусить існувати — шлях, не число."""
+    findings: list[str] = []
+    for relative in discovery_files(root):
+        for span in code_spans((root / relative).read_text(encoding="utf-8")):
+            for match in CITED.finditer(span):
+                if match.group(1) and not (root / match.group(1)).is_file():
+                    findings.append(
+                        "%s — команда, якої немає в дереві: %s (знімок називає шлях, "
+                        "а не команду)" % (relative, match.group(1))
+                    )
+    return findings
+
+
+# --------------------------------------------------------------------------
 # Перевірка
 # --------------------------------------------------------------------------
 
@@ -1078,6 +1120,7 @@ def check(root: Path = ROOT, figures=FIGURES, scanned=SCANNED) -> tuple[list[str
     command_found, command_unknown = command_findings(root, scanned)
     findings.extend(command_found)
     unknowns.extend(command_unknown)
+    findings.extend(discovery_findings(root))
     for relative in scanned:
         path = root / relative
         if not path.is_file():
@@ -1107,6 +1150,7 @@ def listing(root: Path = ROOT) -> list[str]:
     lines = [
         "CASES (%d): %s" % (len(CASES), ", ".join(issue for issue, _ in CASES)),
         "audit корпусу: %d фігур «число + одиниця», %d без дати" % (units, undated),
+        "знімки: %s — шлях перевіряється, число лишається знімком" % DISCOVERY,
     ]
     try:
         lines.append("guards (%d): %s" % (len(guards()), "GUARDS"))

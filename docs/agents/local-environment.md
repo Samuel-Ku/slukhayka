@@ -18,6 +18,7 @@ each links to the section that explains it.
 | compile anything | a lane **inherits** `local.properties` from the copy that created it — a stale `sdk.dir` (this machine has seen `/opt/android-sdk`, which does not exist) makes Gradle answer `SDK location not found`. The SDK here is `/home/stealth/android-sdk`, or set `ANDROID_HOME` | [Worktrees](#worktrees) |
 | trust a mutation | `outcome: killed` is caught; `no-verdict` and `interrupted` are **not** verdicts | [Mutations](#mutations) |
 | run `script-tests` | it needs a **git-writable `.git`** and **Linux**; off the worker its red is an unrun check, not a verdict | [CI](#ci) |
+| begin in a copy that may lag | `scripts/branch-sync.py sync` advances `main` and every clean lane of this copy, then prunes what is already in `main` | [Branch hygiene](../runbooks/branch-hygiene.md) |
 | run Gradle | only through `.worktrees/gt` — **a file**, not a directory, not on `PATH` | [The build slot](#the-build-slot) |
 | trust `AGENTS.md` / `docs/agents/` in this copy | run `scripts/check_guidance_freshness.py` — it fetches `origin/main` and names every covered guidance file that differs | [Guidance freshness](#guidance-freshness) |
 

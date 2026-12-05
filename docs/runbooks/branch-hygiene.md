@@ -185,6 +185,48 @@ python3 scripts/branch-hygiene.py local --apply --fetch
 `--apply`). Нічний юніт на коді 2 падає — і це видно в
 `systemctl --user --failed`, а не тоне в тиші.
 
+## Синхронізація копії
+
+`scripts/branch-sync.py` тримає копію на місці: свіжий `origin/main`, головне
+дерево й кожна чиста смуга цієї копії підтягнуті, а поглинуте прибрано тими
+самими правилами, що вище.
+
+```bash
+python3 scripts/branch-sync.py plan                 # сухий прогін: що зробив би
+python3 scripts/branch-sync.py sync                 # зробити все
+python3 scripts/branch-sync.py sync --quiet         # лише те, що лишилося людині
+python3 scripts/branch-sync.py sync --main-only     # лише головне дерево
+python3 scripts/branch-sync.py sync --rebase-local  # власні коміти main — на origin/main
+```
+
+Коди виходу ті самі: `0` — усе підтягнуто; `1` — лишилося те, що вирішує
+людина (брудне дерево, відмова злиття, власні коміти на `main`); `2` —
+перевірити не вдалося (немає `origin/main`, fetch не пройшов).
+
+Межі названі прямо:
+
+- **не пушить**: оновлена гілка стає видимою іншим лише після push, тож PR на
+  GitHub не рухається, доки його не запушить координатор;
+- **чужі смуги не чіпає**: смуга поза цією копією (інший агент, завантажена
+  збірка) названа одним рядком — її дерево не наше;
+- **брудне дерево не чіпає**: `--force` стер би чужі правки, тож відмова git
+  лишається в рядку дії, а не тоне;
+- **`--rebase-local` — твердження людини**, що власні коміти `main` ще не
+  пушені: переписування пушеного коміта зламало б кожного, хто його вже має.
+
+Таймер: `scripts/systemd/branch-sync.{service,timer}` — щодня о 02:55, після
+нічного прибирання. Той самий патерн, що вище: скрипт береться з `origin/main`,
+а не з робочого дерева; `--rebase-local` таймер **не** передає — переписування
+`main` лишається за людиною.
+
+```bash
+systemctl --user link ~/Projects/slukhayka/scripts/systemd/branch-sync.service \
+                      ~/Projects/slukhayka/scripts/systemd/branch-sync.timer
+systemctl --user daemon-reload
+systemctl --user enable --now branch-sync.timer
+systemctl --user start branch-sync.service
+```
+
 ## Межі
 
 CI бачить лише `origin`: локальних гілок і worktree на машині мейнтейнера він

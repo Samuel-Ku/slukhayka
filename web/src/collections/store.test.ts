@@ -3,10 +3,28 @@
  * reach a public surface, the rail is ranked by the shared rule, an empty read
  * is an honest empty (not a failure), and a blank query is not a query.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { Firestore } from 'firebase/firestore'
 import { CollectionModeration, decodePublishedCollection, type PublishedCollection } from './collectionModel'
 import { CollectionIdentity } from './collectionIdentity'
-import { InMemoryCollectionsStore } from './store'
+import { FirestoreCollectionsStore, InMemoryCollectionsStore } from './store'
+
+// The transport read fails: the SDK throws instead of answering. The store must
+// turn that into the honest `failure` outcome, never an empty community — the
+// caller keeps its last good rail (AC-2).
+vi.mock('firebase/firestore', () => ({
+  collection: vi.fn(),
+  doc: vi.fn(),
+  getDoc: vi.fn(),
+  getDocs: vi.fn(async () => {
+    throw new Error('offline')
+  }),
+  limit: vi.fn(),
+  orderBy: vi.fn(),
+  query: vi.fn(),
+  runTransaction: vi.fn(),
+  where: vi.fn(),
+}))
 
 function collection(overrides: Partial<PublishedCollection> = {}): PublishedCollection {
   const decoded = decodePublishedCollection({
@@ -57,8 +75,9 @@ describe('InMemoryCollectionsStore (#692/#693)', () => {
     store.seed(hiddenTop)
 
     const rail = await store.topPublic(10)
-    expect(rail.map((entry) => entry.collectionId)).toEqual(['high', 'low'])
-    expect(await store.topPublic(0)).toEqual([])
+    if (rail.kind !== 'data') throw new Error('expected data')
+    expect(rail.collections.map((entry) => entry.collectionId)).toEqual(['high', 'low'])
+    expect(await store.topPublic(0)).toEqual({ kind: 'empty' })
   })
 
   it('reads a curator profile as their visible collections only', async () => {
@@ -70,6 +89,16 @@ describe('InMemoryCollectionsStore (#692/#693)', () => {
     const visible = await store.visibleBy('curator-1')
     expect(visible.map((entry) => entry.collectionId)).toEqual(['mine'])
     expect(await store.visibleBy('  ')).toEqual([])
+  })
+})
+
+describe('FirestoreCollectionsStore rail read (#697 AC-2)', () => {
+  it('answers failure when the shared read is unreachable, not an empty community', async () => {
+    const store = new FirestoreCollectionsStore({} as Firestore)
+
+    // An unreachable shared layer is NOT «no collections»: the caller must be
+    // able to keep its last good rail instead of blanking the community.
+    expect(await store.topPublic(10)).toEqual({ kind: 'failure' })
   })
 })
 
@@ -155,7 +184,7 @@ describe('InMemoryCollectionsStore complaints (#696)', () => {
     expect(await store.report(documentId, CollectionIdentity.voterKey('uid-3', 'c1'))).toBe(true)
     expect(store.reports.size).toBe(3)
     expect(await store.readContaining('work-1')).toEqual({ kind: 'empty' })
-    expect(await store.topPublic(10)).toEqual([])
+    expect(await store.topPublic(10)).toEqual({ kind: 'empty' })
   })
 
   it('accepts a duplicate complaint idempotently and never counts it twice', async () => {

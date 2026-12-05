@@ -405,6 +405,19 @@ describe("mini-player a11y (#1689)", () => {
     expect(strip?.textContent).not.toContain("125:07");
   });
 
+  it("keeps the compact mini-player in flow so it does not cover list content", () => {
+    render(
+      <MiniPlayer
+        engine={fakeEngine("playing")}
+        onExpand={vi.fn()}
+        placement="compact"
+      />
+    );
+    const strip = document.querySelector<HTMLElement>(".mini-player-compact");
+    expect(strip).not.toBeNull();
+    expect(strip?.style.position).toBe("static");
+  });
+
   it("keeps the 48 px floor through one class, not per-button inline magic", () => {
     render(<MiniPlayer engine={fakeEngine("paused")} onExpand={vi.fn()} />);
     const transport = Array.from(

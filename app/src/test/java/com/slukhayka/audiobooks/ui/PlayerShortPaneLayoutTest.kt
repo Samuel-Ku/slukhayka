@@ -82,7 +82,7 @@ class PlayerShortPaneLayoutTest {
                             progress = calculatePlayerProgress(chapters, 0, 3_600_000, 5_400_000, listOfNotNull(bookmark)),
                             artworkAccent = null,
                             onArtworkLoaded = {}, onDismiss = {}, onToggleFavorite = {},
-                            onToggleDebug = {}, onSeek = {}, onBookSeek = {},
+                            onToggleDebug = {}, onBookSeek = {},
                             onPreviousChapter = {}, onBack = {}, onPlayPause = { playClicks++ },
                             onForward = {}, onNextChapter = {}, onUndoSeek = {},
                             onSpeed = {}, onTimer = {}, onBookmark = {}, onChapters = {},

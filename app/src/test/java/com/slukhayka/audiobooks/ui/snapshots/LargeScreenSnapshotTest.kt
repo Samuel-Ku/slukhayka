@@ -454,7 +454,6 @@ class LargeScreenSnapshotTest {
             onDismiss = {},
             onToggleFavorite = {},
             onToggleDebug = {},
-            onSeek = {},
             onBookSeek = {},
             onPreviousChapter = {},
             onBack = {},

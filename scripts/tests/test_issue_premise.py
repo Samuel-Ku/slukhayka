@@ -884,29 +884,22 @@ def price_drift_note(recorded: dict, printed: dict, ref: str, revision: str) -> 
 
 
 class PriceRecordTest(unittest.TestCase):
-    """Реєстр ціни (#1308): числа шапок — дані, і їх відтворює названа команда.
+    """Reproduce the record at its immutable PRICE_REF.
 
-    Гейт (`doc_numbers.py`) читає РЕЄСТР `PRICES`, а не git: копія дерева, у
-    якій біжить кожен сторож, `.git` не містить, а в CI чекаут не має
-    `origin/main` (раннер фетчить merge-ref) — джерело, яке кличе git, дало б
-    там нуль і почервонило б усе, що на нього спирається. Тому правдивість
-    реєстру доводить прогоном ЦЕЙ тест — там, де ref читається. Де не читається,
-    він каже це вголос, а не видає неперевірене за зелене.
-
-    Розходження через застарілий ref — теж **червоне**, і воно мусить називати
-    винуватця в тексті (`price_drift_note`): ревізію, яку міряли, і ревізію
-    реєстру. Інакше оглядач бачить справжні на вигляд числа й шукає вину в коді.
+    Linked fixture trees may lack Git history and retain their explicit skip.
+    CI separately invokes --verify-price-record for PRICE_REF and its candidate
+    SHA; missing history there is an error, never a skipped witness.
     """
 
     def test_the_recorded_prices_are_what_the_documented_command_prints(self):
-        ok, revision = ip.resolve_main_ref(ip.MAIN_REF, REPO_ROOT)
+        ok, revision = ip.resolve_main_ref(ip.PRICE_REF, REPO_ROOT)
         if not ok:
-            self.skipTest("ref %s не читається — реєстр тут не перевірено" % ip.MAIN_REF)
+            self.skipTest("ref %s не читається — реєстр тут не перевірено" % ip.PRICE_REF)
         proc = subprocess.run(
             [
                 sys.executable, str(REPO_ROOT / "scripts" / "issue_premise.py"),
                 "--measure-bare-trees",
-                "--ref", ip.MAIN_REF, "--repo", str(REPO_ROOT),
+                "--ref", ip.PRICE_REF, "--repo", str(REPO_ROOT),
             ],
             capture_output=True, text=True, check=False,
         )
@@ -918,7 +911,7 @@ class PriceRecordTest(unittest.TestCase):
         # ставав червоним «без мутації» на будь-якій машині (перевірено: і на
         # стані `main` із реєстром 75, і з 76).
         if proc.returncode == 2:
-            self.skipTest("ref %s не читається в цьому дереві — міряти нічого" % ip.MAIN_REF)
+            self.skipTest("ref %s не читається в цьому дереві — міряти нічого" % ip.PRICE_REF)
         self.assertEqual(0, proc.returncode, proc.stderr)
         printed = {}
         for line in proc.stdout.splitlines():
@@ -929,7 +922,7 @@ class PriceRecordTest(unittest.TestCase):
             printed[key.strip("«»")] = int(value)
         self.assertEqual(
             dict(ip.PRICES), printed,
-            price_drift_note(dict(ip.PRICES), printed, ip.MAIN_REF, revision),
+            price_drift_note(dict(ip.PRICES), printed, ip.PRICE_REF, revision),
         )
 
     def test_a_stale_ref_is_named_in_the_refusal_note(self):
@@ -972,6 +965,32 @@ class PriceRecordTest(unittest.TestCase):
         with mock.patch.object(ip, "PRICES", ip.PRICES[:-1]):
             with self.assertRaises(ValueError):
                 ip.measured_prices(ip.MAIN_REF)
+
+
+class PriceVerificationTest(unittest.TestCase):
+    def test_explicit_revision_survives_moving_main_and_detects_candidate_growth(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = build_repo(Path(temporary), {"docs/old/a.md": "a"})
+            recorded = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+            prices = ip.measured_prices(recorded, repo)
+            target = repo / "docs/new/b.md"
+            target.parent.mkdir()
+            target.write_text("b")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-qm", "grow tree"], cwd=repo, check=True)
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+            with mock.patch.object(ip, "PRICES", prices), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(0, ip.verify_price_record(recorded, repo))
+                self.assertEqual(1, ip.verify_price_record("HEAD", repo))
+            self.assertIn(recorded, out.getvalue())
+            self.assertIn("дерево змінило", out.getvalue())
+
+    def test_unavailable_explicit_ref_is_unknown_not_skip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = build_repo(Path(temporary), {"docs/a.md": "a"})
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(2, ip.main(["--verify-price-record", "--ref", "missing", "--repo", str(repo)]))
+            self.assertIn("не перевірено", err.getvalue())
 
 
 class ScanWindowRecordTest(unittest.TestCase):

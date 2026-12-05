@@ -348,21 +348,21 @@ class FindingTest(FixtureMixin):
         (slk-20261130-900b88) — `149` → `148`.
         """
         self.edit("scripts/issue_premise.py",
-                  "«будь-який збіг-дерево» — 149", "«будь-який збіг-дерево» — 148")
+                  "«будь-який збіг-дерево» — 150", "«будь-який збіг-дерево» — 148")
         code, out, _ = self.check()
         self.assertEqual(1, code)
         self.assertIn("рядок каже «148»", out)
-        self.assertIn("149", out)
+        self.assertIn("150", out)
 
     def test_the_same_price_in_the_tracker_is_a_finding_too(self):
         """Другий файл тієї самої щілини: `docs/agents/issue-tracker.md`."""
         self.edit("docs/agents/issue-tracker.md",
-                  "«без крапки, будь-який збіг-дерево» — 147",
+                  "«без крапки, будь-який збіг-дерево» — 148",
                   "«без крапки, будь-який збіг-дерево» — 146")
         code, out, _ = self.check()
         self.assertEqual(1, code)
         self.assertIn("рядок каже «146»", out)
-        self.assertIn("147", out)
+        self.assertIn("148", out)
 
     def test_a_case_word_in_the_premise_header_is_now_a_finding(self):
         """Критерій #1308: файл у `SCANNED` — і число класу в ньому вже видно."""
@@ -544,7 +544,7 @@ class NumberShapeTest(FixtureMixin):
     def test_a_record_line_with_two_numbers_is_an_unknown(self):
         """Шапка обіцяє «рівно одне число» — і для запису виміру теж."""
         self.edit("docs/agents/issue-tracker.md",
-                  "«ціна правила про теку» — 84", "«ціна правила про теку» — 84 і 200")
+                  "«ціна правила про теку» — 85", "«ціна правила про теку» — 85 і 200")
         code, _, err = self.check()
         self.assertEqual(2, code)
         self.assertIn("а мусить рівно одне", err)

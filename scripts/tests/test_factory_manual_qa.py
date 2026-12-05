@@ -53,6 +53,13 @@ if rest[:3] == ["shell", "dumpsys", "package"]:
                      % os.environ["FAKE_ADB_VERSION_CODE"])
     sys.stdout.write("    versionName=%s\\n" % os.environ["FAKE_ADB_VERSION_NAME"])
     sys.exit(0)
+if rest[:3] == ["shell", "dumpsys", "connectivity"]:
+    sys.stdout.write("Active default network: %s\\n"
+                     % os.environ.get("FAKE_ADB_NETWORK", "none"))
+    sys.exit(0)
+if rest[:3] == ["shell", "dumpsys", "wifi"]:
+    sys.stdout.write("Wi-Fi is %s\\n" % os.environ.get("FAKE_ADB_WIFI", "enabled"))
+    sys.exit(0)
 if rest[:1] == ["install"]:
     flags = [item for item in rest[1:] if item.startswith("-")]
     if os.environ.get("FAKE_ADB_DOWNGRADE") and "-d" not in flags:
@@ -108,7 +115,8 @@ class ManualQaTest(unittest.TestCase):
 
     def invoke(self, args, *, version="1.4.2", code=30, serial=SERIAL,
                ui="", log="I/App: ok\n", downgrade=False,
-               install_failure="", start_error="") -> subprocess.CompletedProcess:
+               install_failure="", start_error="",
+               network="103", wifi="enabled") -> subprocess.CompletedProcess:
         directory = self.directory()
         bin_dir = directory / "bin"
         bin_dir.mkdir()
@@ -125,6 +133,8 @@ class ManualQaTest(unittest.TestCase):
             "FAKE_ADB_SERIAL": serial,
             "FAKE_ADB_VERSION_NAME": version,
             "FAKE_ADB_VERSION_CODE": str(code),
+            "FAKE_ADB_NETWORK": network,
+            "FAKE_ADB_WIFI": wifi,
             "FAKE_ADB_UI": ui,
             "FAKE_ADB_LOG": log,
             "FAKE_ADB_START_ERROR": start_error,
@@ -206,10 +216,27 @@ class SnapshotTest(ManualQaTest):
         self.assertEqual(0, attempt.returncode, attempt.stderr)
         record = json.loads((out / "listen-open.json").read_text(encoding="utf-8"))
         self.assertEqual(VERSION, record["version"])
+        self.assertEqual({"activeDefaultNetwork": "103", "wifi": "enabled"},
+                         record["network"])
         self.assertEqual(4, record["nodes"])
         self.assertEqual(0, record["crashes"])
         self.assertTrue((out / "listen-open.png").is_file())
         self.assertTrue((out / "listen-open.ui.xml").is_file())
+
+    def test_a_snapshot_records_an_offline_phone(self):
+        # Виміряно 2026-12-05: Wi-Fi вимкнено, VPN без базової мережі — і
+        # «немає обкладинки» / «не грає» виглядали як баги. Знімок штампує
+        # мережу, щоб вердикт бачив стан, а не здогадувався.
+        out = self.directory() / "qa"
+        attempt = self.invoke(
+            ["snapshot", "--out", str(out), "--label", "player"],
+            ui=UI, network="none", wifi="disabled",
+        )
+        self.assertEqual(0, attempt.returncode, attempt.stderr)
+        record = json.loads((out / "player.json").read_text(encoding="utf-8"))
+        self.assertEqual({"activeDefaultNetwork": "none", "wifi": "disabled"},
+                         record["network"])
+        self.assertEqual("немає", manual_qa.format_network(record["network"]))
 
     def test_a_fatal_exception_makes_the_snapshot_a_bug(self):
         out = self.directory() / "qa"
@@ -300,6 +327,23 @@ class ReportTest(ManualQaTest):
         report = (directory / "report.md").read_text(encoding="utf-8")
         self.assertIn("Збірка: 1.6.2 (35)", report)
         self.assertIn("Версія: 1.6.2 (35)", report)
+
+    def test_a_bug_names_the_network_it_was_seen_on(self):
+        directory = self.directory()
+        results = self.results(directory, [
+            {"id": "player-controls", "verdict": "fail", "actual": "буфер",
+             "version": {"package": PACKAGE, "versionName": "1.4.2",
+                         "versionCode": 30},
+             "network": {"activeDefaultNetwork": "none", "wifi": "disabled"}},
+        ])
+        attempt = self.invoke(
+            ["report", "--results", str(results), "--out", str(directory)])
+        self.assertEqual(1, attempt.returncode, attempt.stderr)
+        bug = json.loads((directory / "bugs.json").read_text(encoding="utf-8"))["bugs"][0]
+        self.assertEqual({"activeDefaultNetwork": "none", "wifi": "disabled"},
+                         bug["network"])
+        report = (directory / "report.md").read_text(encoding="utf-8")
+        self.assertIn("Мережа: немає", report)
 
     def test_a_bug_without_a_version_names_the_one_on_the_phone(self):
         directory = self.directory()

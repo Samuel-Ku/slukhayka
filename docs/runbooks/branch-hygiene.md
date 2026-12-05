@@ -128,6 +128,14 @@ python3 scripts/branch-hygiene.py report --facts /tmp/facts.json --no-llm
 прибере, і це навмисно. Гілка видаляється лише після того, як зник її
 worktree, — інакше дерево лишилося б із відірваною головою.
 
+Шлях передається **відносний** від кореня репозиторію: `git worktree remove`
+звіряє шлях зі своїм записом, а абсолютний шлях із NFD-імʼям теки (macOS) не
+збігається — git каже `is not a working tree`, хоч дерево на місці (виміряно
+2026-12-05: `local --apply` двічі впав, а 56 review-worktree прибрав лише
+ручний скрипт). Гілка видаляється з `-D`, а не `-d`: squash-злиття не робить
+tip предком `main`, і `-d` відмовляє «not fully merged» там, де доказ
+(`pr-merged-sha` із merge-комітом у графі `main`) уже є.
+
 Межа резервувань названа прямо: реєстр `agent-work-claims` пише
 `issue/ownerThread/reservation/status/createdAt/plan`, полів `branch` і
 `worktree` він не має. Тому захист тримається на номері тікета — у назві гілки

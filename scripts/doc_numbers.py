@@ -68,6 +68,12 @@ that does not check"». Спільне в усіх: **число в доку, я
 Межа: команда, яка не називає скрипта з `scripts/` (`./gradlew …`, `git …`,
 `npm ci`), не перевіряється — її опцій у дереві немає звідки взяти.
 
+**Команда в крапковій формі.** `python3 -m unittest scripts.tests.<модуль>` —
+окремий крок: він сканує `docs/agents/**`, а не `SCANNED`, бо це команда, а не
+число. Модуль мусить існувати (`scripts/tests/<модуль>.py`): інакше документ
+обіцяє прогін, якого немає (виміряно 2026-12-05 — `manual-qa.md` цитував
+`scripts.tests.test_factory_manual_qa` місяцями, і жоден гейт цього не бачив).
+
 Що механізм знайшов на своєму першому прогоні (чим він червоний, а не «працює в
 теорії»): `docs/agents/local-environment.md:337` казав «The **seventh** case…»
 про випадок, який серія ставить **восьмим**; шапка `guard_witnesses.py` — те
@@ -875,6 +881,43 @@ CITED = re.compile(
     r"(?<![\w./-])(scripts/[\w./-]+\.(?:py|sh|mjs))|(?<![\w-])(--[a-z][\w-]*)"
 )
 OPTION = re.compile(r"(?<![\w-])(--[a-z][\w-]*)")
+# `python3 -m unittest scripts.tests.<модуль>` — команда в КРАПКОВІЙ формі, якої
+# `CITED` не бачить: вона ловить лише `scripts/…py` зі слешем і розширенням.
+# Виміряно 2026-12-05: `docs/agents/manual-qa.md` цитував
+# `scripts.tests.test_factory_manual_qa`, якого не існувало, і жоден гейт цього
+# не бачив — діра ховала зламаний глоб `newest_apk` і відсутню команду `type`.
+UNITTEST = re.compile(r"python3 -m unittest\s+(scripts\.tests\.[\w.]+)")
+AGENT_DOCS = "docs/agents"
+
+
+def agent_docs(root: Path) -> list[str]:
+    """Документи агентів: тут живуть команди, які мусять існувати."""
+    base = root / AGENT_DOCS
+    if not base.is_dir():
+        return []
+    return sorted(str(path.relative_to(root)) for path in base.rglob("*.md"))
+
+
+def cited_test_module_findings(root: Path, paths) -> list[str]:
+    """`python3 -m unittest scripts.tests.<модуль>`, якого немає в дереві."""
+    findings: list[str] = []
+    for relative in paths:
+        path = root / relative
+        if not path.is_file():
+            continue
+        for span in code_spans(path.read_text(encoding="utf-8")):
+            for match in UNITTEST.finditer(span):
+                module = match.group(1)
+                stem = module.rsplit(".", 1)[-1]
+                target = root / "scripts" / "tests" / (stem + ".py")
+                if target.is_file():
+                    continue
+                findings.append(
+                    "%s — тест-модуль, якого немає в дереві: `%s` "
+                    "(немає scripts/tests/%s.py); створи його або прибери команду"
+                    % (relative, module, stem)
+                )
+    return findings
 
 
 def cited_scripts(root: Path, scanned) -> set[str]:
@@ -1120,6 +1163,7 @@ def check(root: Path = ROOT, figures=FIGURES, scanned=SCANNED) -> tuple[list[str
     command_found, command_unknown = command_findings(root, scanned)
     findings.extend(command_found)
     unknowns.extend(command_unknown)
+    findings.extend(cited_test_module_findings(root, agent_docs(root)))
     findings.extend(discovery_findings(root))
     for relative in scanned:
         path = root / relative

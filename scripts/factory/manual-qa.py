@@ -239,6 +239,45 @@ def format_version(version: dict | None) -> str:
     return "%s (%s)" % (name, code) if code is not None else name
 
 
+def network_state() -> dict:
+    """Стан мережі телефона: «книжка не грає» без мережі — стан, а не баг.
+
+    Виміряно 2026-12-05: Wi-Fi був вимкнений, VPN Tailscale — без базової
+    мережі, `ping` — unreachable; знімок того екрана виглядав як «немає
+    обкладинки» і «не грає», і це майже стало тікетом. Тому знімок штампує
+    мережу: вердикт бачить її, а не здогадується.
+    """
+    state = {"activeDefaultNetwork": None, "wifi": None}
+    try:
+        text = str(device(["shell", "dumpsys", "connectivity"]))
+    except CannotVerify:
+        return state
+    match = re.search(r"Active default network: (\S+)", text)
+    if match:
+        state["activeDefaultNetwork"] = match.group(1)
+    try:
+        text = str(device(["shell", "dumpsys", "wifi"]))
+    except CannotVerify:
+        return state
+    match = re.search(r"Wi-Fi is (\w+)", text)
+    if match:
+        state["wifi"] = match.group(1)
+    return state
+
+
+def format_network(network: dict | None) -> str:
+    """Мережа одним рядком: `є (103)` — або `немає`."""
+    if not network:
+        return "невідома"
+    active = network.get("activeDefaultNetwork")
+    wifi = network.get("wifi")
+    if active and active != "none":
+        return "є (%s)" % active
+    if wifi == "enabled" and not active:
+        return "без базової мережі (Wi-Fi увімкнено)"
+    return "немає"
+
+
 def command_snapshot(arguments) -> int:
     out = Path(arguments.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -259,6 +298,7 @@ def command_snapshot(arguments) -> int:
         "serial": serial(),
         "package": package(),
         "version": app_version(),
+        "network": network_state(),
         "at": datetime.now(timezone.utc).isoformat(),
         "files": {
             "screen": screen.name,
@@ -397,6 +437,7 @@ def command_report(arguments) -> int:
             "title": scenario["title"],
             "screen": scenario["screen"],
             "version": entry.get("version") or live or None,
+            "network": entry.get("network"),
             "steps": scenario.get("steps", []),
             "expected": entry.get("expected", scenario.get("expected", "")),
             "actual": entry.get("actual", ""),
@@ -416,7 +457,10 @@ def command_report(arguments) -> int:
     for bug in bugs:
         lines += ["## %s — %s" % (bug["id"], bug["title"]),
                   "", "Екран: %s" % bug["screen"],
-                  "Версія: %s" % format_version(bug["version"]), ""]
+                  "Версія: %s" % format_version(bug["version"])]
+        if bug.get("network"):
+            lines += ["Мережа: %s" % format_network(bug["network"])]
+        lines += [""]
         if bug["steps"]:
             lines += ["Кроки:"] + ["- %s" % step for step in bug["steps"]] + [""]
         lines += ["Очікувано: %s" % (bug["expected"] or "—"),

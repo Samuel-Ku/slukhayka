@@ -55,7 +55,8 @@ be irreversible.
 
 Every text that leaves this repository (README, release notes, posts, issue
 replies) must sound like the author's own voice. Read `docs/voice.md` before
-writing any of them.
+writing any of them. Answer the user in the language they write in: the
+repository's own texts are Ukrainian.
 
 ## Agent skills
 

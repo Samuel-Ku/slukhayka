@@ -32,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -762,8 +761,9 @@ fun BookDetailScreen(
             // height too low.
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                // ПРОТОТИП: назва переїхала в hero — у тулбарі лишаються самі
-                // дії, а сам тулбар прозорий поверх арту.
+                // The title lives in the hero below the bar; the bar keeps only
+                // the actions. Its ground is opaque (see `colors`) so a
+                // scrolled title can never read under it.
                 title = {},
                 navigationIcon = {
                     IconButton(
@@ -951,7 +951,17 @@ fun BookDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    // #1873 — the bar is the page's own ground, not a hole in
+                    // it. A transparent bar let the scrolled title (and the
+                    // cover) read underneath the back/favourite/⋮ actions with
+                    // no scrim, so the text was illegible under the chrome. The
+                    // hero reserves exactly this bar's height at rest, so the
+                    // opaque ground is invisible until something scrolls under
+                    // it — and then it holds that content back, which is the
+                    // job of chrome.
+                    containerColor = MaterialTheme.colorScheme.background,
+                )
             )
         },
         containerColor = MaterialTheme.colorScheme.background,

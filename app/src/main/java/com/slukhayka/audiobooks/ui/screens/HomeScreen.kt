@@ -1393,6 +1393,10 @@ fun WorkFeedFilters(
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
 
     val paperInk = LocalPaperInkDesign.current
+    val catalogLanguageLabels = ArrayList<String>(selectedCatalogLanguages.size)
+    for (lang in selectedCatalogLanguages.sorted()) {
+        catalogLanguageLabels.add(catalogLanguageLabel(lang))
+    }
     val activeFilterLabels = buildList {
         if (selectedGenreIds.isNotEmpty()) {
             val names = genres.filter { it.id in selectedGenreIds }.map { it.label }
@@ -1408,7 +1412,7 @@ fun WorkFeedFilters(
                 else stringResource(R.string.feed_duration)
             )
         }
-        if (selectedCatalogLanguages.isNotEmpty()) add(selectedCatalogLanguages.sorted().joinToString(", ", transform = ::catalogLanguageLabel))
+        if (catalogLanguageLabels.isNotEmpty()) add(catalogLanguageLabels.joinToString(", "))
         if (hideFinished) add(stringResource(R.string.catalog1826_hide_finished))
         if (includeUnknown && (selectedGenreIds.isNotEmpty() || selectedDurationBucketIds.isNotEmpty() || selectedCatalogLanguages.isNotEmpty())) add(stringResource(R.string.catalog1826_include_unknown))
         if (sharedLibraryOnly) add(stringResource(R.string.feed_origin_only_shared))

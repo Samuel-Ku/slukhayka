@@ -47,10 +47,8 @@ export function MiniPlayer({
             gap: 12,
           }
         : {
-            position: "fixed",
-            bottom: "calc(env(safe-area-inset-bottom) + 56px)",
-            left: 8,
-            right: 8,
+            position: "static",
+            margin: "0 8px 8px",
             background: "var(--surface)",
             border: "1px solid var(--line)",
             borderRadius: 12,
@@ -58,7 +56,6 @@ export function MiniPlayer({
             display: "flex",
             alignItems: "center",
             gap: 12,
-            zIndex: 40,
           };
   return (
     <div

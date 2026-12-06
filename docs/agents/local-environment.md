@@ -277,6 +277,23 @@ bookkeeping, not the thinking.
 
 The merge step is described under "CI" below.
 
+### The guard registry in this chat
+
+`python3 scripts/guard_witnesses.py --guard <target>` replays one enrolled
+guard, and it runs the target twice: once as the baseline, once under the
+mutation. In this chat the sandbox refuses every `.git` write (`Operation not
+permitted`), so a guard whose fixture calls `git init` reddens **before** its
+mutation and is reported as "сторож червоний БЕЗ мутації" — the same words a
+real regression gets. Measured 2026-12-05 on the PR head: the run refuses 53 of
+the 107 enrolled guards and exits 2, while CI sees one red. The failure names its cause now
+(`причина: AssertionError: … Operation not permitted`), but the verdict is
+still an unknown.
+
+So the registry is read from CI, or from an unconfined run of the same
+command; a local run that is not unconfined says nothing about the guards it
+freezes. The same sandbox refusal is why `scripts/tests/test_whereami.py`
+cannot pass here either — its fixtures build a real repository.
+
 ## Gates
 
 The gates that grew out of `## Mutations` now live in

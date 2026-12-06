@@ -67,6 +67,20 @@ python3 scripts/pr-snapshot.py --full-json /tmp/prs.json   # повні API-да
 python3 scripts/pr-snapshot.py --expect-head 1415=<sha>    # чи не зрушив кандидат
 ```
 
+Стан фабрики — PR, перевірки, перший рядок кожного червоного, QA-звіт і порядок
+гілок — одне читання, а не шість (`gh pr view`, `gh pr checks`,
+`gh run view --log-failed`, три `git branch | wc -l`):
+
+```
+python3 scripts/factory/status.py             # стан: PR, перевірки, QA, гілки
+python3 scripts/factory/status.py --no-logs    # швидко: без логів червоних
+python3 scripts/factory/status.py --json       # те саме для інструмента
+```
+
+Логи читаються лише для червоних (типово три, `--logs N`), і лише за ПЕРШИМ
+рядком, що називає тест; повний лог — це `gh run view --job <id> --log-failed`,
+і його читають тоді, коли причина вже відома.
+
 Приклад:
 
 ```

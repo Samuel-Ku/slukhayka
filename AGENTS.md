@@ -32,7 +32,9 @@ it would do, and the nightly timer runs it (see the branch-hygiene runbook).
 
 When a path that should exist is missing, `scripts/whereami.sh` prints the
 branch, ahead/behind `origin/main`, the file-set difference (only-in-main /
-only-here) and the uncommitted count in one read. Its exit code is about the
+only-here), the uncommitted count and the branch totals (local, worktrees,
+`origin`) in one read; `--mine <path>…` says which of the paths you name
+are dirty, so someone else's edits are not counted as yours. Its exit code is about the
 FILE SET, not the branch name: a content-only branch has an equal file set and
 can exit 0 while not being `main`; `--quiet` is the branch verdict, with the
 named limit that a detached HEAD counts as not-main. A tree where git itself

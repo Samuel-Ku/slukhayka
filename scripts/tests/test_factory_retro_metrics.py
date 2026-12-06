@@ -1,8 +1,12 @@
+import contextlib
 import importlib.util
+import io
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+import unittest.mock
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "factory" / "factory-retro-metrics.py"
@@ -76,6 +80,24 @@ class RetroMetricsTest(unittest.TestCase):
     def test_error_text_maps_to_classes(self):
         self.assertEqual(metrics.error_class("Model gpt-x not found"), "model-missing")
         self.assertEqual(metrics.error_class("boom"), "other")
+
+    def test_the_command_runs_with_no_argument_on_the_default_registry(self):
+        """Реєстр має типовий шлях: команда з документа запускається без аргументу.
+
+        До цього `registry` був обов'язковим, і `dsh-role.md` (шлях `<registry.db>`
+        — плейсхолдер) давав «the following arguments are required: registry».
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.registry(tmp)
+            out = io.StringIO()
+            with unittest.mock.patch.object(metrics, "DEFAULT_REGISTRY", path), \
+                    contextlib.redirect_stdout(out):
+                code = metrics.main([])
+        self.assertEqual(0, code)
+        self.assertEqual(5, json.loads(out.getvalue())["runs"])
+
+    def test_the_default_registry_is_the_one_sdlc_reads(self):
+        self.assertEqual(metrics.sdlc.ROOT / "state.sqlite3", metrics.DEFAULT_REGISTRY)
 
     def test_no_failures_means_no_recovery_or_share(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,6 +13,20 @@ from pathlib import Path
 import re
 import sqlite3
 from statistics import median
+import sys
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import sdlc  # noqa: E402
+
+# Шлях до реєстру — той самий, що читає `scripts/sdlc.py` (`sdlc.ROOT`): одне
+# джерело правди, а не друга копія шляху в цьому файлі. Реєстр називався в
+# документі як `<registry.db>` — плейсхолдер, тож команда без аргументу
+# відмовляла («required: registry»), хоч і `dsh-role.md`, і ретро-прогін кликали
+# її саме так.
+DEFAULT_REGISTRY = sdlc.ROOT / "state.sqlite3"
 
 
 FAILED = ("failed", "timeout")
@@ -93,16 +107,30 @@ def summarize(db):
     }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("registry", type=Path, help="path to the SQLite registry")
-    args = parser.parse_args()
-    db = sqlite3.connect(args.registry.resolve().as_uri() + "?mode=ro", uri=True)
+    parser.add_argument("registry", type=Path, nargs="?", default=DEFAULT_REGISTRY,
+                        help="path to the SQLite registry (default: %(default)s)")
+    args = parser.parse_args(argv)
+    registry = args.registry
+    if not registry.is_file():
+        # Реєстру немає — невідомість (код 2), а не стек: типовий шлях існує
+        # лише там, де фабрика справді працювала.
+        print("factory-retro-metrics: реєстру %s немає — міряти нічого" % registry,
+              file=sys.stderr)
+        return 2
+    try:
+        db = sqlite3.connect(registry.resolve().as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error as error:
+        print("factory-retro-metrics: реєстр %s не читається — %s" % (registry, error),
+              file=sys.stderr)
+        return 2
     try:
         print(json.dumps(summarize(db), ensure_ascii=False, indent=2, sort_keys=True))
     finally:
         db.close()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

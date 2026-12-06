@@ -175,26 +175,47 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
-def connect() -> sqlite3.Connection:
+def connect(readonly: bool = False, path: Path | None = None) -> sqlite3.Connection:
+    """The one door to the registry.
+
+    Writers get the schema applied and the file sealed to 0600. ``readonly``
+    opens ``mode=ro`` and touches nothing: no schema, no chmod, no WAL, so a
+    reader never creates tables or changes a file it only counts. ``path``
+    names another registry file; by default it is ``ROOT/state.sqlite3``.
+    """
     global ROOT
     root = ROOT
+    db_path = Path(path) if path is not None else root / 'state.sqlite3'
+    if readonly:
+        db = sqlite3.connect(db_path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)
+        db.row_factory = sqlite3.Row
+        return db
     root.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(root, 0o700)
     except OSError:
         pass
-    db_path = root / 'state.sqlite3'
     db = sqlite3.connect(str(db_path), timeout=30, isolation_level=None)
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA foreign_keys=ON')
     db.execute('PRAGMA busy_timeout=30000')
-    db.executescript(SCHEMA)
+    apply_schema(db, SCHEMA)
     try:
         os.chmod(db_path, 0o600)
     except OSError:
         pass
     return db
+
+
+def apply_schema(db, schema: str) -> None:
+    """Create tables from a schema string on an open writer connection.
+
+    connect() applies the registry's own SCHEMA through it. A module with its
+    own tables may apply its schema through it too; promo_watch still runs its
+    own ensure_schema, so this door has one caller today.
+    """
+    db.executescript(schema)
 
 
 def migrate(db):

@@ -120,7 +120,8 @@ def main(argv=None):
               file=sys.stderr)
         return 2
     try:
-        db = sqlite3.connect(registry.resolve().as_uri() + "?mode=ro", uri=True)
+        # Той самий вхід, що й фабрика (sdlc.connect), лише для читання.
+        db = sdlc.connect(readonly=True, path=registry)
     except sqlite3.Error as error:
         print("factory-retro-metrics: реєстр %s не читається — %s" % (registry, error),
               file=sys.stderr)

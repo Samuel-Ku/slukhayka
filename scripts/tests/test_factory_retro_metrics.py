@@ -99,6 +99,24 @@ class RetroMetricsTest(unittest.TestCase):
     def test_the_default_registry_is_the_one_sdlc_reads(self):
         self.assertEqual(metrics.sdlc.ROOT / "state.sqlite3", metrics.DEFAULT_REGISTRY)
 
+    def test_the_reader_door_creates_no_schema_and_keeps_the_file_mode(self):
+        """Читання через sdlc.connect(readonly=True) нічого не створює й не міняє.
+
+        Порожній файл лишається порожнім (жодної таблиці), а права файла не
+        змінюються: метрики лише рахують, вони не досхемують реєстр.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "empty.sqlite3")
+            sqlite3.connect(path).close()
+            path.chmod(0o644)
+            db = metrics.sdlc.connect(readonly=True, path=path)
+            try:
+                tables = db.execute("SELECT name FROM sqlite_master").fetchall()
+            finally:
+                db.close()
+            self.assertEqual([], tables)
+            self.assertEqual(0o644, path.stat().st_mode & 0o777)
+
     def test_no_failures_means_no_recovery_or_share(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "registry.db")

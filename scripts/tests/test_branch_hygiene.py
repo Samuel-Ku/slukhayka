@@ -30,6 +30,7 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,16 @@ import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+
+# Хук і CI можуть запускати ці тести з GIT_DIR/GIT_INDEX_FILE у оточенні. Тоді
+# `git init` і `git commit` у тимчасових репозиторіях працюють зі СПРАВЖНІМ
+# репозиторієм автора: перевірено — коміт «base» ліг у робочу гілку, а індекс
+# замінився індексом фікстури. Дочірні git-процеси мусять бачити чисте оточення.
+for _leaked in (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
+):
+    os.environ.pop(_leaked, None)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "branch-hygiene.py"
@@ -818,9 +829,39 @@ class CollectIntegrationTest(unittest.TestCase):
         self.assertIn("НЕ видалено", result.stderr + result.stdout)
 
     def test_local_apply_keeps_a_worktree_with_ignored_content(self):
-        """`worktree remove` без --force зносить і ігнороване — сторож цього не робить."""
+        """`worktree remove` без --force зносить і ігнороване — сторож цього не робить.
+
+        `local.properties` — виняток: він регенерується, тож у білому списку.
+        Тримає дерево лише те, що не відновлюється однією командою.
+        """
         self.run_git(self.work, "checkout", "-q", "main")
-        (self.work / ".gitignore").write_text("local.properties\nbuild/\n", encoding="utf-8")
+        (self.work / ".gitignore").write_text("local.properties\nnotes/\n",
+                                               encoding="utf-8")
+        self.commit("chore: ignore")
+        self.run_git(self.work, "push", "-q", "origin", "main")
+
+        sha = self.absorb("merged", "a.txt")
+        worktree = self.add_worktree("wt-merged", "merged")
+        (worktree / "local.properties").write_text("sdk.dir=/secret\n", encoding="utf-8")
+        (worktree / "notes").mkdir()
+        (worktree / "notes" / "keep.md").write_text("не втрачати\n", encoding="utf-8")
+        self.run_git(self.work, "push", "-q", "origin", "--all")
+        pr_facts = self.write_pr_facts("merged", sha, self.main_sha())
+
+        facts = self.collect_local(pr_facts=pr_facts)
+        by_name = {branch["name"]: branch for branch in facts["branches"]}
+        self.assertEqual(by_name["merged"]["worktree"]["dirty"], 0)
+        self.assertEqual(by_name["merged"]["worktree"]["ignored_blocking"], ["notes/"])
+
+        result = self.run_local("--apply", "--fresh-hours", "0", pr_facts=pr_facts)
+        self.assertIn("ігнорований вміст", result.stdout)
+        self.assertTrue(worktree.exists())
+        self.assertTrue((worktree / "notes" / "keep.md").exists())
+
+    def test_local_properties_alone_does_not_keep_a_worktree(self):
+        """Шлях до SDK відновлюється — він не привід тримати дерево вічно."""
+        self.run_git(self.work, "checkout", "-q", "main")
+        (self.work / ".gitignore").write_text("local.properties\n", encoding="utf-8")
         self.commit("chore: ignore")
         self.run_git(self.work, "push", "-q", "origin", "main")
 
@@ -832,13 +873,10 @@ class CollectIntegrationTest(unittest.TestCase):
 
         facts = self.collect_local(pr_facts=pr_facts)
         by_name = {branch["name"]: branch for branch in facts["branches"]}
-        self.assertEqual(by_name["merged"]["worktree"]["dirty"], 0)
-        self.assertEqual(by_name["merged"]["worktree"]["ignored_blocking"], ["local.properties"])
+        self.assertEqual(by_name["merged"]["worktree"]["ignored_blocking"], [])
 
-        result = self.run_local("--apply", "--fresh-hours", "0", pr_facts=pr_facts)
-        self.assertIn("ігнорований вміст", result.stdout)
-        self.assertTrue(worktree.exists())
-        self.assertTrue((worktree / "local.properties").exists())
+        self.run_local("--apply", "--fresh-hours", "0", pr_facts=pr_facts)
+        self.assertFalse(worktree.exists())
 
     def test_local_apply_ignores_build_residue(self):
         """Відходи збірки — не привід лишати дерево."""
@@ -1193,6 +1231,22 @@ class CleanupSummaryTest(unittest.TestCase):
 
 
 class LlmTest(unittest.TestCase):
+    def test_openai_body_uses_max_completion_tokens_and_no_temperature(self):
+        body = json.loads(branch_hygiene.llm_request_body(
+            "https://api.openai.com/v1", "gpt-6.2-sol", {"branches": []}
+        ).decode("utf-8"))
+        self.assertEqual(branch_hygiene.LLM_MAX_TOKENS, body["max_completion_tokens"])
+        self.assertNotIn("max_tokens", body)
+        self.assertNotIn("temperature", body)
+
+    def test_proxy_body_keeps_the_opencode_shape(self):
+        body = json.loads(branch_hygiene.llm_request_body(
+            "https://opencode.ai/zen/go/v1", "deepseek-v4.1-flash", {"branches": []}
+        ).decode("utf-8"))
+        self.assertEqual(branch_hygiene.LLM_MAX_TOKENS, body["max_tokens"])
+        self.assertEqual(0.2, body["temperature"])
+        self.assertNotIn("max_completion_tokens", body)
+
     def test_unreachable_endpoint_returns_none_instead_of_raising(self):
         narrative = branch_hygiene.llm_narrative(
             {"branches": []},
@@ -1203,6 +1257,431 @@ class LlmTest(unittest.TestCase):
             timeout=5,
         )
         self.assertIsNone(narrative)
+
+
+class ArchiveDecideTest(unittest.TestCase):
+    """Архів дає право лише роботі, якої немає в main і яка вже нікому не потрібна."""
+
+    def archive(self, branch, **kwargs):
+        decision = decide_local(branch, **kwargs)
+        action, reason = branch_hygiene.archive_candidate(
+            decision, stale_days=14, fresh_hours=6
+        )
+        return decision, action, reason
+
+    def test_old_unique_branch_without_pr_is_archived(self):
+        branch = make_branch("feat/old", age_days=40)
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch)
+        self.assertEqual(action, "archive", reason)
+
+    def test_open_pr_blocks_archive(self):
+        branch = make_branch("feat/live", age_days=40, prs=[make_pr(7, "OPEN")])
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertEqual(reason, "відкритий PR")
+
+    def test_fresh_branch_is_not_archived(self):
+        branch = make_branch("feat/fresh", age_days=3)
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertIn("свіжа", reason)
+
+    def test_reserved_branch_is_not_archived(self):
+        branch = make_branch("w1774", age_days=40)
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch, claims=[{"issue": "1774"}])
+        self.assertIsNone(action)
+        self.assertEqual(reason, "резервування")
+
+    def test_release_line_is_not_archived(self):
+        branch = make_branch("release/v1.3.10", age_days=90)
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertEqual(reason, "релізна лінія")
+
+    def test_dirty_worktree_blocks_archive(self):
+        branch = make_branch("feat/dirty", age_days=40)
+        branch["worktree"] = make_worktree("feat/dirty", dirty=3)
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertEqual(reason, "worktree брудний")
+
+    def test_worktree_touched_an_hour_ago_blocks_archive(self):
+        branch = make_branch("feat/touched", age_days=40)
+        branch["worktree"] = make_worktree("feat/touched", fresh_hours=1.0)
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertIn("торкалися", reason)
+
+    def test_pr_merged_into_another_line_blocks_archive(self):
+        branch = make_branch(
+            "feat/other-line", age_days=40,
+            prs=[make_pr(9, "MERGED", base="release/v1.3", in_main_graph=False)],
+        )
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertEqual(reason, "PR злито в іншу лінію")
+
+    def test_absorbed_branch_is_left_to_cleanup(self):
+        branch = make_branch("feat/merged", ancestor=True, age_days=40)
+        branch["worktree"] = None
+        _, action, reason = self.archive(branch)
+        self.assertIsNone(action)
+        self.assertEqual(reason, "не keep")
+
+
+class ArchiveBranchTest(unittest.TestCase):
+    """Порядок архіву: тег на origin і bundle ДО видалення, інакше це не доказ."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+        self.origin = self.root / "origin.git"
+        self.work = self.root / "work"
+        self.git(self.root, "init", "--bare", "-q", str(self.origin))
+        self.git(self.root, "init", "-q", "-b", "main", str(self.work))
+        self.git(self.work, "config", "user.email", "test@example.invalid")
+        self.git(self.work, "config", "user.name", "Test")
+        (self.work / "file.txt").write_text("base\n", encoding="utf-8")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-q", "-m", "base")
+        self.git(self.work, "remote", "add", "origin", str(self.origin))
+        self.git(self.work, "push", "-q", "-u", "origin", "main")
+        self.git(self.work, "checkout", "-q", "-b", "feat/unique")
+        (self.work / "u.txt").write_text("unique\n", encoding="utf-8")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-q", "-m", "feat: unique")
+        self.git(self.work, "push", "-q", "origin", "feat/unique")
+        self.sha = self.git(self.work, "rev-parse", "HEAD").stdout.strip()
+        self.git(self.work, "checkout", "-q", "main")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def git(self, cwd, *args):
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                              check=True)
+
+    def in_work(self):
+        import os
+        from contextlib import contextmanager
+
+        @contextmanager
+        def chdir():
+            cwd = os.getcwd()
+            os.chdir(self.work)
+            try:
+                yield
+            finally:
+                os.chdir(cwd)
+
+        return chdir()
+
+    def test_archive_push_tag_then_bundle_then_delete(self):
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW
+            )
+
+        self.assertTrue(record["ok"], record["error"])
+        self.assertTrue(Path(record["bundle"]).is_file())
+        heads = subprocess.run(
+            ["git", "ls-remote", "--heads", str(self.origin)], capture_output=True,
+            text=True, check=True,
+        ).stdout
+        self.assertNotIn("feat/unique", heads)
+        tags = subprocess.run(
+            ["git", "ls-remote", "--tags", str(self.origin)], capture_output=True,
+            text=True, check=True,
+        ).stdout
+        self.assertIn("archive/feat-unique-20261014", tags)
+        local = self.git(self.work, "branch", "--list", "feat/unique").stdout
+        self.assertEqual(local.strip(), "")
+        restored = subprocess.run(
+            ["git", "bundle", "verify", record["bundle"]], capture_output=True, text=True,
+            check=True,
+        )
+        self.assertIn("complete", restored.stderr + restored.stdout)
+
+    def test_local_only_branch_is_archived_without_a_remote(self):
+        self.git(self.work, "branch", "local-only", self.sha)
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "local-only", self.sha, root=self.work, now=NOW
+            )
+        self.assertTrue(record["ok"], record["error"])
+        self.assertTrue(record["removed_local"])
+        self.assertTrue(record["removed_remote"])
+        self.assertEqual("", self.git(self.work, "branch", "--list", "local-only").stdout.strip())
+
+    def test_second_archive_reuses_the_tag_of_the_same_sha(self):
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            first = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW
+            )
+            self.git(self.work, "branch", "feat/unique", self.sha)
+            second = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW,
+                taken=branch_hygiene.archive_tags(),
+            )
+        self.assertTrue(first["ok"], first["error"])
+        self.assertTrue(second["ok"], second["error"])
+        self.assertEqual(first["tag"], second["tag"])
+        self.assertEqual(1, len(self.git(self.work, "tag", "--list", "archive/*").stdout.split()))
+
+    def test_moved_local_branch_is_not_deleted(self):
+        """`--facts` міг бути старим: локальний рух — відмова, не втрата."""
+        self.git(self.work, "branch", "local-only", self.sha)
+        (self.work / "later.txt").write_text("later\n", encoding="utf-8")
+        self.git(self.work, "checkout", "-q", "local-only")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-q", "-m", "feat: рух далі")
+        moved = self.git(self.work, "rev-parse", "HEAD").stdout.strip()
+        self.git(self.work, "checkout", "-q", "main")
+
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "local-only", self.sha, root=self.work, now=NOW
+            )
+        self.assertFalse(record["ok"])
+        self.assertIn("заархівований sha", record["error"])
+        self.assertEqual(moved, self.git(self.work, "rev-parse", "local-only").stdout.strip())
+
+    def test_rescue_detached_creates_a_branch_for_orphan_head(self):
+        worktree = self.root / "wt-detached"
+        self.git(self.work, "worktree", "add", "--detach", str(worktree), self.sha)
+        (worktree / "orphan.txt").write_text("orphan\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=worktree, check=True,
+                       capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "orphan work"], cwd=worktree,
+                       check=True, capture_output=True)
+        facts = {"worktrees": [{"path": str(worktree), "detached": True,
+                                "main": False, "prunable": False}]}
+        with self.in_work():
+            made = branch_hygiene.rescue_detached(facts, NOW)
+        self.assertEqual(1, len(made))
+        self.assertTrue(made[0]["branch"].startswith("rescue/wt-detached-"))
+        names = self.git(self.work, "branch", "--list", "rescue/*").stdout
+        self.assertIn(made[0]["branch"], names)
+
+    def test_failed_bundle_verify_keeps_every_ref(self):
+        def failing_verify(cmd, **kwargs):
+            if cmd[1:3] == ["bundle", "verify"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "corrupt")
+            return branch_hygiene_run(cmd, **kwargs)
+
+        branch_hygiene_run = branch_hygiene.run
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                unittest.mock.patch.object(branch_hygiene, "run", failing_verify), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW
+            )
+        self.assertFalse(record["ok"])
+        self.assertIn("bundle", record["error"])
+        self.assertTrue(self.git(self.work, "branch", "--list", "feat/unique").stdout.strip())
+        heads = subprocess.run(["git", "ls-remote", "--heads", str(self.origin)],
+                               capture_output=True, text=True, check=True).stdout
+        self.assertIn("feat/unique", heads)
+
+    def test_failed_tag_push_keeps_the_branch(self):
+        with unittest.mock.patch.object(branch_hygiene, "push_tag",
+                                        lambda tag: (False, "boom")), self.in_work():
+            record = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW
+            )
+        self.assertFalse(record["ok"])
+        self.assertIn("boom", record["error"])
+        self.assertTrue(self.git(self.work, "branch", "--list", "feat/unique").stdout.strip())
+        self.assertFalse((self.work / branch_hygiene.ARCHIVE_DIR).exists())
+
+
+class PrVerdictTest(unittest.TestCase):
+    def check(self, name, conclusion="FAILURE"):
+        return {"name": name, "conclusion": conclusion}
+
+    def pr(self, **overrides):
+        base = {
+            "number": 1,
+            "title": "t",
+            "headRefName": "topic",
+            "isDraft": True,
+            "mergeable": "CONFLICTING",
+            "updatedAt": (NOW - timedelta(days=40)).isoformat(),
+            "author": {"login": "Samuel-Ku"},
+            "statusCheckRollup": [self.check("Review gate")],
+        }
+        base.update(overrides)
+        return base
+
+    def verdict(self, pr, owner="Samuel-Ku"):
+        return branch_hygiene.pr_verdict(pr, NOW, 30, owner=owner)
+
+    def test_dead_draft_is_closed(self):
+        result = self.verdict(self.pr())
+        self.assertEqual(result["verdict"], "close")
+
+    def test_recently_touched_draft_is_kept(self):
+        result = self.verdict(self.pr(updatedAt=(NOW - timedelta(days=3)).isoformat()))
+        self.assertEqual(result["verdict"], "keep")
+
+    def test_green_pr_waiting_for_the_gate_goes_to_review(self):
+        result = self.verdict(self.pr(
+            isDraft=False, mergeable="MERGEABLE", statusCheckRollup=[self.check("Review gate")],
+        ))
+        self.assertEqual(result["verdict"], "review")
+
+    def test_real_failure_keeps_the_pr(self):
+        result = self.verdict(self.pr(
+            isDraft=False, mergeable="MERGEABLE",
+            statusCheckRollup=[self.check("Review gate"), self.check("CI")],
+        ))
+        self.assertEqual(result["verdict"], "keep")
+
+    def test_foreign_author_is_never_closed(self):
+        result = self.verdict(self.pr(author={"login": "shtopor02-service"}))
+        self.assertEqual(result["verdict"], "keep")
+        self.assertIn("чужий автор", result["reason"])
+
+
+class DisposableIgnoredTest(unittest.TestCase):
+    def test_throwaway_files_do_not_block_worktree_removal(self):
+        path = Path("/repo/.worktrees/w")
+        for name in ("local.properties", "app/libs/tdlib.aar"):
+            self.assertFalse(branch_hygiene.blocks_removal(path, name), name)
+
+    def test_non_empty_build_directory_does_not_block(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "build").mkdir()
+            (path / "build" / "out.apk").write_text("x", encoding="utf-8")
+            self.assertFalse(branch_hygiene.blocks_removal(path, "build/"))
+
+    def test_notes_and_configs_still_block(self):
+        path = Path("/repo/.worktrees/w")
+        for name in ("notes.md", "app/config.yml"):
+            self.assertTrue(branch_hygiene.blocks_removal(path, name), name)
+
+
+class ReportPrTest(unittest.TestCase):
+    """Звіт їде одним rolling-PR: гілка, коміт поверх origin/main, без чужої роботи."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+        self.origin = self.root / "origin.git"
+        self.work = self.root / "work"
+        self.git(self.root, "init", "--bare", "-q", str(self.origin))
+        self.git(self.root, "init", "-q", "-b", "main", str(self.work))
+        self.git(self.work, "config", "user.email", "test@example.invalid")
+        self.git(self.work, "config", "user.name", "Test")
+        (self.work / "a.txt").write_text("a\n", encoding="utf-8")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-q", "-m", "base")
+        self.git(self.work, "remote", "add", "origin", str(self.origin))
+        self.git(self.work, "push", "-q", "-u", "origin", "main")
+        self.git(self.work, "fetch", "-q", "origin")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def git(self, cwd, *args):
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                              check=True)
+
+    def fake_run(self, calls):
+        original = branch_hygiene.run
+
+        def run(cmd, **kwargs):
+            if cmd and cmd[0] == "gh":
+                calls.append(list(cmd))
+                if cmd[2] == "list":
+                    return subprocess.CompletedProcess(cmd, 0, "[]", "")
+                return subprocess.CompletedProcess(
+                    cmd, 0, "https://github.com/owner/repo/pull/42\n", ""
+                )
+            return original(cmd, **kwargs)
+        return run
+
+    def in_work(self):
+        import os
+        from contextlib import contextmanager
+
+        @contextmanager
+        def chdir():
+            cwd = os.getcwd()
+            os.chdir(self.work)
+            try:
+                yield
+            finally:
+                os.chdir(cwd)
+
+        return chdir()
+
+    def test_marker_is_stripped_from_the_committed_report(self):
+        body = branch_hygiene.ISSUE_MARKER + "\n# Порядок\n"
+        committed = body[len(branch_hygiene.ISSUE_MARKER):].lstrip("\n")
+        self.assertEqual("# Порядок\n", committed)
+
+    def test_report_lands_on_a_rolling_branch_and_opens_one_pr(self):
+        calls = []
+        with unittest.mock.patch.object(branch_hygiene, "run", self.fake_run(calls)), \
+                self.in_work():
+            number, error = branch_hygiene.publish_report_pr("# звіт\n")
+
+        self.assertEqual(error, "")
+        self.assertEqual(number, 42)
+        files = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "origin/branch-hygiene/report"],
+            cwd=self.work, capture_output=True, text=True, check=True,
+        ).stdout.split()
+        self.assertIn("docs/audits/branch-hygiene.md", files)
+        self.assertIn("a.txt", files)
+        body = subprocess.run(
+            ["git", "show", "origin/branch-hygiene/report:docs/audits/branch-hygiene.md"],
+            cwd=self.work, capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertEqual(body, "# звіт\n")
+        self.assertEqual(len([c for c in calls if c[2] == "create"]), 1)
+
+    def test_existing_pr_is_reused_not_duplicated(self):
+        calls = []
+
+        original = branch_hygiene.run
+
+        def run(cmd, **kwargs):
+            if cmd and cmd[0] == "gh":
+                calls.append(list(cmd))
+                if cmd[2] == "list":
+                    return subprocess.CompletedProcess(cmd, 0, '[{"number": 7}]', "")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return original(cmd, **kwargs)
+
+        with unittest.mock.patch.object(branch_hygiene, "run", run), self.in_work():
+            number, error = branch_hygiene.publish_report_pr("# звіт\n")
+
+        self.assertEqual((number, error), (7, ""))
+        self.assertEqual([c for c in calls if c[2] == "create"], [])
+
+    def test_unrelated_working_tree_is_not_committed_into_the_report(self):
+        (self.work / "dirty.txt").write_text("не комітити\n", encoding="utf-8")
+        with unittest.mock.patch.object(branch_hygiene, "run", self.fake_run([])), \
+                self.in_work():
+            branch_hygiene.publish_report_pr("# звіт\n")
+        files = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "origin/branch-hygiene/report"],
+            cwd=self.work, capture_output=True, text=True, check=True,
+        ).stdout.split()
+        self.assertNotIn("dirty.txt", files)
 
 
 if __name__ == "__main__":

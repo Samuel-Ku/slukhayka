@@ -17,12 +17,24 @@
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+
+# Хук і CI можуть запускати ці тести з GIT_DIR/GIT_INDEX_FILE у оточенні. Тоді
+# `git init` і `git commit` у тимчасових репозиторіях працюють зі СПРАВЖНІМ
+# репозиторієм автора: перевірено — коміт «base» ліг у робочу гілку, а індекс
+# замінився індексом фікстури. Дочірні git-процеси мусять бачити чисте оточення.
+for _leaked in (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
+):
+    os.environ.pop(_leaked, None)
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "branch-sync.py"
 SPEC = importlib.util.spec_from_file_location("branch_sync", SCRIPT)

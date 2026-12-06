@@ -7,8 +7,9 @@ AI agents working in this repository should first read:
   when the task touches its concept, its rules, or a reference in the diff;
   the directory is a list to choose from, not reading for its own sake
 - `CONTRIBUTING.md` — how to contribute and what the repository expects
-- `docs/agents/local-environment.md` — the shared build slot, offline flags,
-  partitions and work claims on this machine
+- `docs/agents/local-environment.md` — the sandbox and `.git` writes, the
+  script suite and its subsets, mutations, stand-in programs, the build slot
+  and work claims on this machine
 
 All other guidance lives in the documentation tree; this file only points to
 it. The repository welcomes external contributions (see `CONTRIBUTING.md`).

@@ -702,6 +702,45 @@ class ModelKeyTest(unittest.TestCase):
             self.assertEqual(["label", "env"], calls)
             profiles.assert_not_called()
 
+    def test_install_warns_and_still_writes_env_when_model_key_is_missing(self):
+        # Ключа моделі немає ні в оточенні, ні в ~/.dsh/.credentials.yaml: install
+        # мусить гучно назвати змінну (MISSING_CREDENTIAL таймера інакше мовчки),
+        # але все одно записати env без ключа, а не впасти до запису файла.
+        with tempfile.TemporaryDirectory() as raw:
+            home = Path(raw)
+            repo = home / "repo"
+            (repo / ".git").mkdir(parents=True)
+            written: dict = {}
+            args = patrol.argparse.Namespace(
+                repo=repo,
+                skip_smoke=True,
+                no_enable=True,
+                no_gh_token=True,
+                no_model_key=False,
+            )
+            completed = subprocess.CompletedProcess([], 0, "", "")
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch.object(patrol.Path, "home", return_value=home), \
+                    mock.patch.object(patrol.shutil, "which", return_value="/fake/bin"), \
+                    mock.patch.object(patrol, "run", return_value=completed), \
+                    mock.patch.object(patrol, "ensure_headless_profile"), \
+                    mock.patch.object(
+                        patrol, "profile_api_key_env", return_value="OPENCODE_API_KEY"
+                    ), \
+                    mock.patch.object(patrol, "ensure_label"), \
+                    mock.patch.object(
+                        patrol,
+                        "write_env_file",
+                        side_effect=lambda **kw: written.update(kw) or Path("/fake/env"),
+                    ), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(err):
+                self.assertEqual(0, patrol.cmd_install(args))
+
+            self.assertIn("OPENCODE_API_KEY", err.getvalue())
+            self.assertIn("MISSING_CREDENTIAL", err.getvalue())
+            self.assertIsNone(written.get("model_env"))
+
     def test_fchmod_makes_existing_env_private_before_write(self):
         # #1664 (ніт огляду #1663): для ВЖЕ наявного env-файла з 0644 сам
         # `os.open(..., 0o600)` режим не змінює, тож без fchmod секрет ліг би

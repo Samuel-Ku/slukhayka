@@ -638,6 +638,15 @@ def archive_branch(name, sha, *, root, now, taken=()):
         # привід лишити її назавжди.
         record["removed_remote"] = True
 
+    # Локальна гілка мусить досі вказувати на ТОЙ САМИЙ sha, який заархівовано:
+    # `--facts` міг бути старим, а гілка — рушити. Видалення навмання знесло б
+    # коміти, яких немає ні в тезі, ні в bundle.
+    current = git("rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False)
+    if current.returncode != 0 or current.stdout.strip() != sha:
+        record["error"] = (
+            "локальна гілка вказує не на заархівований sha — не видаляю"
+        )
+        return record
     local = git("branch", "-D", name, check=False)
     if local.returncode != 0:
         record["error"] = f"локально не видалено: {last_line(local)}"

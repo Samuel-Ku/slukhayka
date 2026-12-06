@@ -1437,6 +1437,62 @@ class ArchiveBranchTest(unittest.TestCase):
         self.assertEqual(first["tag"], second["tag"])
         self.assertEqual(1, len(self.git(self.work, "tag", "--list", "archive/*").stdout.split()))
 
+    def test_moved_local_branch_is_not_deleted(self):
+        """`--facts` міг бути старим: локальний рух — відмова, не втрата."""
+        self.git(self.work, "branch", "local-only", self.sha)
+        (self.work / "later.txt").write_text("later\n", encoding="utf-8")
+        self.git(self.work, "checkout", "-q", "local-only")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-q", "-m", "feat: рух далі")
+        moved = self.git(self.work, "rev-parse", "HEAD").stdout.strip()
+        self.git(self.work, "checkout", "-q", "main")
+
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "local-only", self.sha, root=self.work, now=NOW
+            )
+        self.assertFalse(record["ok"])
+        self.assertIn("заархівований sha", record["error"])
+        self.assertEqual(moved, self.git(self.work, "rev-parse", "local-only").stdout.strip())
+
+    def test_rescue_detached_creates_a_branch_for_orphan_head(self):
+        worktree = self.root / "wt-detached"
+        self.git(self.work, "worktree", "add", "--detach", str(worktree), self.sha)
+        (worktree / "orphan.txt").write_text("orphan\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=worktree, check=True,
+                       capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "orphan work"], cwd=worktree,
+                       check=True, capture_output=True)
+        facts = {"worktrees": [{"path": str(worktree), "detached": True,
+                                "main": False, "prunable": False}]}
+        with self.in_work():
+            made = branch_hygiene.rescue_detached(facts, NOW)
+        self.assertEqual(1, len(made))
+        self.assertTrue(made[0]["branch"].startswith("rescue/wt-detached-"))
+        names = self.git(self.work, "branch", "--list", "rescue/*").stdout
+        self.assertIn(made[0]["branch"], names)
+
+    def test_failed_bundle_verify_keeps_every_ref(self):
+        def failing_verify(cmd, **kwargs):
+            if cmd[1:3] == ["bundle", "verify"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "corrupt")
+            return branch_hygiene_run(cmd, **kwargs)
+
+        branch_hygiene_run = branch_hygiene.run
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                unittest.mock.patch.object(branch_hygiene, "run", failing_verify), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW
+            )
+        self.assertFalse(record["ok"])
+        self.assertIn("bundle", record["error"])
+        self.assertTrue(self.git(self.work, "branch", "--list", "feat/unique").stdout.strip())
+        heads = subprocess.run(["git", "ls-remote", "--heads", str(self.origin)],
+                               capture_output=True, text=True, check=True).stdout
+        self.assertIn("feat/unique", heads)
+
     def test_failed_tag_push_keeps_the_branch(self):
         with unittest.mock.patch.object(branch_hygiene, "push_tag",
                                         lambda tag: (False, "boom")), self.in_work():

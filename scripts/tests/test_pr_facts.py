@@ -25,6 +25,7 @@ import pr_facts  # noqa: E402
 # Підставний `gh`: читає файл поруч із собою і пише свій argv у `argv.txt`.
 # Одна вбудована програма — так само, як `pr-snapshot` у наборі.
 FAKE_GH = """#!/bin/sh
+# pr_facts fake gh
 here=$(dirname "$0")
 printf '%s\\n' "$@" > "$here/argv.txt"
 cat "$here/pulls.json"

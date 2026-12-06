@@ -90,6 +90,12 @@ Use the five canonical triage labels with their default names. See
 This is a single-context repository with root `CONTEXT.md` and `docs/adr/`.
 See `docs/agents/domain.md`.
 
+### Analysis reports
+
+An analysis or review the user asks for lands in `docs/discovery/<date-slug>/`,
+not in a temp folder; `docs/agents/reports.md` names the format and why a
+Mermaid diagram never reaches the user.
+
 ### UI and design
 
 Read `docs/CODEMAPS/ui-system.md` before any theming or cross-screen component

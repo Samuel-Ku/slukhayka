@@ -53,6 +53,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import qa_version  # noqa: E402
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = Path(__file__).with_name("manual-qa-scenarios.json")
@@ -214,29 +218,33 @@ def command_catalogue() -> int:
 
 
 def app_version() -> dict | None:
-    """`versionName` і `versionCode` пакета з `dumpsys package` — без `aapt`."""
+    """`versionName` і `versionCode` пакета з `dumpsys package` — без `aapt`.
+
+    Формат версії — `qa_version`: той самий, яким `qa-apk.sh` штампує збірку,
+    тож звіт називає ту версію, що на телефоні, а не свою копію регексу.
+    """
     try:
         text = str(device(["shell", "dumpsys", "package", package()]))
     except CannotVerify:
         return None
-    name = re.search(r"versionName=(\S+)", text)
-    code = re.search(r"versionCode=(\d+)", text)
-    if name is None and code is None:
+    version = qa_version.read(text)
+    if version is None:
         return None
     return {
         "package": package(),
-        "versionName": name.group(1) if name else None,
-        "versionCode": int(code.group(1)) if code else None,
+        "versionName": version.name,
+        "versionCode": version.code,
     }
 
 
 def format_version(version: dict | None) -> str:
     """Версія одним рядком: `1.4.2 (30)` — або `невідома`."""
     if not version:
-        return "невідома"
-    name = version.get("versionName") or "?"
-    code = version.get("versionCode")
-    return "%s (%s)" % (name, code) if code is not None else name
+        return qa_version.format(None)
+    return qa_version.format(qa_version.Version(
+        name=version.get("versionName") or "?",
+        code=version.get("versionCode"),
+    ))
 
 
 def network_state() -> dict:

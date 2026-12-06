@@ -89,26 +89,11 @@ release_floor=$(git -C "$root" for-each-ref --format='%(refname:short)' \
   done | sort -n | tail -1)
 : "${release_floor:=0}"
 
-stamp=$(python3 - "$checkout" "$sha" "$release_floor" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-checkout, sha, floor = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
-path = checkout / "app" / "build.gradle.kts"
-text = path.read_text(encoding="utf-8")
-code = re.search(r"versionCode = (\d+)", text)
-name = re.search(r'versionName = "([^"]+)"', text)
-if code is None or name is None:
-    sys.exit("немає versionCode/versionName у %s" % path)
-stamp_code = max(code.group(1) and int(code.group(1)) or 0, floor + 1)
-stamp_name = "%s+main.%s" % (name.group(1), sha)
-text = re.sub(r"versionCode = \d+", "versionCode = %d" % stamp_code, text, count=1)
-text = re.sub(r'versionName = "[^"]+"', 'versionName = "%s"' % stamp_name, text, count=1)
-path.write_text(text, encoding="utf-8")
-print("%d %s" % (stamp_code, stamp_name))
-PY
-)
+# Штамп — у `qa_version.py`, а не в here-doc: той самий формат читає
+# `manual-qa.py` з телефона, і жоден із двох не тримає регексу іншого.
+here=$(cd "$(dirname "$0")" && pwd)
+stamp=$(python3 "$here/qa_version.py" stamp \
+  --checkout "$checkout" --sha "$sha" --floor "$release_floor")
 stamp_code=${stamp%% *}
 stamp_name=${stamp#* }
 

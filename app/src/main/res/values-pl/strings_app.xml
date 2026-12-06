@@ -67,6 +67,7 @@
     <string name="a11y_library_pane">Biblioteka</string>
     <string name="a11y_library_progress">Przesłuchano %1$d procent, pozostało %2$s</string>
     <string name="a11y_library_progress_unknown">Czas trwania nieznany</string>
+    <string name="a11y_library_recheck_sources">Sprawdź źródła ponownie: %1$s</string>
     <string name="a11y_library_search">Szukaj w bibliotece</string>
     <string name="a11y_library_source">Źródło: %1$s</string>
     <string name="achievements_showcase">Witryna</string>

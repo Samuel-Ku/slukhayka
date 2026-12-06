@@ -53,10 +53,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -2128,6 +2131,12 @@ private fun libraryEntryStateDescription(
     ).joinToString(". ")
 }
 
+private fun availabilitySupportsRecheck(availability: AvailabilityView?): Boolean =
+    when (availability?.status) {
+        null, AvailabilityStatus.CHECKING, AvailabilityStatus.FOUND -> false
+        AvailabilityStatus.NOT_FOUND, AvailabilityStatus.REFUSED -> true
+    }
+
 /**
  * The unified book card (wayfinder #39): cover, title, author, series+volume,
  * progress, remaining time, download status and a small source badge. The
@@ -2187,6 +2196,11 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_open_book,
         book.book.title
     )
+    val recheckLabel = stringResource(
+        com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
+        book.book.title
+    )
+    val recheck = if (availabilitySupportsRecheck(availability)) onRecheck else null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
     // a11y contract), and the two actions a listener uses most — play now and
@@ -2223,9 +2237,17 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
+                        if (recheck != null) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(recheckLabel) {
+                                    recheck()
+                                    true
+                                }
+                            )
+                        }
                     }
             ) {
-                LibraryBookGridContent(book, availability, onRecheck, downloadCount, showAbandoned)
+                LibraryBookGridContent(book, availability, recheck, downloadCount, showAbandoned)
             }
         } else {
             // F30a — the list form is ONE canonical row that owns its whole
@@ -2247,6 +2269,14 @@ fun LibraryBookCard(
                         onClick(label = openLabel) {
                             performOpen()
                             true
+                        }
+                        if (recheck != null) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(recheckLabel) {
+                                    recheck()
+                                    true
+                                }
+                            )
                         }
                     }
             ) {
@@ -2376,13 +2406,12 @@ fun LibraryBookCard(
                                 // problem Work, under the progress hairline; a
                                 // clean Work has none. Spec-56 T2: a tap asks for
                                 // a fresh, bounded re-check.
-                                Text(
-                                    text = label,
+                                LibraryAvailabilityStatus(
+                                    label = label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(bottom = AppDimens.SpaceXs)
-                                        .clickable(enabled = onRecheck != null) { onRecheck?.invoke() }
+                                    bookId = book.book.id,
+                                    onRecheck = recheck,
+                                    modifier = Modifier.padding(bottom = AppDimens.SpaceXs)
                                 )
                             }
                             // Always rendered, so every row is the same height: an
@@ -2402,6 +2431,52 @@ fun LibraryBookCard(
                     )
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryAvailabilityStatus(
+    label: String,
+    style: TextStyle,
+    bookId: String,
+    onRecheck: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE
+) {
+    val color = if (onRecheck != null) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val actionModifier = if (onRecheck != null) {
+        Modifier
+            .sizeIn(minWidth = AppDimens.MinTouchTarget)
+            .testTag("availability_recheck_$bookId")
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onRecheck)
+    } else {
+        Modifier
+    }
+    Row(
+        modifier = modifier.heightIn(min = 32.dp).then(actionModifier),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.SpaceXs, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onRecheck != null) {
+            Icon(
+                imageVector = PaperInkIcons.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(PaperInkIconSizes.Inline),
+                tint = color
+            )
+        }
+        Text(
+            text = label,
+            style = style,
+            color = color,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -2528,20 +2603,22 @@ private fun LibraryBookGridContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 availabilityLabel(availability)?.let { label ->
-                    Text(
-                        text = label,
+                    LibraryAvailabilityStatus(
+                        label = label,
                         style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(enabled = onRecheck != null) { onRecheck?.invoke() }
+                        bookId = book.book.id,
+                        onRecheck = onRecheck,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
                     )
                 }
                 // C4: the canonical provenance chip (the local SourceBadge
                 // was a pixel-duplicate of MetadataChip(source=…)).
-                librarySourceName(book)?.let { MetadataChip(source = it) }
+                librarySourceName(book)?.let { name ->
+                    // Keep the retry target usable when the brand is wide at larger font scales.
+                    val chipModifier = if (onRecheck != null) Modifier.weight(1f, fill = false) else Modifier
+                    MetadataChip(modifier = chipModifier, source = name)
+                }
                 // #397 — the offline marker rides the artwork (LibraryCoverOfflineBadge).
             }
         }

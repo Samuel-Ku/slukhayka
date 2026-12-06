@@ -81,6 +81,14 @@ python3 scripts/factory/status.py --json       # те саме для інстр
 рядком, що називає тест; повний лог — це `gh run view --job <id> --log-failed`,
 і його читають тоді, коли причина вже відома.
 
+Список PR, його поля й `owner/name` живуть в одному місці — `scripts/pr_facts.py`:
+`pr-snapshot.py` і `factory/status.py` читають через нього, `pr_queue.py` бере ті
+самі записи на вході, тож нове поле перевірки додають там, а не в трьох місцях.
+Без `--repo` власник і назва читаються з `git remote get-url origin` — `--repo`
+приймає лише `[HOST/]OWNER/REPO`, а шлях поточної теки `gh` відкидає. Відмова
+GitHub — це `GithubUnavailable` (у `status.py` — `StatusError`), а не порожній
+список: «PR немає» і «PR не прочитати» — різні стани.
+
 Приклад:
 
 ```

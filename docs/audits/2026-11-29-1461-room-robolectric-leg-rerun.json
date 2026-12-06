@@ -1,0 +1,135 @@
+{
+  "task": "slk-20261129-c89eff",
+  "issue": 1461,
+  "tree_sha": "904ac3f2d96d42b694ea70cad2008199ab9af9fd",
+  "machine": "dragonborn",
+  "wrapper": {
+    "path": "~/swarm/slukhayka/.worktrees/gt",
+    "cpus": "taskset -c 0-3",
+    "nice": 19,
+    "jvmargs": "-Xmx4g",
+    "workers_max": 2,
+    "parallel": false,
+    "slot": "flock on ~/swarm/slukhayka/.worktrees/.build-slot + build-slot-guard.py"
+  },
+  "protocol": {
+    "planned_runs": 3,
+    "stuck_after_s": 2400,
+    "diagnostics": [
+      "jstack",
+      "top_h",
+      "executing_test"
+    ]
+  },
+  "runs": [
+    {
+      "index": 1,
+      "started_utc": "2026-11-29T23:35:42Z",
+      "finished_utc": "2026-11-30T00:03:42Z",
+      "duration_s": 1680,
+      "exit_code": 0,
+      "suites": 204,
+      "tests": 1116,
+      "failed_tests": 0,
+      "diagnostics": []
+    }
+  ],
+  "prior_runs": [
+    {
+      "index": 1,
+      "date": "2026-10-25",
+      "tree_sha": "eef6e58b",
+      "duration_s": 902,
+      "result": "зелений, 132 класи / 798 тестів, без Kover",
+      "source": "docs/audits/2026-10-25-1461-room-robolectric-leg.md",
+      "diagnostics": []
+    },
+    {
+      "index": 2,
+      "date": "2026-10-25",
+      "tree_sha": "eef6e58b",
+      "duration_s": 1231,
+      "result": "зелений, 132 класи / 798 тестів, CI=1 (Kover)",
+      "source": "docs/audits/2026-10-25-1461-room-robolectric-leg.md",
+      "diagnostics": []
+    },
+    {
+      "index": 3,
+      "date": "2026-10-25",
+      "tree_sha": "eef6e58b",
+      "duration_s": 781,
+      "result": "зелений, 132 класи / 798 тестів, теплий",
+      "source": "docs/audits/2026-10-25-1461-room-robolectric-leg.md",
+      "diagnostics": []
+    }
+  ],
+  "stuck_runs": [],
+  "ci": {
+    "repo": "Samuel-Ku/slukhayka",
+    "workflow": "ci.yml",
+    "job": "Room Robolectric-only",
+    "window": {
+      "runs": 60,
+      "legs": 55,
+      "green": 34,
+      "green_min_min": 32.1,
+      "green_median_min": 53.2,
+      "green_p90_min": 58.1,
+      "green_max_min": 58.8,
+      "green_over_55_min": 15,
+      "job_timeout_min": 60,
+      "window_from_utc": "2026-11-28T11:32:06Z",
+      "window_to_utc": "2026-11-29T23:22:44Z"
+    },
+    "leg_46311430477": {
+      "run_id": 46311430477,
+      "job_id": 141498548858,
+      "build": "58m 13s",
+      "suites": 206,
+      "tests": 1138,
+      "sum_class_time_s": 2519.4,
+      "median_class_s": 12.5,
+      "longest_class": {
+        "name": "com.slukhayka.audiobooks.ui.PlayerAccessibilityTest",
+        "s": 23.5
+      }
+    },
+    "hung_run": {
+      "run_id": 40146177709,
+      "job_id": 121042914898,
+      "head_branch": "fix/1188-import-drag",
+      "job_conclusion": "cancelled",
+      "started_utc": "2026-10-25T01:35:00Z",
+      "cancelled_utc": "2026-10-25T02:35:16Z",
+      "elapsed_min": 60.3,
+      "log_evidence": [
+        {
+          "at_utc": "2026-10-25T02:10:52Z",
+          "line": "ReorderChaptersDialogTest > dragging the handle moves the chapter and Save returns the new order FAILED"
+        },
+        {
+          "at_utc": "2026-10-25T02:12:30Z",
+          "line": "786 tests completed, 1 failed, 5 skipped"
+        },
+        {
+          "at_utc": "2026-10-25T02:12:30Z",
+          "line": "BUILD FAILED in 36m 58s"
+        },
+        {
+          "at_utc": "2026-10-25T02:19:53Z",
+          "line": "> Task :app:testDebugUnitTest (друга повна спроба)"
+        },
+        {
+          "at_utc": "2026-10-25T02:35:15Z",
+          "line": "Terminate orphan process: pid (19604) (java)"
+        }
+      ]
+    }
+  },
+  "verdict": {
+    "kind": "fault",
+    "statement": "Зависання JVM не відтворилося ні в свіжих прогонах на 904ac3f2d, ні в трьох прогонах попереднього аудиту. «Залипання на годину» в CI — це 60-хвилинна стеля джоби плюс повторна повна спроба після збою тесту: 40146177709 скасовано на 60-й хвилині після BUILD FAILED за 36m 58s на ReorderChaptersDialogTest; #1470 прибрав повтор для спроб довших за 900 с. Лишився бюджет, а не зависання: 206 класів по свіжому JVM (forkEvery=1), сума часу класів 42,0 хв проти стелі 60 хв — медіана зелених 53,2 хв, максимум 58,8 хв.",
+    "runs_attempted": 4,
+    "conditions": "тихий режим dragonborn (4 ядра з 12, taskset 0-3, nice 19, -Xmx4g, workers.max=2, parallel=false) на чистому дереві 904ac3f2d96d42b694ea70cad2008199ab9af9fd; машина була під чужим навантаженням (load average 3,4), тож свіжий прогін коштував дорожче за типовий; CI=1 (Kover) не виставлений"
+  }
+}

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Слухайка · Factory SDLC</title>
+<style>
+  :root { color-scheme: light; --paper:#f5f2eb; --panel:#fffdf8; --ink:#242522; --muted:#595c54; --line:#d8d5ca; --accent:#234d42; --stop:#8c3527; --wash:#e8f0ea; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.5 system-ui,sans-serif; }
+  main { max-width:1100px; margin:auto; padding:2rem clamp(1rem, 4vw, 3rem) 4rem; }
+  header { border-top:4px solid var(--accent); border-bottom:1px solid var(--line); padding:1.6rem 0 1.2rem; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font:600 clamp(2.2rem,7vw,4.4rem)/1.07 Georgia,serif; margin:.25rem 0 .55rem; }
+  h2 { font-size:1.25rem; margin-bottom:.65rem; }
+  h3 { font-size:1rem; }
+  .muted,small { color:var(--muted); }
+  .grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:1.25rem; margin-top:1.4rem; align-items:start; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:clamp(.85rem,3vw,1.35rem); min-width:0; }
+  .links { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin-top:.5rem; }
+  a { color:var(--accent); text-underline-offset:.18em; }
+  select { width:100%; margin:.35rem 0 .8rem; padding:.55rem; font:inherit; border:1px solid var(--muted); border-radius:6px; background:var(--panel); color:var(--ink); }
+  :focus-visible { outline:3px solid #347863; outline-offset:3px; }
+  .status { display:inline-block; padding:.18rem .55rem; margin:.4rem 0; border-radius:5px; background:var(--wash); font-weight:650; }
+  .status.blocked { background:#f6e8e1; color:var(--stop); }
+  ol { padding:0; margin:.75rem 0 0; list-style:none; }
+  li { border-top:1px solid var(--line); padding:.58rem 0; }
+  .event { display:grid; grid-template-columns:6.4rem minmax(0,1fr) auto; gap:.55rem; align-items:baseline; }
+  .event a { font-size:.85rem; }
+  .event time { font-size:.8rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .event strong + small { display:block; }
+  .error { color:var(--stop); }
+  .incident p { margin:.25rem 0; }
+  .foot { margin-top:1rem; font-size:.92rem; }
+  @media(max-width:740px) { .grid { grid-template-columns:1fr; } }
+  @media(max-width:375px) { .event { grid-template-columns:4.7rem minmax(0,1fr) auto; gap:.35rem; } }
+</style>
+<main>
+  <header>
+    <p class="muted">Слухайка · <span id="cutoff"></span></p>
+    <h1>Factory SDLC</h1>
+    <p>Передачі між ролями та причини зупинок</p>
+    <div class="links"><a href="review.md">Ретроспектива Slack і GitHub</a><a href="live-review.md">Аналіз журналу Factory</a><a href="https://app.slack.com/archives/C0CMMJYF20J">Канал Slack</a><a href="https://github.com/Samuel-Ku/slukhayka/pulls">Черга GitHub</a></div>
+  </header>
+  <div class="grid">
+    <section aria-labelledby="task-heading">
+      <h2 id="task-heading">Шлях задачі</h2>
+      <label for="task">Задача</label>
+      <select id="task"></select>
+      <div id="task-details" aria-live="polite"></div>
+      <ol id="timeline" aria-label="Події за часом"></ol>
+    </section>
+    <section aria-labelledby="incident-heading">
+      <h2 id="incident-heading">Інциденти в журналі</h2>
+      <ol id="incidents"></ol>
+    </section>
+  </div>
+  <p class="foot muted">Історичний зріз. Ролі й події взято зі Slack, статус PR звірено в GitHub. Живий стан воркерів і повна черга DSH недоступні в цьому зрізі.</p>
+</main>
+<script>
+  const data = {"cutoff":"2 грудня 2026, 10:37 CET","channel":"C0CMMJYF20J","tasks":[{"id":"slk-20261202-5c8469","pr":1921,"title":"Фільтри джерел у вебкаталозі","status":"Завершено","events":[{"ts":"1796192847.120989","stage":"spec","role":"Product","action":"specified","blocked":false},{"ts":"1796194740.021609","stage":"qa","role":"QA","action":"qa-passed","blocked":false},{"ts":"1796195021.869849","stage":"review-standards","role":"Standards Review","action":"review-standards:PASS","blocked":false},{"ts":"1796195140.858769","stage":"review-spec","role":"Spec Review","action":"review-spec:PASS","blocked":false},{"ts":"1796198901.306959","stage":"merge","role":"Merge","action":"merged","blocked":false},{"ts":"1796199656.154999","stage":"release","role":"Release","action":"released","blocked":false},{"ts":"1796199726.523179","stage":"report","role":"Dispatcher","action":"done","blocked":false}]},{"id":"slk-20261202-52c206","pr":1925,"title":"Лічильник знайдених книг","status":"Очікує merge gate / CI","events":[{"ts":"1796194155.919059","stage":"spec","role":"Product","action":"specified","blocked":false},{"ts":"1796200285.083309","stage":"implement","role":"Android","action":"pr-open","blocked":false},{"ts":"1796200763.976029","stage":"qa","role":"QA","action":"qa-passed","blocked":false},{"ts":"1796201373.607649","stage":"review-spec","role":"Spec Review","action":"review-spec:PASS","blocked":false},{"ts":"1796202561.486059","stage":"review-standards","role":"Standards Review","action":"review-standards:PASS","blocked":false}]},{"id":"slk-20261202-0750bc","pr":1924,"title":"Навігація в огляді каталогу","status":"Заблоковано на Spec Review","events":[{"ts":"1796193844.082019","stage":"spec","role":"Product","action":"specified","blocked":false},{"ts":"1796198929.655669","stage":"qa","role":"QA","action":"qa-passed","blocked":false},{"ts":"1796199258.509889","stage":"review-standards","role":"Standards Review","action":"review-standards:CHANGES_REQUESTED","blocked":false},{"ts":"1796203494.446969","stage":"review-spec","action":"Перевищено ліміт часу","blocked":true}]},{"id":"slk-20261129-10b6eb","pr":1900,"title":"Регресійний тест відновлення локального доступу","status":"Збій на стадії release у Slack","events":[{"ts":"1796046191.503319","stage":"qa","role":"QA","action":"qa-passed","blocked":false},{"ts":"1796046914.798079","stage":"ui-review","role":"UI/UX","action":"ui-review:NOTES","blocked":false},{"ts":"1796047097.761699","stage":"ui-review","role":"UI/UX","action":"ui-review:NOTES","blocked":false},{"ts":"1796048180.865339","stage":"review-spec","role":"Spec Review","action":"review-spec:PASS","blocked":false},{"ts":"1796048612.310809","stage":"ui-review","role":"UI/UX","action":"ui-review:NOTES","blocked":false},{"ts":"1796053656.181759","stage":"review-standards","role":"Standards Review","action":"review-standards:NOTES","blocked":false},{"ts":"1796055737.368539","stage":"merge","action":"Модель виведено з експлуатації","blocked":true},{"ts":"1796066032.958019","stage":"merge","role":"Merge","action":"merged","blocked":false},{"ts":"1796172844.600929","stage":"release","action":"Провайдер вимагає реєстрації","blocked":true}]}],"incidents":[{"label":"Модель виведено з експлуатації","stage":"Кілька стадій","text":"Провайдер повертає 410. Перевіряти доступність маршруту до приймання роботи.","ts":"1796059717.718379"},{"label":"Модель відсутня в конфігурації","stage":"Implement · QA · Release","text":"Шість повідомлень Dispatcher про блокування на одному маршруті. Потрібен спільний інцидент провайдера.","ts":"1796160065.012929"},{"label":"Ліміт запитів Slack intake","stage":"Finding","text":"Після повторної постановки в чергу два звернення все ще мали 429, одне ще чекало обробки.","ts":"1796204222.097539"},{"label":"Тайм-аут Spec Review","stage":"Spec Review · PR #1924","text":"Dispatcher повідомив про три спроби з лімітом 20 хв. Потрібні тривалості й останній підтверджений крок.","ts":"1796203494.446969"}]};
+  const stages = { spec:'Специфікація', implement:'Реалізація', qa:'QA', 'ui-review':'Огляд UI', 'review-spec':'Spec Review', 'review-standards':'Standards Review', merge:'Злиття', release:'Релізна стадія', report:'Звіт' };
+  const actions = { specified:'Специфікацію підготовлено', 'pr-open':'PR відкрито', 'qa-passed':'QA пройдено', 'review-spec:PASS':'PASS', 'review-standards:PASS':'PASS', 'review-standards:CHANGES_REQUESTED':'Потрібні зміни', 'review-standards:NOTES':'Є примітки', 'ui-review:NOTES':'Є примітки', merged:'Злито в main', released:'Стадію зафіксовано у Slack', done:'Звіт сформовано' };
+  const formatter = new Intl.DateTimeFormat('uk-UA', { timeZone:'Europe/Warsaw', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+  const taskSelect = document.querySelector('#task');
+  const details = document.querySelector('#task-details');
+  const timeline = document.querySelector('#timeline');
+  const incidentList = document.querySelector('#incidents');
+
+  function element(tag, value, className) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function link(label, href) {
+    const node = element('a', label);
+    node.href = href;
+    return node;
+  }
+
+  function slackLink(timestamp, label) {
+    return link(label, `https://app.slack.com/archives/${data.channel}/p${timestamp.replace('.', '')}`);
+  }
+
+  function renderTask(task) {
+    details.replaceChildren(
+      link(`GitHub PR #${task.pr}`, `https://github.com/Samuel-Ku/slukhayka/pull/${task.pr}`),
+      element('p', task.id, 'muted'),
+      element('p', task.status, task.status.startsWith('Заблоковано') ? 'status blocked' : 'status')
+    );
+    timeline.replaceChildren(...task.events.map(event => {
+      const row = element('li', '', 'event');
+      const time = new Date(Number(event.ts) * 1000);
+      const date = element('time', formatter.format(time));
+      date.dateTime = time.toISOString();
+      const description = element('div', '');
+      const title = [event.role, stages[event.stage]].filter(Boolean).join(' · ');
+      description.append(element('strong', title), element('small', actions[event.action] ?? event.action, event.blocked ? 'error' : ''));
+      row.append(date, description, slackLink(event.ts, 'Slack'));
+      return row;
+    }));
+  }
+
+  document.querySelector('#cutoff').textContent = data.cutoff;
+  for (const task of data.tasks) {
+    const option = element('option', `#${task.pr} — ${task.title}`);
+    option.value = task.id;
+    taskSelect.append(option);
+  }
+  taskSelect.addEventListener('change', () => renderTask(data.tasks.find(task => task.id === taskSelect.value)));
+  renderTask(data.tasks[0]);
+
+  for (const incident of data.incidents) {
+    const row = element('li', '', 'incident');
+    row.append(element('small', incident.stage), element('h3', incident.label), element('p', incident.text), slackLink(incident.ts, 'Подія в Slack'));
+    incidentList.append(row);
+  }
+</script>

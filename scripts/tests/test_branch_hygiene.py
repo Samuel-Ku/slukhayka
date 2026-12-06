@@ -1141,6 +1141,41 @@ class DeleteBranchTest(unittest.TestCase):
         self.assertIn("not logged in", error)
 
 
+class RemoveLocalTest(unittest.TestCase):
+    """Прибирання worktree — ВІДНОСНИМ шляхом (виміряно 2026-12-05).
+
+    `git worktree remove` звіряє шлях зі своїм записом: абсолютний шлях із
+    NFD-імʼям теки (macOS) дає «is not a working tree», хоч дерево на місці.
+    """
+
+    def remove(self, worktree, root="/repo"):
+        calls = []
+
+        def fake_git(*args, check=True, cwd=None):
+            calls.append((args, cwd))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        item = {"name": "t1", "worktree": worktree}
+        with unittest.mock.patch.object(branch_hygiene, "git", fake_git):
+            record = branch_hygiene.remove_local(item, root)
+        return record, calls
+
+    def test_the_worktree_is_removed_by_a_relative_path(self):
+        record, calls = self.remove(
+            {"path": "/repo/.worktrees/review-1", "prunable": False}
+        )
+        self.assertTrue(record["removed_branch"])
+        self.assertEqual(("worktree", "remove", ".worktrees/review-1"), calls[0][0])
+        self.assertEqual("/repo", calls[0][1])
+
+    def test_a_worktree_outside_the_root_keeps_its_absolute_path(self):
+        record, calls = self.remove(
+            {"path": "/elsewhere/review-1", "prunable": False}
+        )
+        self.assertTrue(record["removed_branch"])
+        self.assertEqual(("worktree", "remove", "/elsewhere/review-1"), calls[0][0])
+
+
 class CleanupSummaryTest(unittest.TestCase):
     def test_a_refusal_does_not_claim_deletions(self):
         decisions = [{

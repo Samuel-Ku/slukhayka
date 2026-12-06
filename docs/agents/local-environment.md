@@ -10,12 +10,15 @@ each links to the section that explains it.
 
 | before you… | the rule | see |
 |---|---|---|
+| list or search the tree | **scope to `scripts/`, `app/`, `web/`, `docs/`**: a root-wide walk reads chat archaeology and stops before the answer | [Session archaeology](#session-archaeology) |
 | run anything heavy | the slot wants **3500 MB free** and **swap growth ≤ 2000 MB** | [The memory guard](#the-memory-guard) |
 | run anything heavy | **kill the idle Gradle daemon first, by PID**: `jps -l \| grep GradleDaemon`, then `kill <pid>`. **Never `pkill -f 'GradleDaemon'`** — that pattern also matches the shell invoking it and kills the caller | [Mutations](#mutations) |
 | run a mutation | **lower the daemon's heap, not the client's**: `GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx3g"`. `GRADLE_OPTS="-Xmx3g"` leaves the build at `-Xmx4g` and only raises the client ceiling | [Mutations](#mutations) |
 | check a build's result | **write the exit code to a file**, not through a pipe: `(cmd > log 2>&1; echo $? > exit)`. `cmd \| tail` reports `tail`'s status, so `exit 0` can sit beside `BUILD FAILED` | [Mutations](#mutations) |
 | compile anything | a lane **inherits** `local.properties` from the copy that created it — a stale `sdk.dir` (this machine has seen `/opt/android-sdk`, which does not exist) makes Gradle answer `SDK location not found`. The SDK here is `/home/stealth/android-sdk`, or set `ANDROID_HOME` | [Worktrees](#worktrees) |
 | trust a mutation | `outcome: killed` is caught; `no-verdict` and `interrupted` are **not** verdicts | [Mutations](#mutations) |
+| run `script-tests` | it needs a **git-writable `.git`** and **Linux**; off the worker its red is an unrun check, not a verdict | [CI](#ci) |
+| begin in a copy that may lag | `scripts/branch-sync.py sync` advances `main` and every clean lane of this copy, then prunes what is already in `main` | [Branch hygiene](../runbooks/branch-hygiene.md) |
 | run Gradle | only through `.worktrees/gt` — **a file**, not a directory, not on `PATH` | [The build slot](#the-build-slot) |
 | trust `AGENTS.md` / `docs/agents/` in this copy | run `scripts/check_guidance_freshness.py` — it fetches `origin/main` and names every covered guidance file that differs | [Guidance freshness](#guidance-freshness) |
 
@@ -273,6 +276,23 @@ bookkeeping, not the thinking.
    rather than a reader's trust.
 
 The merge step is described under "CI" below.
+
+### The guard registry in this chat
+
+`python3 scripts/guard_witnesses.py --guard <target>` replays one enrolled
+guard, and it runs the target twice: once as the baseline, once under the
+mutation. In this chat the sandbox refuses every `.git` write (`Operation not
+permitted`), so a guard whose fixture calls `git init` reddens **before** its
+mutation and is reported as "сторож червоний БЕЗ мутації" — the same words a
+real regression gets. Measured 2026-12-05 on the PR head: the run refuses 53 of
+the 107 enrolled guards and exits 2, while CI sees one red. The failure names its cause now
+(`причина: AssertionError: … Operation not permitted`), but the verdict is
+still an unknown.
+
+So the registry is read from CI, or from an unconfined run of the same
+command; a local run that is not unconfined says nothing about the guards it
+freezes. The same sandbox refusal is why `scripts/tests/test_whereami.py`
+cannot pass here either — its fixtures build a real repository.
 
 ## Gates
 
@@ -589,6 +609,31 @@ and the lineage/migration/base-sync guards. `gh pr checks <pr>` is the status;
 one blocks a merge is the repository's required-checks configuration, not the
 workflow file — both jobs say so in `ci.yml`.
 
+`script-tests` also needs a tree git may write in: every module that stages a
+repository calls `git init`, and a sandbox that refuses `.git` turns the suite red
+before it reads a diff. The suite is Linux, too — `sha256sum` and
+`/proc/loadavg` are part of what its modules read. So a red board off the worker
+is that machine, not the change: run the command on the worker
+(`scripts/swarm/remote-run.sh`), and read a red suite there as **unrun**, not as
+a verdict. Sorting those two apart by hand is the cost this row spends.
+
+The full suite also outlives this chat's command cap on this Mac — a local
+`discover` was stopped before it finished (2026-12-06) — while the job's own
+limit is the one in its section below. So locally the full suite is the worker's
+or CI's: run `scripts/test-changed.sh` and the changed script's own module for
+feedback, and read the full suite as **unrun**, not as **green**.
+
+**A red is pre-existing only on a fresh copy.** Create one with
+`git worktree add` at `origin/main` (or `scripts/new-lane.sh`), check that
+`git status --porcelain` is empty, and run the *same* command there. A reused
+copy is not a proof: a mutation worktree may still carry the mutation it ran, and
+a `TMPDIR` under a symlinked path (`/var` on macOS) reddens a pin by refusing
+every mutant, so the red reads exactly like a regression. Measured 2026-12-05:
+this session "proved" `test_named_boundaries` red on `origin/main` from a reused
+`/tmp/mutwt`, while a clean copy at the same commit was green — the red was the
+branch's own fifteenth heading, and a `TMPDIR` under `/var` had passed for a
+defect.
+
 ### The job's time is measured where its limit applies
 
 `script-tests` **is capped by** `timeout-minutes: 8` — **480 s**, and that number is
@@ -652,7 +697,28 @@ The instrumented leg (`Accessibility journey (API 35)`) boots an emulator and
 can fail before a single test runs. Its artifact `accessibility-api35-results`
 carries the per-class logs — read those before suspecting the diff.
 
+## GitHub on this machine
+
+`gh` here has no valid token (measured 2026-12-06: `gh auth status` answers
+"The token in default is invalid"). `scripts/pr-snapshot.py` and
+`scripts/factory/status.py` then name the state `github-unavailable` / `PR не
+прочитати` and exit 3 / 2: that is the honest unknown, not an empty board and
+not a red check. The PR read on this machine is the app's GitHub tools
+(`github_checks`, `github_pr`); `gh auth login` makes the scripts read again.
+
 ## Session logs
 
 `~/.dsh/logs` and `~/.dsh/sessions` hold the transcripts of every chat on this
 machine. They are the primary source for a retrospective.
+
+## Session archaeology
+
+`.agent-recovery/` at the root is FreeMilk's chat archaeology: a dated directory
+per recovered chat, tens of thousands of files and most of the bytes in the root,
+excluded per clone through `.git/info/exclude` rather than by `.gitignore`. The
+file tools do not read that exclude — a root-wide `list_files` fills its result
+with recovered chats and stops before it reaches `scripts/` or `docs/`, and a
+`search_files` from the root reads them on every call. Name the folder instead:
+`scripts/`, `app/`, `web/`, `docs/`, or the folder under `docs/` the work lives
+in. A search that must cross the root counts its hits as partial, not as the
+tree.

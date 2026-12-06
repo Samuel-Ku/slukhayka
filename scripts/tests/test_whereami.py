@@ -171,6 +171,37 @@ class WhereamiTest(unittest.TestCase):
         self.assertIn("попереду 1", result.stdout, result.stdout)
 
 
+    def test_the_branch_order_is_three_numbers_in_one_line(self):
+        """Порядок гілок — три числа одним рядком, а не три команди.
+
+        `git branch | wc -l`, `git worktree list | wc -l` і `git branch -r |
+        wc -l` — це те, що досі коштувало трьох читань на кожне питання «а
+        скільки їх». Тут піниться, що рядок є і що кожне число — справжнє.
+        """
+        head = self.repo.commit("перший")
+        self.repo._git("update-ref", "refs/remotes/origin/main", head)
+        result = self.repo.whereami()
+        self.assertIn("гілок: 1 локальних, 1 дерев, 1 в origin", result.stdout,
+                      result.stdout)
+
+    def test_mine_names_which_named_paths_are_dirty(self):
+        """`--mine` відповідає про НАЗВАНІ шляхи: свій бруд не стає чужим."""
+        head = self.repo.commit("перший")
+        self.repo._git("update-ref", "refs/remotes/origin/main", head)
+        (self.repo.work / "f.txt").write_text("змінено", encoding="utf-8")
+        (self.repo.work / "g.txt").write_text("новий", encoding="utf-8")
+        result = self.repo.whereami("--mine", "f.txt", "g.txt", "h.txt")
+        self.assertEqual(2, result.returncode, result.stdout)
+        self.assertIn("брудний: f.txt", result.stdout)
+        self.assertIn("немає:   h.txt", result.stdout)
+        self.assertIn("мої незакомічені: 2 з 3", result.stdout)
+
+    def test_mine_without_paths_refuses(self):
+        """`--mine` без шляхів — відмова (код 2), а не «все чисто»."""
+        result = self.repo.whereami("--mine")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("без шляхів", result.stderr)
+
     def test_a_missing_origin_main_is_an_error(self):
         """Немає origin/main → код 2, а не тихе «все гаразд»."""
         self.repo.commit("перший")
@@ -196,7 +227,10 @@ class WhereamiTest(unittest.TestCase):
         """Замок 3 перевіряється: origin тимчасового репо — локальний."""
         url = self.repo._git("remote", "get-url", "origin").stdout.strip()
         self.assertNotIn("github.com", url)
-        self.assertTrue(url.startswith(str(self.tmp)))
+        # Корінь репо РОЗВ'ЯЗАНИЙ (`Repo.__init__`): на macOS `/var` — симлінк
+        # на `/private/var`, тож порівняння з невирішеним `mkdtemp` дало б хибне
+        # «origin не локальний» (та сама межа, що в `local-environment.md`).
+        self.assertTrue(url.startswith(str(self.repo.root)))
 
     def test_no_push_call_exists_in_this_file(self):
         """Сторож проти повернення інциденту: у тесті НЕМАЄ ВИКЛИКУ push.

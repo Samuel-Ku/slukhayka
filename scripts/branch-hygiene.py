@@ -1214,13 +1214,25 @@ def fetch_origin(slug=None):
     return True
 
 
-def remove_local(item):
+def remove_local(item, root=None):
     """Прибрати worktree (без --force) і по ньому гілку. Порядок саме такий."""
     record = {"name": item["name"], "removed_worktree": False, "removed_branch": False,
               "error": ""}
     worktree = item.get("worktree")
     if worktree and not worktree.get("prunable"):
-        result = git("worktree", "remove", worktree["path"], check=False)
+        # `git worktree remove` звіряє шлях зі СВОЇМ записом: абсолютний шлях із
+        # NFD-імʼям теки (macOS) не збігається, і git каже «is not a working
+        # tree» — хоч дерево на місці (виміряно 2026-12-05: 56 review-worktree
+        # прибрав лише ручний скрипт). Відносний шлях від кореня репозиторію
+        # збігається, тож він і передається.
+        path = worktree["path"]
+        arguments = [path]
+        cwd = root
+        if root:
+            relative = os.path.relpath(path, root)
+            if not relative.startswith(".." + os.sep) and relative != "..":
+                arguments = [relative]
+        result = git("worktree", "remove", *arguments, check=False, cwd=cwd)
         if result.returncode != 0:
             record["error"] = f"worktree не прибрано: {last_line(result)}"
             return record
@@ -1426,7 +1438,7 @@ def cmd_local(args):
         # уважає гілку зайнятою неіснуючим worktree і відмовляється її видаляти.
         run(["git", "worktree", "prune"], check=False)
         for item in to_delete:
-            record = remove_local(item)
+            record = remove_local(item, facts.get("root"))
             applied.append(record)
             state = "прибрано" if record["removed_branch"] else f"НЕ прибрано ({record['error']})"
             print(f"{state}: {item['name']}", file=sys.stderr)

@@ -128,14 +128,32 @@ for check in json.loads(sys.argv[1]).get("checks", []):
     print(check)
 ' "$selection" > "$scratch/checks"
 
-# A path the selector maps to a named check instead of a partition. Only the
-# web tree has one today: it needs no JDK, so the full Android matrix would be
-# the wrong answer for it. Steps mirror the `web` job in
-# .github/workflows/ci.yml.
+python3 -c '
+import json, sys
+for module in json.loads(sys.argv[1]).get("scriptModules", []):
+    print(module)
+' "$selection" > "$scratch/script-modules"
+
+# A path the selector maps to a named check instead of a partition. `web` needs
+# no JDK, so the full Android matrix would be the wrong answer for it (its steps
+# mirror the `web` job in .github/workflows/ci.yml). `script-tests` runs the
+# Python pins the selector named for a change under `scripts/` — the pins read
+# the whole tree, so the changed script's own module runs beside them.
 while IFS= read -r check; do
   case "$check" in
     web)
       (cd "$repo_root/web" && npm ci && npx tsc --noEmit && npx vitest run) || exit $?
+      ;;
+    script-tests)
+      modules=()
+      while IFS= read -r module; do
+        [[ -n "$module" ]] && modules+=("$module")
+      done < "$scratch/script-modules"
+      if [[ ${#modules[@]} -eq 0 ]]; then
+        printf '%s\n' "script-tests check named no module to run" >&2
+        exit 2
+      fi
+      (cd "$repo_root" && python3 -m unittest "${modules[@]}") || exit $?
       ;;
     *)
       printf '%s\n' "Unknown verification check: $check" >&2

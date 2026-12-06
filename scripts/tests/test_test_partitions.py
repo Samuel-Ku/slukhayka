@@ -33,6 +33,12 @@ class TestPartitionsCliTest(unittest.TestCase):
         self.assertEqual(expected_status, result.returncode, result.stderr)
         return result
 
+    def write_script_test(self, name: str) -> None:
+        """Файл під `scripts/tests/`: селектор бачить його лише в цьому дереві."""
+        target = self.root / "scripts" / "tests" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("", encoding="utf-8")
+
     def seed_three_partitions(self) -> None:
         self.write_test("com.slukhayka.audiobooks.player", "SmartRewindTest")
         self.write_test(
@@ -378,6 +384,65 @@ class TestPartitionsCliTest(unittest.TestCase):
         result = self.run_cli("select")
 
         self.assertTrue(json.loads(result.stdout)["fullSuite"])
+
+    def test_a_change_under_scripts_tests_selects_the_fixture_registry(self):
+        """Реєстр сканує КОЖЕН файл під `scripts/tests/` — і чужий теж.
+
+        Новий `FAKE_GH` у `test_pr_facts.py` не був у реєстрі, і це побачив
+        лише CI через 5 хв 48 с: `select` реєстру не вибирав (вимір 2026-12-06).
+        """
+        self.seed_three_partitions()
+        self.write_script_test("test_pr_facts.py")
+
+        result = self.run_cli(
+            "select", "--changed-file", "scripts/tests/test_pr_facts.py")
+
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["fullSuite"])
+        self.assertEqual(["script-tests"], payload["checks"])
+        self.assertIn("scripts.tests.test_fixture_environments.RegistryTest",
+                      payload["scriptModules"])
+        self.assertIn("scripts.tests.test_pr_facts", payload["scriptModules"])
+
+    def test_the_registry_class_is_not_run_beside_its_whole_module(self):
+        """Два імені прогнали б ті самі одинадцять тестів двічі."""
+        self.seed_three_partitions()
+        self.write_script_test("test_fixture_environments.py")
+        self.write_script_test("test_pr_facts.py")
+
+        result = self.run_cli(
+            "select",
+            "--changed-file", "scripts/tests/test_fixture_environments.py",
+            "--changed-file", "scripts/tests/test_pr_facts.py")
+
+        payload = json.loads(result.stdout)
+        self.assertIn("scripts.tests.test_fixture_environments",
+                      payload["scriptModules"])
+        self.assertNotIn("scripts.tests.test_fixture_environments.RegistryTest",
+                         payload["scriptModules"])
+
+    def test_the_registry_file_selects_its_whole_module_once(self):
+        """Сам реєстр — його модуль цілком, без класу другим рядком.
+
+        Модуль уже містить `RegistryTest`, тож додати клас означало б прогнати
+        ті самі 11 тестів двічі.
+        """
+        self.seed_three_partitions()
+        self.write_script_test("test_fixture_environments.py")
+
+        result = self.run_cli(
+            "select", "--changed-file",
+            "scripts/tests/test_fixture_environments.py")
+
+        payload = json.loads(result.stdout)
+        # Піни `scripts/` (`test_named_boundaries`, `test_doc_numbers`) біжать
+        # на кожну зміну під `scripts/` — реєстр лише один раз, модулем.
+        self.assertEqual(
+            ["scripts.tests.test_doc_numbers",
+             "scripts.tests.test_fixture_environments",
+             "scripts.tests.test_named_boundaries"],
+            payload["scriptModules"],
+        )
 
 
 if __name__ == "__main__":

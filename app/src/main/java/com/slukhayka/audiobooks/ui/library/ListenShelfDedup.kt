@@ -16,8 +16,15 @@ package com.slukhayka.audiobooks.ui.library
  * shelf runs, so the hero book never leaks into a shelf below (US-3). No
  * caller pre-seeds anything; correctness does not depend on caller memory.
  *
+ * issue #1855: a shelf that loses books must also lose the reason line that
+ * described them («До кінця 10 хв», «Завершено: 2»). When a block carries
+ * [ListenComposer.Block.reasonFromBooks], the line is recomputed from the
+ * books that REMAIN, so no visible subtitle names a card dedup took away.
+ * Reasons that do not come from the books keep their value untouched.
+ *
  * Pure JVM — dedup and empty-shelf behaviour are unit-tested in
- * `ListenShelfDedupTest`.
+ * `ListenShelfDedupTest`; the reason recomputation lives in
+ * `ListenShelfReasonAfterDedupTest`.
  */
 fun deduplicateListenShelves(
     blocks: List<ListenComposer.Block>
@@ -31,6 +38,19 @@ fun deduplicateListenShelves(
     return blocks.map { block ->
         if (block.id == ListenComposer.BlockId.HERO) return@map block
         val kept = block.books.filter { claimedBookIds.add(it.book.id) }
-        if (kept.size == block.books.size) block else block.copy(books = kept)
+        if (kept.size == block.books.size) {
+            block
+        } else {
+            block.copy(
+                books = kept,
+                // An emptied book-derived shelf reports no line at all; the
+                // screen skips empty blocks, so nothing stale can render.
+                reason = if (block.reasonFromBooks != null) {
+                    block.reasonFromBooks.invoke(kept)
+                } else {
+                    block.reason
+                }
+            )
+        }
     }
 }

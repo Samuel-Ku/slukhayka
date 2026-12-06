@@ -69,7 +69,19 @@ object ListenComposer {
         val title: String,
         val reason: String?,
         val books: List<LibraryBook>,
-        val partCaption: String? = null
+        val partCaption: String? = null,
+        /**
+         * How [reason] follows the books that actually render (issue #1855).
+         *
+         * The composer computes the line from the full eligible list; cross-shelf
+         * dedup then drops every card an earlier shelf already claimed. A block
+         * whose line describes its contents therefore has to recompute it from
+         * the remainder — so the rule travels WITH the block instead of being
+         * repeated in the dedup pass. Null means the line does not come from the
+         * books (a fixed caption, the series title, the hero card) and never
+         * moves when dedup runs.
+         */
+        val reasonFromBooks: ((List<LibraryBook>) -> String?)? = null
     )
 
     /**
@@ -176,7 +188,10 @@ object ListenComposer {
             BlockId.ALMOST_DONE,
             copy.title(BlockId.ALMOST_DONE),
             reason = copy.almostDoneReason(books.first().remainingSeconds),
-            books = books
+            books = books,
+            reasonFromBooks = { remaining ->
+                remaining.firstOrNull()?.let { copy.almostDoneReason(it.remainingSeconds) }
+            }
         )
     }
 
@@ -189,12 +204,14 @@ object ListenComposer {
             }
             .sortedByDescending { it.lastListenedAt }
         if (books.isEmpty()) return null
-        val days = ((now - books.first().lastListenedAt) / (24 * 3600 * 1000L)).toInt()
         return Block(
             BlockId.RETURN,
             copy.title(BlockId.RETURN),
-            reason = copy.returnReason(days),
-            books = books
+            reason = copy.returnReason(dormantDays(now, books.first().lastListenedAt)),
+            books = books,
+            reasonFromBooks = { remaining ->
+                remaining.firstOrNull()?.let { copy.returnReason(dormantDays(now, it.lastListenedAt)) }
+            }
         )
     }
 
@@ -237,7 +254,10 @@ object ListenComposer {
             BlockId.SHORT,
             copy.title(BlockId.SHORT),
             reason = copy.shortReason(books.first().totalDurationSeconds),
-            books = books
+            books = books,
+            reasonFromBooks = { remaining ->
+                remaining.firstOrNull()?.let { copy.shortReason(it.totalDurationSeconds) }
+            }
         )
     }
 
@@ -298,9 +318,14 @@ object ListenComposer {
             BlockId.FINISHED,
             copy.title(BlockId.FINISHED),
             reason = copy.finishedReason(books.size),
-            books = books
+            books = books,
+            reasonFromBooks = { remaining -> copy.finishedReason(remaining.size) }
         )
     }
+
+    /** Whole days since the last listen, the «Поверніться» reason's unit. */
+    private fun dormantDays(now: Long, lastListenedAt: Long): Int =
+        ((now - lastListenedAt) / (24 * 3600 * 1000L)).toInt()
 
 }
 

@@ -568,22 +568,37 @@ def archive_branch(name, sha, *, root, now, taken=()):
         "name": name, "sha": sha, "tag": "", "bundle": "", "ok": False, "error": "",
         "removed_remote": False, "removed_local": False,
     }
-    base = f"{ARCHIVE_PREFIX}{safe_ref_name(name)}-{now.strftime('%Y%m%d')}"
-    tag = base
-    taken = set(taken)
-    index = 2
-    while tag in taken:
-        tag = f"{base}-{index}"
-        index += 1
+    # Повторний прогін не плодить теги: якщо архівний тег на цей sha вже є,
+    # він і використовується. Інакше кожна невдала спроба лишала б -2, -3…
+    reused = False
+    for existing in sorted(taken):
+        if not existing.startswith(ARCHIVE_PREFIX):
+            continue
+        if safe_ref_name(name) not in existing:
+            continue
+        point = git("rev-parse", "--verify", "--quiet", f"{existing}^{{commit}}",
+                    check=False).stdout.strip()
+        if point == sha:
+            tag = existing
+            reused = True
+            break
+    else:
+        base = f"{ARCHIVE_PREFIX}{safe_ref_name(name)}-{now.strftime('%Y%m%d')}"
+        tag = base
+        index = 2
+        while tag in taken:
+            tag = f"{base}-{index}"
+            index += 1
 
-    result = git(
-        "tag", "-a", tag, sha,
-        "-m", f"archive {name} @ {sha[:12]} before branch deletion",
-        check=False,
-    )
-    if result.returncode != 0:
-        record["error"] = f"тег не створено: {last_line(result)}"
-        return record
+    if not reused:
+        result = git(
+            "tag", "-a", tag, sha,
+            "-m", f"archive {name} @ {sha[:12]} before branch deletion",
+            check=False,
+        )
+        if result.returncode != 0:
+            record["error"] = f"тег не створено: {last_line(result)}"
+            return record
     record["tag"] = tag
 
     pushed, error = push_tag(tag)
@@ -608,11 +623,20 @@ def archive_branch(name, sha, *, root, now, taken=()):
         return record
     record["bundle"] = str(bundle)
 
-    removed, error = delete_branch(name, sha)
-    if not removed:
-        record["error"] = f"з origin не видалено: {error}"
+    remote = git("ls-remote", "--heads", "origin", name, check=False)
+    if remote.returncode != 0:
+        record["error"] = f"origin недоступний: {last_line(remote)}"
         return record
-    record["removed_remote"] = True
+    if remote.stdout.strip():
+        removed, error = delete_branch(name, sha)
+        if not removed:
+            record["error"] = f"з origin не видалено: {error}"
+            return record
+        record["removed_remote"] = True
+    else:
+        # Гілка жила лише локально — на origin видаляти нічого. Це успіх, а не
+        # привід лишити її назавжди.
+        record["removed_remote"] = True
 
     local = git("branch", "-D", name, check=False)
     if local.returncode != 0:

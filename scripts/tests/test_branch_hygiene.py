@@ -1409,6 +1409,34 @@ class ArchiveBranchTest(unittest.TestCase):
         )
         self.assertIn("complete", restored.stderr + restored.stdout)
 
+    def test_local_only_branch_is_archived_without_a_remote(self):
+        self.git(self.work, "branch", "local-only", self.sha)
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            record = branch_hygiene.archive_branch(
+                "local-only", self.sha, root=self.work, now=NOW
+            )
+        self.assertTrue(record["ok"], record["error"])
+        self.assertTrue(record["removed_local"])
+        self.assertTrue(record["removed_remote"])
+        self.assertEqual("", self.git(self.work, "branch", "--list", "local-only").stdout.strip())
+
+    def test_second_archive_reuses_the_tag_of_the_same_sha(self):
+        with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
+                self.in_work():
+            first = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW
+            )
+            self.git(self.work, "branch", "feat/unique", self.sha)
+            second = branch_hygiene.archive_branch(
+                "feat/unique", self.sha, root=self.work, now=NOW,
+                taken=branch_hygiene.archive_tags(),
+            )
+        self.assertTrue(first["ok"], first["error"])
+        self.assertTrue(second["ok"], second["error"])
+        self.assertEqual(first["tag"], second["tag"])
+        self.assertEqual(1, len(self.git(self.work, "tag", "--list", "archive/*").stdout.split()))
+
     def test_failed_tag_push_keeps_the_branch(self):
         with unittest.mock.patch.object(branch_hygiene, "push_tag",
                                         lambda tag: (False, "boom")), self.in_work():

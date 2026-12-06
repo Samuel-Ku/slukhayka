@@ -691,6 +691,15 @@ The instrumented leg (`Accessibility journey (API 35)`) boots an emulator and
 can fail before a single test runs. Its artifact `accessibility-api35-results`
 carries the per-class logs — read those before suspecting the diff.
 
+## GitHub on this machine
+
+`gh` here has no valid token (measured 2026-12-06: `gh auth status` answers
+"The token in default is invalid"). `scripts/pr-snapshot.py` and
+`scripts/factory/status.py` then name the state `github-unavailable` / `PR не
+прочитати` and exit 3 / 2: that is the honest unknown, not an empty board and
+not a red check. The PR read on this machine is the app's GitHub tools
+(`github_checks`, `github_pr`); `gh auth login` makes the scripts read again.
+
 ## Session logs
 
 `~/.dsh/logs` and `~/.dsh/sessions` hold the transcripts of every chat on this

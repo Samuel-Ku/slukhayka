@@ -617,6 +617,12 @@ is that machine, not the change: run the command on the worker
 (`scripts/swarm/remote-run.sh`), and read a red suite there as **unrun**, not as
 a verdict. Sorting those two apart by hand is the cost this row spends.
 
+The full suite also outlives this chat's command cap on this Mac — a local
+`discover` was stopped before it finished (2026-12-06) — while the job's own
+limit is the one in its section below. So locally the full suite is the worker's
+or CI's: run `scripts/test-changed.sh` and the changed script's own module for
+feedback, and read the full suite as **unrun**, not as **green**.
+
 **A red is pre-existing only on a fresh copy.** Create one with
 `git worktree add` at `origin/main` (or `scripts/new-lane.sh`), check that
 `git status --porcelain` is empty, and run the *same* command there. A reused

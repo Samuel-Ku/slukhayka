@@ -24,19 +24,17 @@ import re
 import math
 from pathlib import Path
 
+from pr_facts import GithubUnavailable, PR_LIMIT, fetch_prs, repo_slug
 from pr_queue import queue_snapshot
 
 FAILURE_STATES = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
                   "STARTUP_FAILURE", "ERROR"}
 PENDING_STATES = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED"}
 SKIPPED_STATES = {"SKIPPED", "NEUTRAL"}
-# `gh pr list --limit`; a full page means the list may be truncated and says so.
-PR_LIMIT = 1000
+# `gh api --paginate` reads one page of comments at a time.
 COMMENTS_PER_PAGE = 100
-
-
-class GithubUnavailable(Exception):
-    """GitHub could not be read at all — never report that as an empty state."""
+# Читач, межа сторінки, `GithubUnavailable` і власник/назва — у `pr_facts`:
+# один список полів на `pr-snapshot`, `factory/status` і `pr_queue`.
 
 
 def git_common_dir():
@@ -47,25 +45,6 @@ def git_common_dir():
         ).strip())
     except (OSError, subprocess.CalledProcessError):
         return None
-
-
-def repo_from_remote():
-    try:
-        url = subprocess.check_output(
-            ["git", "remote", "get-url", "origin"], text=True
-        ).strip()
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise GithubUnavailable(f"cannot read git remote: {error}")
-    if url.startswith("git@github.com:"):
-        slug = url[len("git@github.com:"):]
-    elif "github.com/" in url:
-        slug = url.split("github.com/", 1)[1]
-    else:
-        raise GithubUnavailable(f"origin is not a GitHub remote: {url}")
-    slug = slug.removesuffix(".git").strip("/")
-    if slug.count("/") != 1:
-        raise GithubUnavailable(f"cannot derive owner/name from {url}")
-    return slug
 
 
 def load_claims(registry):
@@ -85,38 +64,6 @@ def load_claims(registry):
         except (TypeError, ValueError):
             continue
     return claims
-
-
-def fetch_prs(repo, gh="gh", fixture=None):
-    """Returns (pulls, fixture comments, truncated flag)."""
-    if fixture:
-        try:
-            payload = json.loads(Path(fixture).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            raise GithubUnavailable(f"cannot read fixture: {error}")
-        if isinstance(payload, dict):
-            pulls = payload.get("pulls", [])
-            return (
-                pulls,
-                payload.get("comments", {}),
-                payload.get("truncated", len(pulls) >= PR_LIMIT),
-            )
-        return payload, {}, len(payload) >= PR_LIMIT
-    command = [
-        gh, "pr", "list", "--repo", repo, "--state", "open", "--limit", str(PR_LIMIT),
-        "--json",
-        "number,title,isDraft,baseRefName,baseRefOid,headRefOid,url,statusCheckRollup,"
-        "closingIssuesReferences,labels,reviewDecision",
-    ]
-    try:
-        completed = subprocess.run(command, capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise GithubUnavailable(str(error))
-    try:
-        pulls = json.loads(completed.stdout or "[]")
-    except ValueError as error:
-        raise GithubUnavailable(f"gh returned invalid JSON: {error}")
-    return pulls, {}, len(pulls) >= PR_LIMIT
 
 
 def check_counts(rollup):
@@ -207,6 +154,8 @@ def divergence(claims_for_issues, comment_texts):
     if has_comment:
         return "comment-only"
     return "none"
+
+
 
 
 def compact_line(pull, claims, comment_texts=None):
@@ -385,14 +334,14 @@ def main(argv=None):
         if args.fixture or expected_heads or args.full_json:
             parser.error("--watch cannot be combined with --fixture, --expect-head or --full-json")
         try:
-            repo = args.repo or repo_from_remote()
+            repo = args.repo or repo_slug()
         except GithubUnavailable as error:
             print(f"github-unavailable: {error}", file=sys.stderr)
             return 3
         return watch_pr(repo, number, sha.lower(), args.gh, args.interval, args.timeout)
 
     try:
-        repo = args.repo or repo_from_remote()
+        repo = args.repo or repo_slug()
         pulls, fixture_comments, truncated = fetch_prs(repo, gh=args.gh, fixture=args.fixture)
     except GithubUnavailable as error:
         print(json.dumps({"error": "github-unavailable", "detail": str(error)},

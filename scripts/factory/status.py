@@ -32,6 +32,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pr_facts  # noqa: E402
+
 # Джоби, лог яких читається за першим тестом: більше — це знову 1400 рядків.
 DEFAULT_LOGS = 3
 
@@ -74,18 +78,27 @@ def head_of(root: Path) -> str:
 
 
 def pull_request(root: Path, branch: str) -> dict | None:
-    """Відкритий PR цієї гілки — тією самою формою, що `gh pr view --json`."""
-    raw = gh(root, "pr", "list", "--head", branch, "--state", "open", "--json",
-             "number,title,baseRefName,headRefOid,mergeable,reviewDecision,"
-             "statusCheckRollup")
-    pulls = json.loads(raw)
+    """Відкритий PR цієї гілки — тим самим читачем, що `pr-snapshot` і `pr_queue`.
+
+    `pr_facts.fetch_prs` — один список полів на всіх читачів: нове поле
+    перевірки з'являється в одному місці, а не в трьох. Відмова GitHub — це
+    `StatusError`, а не `None`: `None` означає «PR немає», і зливати ці два
+    стани означало б звітувати невідомість як відсутність.
+    """
+    try:
+        pulls, _comments, _truncated = pr_facts.fetch_prs(root=root)
+    except pr_facts.GithubUnavailable as error:
+        raise StatusError(str(error)) from error
     if not pulls:
         return None
+    for pull in pulls:
+        if pull.get("headRefName") == branch:
+            return pull
     head = head_of(root)
     for pull in pulls:
         if pull.get("headRefOid") == head:
             return pull
-    return pulls[0]
+    return None
 
 
 def check_line(check: dict) -> str:

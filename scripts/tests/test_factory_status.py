@@ -1,8 +1,10 @@
 """Стан фабрики одним читанням (#1970).
 
 Що піниться: одне читання дає те, що досі коштувало шести — PR, перевірки,
-перший рядок кожного червоного, QA-звіт і порядок гілок. Мережі немає: `git` і
-`gh` підставляються, а `gh run view --job` — теж (логу в наборі не читають).
+перший рядок кожного червоного, QA-звіт і порядок гілок. Мережі немає: `git`,
+`gh run view --job` і `pr_facts.fetch_prs` підставляються (логу в наборі не
+читають). Список PR читається через `pr_facts.fetch_prs`, а не власним
+`gh pr list`: поле, яке додають, додають в одному місці, а не в трьох.
 
 Головна межа, названа прямо: відмова `gh` не робить QA-звіт і порядок гілок
 невідомими. До цього раннього `return` половина стану зникала разом із мережею.
@@ -79,9 +81,13 @@ class Fixture(unittest.TestCase):
             raise status.StatusError("git %s: не підставлено" % " ".join(args))
         return commands[args]
 
+    def fake_fetch(self, pulls=None):
+        """`pr_facts.fetch_prs`: (pulls, коментарі з фікстури, обрізано)."""
+        def fetch(repo=None, gh="gh", fixture=None, root=None):
+            return ([PULL] if pulls is None else pulls), {}, False
+        return fetch
+
     def fake_gh(self, root, *args):
-        if args[:2] == ("pr", "list"):
-            return json.dumps([PULL])
         if args[:2] == ("run", "view"):
             return ("##[group]Run python3 -m unittest\n"
                     "FAIL: test_doc_numbers.RepositoryTest"
@@ -92,11 +98,13 @@ class Fixture(unittest.TestCase):
 
 
 class StatusTest(Fixture):
-    def report(self, logs=1, gh=None):
-        """Один стан: `git` і `gh` підставлені — так само, як `branch_hygiene`."""
+    def report(self, logs=1, gh=None, fetch=None):
+        """Один стан: `git`, `gh` і читач PR підставлені — як `branch_hygiene`."""
         with contextlib.ExitStack() as stack:
             stack.enter_context(unittest.mock.patch.object(status, "git", self.fake_git))
             stack.enter_context(unittest.mock.patch.object(status, "gh", gh or self.fake_gh))
+            stack.enter_context(unittest.mock.patch.object(status.pr_facts, "fetch_prs",
+                                                          fetch or self.fake_fetch()))
             return status.status(self.root, logs=logs)
 
     def test_one_read_names_the_pull_and_its_head(self):
@@ -130,9 +138,9 @@ class StatusTest(Fixture):
 
     def test_a_gh_refusal_leaves_the_qa_report_and_branches_known(self):
         """Ранній `return` на відмові `gh` з'їдав половину стану — і це була вада."""
-        def failing(root, *args):
-            raise status.StatusError("gh: check your internet connection")
-        report = self.report(gh=failing)
+        def failing(repo=None, gh="gh", fixture=None, root=None):
+            raise status.pr_facts.GithubUnavailable("check your internet connection")
+        report = self.report(fetch=failing)
         self.assertIsNone(report["pull"])
         self.assertEqual(1, len(report["unknown"]))
         self.assertIn("internet connection", report["unknown"][0])
@@ -140,9 +148,15 @@ class StatusTest(Fixture):
         self.assertEqual(3, report["qa"]["bugs"])
 
     def test_a_branch_without_a_pull_is_named_not_guessed(self):
-        report = self.report(gh=lambda root, *args: "[]")
+        report = self.report(fetch=self.fake_fetch(pulls=[]))
         self.assertIsNone(report["pull"])
         self.assertIn("немає", report["unknown"][0])
+
+    def test_the_pull_list_is_read_through_one_door(self):
+        """`status` не питає `gh pr list` сам: список PR — у `pr_facts`."""
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn('"pr", "list"', source)
+        self.assertIn("pr_facts.fetch_prs", source)
 
     def test_no_logs_reads_no_log(self):
         """`--no-logs` — це швидкий стан: жодного `gh run view`, і це названо."""
@@ -160,6 +174,8 @@ class RenderTest(Fixture):
         with contextlib.ExitStack() as stack:
             stack.enter_context(unittest.mock.patch.object(status, "git", self.fake_git))
             stack.enter_context(unittest.mock.patch.object(status, "gh", self.fake_gh))
+            stack.enter_context(unittest.mock.patch.object(status.pr_facts, "fetch_prs",
+                                                          self.fake_fetch()))
             report = status.status(self.root, logs=1)
         text = status.render(report)
         self.assertIn("#1970  main <- agent/factory-sync", text)
@@ -170,8 +186,8 @@ class RenderTest(Fixture):
     def test_a_report_without_a_pull_says_so(self):
         with contextlib.ExitStack() as stack:
             stack.enter_context(unittest.mock.patch.object(status, "git", self.fake_git))
-            stack.enter_context(unittest.mock.patch.object(status, "gh",
-                                                           lambda root, *args: "[]"))
+            stack.enter_context(unittest.mock.patch.object(status.pr_facts, "fetch_prs",
+                                                          self.fake_fetch(pulls=[])))
             report = status.status(self.root, logs=0)
         self.assertIn("PR        —", status.render(report))
 

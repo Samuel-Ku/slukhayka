@@ -120,6 +120,13 @@ SCRIPT_WRAPPER_MODULES = {
     "scripts/test-all.sh": "scripts/tests/test_test_wrappers.py",
     "scripts/test-changed.sh": "scripts/tests/test_test_wrappers.py",
 }
+# Реєстр підставних програм (`test_fixture_environments`) сканує КОЖЕН файл під
+# `scripts/tests/` і кожен файл під `fixtures/`, тож зміна там може почервонити
+# його — а `select` його не вибирав, і новий `FAKE_GH` у `test_pr_facts.py`
+# почервонив CI через 5 хв 48 с (вимір 2026-12-06). Скан — 11 тестів, 0,7 с.
+SCRIPT_REGISTRY_PREFIX = "scripts/tests/"
+SCRIPT_REGISTRY_FILE = "scripts/tests/test_fixture_environments.py"
+SCRIPT_REGISTRY = "scripts.tests.test_fixture_environments.RegistryTest"
 
 
 def script_test_modules(root: Path, path: str) -> set[str]:
@@ -149,8 +156,9 @@ def script_test_modules(root: Path, path: str) -> set[str]:
 
 def script_check_description() -> str:
     return (f"{SCRIPT_CHECK} check (`python3 -m unittest` — "
-            f"{', '.join(Path(pin).name for pin in SCRIPT_PINS)} and the "
-            "changed script's own module)")
+            f"{', '.join(Path(pin).name for pin in SCRIPT_PINS)}, the changed "
+            "script's own module, and the fixture registry for a change under "
+            "scripts/tests)")
 
 
 @dataclass(frozen=True)
@@ -340,6 +348,9 @@ def select(test_classes: list[TestClass], changed_files: list[str],
         if path.startswith(SCRIPT_CHECK_PREFIX):
             checks.add(SCRIPT_CHECK)
             modules.update(script_test_modules(root, path))
+            if (path.startswith(SCRIPT_REGISTRY_PREFIX)
+                    and path != SCRIPT_REGISTRY_FILE):
+                modules.add(SCRIPT_REGISTRY)
             continue
         exact_fqcns = changed_test_fqcns(test_classes, path)
         if exact_fqcns is not None:

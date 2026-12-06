@@ -215,8 +215,14 @@ FIXTURES = TESTS_DIR / "fixtures"
 # доказу ВИКОНАННЯМ будується нею ж, а не власною редакцією, яка розійшлася б із
 # тією, що вже пережила CI.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+# Реєстр читає модулі набору за голим імʼям (`import_module("test_wide_window")`),
+# і без цього рядка форма «один файл» із `CONTRIBUTING.md`
+# (`python3 -m unittest scripts/tests/test_fixture_environments.py`) дає дванадцять
+# `ModuleNotFoundError` замість вердикту (вимір 2026-12-06). `discover -s
+# scripts/tests` кладе цю теку в `sys.path` сам, тож у CI вада не видна.
+sys.path.insert(0, str(TESTS_DIR))
 
-import tmp_budget  # noqa: E402  (шлях додано вище: scripts/ не на sys.path у наборі)
+import tmp_budget  # noqa: E402  (шляхи додано вище: scripts/ і scripts/tests/ не на sys.path у наборі)
 
 # Скільки чекати на вкладений прогін. Таймаут — це провал, не «зелено».
 NESTED_TIMEOUT_SECONDS = 600

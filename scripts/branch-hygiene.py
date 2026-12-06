@@ -7,13 +7,20 @@
     collect-local  — те саме про локальні гілки й worktree
     cleanup        — рішення про віддалені гілки; без --apply це сухий прогін
     local          — локальні гілки та worktree; без --apply це сухий прогін
-    report         — markdown-звіт, з наративом LLM, якщо є токен (--upsert оновлює issue)
+    archive        — унікальна робота: тег і bundle, потім видалення (типово сухо)
+    prs            — тріаж відкритих PR: мертві драфти й черга рев'ю
+    report         — markdown-звіт, з наративом LLM, якщо є токен
+                     (--pr оновлює rolling-PR, --upsert — старий issue)
 
 Правила, пороги й захищені назви — docs/runbooks/branch-hygiene.md.
 Скрипт ніколи не видаляє гілку, поки не доведено, що її вміст уже в main:
 предок main, злитий у main PR із тим самим tip (і merge-комітом у графі main),
 або нуль унікальних патчів. Видалення пінить доведений sha через
 `--force-with-lease`, тож гілка, що рушила після збору фактів, не зникає.
+
+Унікальну роботу скрипт не викидає: `archive` спершу ставить тег `archive/*`
+на origin і складає bundle, і лише потім видаляє ref. Архів без обох доказів —
+не архів.
 
 Коди виходу (як у сусідніх механізмів):
     0 — усе, що доведено, прибрано (можливо, прибирати було нічого);
@@ -31,7 +38,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,6 +57,17 @@ RELEASE_PREFIX = "release/"
 ISSUE_TITLE = "Порядок у гілках — нічний звіт"
 ISSUE_LABEL = "branch-hygiene"
 ISSUE_MARKER = "<!-- branch-hygiene-report -->"
+
+# Архів унікальної роботи: тег на origin — вказівник, bundle — справжня копія.
+# Обидва мусять з'явитися ДО видалення гілки, інакше «архів» не є доказом.
+ARCHIVE_PREFIX = "archive/"
+ARCHIVE_DIR = ".scratch/archives"
+ARCHIVE_MAX_PER_RUN = 25
+CHECKPOINT_PREFIX = "cleanup-checkpoint-"
+REPORT_BRANCH = "branch-hygiene/report"
+REPORT_PATH = "docs/audits/branch-hygiene.md"
+REPORT_PR_TITLE = "docs(audits): порядок у гілках"
+FRESH_HOURS = 6
 
 DEFAULT_LLM_URL = "https://opencode.ai/zen/go/v1"
 DEFAULT_LLM_MODEL = "deepseek-v4.1-flash"
@@ -396,6 +416,7 @@ def decide(branch, *, protect=(), main=DEFAULT_MAIN, now=None):
         "prs": prs,
         "protected": is_protected(name, protect),
         "release": name.startswith(RELEASE_PREFIX),
+        "unique_patches": branch.get("unique_patches"),
     }
 
     def verdict(action, rule, reason):
@@ -498,6 +519,475 @@ def delete_branch(name, sha):
             return True, ""
         result = fallback
     return False, last_line(result)
+
+
+# --------------------------------------------------------------------------- #
+# Архів унікальної роботи
+# --------------------------------------------------------------------------- #
+
+
+def safe_ref_name(name):
+    """Назва, придатна і для тега, і для файлу: слеш у тезі створює дерево ref-ів."""
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")
+    return cleaned or "branch"
+
+
+def archive_tags():
+    output = git("tag", "--list", f"{ARCHIVE_PREFIX}*", check=False).stdout
+    return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+def push_tag(tag):
+    """Тег мусить існувати на origin до видалення: інакше архів локальний."""
+    result = git("push", "origin", f"refs/tags/{tag}", check=False)
+    if result.returncode == 0:
+        return True, ""
+    slug = repo_slug()
+    if slug:
+        fallback = run(
+            [
+                "git", "-c", "credential.helper=!gh auth git-credential",
+                "push", f"https://github.com/{slug}.git", f"refs/tags/{tag}",
+            ],
+            check=False,
+        )
+        if fallback.returncode == 0:
+            return True, ""
+        result = fallback
+    return False, last_line(result)
+
+
+def archive_branch(name, sha, *, root, now, taken=()):
+    """Тег на origin, bundle на диск, аж потім видалення.
+
+    Порядок — не стиль, а доказ: кожен крок мусить завершитися, перш ніж
+    наступний зробить ref недосяжним. Збій на будь-якому кроці лишає гілку
+    на місці, бо втратити її дешевше ніж втратити роботу.
+    """
+    record = {
+        "name": name, "sha": sha, "tag": "", "bundle": "", "ok": False, "error": "",
+        "removed_remote": False, "removed_local": False,
+    }
+    base = f"{ARCHIVE_PREFIX}{safe_ref_name(name)}-{now.strftime('%Y%m%d')}"
+    tag = base
+    taken = set(taken)
+    index = 2
+    while tag in taken:
+        tag = f"{base}-{index}"
+        index += 1
+
+    result = git(
+        "tag", "-a", tag, sha,
+        "-m", f"archive {name} @ {sha[:12]} before branch deletion",
+        check=False,
+    )
+    if result.returncode != 0:
+        record["error"] = f"тег не створено: {last_line(result)}"
+        return record
+    record["tag"] = tag
+
+    pushed, error = push_tag(tag)
+    if not pushed:
+        record["error"] = f"тег не запушено: {error}"
+        return record
+
+    folder = Path(root) / ARCHIVE_DIR
+    bundle = folder / f"{safe_ref_name(name)}-{now.strftime('%Y%m%d')}-{sha[:12]}.bundle"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        record["error"] = f"каталог архіву: {exc}"
+        return record
+    created = git("bundle", "create", str(bundle), f"refs/tags/{tag}", check=False)
+    if created.returncode != 0:
+        record["error"] = f"bundle не створено: {last_line(created)}"
+        return record
+    verified = git("bundle", "verify", str(bundle), check=False)
+    if verified.returncode != 0:
+        record["error"] = f"bundle не перевірився: {last_line(verified)}"
+        return record
+    record["bundle"] = str(bundle)
+
+    removed, error = delete_branch(name, sha)
+    if not removed:
+        record["error"] = f"з origin не видалено: {error}"
+        return record
+    record["removed_remote"] = True
+
+    local = git("branch", "-D", name, check=False)
+    if local.returncode != 0:
+        record["error"] = f"локально не видалено: {last_line(local)}"
+        return record
+    record["removed_local"] = True
+    record["ok"] = True
+    return record
+
+
+def archive_candidate(decision, *, stale_days=DEFAULT_STALE_DAYS,
+                      fresh_hours=FRESH_HOURS):
+    """Чи можна заархівувати цю гілку — і чому ні, якщо не можна.
+
+    Право дає лише робота, якої немає в main, без відкритого PR, не свіжа й не
+    зарезервована. Це протилежний бік `decide`: там доказ поглинання, тут —
+    доказ, що робота унікальна і вже нікому не потрібна.
+    """
+    if decision["action"] != "keep":
+        return None, "не keep"
+    if decision["protected"]:
+        return None, "захищена назва"
+    if decision["release"]:
+        return None, "релізна лінія"
+    if decision["open_prs"]:
+        return None, "відкритий PR"
+    if decision["claimed_by"]:
+        return None, "резервування"
+    if decision["proof"] is not None:
+        return None, "уже доведено в main"
+    if decision["age_days"] is None or decision["age_days"] < stale_days:
+        return None, f"свіжа (менше {stale_days} днів)"
+    worktree = decision.get("worktree") or {}
+    if worktree:
+        if worktree.get("dirty"):
+            return None, "worktree брудний"
+        if worktree.get("ignored_blocking"):
+            return None, "worktree з ігнорованим вмістом"
+        if worktree.get("locked") or worktree.get("external"):
+            return None, "worktree залочено або поза репозиторієм"
+    if decision["fresh_hours"] is not None and decision["fresh_hours"] < fresh_hours:
+        return None, f"торкалися {decision['fresh_hours']:.1f} год тому"
+    if decision["merged_prs"]:
+        # PR злито в іншу лінію: робота унікальна щодо main, але її долю
+        # вирішує та лінія — архівувати мовчки не можна.
+        return None, "PR злито в іншу лінію"
+    return "archive", ""
+
+
+def render_archive_report(decisions, applied, *, dry_run, stale_days, checkpoint,
+                          now, refused=None):
+    lines = [
+        "# Порядок у гілках — архів",
+        "",
+        "Оновлено: %s UTC · кандидатів: %d" % (
+            now.strftime("%Y-%m-%d %H:%M"),
+            len([d for d in decisions if d["action"] == "archive"]),
+        ),
+        "",
+    ]
+    if checkpoint:
+        lines += [f"Чекпойнт прогону: `{checkpoint}` (локальний тег).", ""]
+    if refused:
+        lines += [f"**Нічого не архівовано.** {refused}", ""]
+    archived = [d for d in decisions if d["action"] == "archive"]
+    if not archived:
+        lines += ["## Що заархівовано", "", "Немає кандидатів.", ""]
+    elif dry_run:
+        lines += ["## Що буде заархівовано", ""]
+        for item in archived:
+            lines.append(
+                "- `%s` — унікальних комітів: %s, вік %s; тег `%s`"
+                % (item["name"], item.get("unique_patches") or "?",
+                   age_text(item["age_days"]), f"{ARCHIVE_PREFIX}{safe_ref_name(item['name'])}")
+            )
+        lines.append("")
+    else:
+        ok = {rec["name"]: rec for rec in applied if rec["ok"]}
+        lines += ["## Що заархівовано", ""]
+        for item in archived:
+            record = ok.get(item["name"])
+            if record:
+                lines.append(
+                    "- `%s` — тег `%s`, bundle `%s`, гілку видалено"
+                    % (item["name"], record["tag"], record["bundle"])
+                )
+            else:
+                failed = next((rec for rec in applied if rec["name"] == item["name"]), None)
+                reason = failed["error"] if failed else "не виконувалось"
+                lines.append(f"- `%s` — НЕ заархівовано: %s" % (item["name"], reason))
+        lines.append("")
+
+    skipped = [d for d in decisions if d["action"] == "keep"]
+    reasons = {}
+    for item in skipped:
+        reasons[item["reason"]] = reasons.get(item["reason"], 0) + 1
+    lines += ["## Лишено", ""]
+    if reasons:
+        for reason, count in sorted(reasons.items(), key=lambda pair: -pair[1]):
+            lines.append(f"- {reason}: {count}")
+    else:
+        lines.append("Немає.")
+    lines += [
+        "",
+        "---",
+        "Архів не питає дозволу й не втрачає роботу: тег `%s*` на origin і "
+        "bundle у `%s/` створюються до видалення. Правила — "
+        "`docs/runbooks/branch-hygiene.md`." % (ARCHIVE_PREFIX, ARCHIVE_DIR),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def checkpoint_tag(now):
+    """Локальний тег, що позначає початок хвилі. Не push: це журнал прогону."""
+    tag = CHECKPOINT_PREFIX + now.strftime("%Y%m%d-%H%M%S")
+    git("tag", "-a", tag, "HEAD", "-m", "branch-hygiene: wave start", check=False)
+    return tag
+
+
+def cmd_archive(args):
+    if getattr(args, "fetch", False):
+        fetch_origin()
+    facts = load_facts(args, collect_local_facts)
+    now = datetime.now(timezone.utc)
+    decisions = [
+        decide_local(
+            branch, protect=args.protect, main=args.main,
+            claims=facts.get("claims") or [], fresh_hours=args.fresh_hours, now=now,
+        )
+        for branch in facts["branches"]
+    ]
+    for decision in decisions:
+        action, _ = archive_candidate(
+            decision, stale_days=args.stale_days, fresh_hours=args.fresh_hours
+        )
+        if action == "archive":
+            decision["rule"] = "unique-work"
+            decision["action"] = "archive"
+            decision["reason"] = (
+                "унікальних комітів: %s, вік %s"
+                % (decision.get("unique_patches") or "?", age_text(decision["age_days"]))
+            )
+
+    candidates = [d for d in decisions if d["action"] == "archive"]
+    to_apply = candidates[: args.max]
+    applied = []
+    checkpoint = None
+    refused = None
+    if args.apply and not facts.get("pr_data"):
+        refused = (
+            "Даних про PR немає (ні gh, ні GitHub API) — без них гілка з відкритим PR "
+            "не відрізняється від закинутої, тож архів нічого не чіпає."
+        )
+        print(refused, file=sys.stderr)
+    elif args.apply and to_apply:
+        checkpoint = checkpoint_tag(now)
+        run(["git", "worktree", "prune"], check=False)
+        tags = archive_tags()
+        root = facts.get("root") or git("rev-parse", "--show-toplevel").stdout.strip()
+        for item in to_apply:
+            record = {"name": item["name"], "sha": item["sha"], "ok": False, "error": ""}
+            worktree = item.get("worktree") or {}
+            if worktree.get("path"):
+                removed = git(
+                    "worktree", "remove", os.path.relpath(worktree["path"], root),
+                    check=False, cwd=root,
+                )
+                if removed.returncode != 0:
+                    record["error"] = f"worktree не прибрано: {last_line(removed)}"
+                    applied.append(record)
+                    print(f"НЕ заархівовано: {item['name']} ({record['error']})", file=sys.stderr)
+                    continue
+            record = archive_branch(item["name"], item["sha"], root=root, now=now, taken=tags)
+            applied.append(record)
+            tags.add(record["tag"])
+            state = (
+                f"заархівовано: {item['name']} → {record['tag']}"
+                if record["ok"] else f"НЕ заархівовано: {item['name']} ({record['error']})"
+            )
+            print(state, file=sys.stderr)
+
+    report = render_archive_report(
+        decisions, applied, dry_run=not args.apply, stale_days=args.stale_days,
+        checkpoint=checkpoint, now=now, refused=refused,
+    )
+    print(report)
+    if args.json:
+        dump_json(args.json, {
+            "dry_run": not args.apply, "checkpoint": checkpoint, "refused": refused,
+            "decisions": decisions, "applied": applied,
+        })
+    if refused:
+        return 2
+    if [item for item in applied if not item["ok"]]:
+        print("Частину гілок заархівувати не вдалося", file=sys.stderr)
+        return 1
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# Тріаж відкритих PR
+# --------------------------------------------------------------------------- #
+
+DRAFT_CLOSE_DAYS = 30
+REVIEW_GATE_NAME = "Review gate"
+
+
+def fetch_open_prs():
+    result = run(
+        ["gh", "pr", "list", "--state", "open", "--limit", "300", "--json",
+         "number,title,headRefName,headRefOid,isDraft,mergeable,updatedAt,author,"
+         "baseRefName,statusCheckRollup"],
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return None
+
+
+def check_failed(check):
+    return (
+        str(check.get("conclusion") or "").upper() in ("FAILURE", "TIMED_OUT", "CANCELLED",
+                                                       "ACTION_REQUIRED", "STARTUP_FAILURE")
+        or str(check.get("state") or "").upper() in ("FAILURE", "ERROR")
+    )
+
+
+def check_name(check):
+    return str(check.get("name") or check.get("context") or "")
+
+
+def pr_last_activity(pr):
+    """Коли PR востаннє рухався по-справжньому.
+
+    `updatedAt` бреше: бот-коментар або перезапуск перевірки оновлює його, хоч
+    робота стояла два місяці. Тому беремо пізніше з двох — updatedAt і дата
+    коміта в head.
+    """
+    stamps = [parse_iso(pr.get("updatedAt"))]
+    oid = pr.get("headRefOid")
+    if oid:
+        stamp = git("log", "-1", "--format=%cI", oid, check=False).stdout.strip()
+        if stamp:
+            stamps.append(parse_iso(stamp))
+    stamps = [stamp for stamp in stamps if stamp is not None]
+    return max(stamps) if stamps else None
+
+
+def pr_verdict(pr, now, close_days, owner=None):
+    """Мертвий драфт, готовий до черги рев'ю, або «лишається як є»."""
+    failed = [check for check in pr.get("statusCheckRollup") or [] if check_failed(check)]
+    idle = age_days(pr_last_activity(pr), now)
+    drafted = bool(pr.get("isDraft"))
+    conflicting = str(pr.get("mergeable") or "").upper() == "CONFLICTING"
+    base = {
+        "number": pr.get("number"),
+        "title": pr.get("title") or "",
+        "head": pr.get("headRefName") or "",
+        "draft": drafted,
+        "mergeable": pr.get("mergeable"),
+        "idle_days": idle,
+        "failed": [check_name(check) for check in failed],
+    }
+    author = str((pr.get("author") or {}).get("login") or "")
+    if owner and author and author != owner:
+        base.update(verdict="keep", reason="чужий автор — не закриваємо")
+        return base
+    if drafted and idle is not None and idle >= close_days and (conflicting or failed):
+        base.update(verdict="close", reason=(
+            "драфт без руху %s, %s" % (
+                age_text(idle), "конфлікт" if conflicting else "червоні перевірки"
+            )
+        ))
+        return base
+    if failed and all(check_name(check) == REVIEW_GATE_NAME for check in failed) \
+            and not drafted and base["mergeable"] == "MERGEABLE":
+        base.update(verdict="review", reason="код зелений, бракує свіжого review:pass")
+        return base
+    base.update(verdict="keep", reason="рухається або має реальні проблеми")
+    return base
+
+
+def close_pr(number, reason):
+    comment = (
+        "Закриваю як занедбаний драфт: %s. Гілку прибере архів branch-hygiene "
+        "(тег `archive/*` на цей sha лишиться, тож робота не зникає). "
+        "Якщо це ще потрібно — відкрий PR заново від того ж тега." % reason
+    )
+    result = run(["gh", "pr", "close", str(number), "--comment", comment], check=False)
+    return result.returncode == 0, last_line(result)
+
+
+def render_pr_report(verdicts, applied, *, dry_run, close_days, now, refused=None):
+    closes = [v for v in verdicts if v["verdict"] == "close"]
+    reviews = [v for v in verdicts if v["verdict"] == "review"]
+    lines = [
+        "# Порядок у гілках — PR",
+        "",
+        "Оновлено: %s UTC · відкритих PR: %d" % (now.strftime("%Y-%m-%d %H:%M"), len(verdicts)),
+        "",
+    ]
+    if refused:
+        lines += [f"**Нічого не закрито.** {refused}", ""]
+    lines += [f"## Мертві драфти (≥ {close_days} днів)", ""]
+    if closes:
+        closed = {item["name"] for item in applied if item.get("ok")}
+        for item in closes:
+            state = ("закрито" if dry_run is False and str(item["number"]) in closed
+                     else "буде закрито" if dry_run else "не закрито")
+            lines.append(
+                "- #%s `%s` — %s: %s" % (item["number"], item["head"], state, item["reason"])
+            )
+    else:
+        lines.append("Немає.")
+    lines += ["", "## Готові до review:pass", ""]
+    if reviews:
+        for item in sorted(reviews, key=lambda row: row["idle_days"] or 0, reverse=True):
+            lines.append(
+                "- #%s `%s` — без руху %s, код зелений"
+                % (item["number"], item["head"], age_text(item["idle_days"]))
+            )
+    else:
+        lines.append("Немає.")
+    lines += ["", "## Решта", ""]
+    rest = [v for v in verdicts if v["verdict"] == "keep"]
+    reasons = {}
+    for item in rest:
+        reasons[item["reason"]] = reasons.get(item["reason"], 0) + 1
+    if reasons:
+        for reason, count in sorted(reasons.items(), key=lambda pair: -pair[1]):
+            lines.append(f"- {reason}: {count}")
+    else:
+        lines.append("Немає.")
+    return "\n".join(lines) + "\n"
+
+
+def cmd_prs(args):
+    prs = fetch_open_prs()
+    now = datetime.now(timezone.utc)
+    refused = None
+    applied = []
+    if prs is None:
+        prs = []
+        refused = "gh недоступний — без даних про PR нічого не закриваю."
+        print(refused, file=sys.stderr)
+    owner = (repo_slug() or "/").split("/")[0] or None
+    verdicts = [pr_verdict(pr, now, args.stale_days, owner=owner) for pr in prs]
+    if args.apply and not refused:
+        for item in verdicts:
+            if item["verdict"] != "close":
+                continue
+            ok, error = close_pr(item["number"], item["reason"])
+            applied.append({"name": str(item["number"]), "ok": ok, "error": error})
+            if ok:
+                print(f"закрито #{item['number']}", file=sys.stderr)
+            else:
+                print(f"НЕ закрито #{item['number']} ({error})", file=sys.stderr)
+    report = render_pr_report(
+        verdicts, applied, dry_run=not args.apply, close_days=args.stale_days,
+        now=now, refused=refused,
+    )
+    print(report)
+    if args.json:
+        dump_json(args.json, {"dry_run": not args.apply, "refused": refused,
+                              "verdicts": verdicts, "applied": applied})
+    if refused:
+        return 2
+    if [item for item in applied if not item["ok"]]:
+        return 1
+    return 0
+
+
 
 
 def render_cleanup_summary(decisions, applied, dry_run, refused=None):
@@ -779,18 +1269,32 @@ def render_report(facts, decisions, deleted_payload, *, stale_days, narrative, n
     return "\n".join(lines) + "\n"
 
 
+def llm_request_body(url, model, payload):
+    """Тіло запиту під конкретний endpoint.
+
+    OpenAI (`api.openai.com`) для нових моделей відкидає `max_tokens` і
+    `temperature` (перевірено на gpt-6.2-sol: 400 unsupported_parameter /
+    unsupported_value), а OpenAI-сумісні проксі на кшталт opencode приймають
+    саме стару форму. Тому форма залежить від хоста, а не від назви моделі.
+    """
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": LLM_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ],
+    }
+    if host == "api.openai.com":
+        body["max_completion_tokens"] = LLM_MAX_TOKENS
+    else:
+        body["max_tokens"] = LLM_MAX_TOKENS
+        body["temperature"] = 0.2
+    return json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+
 def llm_narrative(payload, token, url, model, session, timeout):
-    request_body = json.dumps(
-        {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": LLM_SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-            ],
-            "max_tokens": LLM_MAX_TOKENS,
-            "temperature": 0.2,
-        }
-    ).encode("utf-8")
+    request_body = llm_request_body(url, model, payload)
     request = urllib.request.Request(
         url.rstrip("/") + "/chat/completions",
         data=request_body,
@@ -859,6 +1363,100 @@ def upsert_issue(body):
     return number
 
 
+def publish_report_pr(markdown, *, path=REPORT_PATH, branch=REPORT_BRANCH):
+    """Один rolling-PR: гілка переписується комітом поверх `origin/main`.
+
+    Дерево й індекс не чіпаються: коміт складається plumbing-ом у тимчасовому
+    індексі. Інакше звіт залежав би від того, на якій гілці стоїть робоче
+    дерево, і міг би закомітити чужу роботу разом зі звітом.
+    """
+    root = git("rev-parse", "--show-toplevel").stdout.strip()
+    base = f"origin/{DEFAULT_MAIN}"
+    if run(["git", "fetch", "origin", DEFAULT_MAIN], check=False, cwd=root).returncode != 0:
+        return 0, "fetch origin не вдався — звіт не публікую"
+
+    def plumbing(args, input_bytes=None):
+        return subprocess.run(
+            ["git", *args], cwd=root, input=input_bytes,
+            capture_output=True, check=False,
+        )
+
+    blob = plumbing(["hash-object", "-w", "--stdin"], markdown.encode("utf-8"))
+    if blob.returncode != 0:
+        return 0, f"blob не створено: {blob.stderr.decode().strip()}"
+    blob_sha = blob.stdout.decode().strip()
+
+    with tempfile.NamedTemporaryFile() as index:
+        environment = dict(os.environ)
+        environment["GIT_INDEX_FILE"] = index.name
+        steps = [
+            ["read-tree", base],
+            ["update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{path}"],
+            ["write-tree"],
+        ]
+        tree = None
+        for step in steps:
+            result = subprocess.run(
+                ["git", *step], cwd=root, env=environment, capture_output=True, check=False
+            )
+            if result.returncode != 0:
+                return 0, f"git {step[0]} не вдався: {result.stderr.decode().strip()}"
+            if step[0] == "write-tree":
+                tree = result.stdout.decode().strip()
+
+    environment = dict(os.environ)
+    environment.setdefault("GIT_AUTHOR_NAME", "branch-hygiene")
+    environment.setdefault("GIT_AUTHOR_EMAIL", "branch-hygiene@users.noreply.github.com")
+    environment.setdefault("GIT_COMMITTER_NAME", environment["GIT_AUTHOR_NAME"])
+    environment.setdefault("GIT_COMMITTER_EMAIL", environment["GIT_AUTHOR_EMAIL"])
+    message = f"{REPORT_PR_TITLE}\n\nАвтоматичний звіт branch-hygiene. Він нічого не мерджить."
+    commit = subprocess.run(
+        ["git", "commit-tree", tree, "-p", base, "-m", message],
+        cwd=root, env=environment, capture_output=True, check=False,
+    )
+    if commit.returncode != 0:
+        return 0, f"commit-tree не вдався: {commit.stderr.decode().strip()}"
+    sha = commit.stdout.decode().strip()
+
+    pushed = run(["git", "push", f"--force-with-lease={branch}:", "origin",
+                  f"{sha}:refs/heads/{branch}"], check=False, cwd=root)
+    if pushed.returncode != 0:
+        # Порожній lease відкидає НОВУ гілку; повтор без нього — те, що треба.
+        pushed = run(["git", "push", "--force", "origin",
+                      f"{sha}:refs/heads/{branch}"], check=False, cwd=root)
+        if pushed.returncode != 0:
+            return 0, f"гілку не запушено: {last_line(pushed)}"
+
+    existing = run(
+        ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"],
+        check=False, cwd=root,
+    )
+    number = 0
+    if existing.returncode == 0:
+        try:
+            for item in json.loads(existing.stdout or "[]"):
+                number = item.get("number") or 0
+        except ValueError:
+            number = 0
+    if number:
+        return number, ""
+
+    created = run(
+        ["gh", "pr", "create", "--title", REPORT_PR_TITLE, "--body-file", "-",
+         "--head", branch, "--base", DEFAULT_MAIN],
+        input_text=(
+            "Автоматичний звіт `scripts/branch-hygiene.py`: що прибрано, що "
+            "заархівовано й хто лишився — з причиною. Тіло оновлює щотижневий "
+            "прогін; мердж — рішення людини.\n"
+        ),
+        check=False, cwd=root,
+    )
+    if created.returncode != 0:
+        return 0, f"PR не створено: {last_line(created)}"
+    match = re.search(r"(\d+)\s*$", created.stdout.strip())
+    return (int(match.group(1)) if match else 0), ""
+
+
 def cmd_report(args):
     facts = load_facts(args, collect_facts)
     now = datetime.now(timezone.utc)
@@ -920,7 +1518,15 @@ def cmd_report(args):
         stale_days=args.stale_days, narrative=narrative,
         now=now, run_url=args.run_url, narrative_note=narrative_note,
     )
-    if args.upsert:
+    if args.pr:
+        committed = body[len(ISSUE_MARKER):].lstrip("\n") if body.startswith(ISSUE_MARKER) else body
+        number, error = publish_report_pr(committed)
+        if error:
+            print(f"Звіт-PR не оновлено: {error}", file=sys.stderr)
+            print(body)
+            return 2
+        print(f"Звіт-PR: #{number}", file=sys.stderr)
+    elif args.upsert:
         upsert_issue(body)
     # Тіло друкуємо завжди: у CI воно стає summary прогону навіть тоді, коли
     # issue вже оновлено.
@@ -932,7 +1538,6 @@ def cmd_report(args):
 # Локальне дерево
 # --------------------------------------------------------------------------- #
 
-FRESH_HOURS = 6
 LOCAL_REPORT_NAME = "branch-hygiene-local.md"
 
 
@@ -1074,12 +1679,26 @@ def collect_worktrees(common_dir, root, now=None):
 DISPOSABLE_IGNORED = (
     ".gradle/", ".kotlin/", "build/", "node_modules/", "__pycache__/",
     ".mutations/", ".cache-tmp/", ".pytest_cache/", ".ruff_cache/",
+    "web/dev-dist/",
 )
+
+# Файли, які генеруються локально й відновлюються однією командою. Без них
+# `local.properties` (шлях до SDK) і скачаний `.aar` тримали б worktree вічно.
+DISPOSABLE_NAMES = ("local.properties",)
+DISPOSABLE_PATTERNS = ("app/libs/*.aar",)
+
+
+def disposable_ignored(name):
+    if name in DISPOSABLE_NAMES:
+        return True
+    return any(fnmatch.fnmatch(name, pattern) for pattern in DISPOSABLE_PATTERNS)
 
 
 def blocks_removal(path, ignored):
     """Чи блокує цей ігнорований шлях видалення worktree."""
     name = ignored.rstrip("/")
+    if disposable_ignored(name):
+        return False
     if ignored.endswith("/") or (path / name).is_dir():
         if ignored in DISPOSABLE_IGNORED or name + "/" in DISPOSABLE_IGNORED:
             return False
@@ -1088,7 +1707,11 @@ def blocks_removal(path, ignored):
         target = path / name
         try:
             # Порожня тека не тримає нічого — втрачати нічого.
-            return any(target.iterdir())
+            children = list(target.iterdir())
+            if children and all(disposable_ignored(
+                    str(child.relative_to(path))) for child in children):
+                return False
+            return any(children)
         except OSError:
             return True
     if name.endswith(".pyc") or name.endswith(".class"):
@@ -1246,7 +1869,7 @@ def remove_local(item, root=None):
 
 
 def render_local_report(facts, decisions, applied, *, dry_run, now, fresh_hours,
-                        stale_days=DEFAULT_STALE_DAYS, refused=None):
+                        stale_days=DEFAULT_STALE_DAYS, refused=None, rescued=None):
     removed = [item for item in applied if item["removed_branch"]]
     failed = [item for item in applied if item["error"]]
     to_delete = [d for d in decisions if d["action"] == "delete"]
@@ -1345,6 +1968,13 @@ def render_local_report(facts, decisions, applied, *, dry_run, now, fresh_hours,
         if w["detached"] and not w["main"] and not w["prunable"]
     ]
     lines += ["## Відірвані worktree (detached HEAD)", ""]
+    for item in rescued or []:
+        lines.append(
+            "- `%s` — урятовано в гілку `%s` (%s): тепер її долю вирішує звичайне правило"
+            % (item["path"], item["branch"], item["sha"][:12])
+        )
+    if rescued:
+        lines.append("")
     if detached:
         for item in detached:
             lines.append(
@@ -1412,6 +2042,38 @@ def render_local_report(facts, decisions, applied, *, dry_run, now, fresh_hours,
     return "\n".join(lines) + "\n"
 
 
+def rescue_detached(facts, now):
+    """Дає ref комітам, які живуть лише в HEAD відірваного worktree.
+
+    Без цього `git worktree remove` робить їх недосяжними, і жоден архів їх уже
+    не врятує: bundle будується з ref-а. Створена гілка далі проходить звичайне
+    рішення (архів, якщо стара й нікому не потрібна).
+    """
+    made = []
+    for item in facts.get("worktrees") or []:
+        if not item.get("detached") or item.get("main") or item.get("prunable"):
+            continue
+        path = item.get("path") or ""
+        if not path or not Path(path).is_dir():
+            continue
+        head = git("rev-parse", "HEAD", check=False, cwd=path).stdout.strip()
+        if not head:
+            continue
+        holder = git("for-each-ref", "--contains", head, "--count=1", check=False)
+        if holder.stdout.strip():
+            continue
+        base = "rescue/%s-%s" % (safe_ref_name(Path(path).name), now.strftime("%Y%m%d"))
+        name, index = base, 2
+        while git("rev-parse", "--verify", "--quiet", f"refs/heads/{name}",
+                  check=False).returncode == 0:
+            name, index = f"{base}-{index}", index + 1
+        created = git("branch", name, head, check=False)
+        if created.returncode == 0:
+            made.append({"path": path, "branch": name, "sha": head})
+            print(f"урятовано: {path} → {name}", file=sys.stderr)
+    return made
+
+
 def cmd_local(args):
     if args.fetch:
         fetch_origin()
@@ -1426,6 +2088,7 @@ def cmd_local(args):
     ]
     to_delete = [d for d in decisions if d["action"] == "delete"]
     applied = []
+    rescued = []
     refused = None
     if args.apply and not facts.get("pr_data"):
         refused = (
@@ -1434,6 +2097,8 @@ def cmd_local(args):
         )
         print(refused, file=sys.stderr)
     elif args.apply:
+        if not getattr(args, "no_rescue", False):
+            rescued = rescue_detached(facts, now)
         # Спершу прибираємо адмінзаписи, чиї каталоги вже зникли: інакше git
         # уважає гілку зайнятою неіснуючим worktree і відмовляється її видаляти.
         run(["git", "worktree", "prune"], check=False)
@@ -1446,6 +2111,7 @@ def cmd_local(args):
     report = render_local_report(
         facts, decisions, applied,
         dry_run=not args.apply, now=now, fresh_hours=args.fresh_hours, refused=refused,
+        rescued=rescued,
     )
     print(report)
     if not args.no_out:
@@ -1454,7 +2120,8 @@ def cmd_local(args):
         print(f"Звіт: {out}", file=sys.stderr)
     if args.json:
         dump_json(args.json, {"dry_run": not args.apply, "refused": refused,
-                              "decisions": decisions, "applied": applied})
+                              "decisions": decisions, "applied": applied,
+                              "rescued": rescued})
     if refused:
         return 2
     if [item for item in applied if item["error"]]:
@@ -1520,12 +2187,42 @@ def build_parser():
     local.add_argument("--out", help="куди писати звіт (типово <git-common-dir>/%s)"
                        % LOCAL_REPORT_NAME)
     local.add_argument("--no-out", action="store_true", help="не писати звіт у файл")
+    local.add_argument("--no-rescue", action="store_true",
+                       help="не створювати rescue-гілки для відірваних worktree")
     local.add_argument("--json", help="куди писати рішення й результат")
+
+    archive = commands.add_parser("archive",
+                                  help="заархівувати унікальну роботу й прибрати гілки")
+    add_common(archive)
+    archive.add_argument("--apply", action="store_true",
+                         help="справді архівувати (типово сухий прогін)")
+    archive.add_argument("--fetch", action="store_true",
+                         help="спершу оновити origin по HTTPS (без SSH)")
+    archive.add_argument("--stale-days", type=int, default=DEFAULT_STALE_DAYS,
+                         help="що молодше за це — не архівуємо (типово %d днів)"
+                         % DEFAULT_STALE_DAYS)
+    archive.add_argument("--fresh-hours", type=int, default=FRESH_HOURS,
+                         help="що торкалися молодше — не чіпаємо (типово %d год)" % FRESH_HOURS)
+    archive.add_argument("--max", type=int, default=ARCHIVE_MAX_PER_RUN,
+                         help="стеля за один прогін (типово %d гілок)"
+                         % ARCHIVE_MAX_PER_RUN)
+    archive.add_argument("--json", help="куди писати рішення й результат")
+
+    prs = commands.add_parser("prs", help="тріаж відкритих PR: мертві драфти й черга рев'ю")
+    add_common(prs)
+    prs.add_argument("--apply", action="store_true",
+                     help="справді закривати мертві драфти (типово сухий прогін)")
+    prs.add_argument("--stale-days", type=int, default=DRAFT_CLOSE_DAYS,
+                     help="вік без руху для закриття драфта (типово %d днів)"
+                     % DRAFT_CLOSE_DAYS)
+    prs.add_argument("--json", help="куди писати вердикти й результат")
 
     report = commands.add_parser("report", help="скласти звіт")
     add_common(report)
     report.add_argument("--deleted", help="JSON від cleanup")
     report.add_argument("--upsert", action="store_true", help="оновити нічний issue")
+    report.add_argument("--pr", action="store_true",
+                        help="оновити rolling-PR зі звітом у %s" % REPORT_PATH)
     report.add_argument("--no-llm", action="store_true", help="без наративу LLM")
     report.add_argument("--llm-token", help="токен LLM (типово з BRANCH_HYGIENE_LLM_TOKEN або OCR_LLM_TOKEN)")
     report.add_argument("--llm-url", default=os.environ.get("BRANCH_HYGIENE_LLM_URL", DEFAULT_LLM_URL))
@@ -1565,6 +2262,10 @@ def main(argv=None):
         return 0
     if args.command == "local":
         return cmd_local(args)
+    if args.command == "archive":
+        return cmd_archive(args)
+    if args.command == "prs":
+        return cmd_prs(args)
     if args.command == "report":
         return cmd_report(args)
     raise SystemExit(f"невідома команда: {args.command}")

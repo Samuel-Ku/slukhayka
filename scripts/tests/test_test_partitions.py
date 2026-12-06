@@ -404,6 +404,23 @@ class TestPartitionsCliTest(unittest.TestCase):
                       payload["scriptModules"])
         self.assertIn("scripts.tests.test_pr_facts", payload["scriptModules"])
 
+    def test_the_registry_class_is_not_run_beside_its_whole_module(self):
+        """Два імені прогнали б ті самі одинадцять тестів двічі."""
+        self.seed_three_partitions()
+        self.write_script_test("test_fixture_environments.py")
+        self.write_script_test("test_pr_facts.py")
+
+        result = self.run_cli(
+            "select",
+            "--changed-file", "scripts/tests/test_fixture_environments.py",
+            "--changed-file", "scripts/tests/test_pr_facts.py")
+
+        payload = json.loads(result.stdout)
+        self.assertIn("scripts.tests.test_fixture_environments",
+                      payload["scriptModules"])
+        self.assertNotIn("scripts.tests.test_fixture_environments.RegistryTest",
+                         payload["scriptModules"])
+
     def test_the_registry_file_selects_its_whole_module_once(self):
         """Сам реєстр — його модуль цілком, без класу другим рядком.
 

@@ -422,6 +422,10 @@ def select(test_classes: list[TestClass], changed_files: list[str],
         for test_class in matches:
             selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
 
+    # Цілий модуль уже містить `RegistryTest`: обидва імені прогнали б ті самі
+    # одинадцять тестів двічі, і `unittest` цього не зливає.
+    if "scripts.tests.test_fixture_environments" in modules:
+        modules.discard(SCRIPT_REGISTRY)
     surfaces: list[str] = []
     if WEB_CHECK in checks:
         surfaces.append(web_check_description())

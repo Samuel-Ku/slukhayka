@@ -1,0 +1,107 @@
+--- a/sdlc.py
++++ b/sdlc.py
+@@ -133,6 +133,26 @@
+     'merge': (),
+     'report': (),
+ }
++# Only the stages whose role writes a spec or code carry the ambition contract. A
++# gate-only channel (merge, release, qa, both reviews, ui-review, finding, unfog)
++# judges or routes work and has no invariant of its own to keep.
++AMBITION_STAGES = ('implement', 'spec')
++# Deliberately a little delusional, and always inside the evidence gates: the tone is an
++# obligation to say what the change keeps true, never a literal target to chase.
++AMBITION_BLOCK = (
++    'AMBITION (a little delusional, always inside the gates): the slice must stay true after it '
++    'lands. The ambition never weakens an evidence gate, lean discipline or a forbidden operation. '
++    'Answer all four; when one does not apply, say "not applicable" and why - never invent one:\n'
++    '1. INVARIANT: name the invariant this change must preserve, in one sentence.\n'
++    '2. CHECK PER BUG: when this fixes a bug, propose the property test or deterministic check '
++    'that catches the class of bug, not only the symptom, in this same slice.\n'
++    '3. DEAD CODE: name the dead code this change can delete inside its own scope, or state that '
++    'there is none.\n'
++    '4. IN SCOPE: keep speed and deletion goals relative to the slice; literal unattainable targets '
++    '(a hard speedup multiple, a bulk code-deletion quota) are forbidden.\n'
++    'Record the answers in existing artifact fields - `notes` and `fix_record` of implement.json, '
++    '`notes`/`follow_ups` for dead code, the decisions of spec.json - never in a new required field.\n'
++)
+ 
+ SUPERAGENT_DEFAULTS = {
+     'label': 'superagent',
+@@ -1658,9 +1678,11 @@
+         listed = ', '.join(f'`{name}`' for name in skills)
+         skills_line = (f'SKILLS: load {listed} with the Skill tool before acting, by exact name. '
+                        'If a listed skill is missing, name it in your final JSON and continue.\n')
++    ambition = (AMBITION_BLOCK + '\n') if stage in AMBITION_STAGES else ''
+     return (
+         f'You are the {ROLE_LABELS[role][0]} role in the Slukhayka factory, stage "{stage}" for task {task_id}.\n\n'
+-        + role_contract(role) + '\n\n' + base_rules(repo_for_task(db, task_id)) + '\n' + skills_line + lane + '\n'
++        + role_contract(role) + '\n\n' + base_rules(repo_for_task(db, task_id)) + '\n' + skills_line
++        + ambition + lane + '\n'
+         'TASK CONTEXT JSON:\n' + json.dumps(context, ensure_ascii=False, indent=1) + '\n\n'
+         'The previous artifacts are readable at the paths above. Perform only this stage, write its artifact, '
+         'and print one JSON line: {"stage":"' + stage + '","status":"ok|blocked","artifact":"<path>","summary":"<one line>"}.\n'
+--- a/tests/test_sdlc.py
++++ b/tests/test_sdlc.py
+@@ -1257,6 +1257,62 @@
+         self.assertIn('`code-review-spec`', brief)
+ 
+ 
++class StageBriefAmbitionTest(unittest.TestCase):
++    """Only the channels that write a spec or code carry the ambition contract.
++
++    slk-20261130-c7b94e: one canonical block obliges the role to name the invariant it
++    preserves, propose a check per bug, name dead code inside the scope, and keep speed
++    or deletion ambition inside the evidence gates. Gate-only channels stay unchanged.
++    """
++
++    MARKER = 'AMBITION (a little delusional, always inside the gates)'
++    DUTIES = ('INVARIANT', 'CHECK PER BUG', 'DEAD CODE', 'IN SCOPE')
++    EXECUTING = ('core-lead', 'android-lead', 'telegram-bot-executor')
++    GATE_ONLY = (('merge', 'merge-executor'), ('release', 'release'), ('qa', 'qa'),
++                 ('review-spec', 'spec-reviewer'), ('review-standards', 'standards-reviewer'),
++                 ('ui-review', 'ui-ux'), ('unfog', 'product'))
++
++    def setUp(self):
++        self.tmp = Path(tempfile.mkdtemp(prefix='ambition-'))
++        sdlc.ROOT = self.tmp
++        self.db = sdlc.connect()
++        self.tid = sdlc.create_task(self.db, 'ambition brief task', kind='feature', area='core',
++                                    priority=2, size='S')
++
++    def tearDown(self):
++        self.db.close()
++
++    def test_implement_brief_carries_the_block_for_every_executing_role(self):
++        for role in self.EXECUTING:
++            brief = sdlc.stage_brief(self.db, role, self.tid, 'implement')
++            self.assertIn(self.MARKER, brief, role)
++
++    def test_spec_brief_carries_the_block(self):
++        brief = sdlc.stage_brief(self.db, 'product', self.tid, 'spec')
++        self.assertIn(self.MARKER, brief)
++
++    def test_gate_only_stages_do_not_carry_the_block(self):
++        for stage, role in self.GATE_ONLY:
++            brief = sdlc.stage_brief(self.db, role, self.tid, stage)
++            self.assertNotIn(self.MARKER, brief, stage)
++
++    def test_block_names_the_four_duties(self):
++        for role, stage in (('core-lead', 'implement'), ('product', 'spec')):
++            brief = sdlc.stage_brief(self.db, role, self.tid, stage)
++            for duty in self.DUTIES:
++                self.assertIn(duty, brief, f'{stage}/{role}')
++
++    def test_block_has_no_literal_unattainable_target(self):
++        brief = sdlc.stage_brief(self.db, 'core-lead', self.tid, 'implement')
++        for literal in ('100x faster', 'delete half the codebase'):
++            self.assertNotIn(literal, brief)
++
++    def test_an_inapplicable_duty_is_answered_honestly(self):
++        brief = sdlc.stage_brief(self.db, 'core-lead', self.tid, 'implement')
++        self.assertIn('not applicable', brief)
++        self.assertIn('never invent one', brief)
++
++
+ class SkillsArtifactTest(unittest.TestCase):
+     """A role reports which skills it loaded; a malformed field fails the stage."""
+ 

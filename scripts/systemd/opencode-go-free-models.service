@@ -1,0 +1,17 @@
+[Unit]
+Description=Щотижнева перевірка безкоштовних моделей OpenCode Go
+Documentation=file:%h/Projects/slukhayka/docs/runbooks/opencode-go-free-models.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/slukhayka
+ExecStart=/usr/bin/env python3 %h/Projects/slukhayka/scripts/opencode_go_free_models.py --connected-file %h/Projects/slukhayka/scripts/opencode_go_free_models.connected.json --report %h/.local/state/slukhayka-sdlc/evidence/opencode-go-free-models-report.json
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=default.target

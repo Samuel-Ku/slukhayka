@@ -256,6 +256,21 @@ export function PosterCard({
   /** The open action's own name (e.g. «Відкрити книгу: …») — never raw text soup. */
   openAriaLabel?: string;
 }) {
+  const t = useTranslate();
+  const progressPercent =
+    progress === undefined
+      ? null
+      : Math.round(Math.min(Math.max(progress, 0), 1) * 100);
+  const progressText =
+    progressPercent === null
+      ? null
+      : t("bookRowProgress", { percent: progressPercent });
+  const posterLabel =
+    openAriaLabel === undefined
+      ? undefined
+      : [openAriaLabel, author, duration, caption, progressText]
+          .filter((part): part is string => part !== undefined && part !== "")
+          .join(". ");
   const body = (
     <>
       {coverUrl ? (
@@ -275,7 +290,11 @@ export function PosterCard({
           <span
             className="poster-progress"
             data-progress={progress.toFixed(3)}
-            aria-hidden="true"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPercent ?? undefined}
+            aria-valuetext={progressText ?? undefined}
           >
             <span
               className="poster-progress-fill"
@@ -291,12 +310,12 @@ export function PosterCard({
       type="button"
       className="poster-card"
       onClick={onClick}
-      aria-label={openAriaLabel}
+      aria-label={posterLabel}
     >
       {body}
     </button>
   ) : (
-    <span className="poster-card" aria-label={openAriaLabel}>
+    <span className="poster-card" aria-label={posterLabel}>
       {body}
     </span>
   );
@@ -343,17 +362,23 @@ export function CycleCard({
       </span>
     </>
   );
+  const cycleLabel =
+    openAriaLabel === undefined
+      ? undefined
+      : [openAriaLabel, subtitle]
+          .filter((part): part is string => part !== undefined && part !== "")
+          .join(". ");
   return onClick !== undefined ? (
     <button
       type="button"
       className="cycle-card"
       onClick={onClick}
-      aria-label={openAriaLabel}
+      aria-label={cycleLabel}
     >
       {body}
     </button>
   ) : (
-    <span className="cycle-card" aria-label={openAriaLabel}>
+    <span className="cycle-card" aria-label={cycleLabel}>
       {body}
     </span>
   );

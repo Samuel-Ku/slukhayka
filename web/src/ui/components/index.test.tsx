@@ -72,6 +72,40 @@ describe("MetadataChip", () => {
   });
 });
 
+describe("PosterCard", () => {
+  it("announces the author and duration in the accessible name", async () => {
+    const { PosterCard } = await import("./index");
+    render(
+      <PosterCard
+        title="Книга"
+        author="Автор"
+        duration="3 год"
+        onClick={vi.fn()}
+        openAriaLabel="Відкрити книгу: Книга"
+      />
+    );
+    const card = screen.getByRole("button");
+    expect(card.getAttribute("aria-label")).toContain("Автор");
+    expect(card.getAttribute("aria-label")).toContain("3 год");
+  });
+
+  it("exposes real progress as a progressbar", async () => {
+    const { PosterCard } = await import("./index");
+    render(
+      <PosterCard
+        title="Книга"
+        progress={0.42}
+        openAriaLabel="Відкрити книгу: Книга"
+      />
+    );
+    const progress = screen.queryByRole("progressbar");
+    expect(progress).not.toBeNull();
+    if (progress === null) return;
+    expect(progress.getAttribute("aria-valuenow")).toBe("42");
+    expect(progress.getAttribute("aria-valuetext")).toMatch(/42/);
+  });
+});
+
 describe("BookRow", () => {
   it("renders a flat list row, not a bordered card wrapper", () => {
     const { container } = render(

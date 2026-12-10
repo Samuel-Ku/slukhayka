@@ -72,6 +72,53 @@ describe("MetadataChip", () => {
   });
 });
 
+describe("TabHeader", () => {
+  function SearchHarness() {
+    const [query, setQuery] = useState("");
+    return (
+      <TabHeader
+        title="Огляд"
+        search
+        searchQuery={query}
+        onSearchQueryChange={setQuery}
+      />
+    );
+  }
+
+  it("returns focus to search after Escape", async () => {
+    const user = userEvent.setup();
+    render(<SearchHarness />);
+    await user.click(screen.getByRole("button", { name: "Пошук" }));
+    await user.keyboard("test");
+    await user.keyboard("{Escape}");
+    const searchButton = screen.queryByRole("button", { name: "Пошук" });
+    expect(searchButton).not.toBeNull();
+    expect(document.activeElement).toBe(searchButton);
+  });
+
+  it("returns focus to search after close", async () => {
+    const user = userEvent.setup();
+    render(<SearchHarness />);
+    await user.click(screen.getByRole("button", { name: "Пошук" }));
+    await user.keyboard("test");
+    await user.click(screen.getByRole("button", { name: "Закрити пошук" }));
+    const searchButton = screen.queryByRole("button", { name: "Пошук" });
+    expect(searchButton).not.toBeNull();
+    expect(document.activeElement).toBe(searchButton);
+  });
+
+  it("collapses on Tab without forcing focus", async () => {
+    const user = userEvent.setup();
+    render(<SearchHarness />);
+    await user.click(screen.getByRole("button", { name: "Пошук" }));
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(document.activeElement).not.toBe(
+      screen.queryByRole("button", { name: "Пошук" })
+    );
+  });
+});
+
 describe("BookRow", () => {
   it("renders a flat list row, not a bordered card wrapper", () => {
     const { container } = render(

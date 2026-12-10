@@ -370,13 +370,13 @@ describe("mini-player a11y (#1689)", () => {
     const { unmount } = render(
       <MiniPlayer engine={paused} onExpand={vi.fn()} />
     );
-    await user.click(screen.getByRole("button", { name: "Грати" }));
+    await user.click(screen.getByRole("button", { name: /^Грати/ }));
     expect(paused.play).toHaveBeenCalledTimes(1);
     unmount();
 
     const playing = fakeEngine("playing");
     render(<MiniPlayer engine={playing} onExpand={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: "Пауза" }));
+    await user.click(screen.getByRole("button", { name: /^Пауза/ }));
     expect(playing.pause).toHaveBeenCalledTimes(1);
     expect(
       screen.getByRole("button", {
@@ -451,5 +451,34 @@ describe("mini-player a11y (#1689)", () => {
     expect(themeCss).toMatch(
       /\.mini-player \.mini-transport \{[^}]*justify-content:\s*center/
     );
+  });
+});
+
+describe("mini-player play/pause names Work and Chapter (#1910)", () => {
+  it("includes the Work and Chapter titles in the accessible name", () => {
+    const engine = {
+      getState: () => ({
+        status: "paused",
+        chapterIndex: 0,
+        positionSeconds: 0,
+        speed: 1,
+        isCompleted: false,
+      }),
+      subscribe: () => () => undefined,
+      skip: vi.fn(),
+      play: vi.fn(),
+      pause: vi.fn(),
+      chaptersOf: () => [
+        {
+          title: "Глава 1",
+          streamUrl: "https://4read.org/1.mp3",
+          durationSeconds: 60,
+        },
+      ],
+    } as unknown as import("../player/audioEngine").AudioEngine;
+    render(<MiniPlayer engine={engine} onExpand={vi.fn()} workTitle="Книга" />);
+    const btn = screen.getByRole("button", { name: /^Грати/ });
+    expect(btn.getAttribute("aria-label")).toContain("Книга");
+    expect(btn.getAttribute("aria-label")).toContain("Глава 1");
   });
 });

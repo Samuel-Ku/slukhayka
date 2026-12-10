@@ -22,6 +22,7 @@ import {
 } from "./playerExtras";
 import { useOnline } from "../offline/status";
 import { trapFocus } from "./focusTrap";
+import { composePlayPauseLabel, chapterLabelFor } from "./playPauseLabel";
 
 const SPEED_MIN = 0.5;
 const SPEED_MAX = 3;
@@ -256,7 +257,16 @@ export function PlayerSheet({
     ? t("completed")
     : t("chapter", { n: state.chapterIndex + 1 });
   const headingText = context ? `${context} · ${chapterLabel}` : chapterLabel;
-  const transportLabel = isPlaying ? t("miniPause") : t("miniPlay");
+  const transportChapterLabel = chapterLabelFor(
+    chapters[state.chapterIndex]?.title,
+    state.chapterIndex,
+    (n) => t("chapter", { n })
+  );
+  const transportLabel = composePlayPauseLabel(
+    isPlaying ? t("miniPause") : t("miniPlay"),
+    lastPlayed?.title,
+    transportChapterLabel
+  );
   const headingId = "player-sheet-heading";
   const dialogProps = isOverlay
     ? ({

@@ -991,6 +991,7 @@ export function App({
                 placement="rail"
                 engine={engine}
                 onExpand={() => setPlayerOpen(true)}
+                workTitle={lastPlayedRef.current?.title}
               />
             )}
           </div>
@@ -1049,6 +1050,7 @@ export function App({
               placement={layout === "compact" ? "compact" : "bottom"}
               engine={engine}
               onExpand={() => setPlayerOpen(true)}
+              workTitle={lastPlayedRef.current?.title}
             />
           )}
         </div>

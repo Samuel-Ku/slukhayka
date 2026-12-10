@@ -428,15 +428,23 @@ export function TabHeader({
   const t = useTranslate();
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef(false);
   // The field is expanded while the user opened it OR a query exists (so a
   // return to the tab with an active search lands back in the field).
   const expanded = open || searchQuery.trim() !== "";
 
   useEffect(() => {
-    if (expanded) inputRef.current?.focus();
+    if (expanded) {
+      inputRef.current?.focus();
+    } else if (returnFocusRef.current) {
+      returnFocusRef.current = false;
+      searchButtonRef.current?.focus();
+    }
   }, [expanded]);
 
   const collapse = (): void => {
+    returnFocusRef.current = true;
     setOpen(false);
     // ✕/Back collapses AND clears — the shared gesture (ADR-0033).
     if (searchQuery !== "") onSearchQueryChange?.("");
@@ -516,6 +524,7 @@ export function TabHeader({
         {action}
         {search && (
           <button
+            ref={searchButtonRef}
             type="button"
             className="tabheader-btn"
             onClick={() => setOpen(true)}

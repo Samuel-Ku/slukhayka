@@ -72,7 +72,7 @@ function collection(overrides: Record<string, unknown> = {}): PublishedCollectio
 
 const failingStore: CollectionsStore = {
   readContaining: async () => ({ kind: 'failure' }),
-  topPublic: async () => [],
+  topPublic: async () => ({ kind: 'failure' }),
   visibleBy: async () => [],
   vote: async () => false,
   myVote: async () => null,
@@ -118,6 +118,7 @@ function renderListen(collectionsStore?: CollectionsStore | null): void {
       prefsStore={new ListenPrefsStore()}
       recommendationPrefs={new RecommendationPrefsStore()}
       collectionsStore={collectionsStore}
+      profile={{ uid: 'uid-1', nickname: 'Слухач-0001' }}
     />,
   )
 }
@@ -240,6 +241,40 @@ describe('the Слухати rail «Добірки слухачів» (#697/#693
     renderListen(null)
     await waitFor(() => expect(screen.getByText('Тут з’являться ваші полиці')).toBeTruthy())
     expect(screen.queryByRole('heading', { name: 'Добірки слухачів' })).toBeNull()
+  })
+
+  it('keeps the last good rail when the re-read after a stored vote fails', async () => {
+    const user = userEvent.setup()
+    const inner = new InMemoryCollectionsStore()
+    inner.seed(collection({ collectionId: 'curated', title: 'Космос' }))
+    let railReads = 0
+    let failReads = false
+    const flaky: CollectionsStore = {
+      readContaining: (bookId) => inner.readContaining(bookId),
+      topPublic: (limit) => {
+        railReads += 1
+        return failReads ? Promise.resolve({ kind: 'failure' }) : inner.topPublic(limit)
+      },
+      visibleBy: (authorId) => inner.visibleBy(authorId),
+      vote: (documentId, voterKey, stars) => {
+        // The accepted vote is followed by a re-read that cannot reach the
+        // shared layer — exactly the transient failure AC-2 protects against.
+        failReads = true
+        return inner.vote(documentId, voterKey, stars)
+      },
+      myVote: (voterKey) => inner.myVote(voterKey),
+      report: (documentId, reporterKey) => inner.report(documentId, reporterKey),
+    }
+    renderListen(flaky)
+
+    await user.click(await screen.findByRole('button', { name: /^Відкрити добірку: Космос/ }))
+    const dialog = await screen.findByRole('dialog', { name: /Добірка: Космос/ })
+    await user.click(within(dialog).getByRole('radio', { name: '4 із 5' }))
+
+    // The failed refresh really happened — and the community is NOT blanked.
+    await waitFor(() => expect(railReads).toBe(2))
+    expect(screen.getByRole('heading', { name: 'Добірки слухачів' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Відкрити добірку: Космос/ })).toBeTruthy()
   })
 })
 

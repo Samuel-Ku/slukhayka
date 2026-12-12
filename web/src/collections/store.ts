@@ -35,8 +35,12 @@ export interface CollectionsStore {
    * outcomes kept apart so the caller can hold its last good list on failure.
    */
   readContaining(bookId: string): Promise<CollectionReadResult>
-  /** The public rail: bounded candidates, then the shared ranking. */
-  topPublic(limit: number): Promise<PublishedCollection[]>
+  /**
+   * The public rail: bounded candidates, then the shared ranking — with the
+   * same three outcomes as `readContaining`, so a failed read can keep the
+   * caller's last good list instead of blanking the community (AC-2).
+   */
+  topPublic(limit: number): Promise<CollectionReadResult>
   /** A curator's VISIBLE collections (hidden excluded). */
   visibleBy(authorId: string): Promise<PublishedCollection[]>
   /**
@@ -104,8 +108,8 @@ export class FirestoreCollectionsStore implements CollectionsStore {
     return visible.length === 0 ? { kind: 'empty' } : { kind: 'data', collections: visible }
   }
 
-  async topPublic(limit: number): Promise<PublishedCollection[]> {
-    if (limit <= 0) return []
+  async topPublic(limit: number): Promise<CollectionReadResult> {
+    if (limit <= 0) return { kind: 'empty' }
     let documents: Array<Record<string, unknown>>
     try {
       const snapshot = await getDocs(
@@ -117,12 +121,13 @@ export class FirestoreCollectionsStore implements CollectionsStore {
       )
       documents = snapshot.docs.map((snap) => snap.data())
     } catch {
-      return []
+      return { kind: 'failure' }
     }
     const visible = documents
       .map((document) => decodePublishedCollection(document))
       .filter((decoded): decoded is PublishedCollection => decoded !== null && !decoded.hidden)
-    return CollectionRanking.top(visible, limit)
+    if (visible.length === 0) return { kind: 'empty' }
+    return { kind: 'data', collections: CollectionRanking.top(visible, limit) }
   }
 
   async visibleBy(authorId: string): Promise<PublishedCollection[]> {
@@ -241,8 +246,9 @@ export class InMemoryCollectionsStore implements CollectionsStore {
     return visible.length === 0 ? { kind: 'empty' } : { kind: 'data', collections: visible }
   }
 
-  async topPublic(limit: number): Promise<PublishedCollection[]> {
-    return CollectionRanking.top(this.visible(), limit)
+  async topPublic(limit: number): Promise<CollectionReadResult> {
+    const rail = CollectionRanking.top(this.visible(), limit)
+    return rail.length === 0 ? { kind: 'empty' } : { kind: 'data', collections: rail }
   }
 
   async visibleBy(authorId: string): Promise<PublishedCollection[]> {

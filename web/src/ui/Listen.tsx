@@ -129,8 +129,10 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
       setCollectionsRail([])
       return
     }
-    void collectionsStore.topPublic(CollectionRanking.DEFAULT_LIMIT).then((collections) => {
-      if (alive) setCollectionsRail(collections)
+    void collectionsStore.topPublic(CollectionRanking.DEFAULT_LIMIT).then((result) => {
+      // A failed read keeps the last good rail: failure is not «no community».
+      if (!alive || result.kind === 'failure') return
+      setCollectionsRail(result.kind === 'data' ? result.collections : [])
     })
     return () => {
       alive = false
@@ -141,7 +143,11 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
   // rather than inventing the new average, and re-point the open sheet.
   const refreshCollections = (): void => {
     if (collectionsStore === undefined || collectionsStore === null) return
-    void collectionsStore.topPublic(CollectionRanking.DEFAULT_LIMIT).then((collections) => {
+    void collectionsStore.topPublic(CollectionRanking.DEFAULT_LIMIT).then((result) => {
+      // The server aggregate is the truth; a failed re-read is not an empty
+      // rail, so the last good one stands.
+      if (result.kind === 'failure') return
+      const collections = result.kind === 'data' ? result.collections : []
       setCollectionsRail(collections)
       setOpenedCollection((current) =>
         current === null

@@ -1,0 +1,21 @@
+{
+  "project_id": "second-project",
+  "git_remote": "https://github.com/example/second-project.git",
+  "base_branch": "main",
+  "state_dir": "/tmp/factory-state-second-project",
+  "roles": {
+    "dispatcher": "dispatcher",
+    "implementer": "core-lead"
+  },
+  "checks": [
+    "scripts/test-changed.sh"
+  ],
+  "permissions": {
+    "allow_network": false,
+    "allow_device": false
+  },
+  "credentials": {
+    "github": "env:GITHUB_TOKEN",
+    "slack": "env:SLACK_TOKEN"
+  }
+}

@@ -246,3 +246,75 @@ def sanitize_public(text: str) -> str:
 
 def slack_token() -> str | None:
     return None
+
+
+# ---------------------------------------------------------------------------
+# Project profile support (added for Factory SDLC project portability).
+# Delegated to project_profile.py to keep this shim thin.
+# ---------------------------------------------------------------------------
+def _pp():
+    import importlib.util
+    import sys
+    from pathlib import Path
+    base = Path(__file__).resolve().parent
+    spec = importlib.util.spec_from_file_location("_project_profile", base / "project_profile.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["_project_profile"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def validate_project_profile(*args, **kwargs):
+    return _pp().validate_project_profile(*args, **kwargs)
+
+
+def validation_errors(*args, **kwargs):
+    return _pp().validation_errors(*args, **kwargs)
+
+
+def is_valid_profile(*args, **kwargs):
+    return _pp().is_valid_profile(*args, **kwargs)
+
+
+def require_profile(*args, **kwargs):
+    return _pp().require_profile(*args, **kwargs)
+
+
+def load_project_profile(*args, **kwargs):
+    return _pp().load_project_profile(*args, **kwargs)
+
+
+def load_profile(*args, **kwargs):
+    return _pp().load_profile(*args, **kwargs)
+
+
+def project_id(*args, **kwargs):
+    return _pp().project_id(*args, **kwargs)
+
+
+def git_remote(*args, **kwargs):
+    return _pp().git_remote(*args, **kwargs)
+
+
+def base_branch(*args, **kwargs):
+    return _pp().base_branch(*args, **kwargs)
+
+
+def state_dir(*args, **kwargs):
+    return _pp().state_dir(*args, **kwargs)
+
+
+def open_state(*args, **kwargs):
+    return _pp().open_state(*args, **kwargs)
+
+
+def run_offline(*args, **kwargs):
+    return _pp().run_offline(*args, **kwargs)
+
+
+def offline_check(*args, **kwargs):
+    return _pp().offline_check(*args, **kwargs)
+
+
+def run_dispatcher_offline(*args, **kwargs):
+    return _pp().run_dispatcher_offline(*args, **kwargs)

@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -1296,7 +1297,10 @@ private fun availabilityLabel(view: AvailabilityView?): String? {
         AvailabilityStatus.CHECKING ->
             stringResource(R.string.library_availability_checking)
         AvailabilityStatus.NOT_FOUND ->
-            stringResource(R.string.library_availability_not_found, formatCheckedAt(view.observedAtMs))
+            stringResource(
+                R.string.library_availability_not_found,
+                formatCheckedAt(view.observedAtMs, LocalConfiguration.current.locales[0])
+            )
         AvailabilityStatus.FOUND ->
             stringResource(R.string.library_availability_found, sourceDisplayName(view.sourceId))
         AvailabilityStatus.REFUSED ->
@@ -1304,11 +1308,11 @@ private fun availabilityLabel(view: AvailabilityView?): String? {
     }
 }
 
-private fun formatCheckedAt(observedAtMs: Long): String =
+internal fun formatCheckedAt(observedAtMs: Long, locale: java.util.Locale): String =
     if (observedAtMs <= 0L) {
         ""
     } else {
-        java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+        java.text.SimpleDateFormat("d MMM, HH:mm", locale)
             .format(java.util.Date(observedAtMs))
     }
 

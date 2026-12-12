@@ -13,7 +13,7 @@ GitHub без очікування приватного повідомлення
 Локальна копія цих фактів поза git (наприклад `.worktrees/pr-queue.json`):
 
 ```json
-{"pullRequests":{"1805":{"head":"FULL_SHA","coordinator":"queue-chat","implementer":"dsh-session","reviews":{"Spec":{"head":"FULL_SHA","status":"in-progress"},"Standards":{"head":"FULL_SHA","status":"pass"}}}}}
+{"pullRequests":{"1805":{"head":"FULL_SHA","coordinator":"queue-chat","implementer":"dsh-session","readyOwner":"queue-chat","reviews":{"Spec":{"head":"FULL_SHA","status":"in-progress"},"Standards":{"head":"FULL_SHA","status":"pass"}}}}}
 ```
 
 Стани огляду: `in-progress`, `pass`, `fail`. Запис `pass` додається лише
@@ -21,6 +21,12 @@ GitHub без очікування приватного повідомлення
 чинність. `in-progress` старого head продовжує займати слот, доки координатор
 не підтвердить завершення або зупинку виконавця і не оновить receipt. Перед наступним рішенням координатор оновлює копію з GitHub.
 Імена відповідальних — явні ідентифікатори чатів/сесій, не припущення за автором PR.
+
+Якщо ціль включає Review gate, погодь у плані виконавця переходу в **Ready for review**.
+У черзі запиши його ідентифікатор у `readyOwner` разом із повним SHA чернетки.
+Для чинного SHA та зеленого CI snapshot називає `mark-ready` і цього виконавця.
+Якщо є зауваження огляду чи незавершений CI, черга спочатку показує відповідний
+крок. Після зміни SHA погодь перехід для нової ревізії.
 
 ```sh
 python3 scripts/pr-snapshot.py --queue-state .worktrees/pr-queue.json --queue-json /tmp/pr-next.json

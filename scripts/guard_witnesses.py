@@ -1739,11 +1739,10 @@ GUARDS = (
                  "Мутація повертає саме те рядкове порівняння",
         edits=(
             Edit(
-                file="scripts/new-lane.sh",
-                find='    if [ -f "$CLAIM_FILE" ] && claim_is_ours; then\n',
-                replace='    if grep -Fq "\\"reservation\\": '
-                        '\\"$RESERVATION\\"" "$CLAIM_FILE"; then  '
-                        '# mutated: рядок, а не JSON\n',
+                file="scripts/agent-work-claim.py",
+                find='        if current != json_bytes(expected):\n',
+                replace="        if (b'\"reservation\": \"' + expected['reservation'].encode() "
+                        "+ b'\"') not in current:  # mutated: рядок замість JSON\n",
             ),
         ),
     ),
@@ -1755,9 +1754,9 @@ GUARDS = (
                  "прибирає його — і «резервування прибрано» стає словом без стану",
         edits=(
             Edit(
-                file="scripts/new-lane.sh",
-                find='      rm -f -- "$CLAIM_FILE" 2>/dev/null || true\n',
-                replace="      :  # mutated: запис не прибираємо\n",
+                file="scripts/agent-work-claim.py",
+                find='        path.unlink()\n',
+                replace="        pass  # mutated: запис не прибираємо\n",
             ),
         ),
     ),
@@ -1765,7 +1764,7 @@ GUARDS = (
         test="test_new_lane.RollbackTest"
              ".test_a_claim_that_cannot_be_removed_is_named_not_hidden",
         protects="ПРАВДУ повідомлення відкату (#1340): якщо запис лишився "
-                 "(чужий, нерозібраний, `rm` відмовив), це мусить бути НАЗВАНО, "
+                 "(чужий, нерозібраний, видалення відхилене), це мусить бути НАЗВАНО, "
                  "а не замовчано. Мутація каже «прибрано» незалежно від диска — "
                  "і координатор піднімає другу смугу на зайнятий тікет",
         edits=(

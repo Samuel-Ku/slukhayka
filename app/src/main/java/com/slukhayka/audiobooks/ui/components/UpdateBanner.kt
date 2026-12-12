@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.update.AvailableAppRelease
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 
@@ -62,7 +63,7 @@ fun UpdateBanner(
             imageVector = Icons.Outlined.SystemUpdateAlt,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(PaperInkIconSizes.Inline),
         )
         Text(
             text = stringResource(R.string.update_available_title, update.versionName),
@@ -92,7 +93,7 @@ fun UpdateBanner(
                 imageVector = PaperInkIcons.Close,
                 contentDescription = stringResource(R.string.update_hide),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(PaperInkIconSizes.Inline),
             )
         }
     }

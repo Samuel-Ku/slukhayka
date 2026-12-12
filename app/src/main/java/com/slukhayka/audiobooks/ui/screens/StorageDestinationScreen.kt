@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.components.accessibilityModalBackground
 import com.slukhayka.audiobooks.ui.theme.*
 
@@ -170,7 +171,7 @@ fun StorageDestinationContent(
                     imageVector = PaperInkIcons.Storage,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(PaperInkIconSizes.Header)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
@@ -249,7 +250,7 @@ fun StorageDestinationContent(
                     .heightIn(min = 48.dp)
                     .testTag("rescan_folders_button")
             ) {
-                Icon(imageVector = PaperInkIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(imageVector = PaperInkIcons.Refresh, contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Inline))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.storage_rescan_action))
             }
@@ -288,7 +289,7 @@ fun StorageDestinationContent(
                     .testTag("clear_cache_button")
                     .then(deleteButtonModifier)
             ) {
-                Icon(imageVector = PaperInkIcons.Trash, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(imageVector = PaperInkIcons.Trash, contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Inline))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.storage_delete_action))
             }

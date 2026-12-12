@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.data.reviews.ListenerReview
 import com.slukhayka.audiobooks.data.reviews.ListenerReviewLimits
 import com.slukhayka.audiobooks.ui.components.RestoreFocusAfterModal
@@ -274,7 +275,7 @@ fun ReviewCard(
                         imageVector = PaperInkIcons.Upload,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Inline)
                     )
                     Spacer(modifier = Modifier.size(4.dp))
                     Text(
@@ -320,7 +321,7 @@ fun ReviewCard(
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .semantics { contentDescription = editLabel }
                     ) {
-                        Icon(PaperInkIcons.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(PaperInkIcons.Edit, contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Inline))
                         Spacer(modifier = Modifier.size(2.dp))
                         Text(
                             stringResource(R.string.book_detail_review_edit_action),
@@ -343,7 +344,7 @@ fun ReviewCard(
                             PaperInkIcons.Trash,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.Inline)
                         )
                     }
                 } else {
@@ -360,7 +361,7 @@ fun ReviewCard(
                             PaperInkIcons.More,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.Inline)
                         )
                     }
                     androidx.compose.material3.DropdownMenu(
@@ -515,7 +516,7 @@ fun NarrationRatingRow(
                             PaperInkIcons.Trash,
                             contentDescription = stringResource(R.string.book_detail_narration_rating_delete),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.Inline)
                         )
                     }
                 }

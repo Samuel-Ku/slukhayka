@@ -45,13 +45,20 @@ internal object IconSizeGuard {
 
     /** The literal-sized icon call sites of one file. */
     fun offendersIn(file: File, sourceRoot: File): List<Offender> {
-        val code = maskNonCode(file.readText())
+        val code = maskedSource(file)
         val relative = file.relativeTo(sourceRoot).invariantSeparatorsPath
         return calls(code).mapNotNull { (call, argumentText) ->
             val literal = LITERAL.find(argumentText) ?: return@mapNotNull null
             Offender(relative, call, literal.value.trim())
         }
     }
+
+    /**
+     * The file's source with comments and string/char contents blanked — the
+     * view this guard scans. Exposed so a sibling guard (glyph weight) reads the
+     * same masked text instead of carrying a second, divergent scanner.
+     */
+    fun maskedSource(file: File): String = maskNonCode(file.readText())
 
     /** Pairs each icon call with its balanced argument text. */
     private fun calls(code: String): List<Pair<String, String>> = buildList {

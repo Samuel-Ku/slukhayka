@@ -67,6 +67,7 @@ import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.screens.contentLanguageLabel
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.library.siblingNarrations
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
@@ -379,7 +380,7 @@ private fun BookDetailDownloadButton(
                     PaperInkIcons.Download
                 },
                 contentDescription = null,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(PaperInkIconSizes.Inline)
             )
         }
     }

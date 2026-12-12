@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.ui.displayAuthor
 import com.slukhayka.audiobooks.ui.theme.AppDimens
@@ -372,7 +373,7 @@ fun BookRow(
                                 PaperInkIcon(
                                     imageVector = statsIcon,
                                     contentDescription = null,
-                                    size = 14.dp,
+                                    size = PaperInkIconSizes.Inline,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.width(4.dp))
@@ -508,7 +509,7 @@ fun BookRow(
                     imageVector = PaperInkIcons.Downloaded,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(PaperInkIconSizes.Inline)
                 )
             }
         },
@@ -528,7 +529,7 @@ fun BookRow(
                     imageVector = PaperInkIcons.Play,
                     contentDescription = stringResource(R.string.a11y_play_work, book.title),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(PaperInkIconSizes.Header)
                 )
             }
         },

@@ -2472,6 +2472,9 @@ class MainViewModel @JvmOverloads constructor(
     private val _seriesIndex = MutableStateFlow<List<CatalogSeries>>(emptyList())
     val seriesIndex: StateFlow<List<CatalogSeries>> = _seriesIndex.asStateFlow()
 
+    private val _isSeriesIndexLoading = MutableStateFlow(false)
+    val isSeriesIndexLoading: StateFlow<Boolean> = _isSeriesIndexLoading.asStateFlow()
+
     fun openSeriesIndex() {
         _catalogSeriesContext.value = false
         _seriesShelfTitle.value = null
@@ -2479,9 +2482,13 @@ class MainViewModel @JvmOverloads constructor(
         // book in; a source section never contributes a series.
         _seriesIndex.value = emptyList()
         _seriesIndexOpen.value = true
+        _isSeriesIndexLoading.value = true
         viewModelScope.launch(Dispatchers.IO) {
             val localSeries = sourceCatalog.localSeriesIndex()
-            if (_seriesIndexOpen.value) _seriesIndex.value = localSeries
+            if (_seriesIndexOpen.value) {
+                _seriesIndex.value = localSeries
+                _isSeriesIndexLoading.value = false
+            }
         }
     }
 
@@ -2490,9 +2497,13 @@ class MainViewModel @JvmOverloads constructor(
         _seriesShelfTitle.value = null
         _seriesIndex.value = emptyList()
         _seriesIndexOpen.value = true
+        _isSeriesIndexLoading.value = true
         viewModelScope.launch(Dispatchers.IO) {
             val rows = sourceCatalog.catalogSeriesIndex()
-            if (_seriesIndexOpen.value) _seriesIndex.value = rows
+            if (_seriesIndexOpen.value) {
+                _seriesIndex.value = rows
+                _isSeriesIndexLoading.value = false
+            }
         }
     }
 
@@ -2501,6 +2512,7 @@ class MainViewModel @JvmOverloads constructor(
         _seriesShelfTitle.value = null
         _seriesIndexOpen.value = false
         _seriesIndex.value = emptyList()
+        _isSeriesIndexLoading.value = false
     }
 
     // spec-28 (#190): the «Колекції» index — every matched smart collection

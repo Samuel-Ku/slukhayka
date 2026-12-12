@@ -14,13 +14,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
+import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.ui.MainViewModel
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.slukhayka.audiobooks.R
+import kotlinx.coroutines.launch
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.components.CycleCard
 import com.slukhayka.audiobooks.ui.components.EmptyState
@@ -42,10 +46,19 @@ fun SeriesIndexScreen(
     onSeriesClick: (CatalogSeries) -> Unit,
     restoreFocusSeriesUrl: String? = null,
     onSeriesFocusRestored: (String) -> Unit = {},
-    gridState: LazyGridState = rememberLazyGridState()
+    gridState: LazyGridState = rememberLazyGridState(),
+    isLoading: Boolean? = null,
+    onRefreshCatalog: (() -> Unit)? = null,
+    sourceCatalog: SourceCatalog = viewModel.sourceCatalog
 ) {
     val series by viewModel.seriesIndex.collectAsState()
     val shelfTitle by viewModel.seriesShelfTitle.collectAsState()
+    val loading = isLoading ?: viewModel.isSeriesIndexLoading.collectAsState().value
+    val scope = rememberCoroutineScope()
+    val refresh = onRefreshCatalog ?: {
+        scope.launch { sourceCatalog.refreshUnifiedCatalog() }
+        Unit
+    }
 
     // spec-28 (#202): the chrome is the shared index scaffold — title, back
     // arrow, insets and container colour live in one place; only the content
@@ -55,11 +68,13 @@ fun SeriesIndexScreen(
     IndexScreenScaffold(
         title = shelfTitle ?: stringResource(R.string.series_index_title),
         onBackClick = onBackClick,
-        subtitle = pluralStringResource(R.plurals.series_count, series.size, series.size)
+        subtitle = if (loading) null else pluralStringResource(R.plurals.series_count, series.size, series.size)
     ) { padding ->
         SeriesIndexContent(
             series = series,
+            isLoading = loading,
             onSeriesClick = onSeriesClick,
+            onRefreshCatalog = refresh,
             restoreFocusSeriesUrl = restoreFocusSeriesUrl,
             onSeriesFocusRestored = onSeriesFocusRestored,
             gridState = gridState,
@@ -81,20 +96,47 @@ fun SeriesIndexContent(
     series: List<CatalogSeries>,
     onSeriesClick: (CatalogSeries) -> Unit,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    onRefreshCatalog: () -> Unit = {},
     restoreFocusSeriesUrl: String? = null,
     onSeriesFocusRestored: (String) -> Unit = {},
     gridState: LazyGridState = rememberLazyGridState()
 ) {
+    if (isLoading) {
+        val loadingLabel = stringResource(R.string.secondary_loading)
+        EmptyState(
+            icon = PaperInkIcons.Book,
+            title = loadingLabel,
+            body = "",
+            iconContent = {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .semantics { contentDescription = loadingLabel }
+                )
+            },
+            modifier = modifier.testTag("series_index_screen")
+        )
+        return
+    }
+
     if (series.isEmpty()) {
         // No-series state: the shared index placeholder, never a crash — the
         // catalogue may simply not have synced yet (spec-28 #202). v1.4 E6
         // (#575): the placeholder is chrome, so it comes from the resources
-        // and the English run is clean.
+        // and the English run is clean. #1919: offer the same catalogue refresh
+        // action as the «Колекції» index.
         EmptyState(
             icon = PaperInkIcons.Book,
             title = stringResource(R.string.series_index_empty),
             body = "",
-            modifier = modifier.testTag("series_index_screen")
+            modifier = modifier.testTag("series_index_screen"),
+            actions = {
+                TextButton(onClick = onRefreshCatalog) {
+                    Text(stringResource(R.string.collections_index_refresh))
+                }
+            }
         )
         return
     }

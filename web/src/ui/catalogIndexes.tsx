@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
 import { readWarmEntry, warmKey, writeWarm } from '../api/warmCache'
 import { useTranslate, useUiLocale } from '../i18n/locale'
@@ -23,20 +23,31 @@ import type { PersonBookmarkSyncController } from '../sync/personBookmarkControl
  * Data is what the catalogue actually has: series come from the 4read
  * homepage's own «Цикли» section, collections are the shipped assets matched
  * LOCALLY, ТОП 100 and people come from the site's own index pages through
- * the worker. A fetch failure falls back to the last snapshot with the
- * honest loading note; no data → the canonical empty state, never a crash.
+ * the worker. A fetch failure falls back to the last snapshot when one
+ * exists; a failure with no snapshot is its own error state (with retry),
+ * never the canonical empty state — a successful empty response is.
  */
 
-/** undefined = loading, null = absent/failed, array = the real cards. */
+/**
+ * The section load state: `cards` is undefined while loading, null for a
+ * successful-but-empty section, and the real cards otherwise. `failed`
+ * marks a fetch failure with no snapshot to fall back on (#1994) — that
+ * state is distinct from a successful empty, so panels can offer retry
+ * instead of promising data will appear. `retry` reruns the load.
+ */
 export function useFourreadSection(
   url: string | undefined,
   cacheKey: string,
   sectionId: string,
-): CatalogCard[] | null | undefined {
+): { cards: CatalogCard[] | null | undefined; failed: boolean; retry: () => void } {
   const [cards, setCards] = useState<CatalogCard[] | null | undefined>(undefined)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((value) => value + 1), [])
   useEffect(() => {
     let alive = true
     setCards(undefined)
+    setFailed(false)
     void (async () => {
       const cached = await readWarmEntry<ParsedCatalog>(cacheKey)
       if (!alive) return
@@ -54,14 +65,19 @@ export function useFourreadSection(
       if (parsed !== null) {
         void writeWarm(cacheKey, parsed)
         setCards(sectionOf(parsed))
+      } else if (cached !== null) {
+        // Offline: the last snapshot still answers (honest stale), even
+        // when its section is empty — that is the snapshot's honest answer.
+        setCards(sectionOf(cached.value))
       } else {
-        // Offline: the last snapshot still answers (honest stale).
-        setCards(cached !== null ? sectionOf(cached.value) : null)
+        // No snapshot to fall back on: a real failure, not an empty section.
+        setCards(null)
+        setFailed(true)
       }
     })()
     return () => { alive = false }
-  }, [url, cacheKey, sectionId])
-  return cards
+  }, [url, cacheKey, sectionId, attempt])
+  return { cards, failed, retry }
 }
 
 /** The shared index chassis: back arrow, canonical title, honest count. */
@@ -82,17 +98,31 @@ export function IndexChrome({ title, count, onBack, children }: {
   )
 }
 
+/** A failed index fetch with no snapshot: honest error + retry (#1994). */
+function IndexFailureRow({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const t = useTranslate()
+  return (
+    <EmptyStateRow message={message}>
+      <button type="button" onClick={onRetry} style={{ marginLeft: 8 }}>
+        {t('retry')}
+      </button>
+    </EmptyStateRow>
+  )
+}
+
 /** «Серії»: every series of the catalogue's «Цикли» section as CycleCards. */
 export function SeriesIndexPanel({ onBack, onOpenSeries }: {
   onBack: () => void
   onOpenSeries: (card: CatalogCard) => void
 }) {
   const t = useTranslate()
-  const cards = useFourreadSection(undefined, warmKey('catalog', 'fourread', 'homepage'), 'series')
+  const { cards, failed, retry } = useFourreadSection(undefined, warmKey('catalog', 'fourread', 'homepage'), 'series')
   return (
     <IndexChrome title={t('navSeries')} count={cards && cards.length > 0 ? cards.length : undefined} onBack={onBack}>
       {cards === undefined ? (
         <EmptyStateRow message={t('loadingCatalog')} />
+      ) : failed ? (
+        <IndexFailureRow message={t('seriesIndexFailed')} onRetry={retry} />
       ) : cards === null || cards.length === 0 ? (
         <EmptyStateRow message={t('seriesIndexEmpty')} />
       ) : (
@@ -159,11 +189,13 @@ export function Top100IndexPanel({ onBack, onOpenBook }: {
   const t = useTranslate()
   const locale = useUiLocale()
   const home = SOURCE_METADATA.fourread.homeUrl
-  const cards = useFourreadSection(`${home}/top-100.html`, warmKey('catalog', 'fourread', 'top100'), 'top100')
+  const { cards, failed, retry } = useFourreadSection(`${home}/top-100.html`, warmKey('catalog', 'fourread', 'top100'), 'top100')
   return (
     <IndexChrome title={t('navTop100')} count={cards && cards.length > 0 ? cards.length : undefined} onBack={onBack}>
       {cards === undefined ? (
         <EmptyStateRow message={t('loadingCatalog')} />
+      ) : failed ? (
+        <IndexFailureRow message={t('top100IndexFailed')} onRetry={retry} />
       ) : cards === null || cards.length === 0 ? (
         <EmptyStateRow message={t('top100IndexEmpty')} />
       ) : (
@@ -207,7 +239,7 @@ export function PeopleIndexPanel({ kind, onBack, onOpenPerson, domainStore, pers
   const t = useTranslate()
   const home = SOURCE_METADATA.fourread.homeUrl
   const url = kind === 'performers' ? `${home}/readers.html` : `${home}/avtors.html`
-  const cards = useFourreadSection(url, warmKey('catalog', 'fourread', kind), 'people')
+  const { cards, failed, retry } = useFourreadSection(url, warmKey('catalog', 'fourread', kind), 'people')
   const role: PersonRole = kind === 'performers' ? 'narrator' : 'author'
   const [booked, setBooked] = useState<Set<string>>(new Set())
   const [ready, setReady] = useState(false)
@@ -239,6 +271,8 @@ export function PeopleIndexPanel({ kind, onBack, onOpenPerson, domainStore, pers
     >
       {cards === undefined ? (
         <EmptyStateRow message={t('loadingCatalog')} />
+      ) : failed ? (
+        <IndexFailureRow message={t('peopleIndexFailed')} onRetry={retry} />
       ) : cards === null || cards.length === 0 ? (
         <EmptyStateRow message={t('peopleIndexEmpty')} />
       ) : (

@@ -1,0 +1,11 @@
+[Unit]
+Description=Щотижнева перевірка безкоштовних моделей OpenCode Go (таймер)
+Documentation=file:%h/Projects/slukhayka/docs/runbooks/opencode-go-free-models.md
+
+[Timer]
+OnCalendar=Mon *-*-* 04:00:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

@@ -1064,6 +1064,14 @@ def ensure_headless_profile(dsh: str, profile_dir: Path) -> None:
                         name: DeepSeek V4.1 Flash
                         contextWindow: 1000000
                         maxTokens: 384000
+                      - id: subq-savant-1.4-free
+                        name: SubQ Savant 1.4 Free
+                        contextWindow: 200000
+                        maxTokens: 32000
+                      - id: iceman-contributor-free
+                        name: Iceman Contributor Free
+                        contextWindow: 200000
+                        maxTokens: 32000
             """
         ),
         encoding="utf-8",

@@ -2090,6 +2090,21 @@ GUARDS = (
             ),
         ),
     ),
+    Guard(
+        test="test_mutation_evidence.MutationEvidenceTest"
+             ".test_no_evidence_refuses",
+        protects="мутаційне свідчення на рев'юваному коміті: сторож без запису "
+                 "mulate.sh (verdict mutational, outcome killed, headMatches) не "
+                 "може отримати свіжий вердикт; знята перевірка verdict робить "
+                 "його зеленим на непідтвердженому дереві",
+        edits=(
+            Edit(
+                file="scripts/mutation_evidence.py",
+                find='    if verdict != "mutational":\n',
+                replace='    if False:  # mutated\n',
+            ),
+        ),
+    ),
 )
 
 GUARDS_BY_TEST = {guard.test: guard for guard in GUARDS}

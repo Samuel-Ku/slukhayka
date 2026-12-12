@@ -16,9 +16,9 @@ import time
 import uuid
 from pathlib import Path
 
-ROOT = Path(os.environ.get('SDL_ROOT', '/home/stealth/.local/state/slukhayka-sdlc'))
-CONF = Path(os.environ.get('SDL_CONF', '/home/stealth/.config/slukhayka-sdlc'))
-REPO = Path('/home/stealth/Projects/slukhayka')
+ROOT = Path(os.environ.get('SDL_ROOT', str(Path.home() / '.local/state/slukhayka-sdlc')))
+CONF = Path(os.environ.get('SDL_CONF', str(Path.home() / '.config/slukhayka-sdlc')))
+REPO = Path(os.environ.get('SDL_REPO', str(Path.home() / 'Projects/slukhayka')))
 
 SECRET_PATTERNS = [
     r'sk-[A-Za-z0-9_-]{16,}',

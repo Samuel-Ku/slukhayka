@@ -66,7 +66,7 @@ class CatalogOverviewPhoneSnapshotTest {
         content(true)
         compose.waitUntil(15000) { compose.onAllNodesWithText("Маруся Чурай").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
-        compose.onNodeWithTag("catalog_browse_genres").assertIsDisplayed()
+        compose.onNodeWithTag("navigation_chip_Жанри").assertIsDisplayed()
         compose.onNodeWithText("Маруся Чурай").assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_all_phone.png")
     }
@@ -128,7 +128,7 @@ class CatalogOverviewPhoneSnapshotTest {
         content(true)
         compose.waitUntil(15000) { compose.onAllNodesWithText("Маруся Чурай").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
-        compose.onNodeWithTag("catalog_browse_genres").assertIsDisplayed()
+        compose.onNodeWithTag("navigation_chip_Жанри").assertIsDisplayed()
         compose.onNodeWithText("Маруся Чурай").assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_all_compact_phone.png")
     }

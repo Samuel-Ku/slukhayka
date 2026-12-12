@@ -129,6 +129,42 @@ class LibraryAccessibilityTest {
             .assertIsFocused()
     }
 
+    @Test
+    fun awaitingPlaybackCardExposesListenNowAction() {
+        val awaiting = mutableStateOf(true)
+        composeTestRule.setContent {
+            AudiobookTheme {
+                LibraryBookCard(
+                    book = fixtureBook,
+                    grid = false,
+                    awaitingPlayback = awaiting.value,
+                    onListenNow = {},
+                    onClick = {}
+                )
+            }
+        }
+
+        val listenNowLabel = "Слухати зараз"
+        fun customActions() = composeTestRule
+            .onNodeWithTag("library_book_item_${fixtureBook.book.id}")
+            .fetchSemanticsNode()
+            .config
+            .getOrNull(SemanticsActions.CustomActions)
+            .orEmpty()
+
+        assertTrue(
+            "Awaiting playback card should expose a listen-now custom action",
+            customActions().any { it.label == listenNowLabel }
+        )
+
+        composeTestRule.runOnIdle { awaiting.value = false }
+
+        assertFalse(
+            "A regular card should not expose a listen-now custom action",
+            customActions().any { it.label == listenNowLabel }
+        )
+    }
+
     private val fixtureBook = run {
         val books = TestDataFactory.dataBooks()
         val chapters = TestDataFactory.dataChapters(books)

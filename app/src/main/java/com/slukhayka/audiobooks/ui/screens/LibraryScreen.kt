@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import com.slukhayka.audiobooks.ui.components.ChapterDragAutoScroll
 import com.slukhayka.audiobooks.ui.components.ChapterDragHandle
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -2200,6 +2201,17 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
         book.book.title
     )
+    val listenLabel = stringResource(com.slukhayka.audiobooks.R.string.submission_listen_now)
+    val listenAction = if (awaitingPlayback) {
+        onListenNow?.let { listenNow ->
+            CustomAccessibilityAction(listenLabel) {
+                listenNow()
+                true
+            }
+        }
+    } else {
+        null
+    }
     val recheck = if (availabilitySupportsRecheck(availability)) onRecheck else null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
@@ -2237,13 +2249,17 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
-                        if (recheck != null) {
-                            customActions = listOf(
+                        val actions = listOfNotNull(
+                            listenAction,
+                            recheck?.let { check ->
                                 CustomAccessibilityAction(recheckLabel) {
-                                    recheck()
+                                    check()
                                     true
                                 }
-                            )
+                            }
+                        )
+                        if (actions.isNotEmpty()) {
+                            customActions = actions
                         }
                     }
             ) {
@@ -2257,6 +2273,11 @@ fun LibraryBookCard(
             // `LibraryListRowInteractionBoundsTest`).
             Box(
                 modifier = modifier
+                    .semantics {
+                        listenAction?.let { listen ->
+                            customActions = listOf(listen)
+                        }
+                    }
                     .fillMaxWidth()
                     // Route-return focus must also work on touch-only devices.
                     .focusProperties { canFocus = true }
@@ -2335,7 +2356,9 @@ fun LibraryBookCard(
                                     softWrap = false,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                         .clickable(onClick = onListenNow)
+                                        .semantics { role = Role.Button }
                                         .testTag("submission_awaiting_badge_${book.book.id}")
                                 )
                             }

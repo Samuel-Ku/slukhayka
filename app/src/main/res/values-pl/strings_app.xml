@@ -326,6 +326,7 @@
     <string name="a11y_play_work">Odtwórz: %1$s</string>
     <string name="a11y_player_actions">Działania z audiobookiem %1$s</string>
     <string name="a11y_player_book_position">Pozycja w książce</string>
+    <string name="a11y_player_book_position_in_chapter">Pozycja w książce, %1$s</string>
     <string name="a11y_player_bookmark_delete">Usuń zakładkę «%1$s» na %2$s</string>
     <string name="a11y_player_bookmark_jump">Wróć do zakładki na %1$s</string>
     <string name="a11y_player_bookmarks_close">Zamknij zakładki książki</string>

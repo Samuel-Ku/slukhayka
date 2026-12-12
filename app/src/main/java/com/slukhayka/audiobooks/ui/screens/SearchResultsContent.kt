@@ -145,14 +145,16 @@ fun LazyListScope.searchResultsContent(
 
     }
     if (liveSearchActive) {
-        // #1553 — the count is a FACT, never a progress hint: while the live
-        // search is in flight the header would read «Знайдені книги (0)» right
-        // next to «Шукаємо в усіх джерелах» (ADR-0014; web already waits for
-        // settlement). The status and the results below must stay visible.
-        if (!isGlobalLoading && !onlyRelated) {
+        // #1553 / slk-20261202-52c206 — the count is a FACT, never a progress
+        // hint: the header renders only once the live search has settled, there
+        // is no source error, and at least one direct match exists. Its count is
+        // the number of rows actually rendered in the live section (all groups),
+        // so it can never disagree with the list beneath it; on a failed or
+        // still-running search, or a related-only result set, no header is shown.
+        if (!isGlobalLoading && !globalError && !onlyRelated && directCount > 0) {
             item(key = "all_sources_header") {
                 AppSectionHeader(
-                    title = stringResource(R.string.home_all_sources, directCount),
+                    title = stringResource(R.string.home_all_sources, globalResults.size),
                     level = SectionHeaderLevel.SECTION,
                     modifier = Modifier.testTag("search_sources_header")
                 )

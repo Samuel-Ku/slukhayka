@@ -220,6 +220,9 @@ fun HomeScreen(
     // Spec-51 (#693) — the public «Добірки слухачів» rail and the curator
     // profile. Both are honest absences without a shared store.
     val publicCollectionsRail by viewModel.publicCollectionsRail.collectAsState()
+    // #831 AC-4 — origin-marked rows for the «Від слухачів» rail.
+    val fromListenersRailRows by viewModel.fromListenersRailRows.collectAsState()
+    var fromListenersSharedOnly by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val openedPublicCollection by viewModel.openedPublicCollection.collectAsState()
     val publicCollectionMyVote by viewModel.publicCollectionMyVote.collectAsState()
     val curatorProfilePseudonym by viewModel.curatorProfilePseudonym.collectAsState()
@@ -238,7 +241,10 @@ fun HomeScreen(
     val curatorProfileShowcase = remember(curatorProfileCollections) {
         curatorProfileCollections.firstOrNull { it.showcase.isNotEmpty() }?.showcase.orEmpty()
     }
-    LaunchedEffect(Unit) { viewModel.loadPublicCollectionsRail() }
+    LaunchedEffect(Unit) {
+        viewModel.loadPublicCollectionsRail()
+        viewModel.loadFromListenersRail()
+    }
 
     // Spec-36 T1 (#244): an available app release, resolved by the module's
     // own throttled check — null means everything is current.
@@ -536,6 +542,14 @@ fun HomeScreen(
                                     .firstOrNull { it.authorId == authorId }?.pseudonym.orEmpty()
                                 viewModel.openCuratorProfile(authorId, pseudonym)
                             }
+                        )
+                    },
+                    fromListenersRail = {
+                        com.slukhayka.audiobooks.ui.screens.FromListenersRail(
+                            rows = fromListenersRailRows,
+                            sharedLibraryOnly = fromListenersSharedOnly,
+                            onSharedLibraryOnlyChange = { fromListenersSharedOnly = it },
+                            onOpenRow = { viewModel.openWorkFeedRow(it) }
                         )
                     },
                     onRecommendationFeedback = { rec, kind ->

@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.data.ingest
 
+import com.slukhayka.audiobooks.data.source.SourceRegistry
+
 /**
  * #831 AC1 — where a catalogue entry came from, as a PURE classifier.
  *
@@ -65,6 +67,17 @@ object CommunityOriginClassifier {
      */
     fun isRegisteredGroupLink(url: String): Boolean =
         canonical(url) == canonical(TelegramMembershipPolicy.GROUP_URL)
+
+    /**
+     * #831 AC-3 — a group MESSAGE is pinned against the chat id the Source
+     * Registry records for the registered group. The canonical link check
+     * above proves only where an ordinary link points; for content that
+     * arrived as a message, a look-alike link is never enough.
+     */
+    fun isRegisteredGroupChat(chatId: Long): Boolean {
+        if (chatId == 0L) return false
+        return chatId == SourceRegistry.facts(TelegramSessionPolicy.SOURCE_ID)?.telegramProfile?.chatId
+    }
 
     private fun canonical(url: String): String =
         url.trim().lowercase().removeSuffix("/").removePrefix("https://").removePrefix("http://")

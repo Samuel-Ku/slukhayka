@@ -969,6 +969,15 @@ interface AudiobookDao {
                          't.me/slukhayka'
                      )
                ) AS fromSharedLibrary,
+               -- #831 AC-2/AC-4 — persisted listener verdict, resolved in the
+               -- same page query (AC-8). A row in verified_listener_provenance
+               -- means a real playing event was recorded for that source URL.
+               EXISTS (
+                   SELECT 1 FROM work_sources ws4
+                   JOIN verified_listener_provenance vlp
+                     ON LOWER(RTRIM(ws4.sourceUrl, '/')) = vlp.sourceUrl
+                   WHERE ws4.workId = w.id
+               ) AS fromListeners,
                CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 THEN COALESCE((
                    SELECT ef.editionId FROM edition_facets ef
                    WHERE ef.workId=w.id AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
@@ -999,6 +1008,29 @@ interface AudiobookDao {
                     'https://t.me/slukhayka', 'http://t.me/slukhayka',
                     't.me/slukhayka'
                 )
+          ))
+          -- #831 AC-4/AC-5 — the rail narrows to confirmed listener
+          -- submissions; inactive = do not narrow.
+          AND (:fromListenersOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws5
+              JOIN verified_listener_provenance vlp2
+                ON LOWER(RTRIM(ws5.sourceUrl, '/')) = vlp2.sourceUrl
+              WHERE ws5.workId = w.id
+          ))
+          -- #831 AC-4 — origin-marked rows (shared library OR from listeners).
+          AND (:originOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws6
+              WHERE ws6.workId = w.id
+                AND ws6.sourceUrl IS NOT NULL
+                AND LOWER(RTRIM(ws6.sourceUrl, '/')) IN (
+                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
+                    't.me/slukhayka'
+                )
+          ) OR EXISTS (
+              SELECT 1 FROM work_sources ws7
+              JOIN verified_listener_provenance vlp3
+                ON LOWER(RTRIM(ws7.sourceUrl, '/')) = vlp3.sourceUrl
+              WHERE ws7.workId = w.id
           ))
           AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
           AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
@@ -1043,7 +1075,9 @@ interface AudiobookDao {
         sharedLibraryOnly: Int = 0,
         hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
-        includeUnknown: Int = 0
+        includeUnknown: Int = 0,
+        fromListenersOnly: Int = 0,
+        originOnly: Int = 0
     ): PagingSource<Int, WorkFeedRow>
 
     /** Same feed, sorted by title (stable tiebreak: addedAt DESC). */
@@ -1082,6 +1116,15 @@ interface AudiobookDao {
                          't.me/slukhayka'
                      )
                ) AS fromSharedLibrary,
+               -- #831 AC-2/AC-4 — persisted listener verdict, resolved in the
+               -- same page query (AC-8). A row in verified_listener_provenance
+               -- means a real playing event was recorded for that source URL.
+               EXISTS (
+                   SELECT 1 FROM work_sources ws4
+                   JOIN verified_listener_provenance vlp
+                     ON LOWER(RTRIM(ws4.sourceUrl, '/')) = vlp.sourceUrl
+                   WHERE ws4.workId = w.id
+               ) AS fromListeners,
                CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 THEN COALESCE((
                    SELECT ef.editionId FROM edition_facets ef
                    WHERE ef.workId=w.id AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
@@ -1112,6 +1155,29 @@ interface AudiobookDao {
                     'https://t.me/slukhayka', 'http://t.me/slukhayka',
                     't.me/slukhayka'
                 )
+          ))
+          -- #831 AC-4/AC-5 — the rail narrows to confirmed listener
+          -- submissions; inactive = do not narrow.
+          AND (:fromListenersOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws5
+              JOIN verified_listener_provenance vlp2
+                ON LOWER(RTRIM(ws5.sourceUrl, '/')) = vlp2.sourceUrl
+              WHERE ws5.workId = w.id
+          ))
+          -- #831 AC-4 — origin-marked rows (shared library OR from listeners).
+          AND (:originOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws6
+              WHERE ws6.workId = w.id
+                AND ws6.sourceUrl IS NOT NULL
+                AND LOWER(RTRIM(ws6.sourceUrl, '/')) IN (
+                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
+                    't.me/slukhayka'
+                )
+          ) OR EXISTS (
+              SELECT 1 FROM work_sources ws7
+              JOIN verified_listener_provenance vlp3
+                ON LOWER(RTRIM(ws7.sourceUrl, '/')) = vlp3.sourceUrl
+              WHERE ws7.workId = w.id
           ))
           AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
           AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
@@ -1156,8 +1222,71 @@ interface AudiobookDao {
         sharedLibraryOnly: Int = 0,
         hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
-        includeUnknown: Int = 0
+        includeUnknown: Int = 0,
+        fromListenersOnly: Int = 0,
+        originOnly: Int = 0
     ): PagingSource<Int, WorkFeedRow>
+
+    /** #831 AC-4 — origin-marked rows for the «Від слухачів» rail. */
+    @Query(
+        """
+        SELECT w.id AS workId, w.mergeKey, w.title, w.author, w.seriesTitle, w.seriesIndex,
+               w.coverImageUrl, w.addedAt,
+               (SELECT COUNT(*) FROM work_sources ws WHERE ws.workId = w.id) AS sourceCount,
+               (SELECT GROUP_CONCAT(displayName, ' · ') FROM (SELECT DISTINCT gf.displayName FROM work_genres wg JOIN genre_facets gf ON gf.id=wg.genreId WHERE wg.workId=w.id ORDER BY gf.displayName ASC)) AS genre,
+               COALESCE((SELECT GROUP_CONCAT(DISTINCT lang) FROM (
+                   SELECT ef.language AS lang FROM edition_facets ef WHERE ef.workId=w.id AND ef.language IS NOT NULL AND ef.language != ''
+                   UNION
+                   SELECT e.language AS lang FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IS NOT NULL AND e.language != ''
+               )), '') AS languages,
+               COALESCE(
+                   (SELECT MIN(ef.durationSeconds) FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationSeconds IS NOT NULL),
+                   (SELECT MIN(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND e.totalDurationSeconds > 0)
+               ) AS durationSeconds,
+               COALESCE(
+                   (SELECT MAX(ef.durationSeconds) FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationSeconds IS NOT NULL),
+                   (SELECT MAX(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND e.totalDurationSeconds > 0)
+               ) AS durationMaxSeconds,
+               NULL AS matchingEditionId,
+               EXISTS (
+                   SELECT 1 FROM work_sources ws2
+                   WHERE ws2.workId = w.id
+                     AND ws2.sourceUrl IS NOT NULL
+                     AND LOWER(RTRIM(ws2.sourceUrl, '/')) IN (
+                         'https://t.me/slukhayka', 'http://t.me/slukhayka',
+                         't.me/slukhayka'
+                     )
+               ) AS fromSharedLibrary,
+               EXISTS (
+                   SELECT 1 FROM work_sources ws4
+                   JOIN verified_listener_provenance vlp
+                     ON LOWER(RTRIM(ws4.sourceUrl, '/')) = vlp.sourceUrl
+                   WHERE ws4.workId = w.id
+               ) AS fromListeners
+        FROM works w
+        WHERE EXISTS (SELECT 1 FROM work_sources ws0 WHERE ws0.workId = w.id)
+          AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)
+          AND (
+              EXISTS (
+                  SELECT 1 FROM work_sources ws6
+                  WHERE ws6.workId = w.id
+                    AND ws6.sourceUrl IS NOT NULL
+                    AND LOWER(RTRIM(ws6.sourceUrl, '/')) IN (
+                        'https://t.me/slukhayka', 'http://t.me/slukhayka',
+                        't.me/slukhayka'
+                    )
+              ) OR EXISTS (
+                  SELECT 1 FROM work_sources ws7
+                  JOIN verified_listener_provenance vlp3
+                    ON LOWER(RTRIM(ws7.sourceUrl, '/')) = vlp3.sourceUrl
+                  WHERE ws7.workId = w.id
+              )
+          )
+        ORDER BY w.addedAt DESC, w.id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun fromListenersRailRows(limit: Int = 30): List<WorkFeedRow>
 
     @Query("""SELECT COUNT(*)
         FROM works w
@@ -1177,6 +1306,29 @@ interface AudiobookDao {
                     'https://t.me/slukhayka', 'http://t.me/slukhayka',
                     't.me/slukhayka'
                 )
+          ))
+          -- #831 AC-4/AC-5 — the rail narrows to confirmed listener
+          -- submissions; inactive = do not narrow.
+          AND (:fromListenersOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws5
+              JOIN verified_listener_provenance vlp2
+                ON LOWER(RTRIM(ws5.sourceUrl, '/')) = vlp2.sourceUrl
+              WHERE ws5.workId = w.id
+          ))
+          -- #831 AC-4 — origin-marked rows (shared library OR from listeners).
+          AND (:originOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws6
+              WHERE ws6.workId = w.id
+                AND ws6.sourceUrl IS NOT NULL
+                AND LOWER(RTRIM(ws6.sourceUrl, '/')) IN (
+                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
+                    't.me/slukhayka'
+                )
+          ) OR EXISTS (
+              SELECT 1 FROM work_sources ws7
+              JOIN verified_listener_provenance vlp3
+                ON LOWER(RTRIM(ws7.sourceUrl, '/')) = vlp3.sourceUrl
+              WHERE ws7.workId = w.id
           ))
           AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
           AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
@@ -1217,7 +1369,9 @@ interface AudiobookDao {
         languages: List<String>, langActive: Int,
         sharedLibraryOnly: Int = 0, hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
-        includeUnknown: Int = 0): Flow<Int>
+        includeUnknown: Int = 0,
+        fromListenersOnly: Int = 0,
+        originOnly: Int = 0): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM works w WHERE EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id) AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)")
     fun observeCatalogWorkCount(): Flow<Int>
@@ -2434,6 +2588,18 @@ interface AudiobookDao {
         "UPDATE submission_states SET state = :state, reason = :reason, updatedAt = :updatedAt WHERE sourceId = :sourceId"
     )
     suspend fun updateSubmissionState(sourceId: String, state: String, reason: String?, updatedAt: Long)
+
+    // #831 AC-2/AC-8 — persisted listener-playback verdicts, one row per
+    // canonical source URL. The feed query joins this table so `fromListeners`
+    // resolves in the one page query (AC-8).
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertVerifiedListenerProvenance(row: VerifiedListenerProvenanceEntity)
+
+    @Query("SELECT verifiedAt FROM verified_listener_provenance WHERE sourceUrl = :sourceUrl LIMIT 1")
+    suspend fun verifiedListenerProvenanceAt(sourceUrl: String): Long?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM verified_listener_provenance WHERE sourceUrl = :sourceUrl)")
+    suspend fun hasVerifiedListenerProvenance(sourceUrl: String): Boolean
 }
 
 

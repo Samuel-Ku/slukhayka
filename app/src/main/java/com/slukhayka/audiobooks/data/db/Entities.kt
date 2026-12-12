@@ -733,13 +733,15 @@ data class WorkFeedRow(
      *
      * This is the shared-library half of [com.slukhayka.audiobooks.data.ingest.CommunityOriginClassifier]
      * and it is resolved in the page query on purpose: the badge is rendered
-     * per row, so a per-row lookup would be an N+1 (AC5). The listener half
-     * (FROM_LISTENERS) needs a persisted playback verdict, which does not
-     * exist yet — the write-back is #605, a separate ticket — so it is
-     * deliberately NOT guessed here; an entry that is not from the group
-     * renders no origin badge rather than a false one (ADR-0035).
+     * per row, so a per-row lookup would be an N+1 (AC5).
      */
-    val fromSharedLibrary: Boolean = false
+    val fromSharedLibrary: Boolean = false,
+    /**
+     * #831 AC-2/AC-4 — true when the work is a verified listener submission
+     * (a real playback verdict was recorded and persisted). Resolved in the
+     * page query so the rail costs no per-row read (AC-8).
+     */
+    val fromListeners: Boolean = false
 )
 
 /**
@@ -812,3 +814,16 @@ data class EmbeddingVectorEntity(
     override fun hashCode(): Int =
         31 * (31 * (31 * workId.hashCode() + textHash.hashCode()) + vector.contentHashCode()) + updatedAt.hashCode()
 }
+
+/**
+ * #831 AC-2/AC-8 — a real listener-playback verdict persisted for the page
+ * query. Keyed by the canonical source URL (lower-case, no trailing slash,
+ * same shape `CommunityOriginClassifier` uses) so the feed query can resolve
+ * `fromListeners` in the one page query without a per-row read. A row is
+ * written only at a real Player `playing` event; absence is honest.
+ */
+@Entity(tableName = "verified_listener_provenance")
+data class VerifiedListenerProvenanceEntity(
+    @PrimaryKey val sourceUrl: String,
+    val verifiedAt: Long
+)

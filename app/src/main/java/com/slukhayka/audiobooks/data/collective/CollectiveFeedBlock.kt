@@ -100,6 +100,7 @@ fun canonicalProvenanceContext(url: String): String {
     }
     if (authority.isEmpty()) return ""
     return (authority + pathAndQuery).replace("|", "%7C")
+    // #1238: the identity names the page, never the page cursor.
 }
 
 /**

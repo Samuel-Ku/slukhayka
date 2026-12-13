@@ -25,6 +25,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # #2007 — the full-functional device gate is checked BEFORE anything is
+      # built or published: the committed report must bind to this exact tag
+      # commit and show every claimed function passed on a physical device
+      # (books playing from every source, search across all sources, player,
+      # library, offline). No confirmation — no release, fail fast.
+      - name: Verify the full-functional device gate report
+        run: python3 scripts/full_functional_gate.py
+
       - name: Set up JDK
         uses: actions/setup-java@v5
         with:
@@ -68,6 +76,11 @@ jobs:
           STORE_PASSWORD: "${{ secrets.STORE_PASSWORD }}"
           KEY_PASSWORD: "${{ secrets.KEY_PASSWORD }}"
         run: ./gradlew :app:assembleRelease --no-daemon
+
+      # #2007 (continued) — the report must describe THIS artifact, not some
+      # earlier build that happened to pass on a device.
+      - name: Bind the gate report to the release APK
+        run: python3 scripts/full_functional_gate.py --apk "app/build/outputs/renamed_apks/release/${APK_NAME}"
 
       # assembleRelease emits app/build/outputs/renamed_apks/release/slukhayka-v1.1.apk
       # (the versioned copy produced by the renameReleaseApk task).

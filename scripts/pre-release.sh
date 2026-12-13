@@ -71,6 +71,17 @@ else
   fail "YouTube contract canary is red — bump the engine (NewPipe) before tagging"
 fi
 
+# 5. The full-functional device gate — hard gate (#2007). A smoke pass proves
+#    the app opens; it never proved books play from every source or that search
+#    covers every source. The report committed at docs/releases/full-functional-
+#    gate.json must bind to THIS commit with every checklist item passed on a
+#    physical device. No confirmed functionality — no tag.
+if python3 scripts/full_functional_gate.py; then
+  ok "full-functional device gate report is bound to this commit and all-pass"
+else
+  fail "full-functional device gate is not green — run the manual gate on a device and commit the report (docs/runbooks/full-functional-device-gate.md)"
+fi
+
 echo
 if [ "$status" -ne 0 ]; then
   echo "RELEASE NOT READY"

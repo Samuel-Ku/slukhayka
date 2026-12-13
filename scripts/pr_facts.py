@@ -29,9 +29,11 @@ PR_LIMIT = 1000
 
 # Один список полів на всіх читачів: `headRefName` — щоб знайти PR за гілкою,
 # `mergeable` — щоб стан фабрики сказав, чи PR злитий; решта — знімок.
+# `createdAt` і `mergeStateStatus` — авто-злиття (#2005) вибирає найстаршого
+# кандидата за часом створення й бачить `BLOCKED` без другого запиту.
 FIELDS = (
-    "number,title,isDraft,baseRefName,baseRefOid,headRefName,headRefOid,url,"
-    "mergeable,statusCheckRollup,closingIssuesReferences,labels,reviewDecision"
+    "number,title,createdAt,isDraft,baseRefName,baseRefOid,headRefName,headRefOid,url,"
+    "mergeable,mergeStateStatus,statusCheckRollup,closingIssuesReferences,labels,reviewDecision"
 )
 
 

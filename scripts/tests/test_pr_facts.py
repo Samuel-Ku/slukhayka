@@ -8,11 +8,13 @@
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 
@@ -38,6 +40,14 @@ def pull(number=1):
 
 class Fixture(unittest.TestCase):
     def setUp(self):
+        # Pre-commit хук може експортувати GIT_DIR/GIT_WORK_TREE; тимчасовий
+        # клон у RepoTest інакше читає чужий репозиторій (той самий прийом,
+        # що й clean_git_env у test_pr_snapshot).
+        clean = {key: value for key, value in os.environ.items()
+                 if not key.startswith("GIT_")}
+        patcher = unittest.mock.patch.dict(os.environ, clean, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
@@ -95,6 +105,10 @@ class FetchTest(Fixture):
         fields = pr_facts.FIELDS.split(",")
         self.assertIn("headRefName", fields)
         self.assertIn("mergeable", fields)
+        # Авто-злиття (#2005) вибирає найстаршого за createdAt і бачить
+        # BLOCKED без другого запиту — поля піняться тут, одним списком.
+        self.assertIn("createdAt", fields)
+        self.assertIn("mergeStateStatus", fields)
 
 
 class RepoTest(Fixture):

@@ -63,11 +63,12 @@ EXPECTED_SECTIONS = (("scripts/declared_fields.py",
 EXPECTED_UNREADABLE_SECTIONS = (
     ("scripts/empty_shape_mutants.py", "Межі, названі прямо:"),
     ("scripts/issue_premise.py", "Межі, названі прямо:"),
+    ("scripts/pr-auto-merge.py", "Межі, названі прямо:"),
     ("scripts/tmp_budget.py", "Межі, названі прямо:"),
     ("scripts/verdict_field_mutants.py",
      "Межі, названі прямо (кожну доведено тестом або виміром, а не обіцянкою):"),
 )
-EXPECTED_BOUNDARY_HEADINGS = 15
+EXPECTED_BOUNDARY_HEADINGS = 16
 EXPECTED_BOUNDARY_IDS = (
     "#1276-list",
     "#1276-run-built",

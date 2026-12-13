@@ -1,0 +1,68 @@
+name: pr-auto-merge
+
+# Авто-злиття PR (#2005): кожні 15 хвилин знаходить найстаршого PR, що
+# пройшов попередній відбір (свіжа мітка review:pass + зелені чеки), і
+# кличе той самий гейт — scripts/merge-pr.sh. Політика й межі —
+# docs/runbooks/pr-auto-merge.md, логіка — scripts/pr-auto-merge.py.
+#
+# Другої реалізації гейта тут немає: вердикт «зливати чи ні» віддає
+# merge-pr.sh (свіжість мітки, правки самого гейта,
+# delete_branch_on_merge). Локальні перевірки гейта у свіжому клоні CI
+# не мають предмета й дають WARN — це названа межа самого гейта.
+#
+# За один прогін зливається не більше одного PR: після squash-злиття
+# main рухається, і наступного кандидата переоцінює свіжий прогін.
+#
+# Токен: секрет PR_AUTO_MERGE_TOKEN, якщо його заведено, інакше
+# GITHUB_TOKEN. Межа названа чесно: злиття токеном GITHUB_TOKEN не
+# тригерить workflow-и на main після злиття, тож для повного ланцюга
+# власник заводить окремий PAT (див. runbook).
+#
+# Вимикач без коду: змінна репозиторію PR_AUTO_MERGE_ENABLED=false
+# зупиняє заплановані прогони; ручний dispatch лишається доступним.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Лише показати кандидата й вердикт гейта (нічого не зливати)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pr-auto-merge
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: Auto-merge oldest ready PR
+    if: github.event_name == 'workflow_dispatch' || vars.PR_AUTO_MERGE_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.PR_AUTO_MERGE_TOKEN || github.token }}
+      GH_REPO: ${{ github.repository }}
+      # Заплановані прогони зливають; ручний — сухий, доки dry_run не знято.
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # Спершу доводимо, що відбір і коди виходу ті самі, що вчора:
+      # зламаний відбір не має шансу злити щось не те.
+      - name: Тести автоматизації
+        run: python3 -m unittest scripts.tests.test_pr_auto_merge scripts.tests.test_pr_facts
+
+      - name: Злити найстаршого готового PR (або показати кандидата)
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" != "true" ]; then
+            args+=(--apply)
+          fi
+          python3 scripts/pr-auto-merge.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"

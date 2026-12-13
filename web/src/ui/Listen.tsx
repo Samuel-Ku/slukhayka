@@ -59,6 +59,12 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
   const t = useTranslate()
   const [views, setViews] = useState<LibraryBookView[] | null>(null)
   const [prefs, setPrefs] = useState<ListenPrefsRow>({ id: 'listen', order: [], hidden: [] })
+  // The manage door stays closed until the saved prefs are applied: the
+  // sheet seeded from the empty defaults above would save them back over
+  // the stored order/hidden on its first move (issue #2000). This flag —
+  // not the books view — is the gate, so splitting the loads later cannot
+  // silently reopen the race.
+  const [prefsLoaded, setPrefsLoaded] = useState(false)
   // #586 W2.2 — «Не цікаво» mergeKeys; the HIDE_WORK preference targets.
   const [dismissed, setDismissed] = useState<string[]>([])
   const [manageOpen, setManageOpen] = useState(false)
@@ -78,6 +84,7 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
         if (!alive) return
         setViews(buildLibraryViews(entries, links, snapshots))
         setPrefs(loadedPrefs)
+        setPrefsLoaded(true)
         setDismissed(loadedPreferences.filter((p) => p.kind === 'HIDE_WORK').map((p) => p.targetKey))
       },
     )
@@ -110,6 +117,9 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
   }, [manageOpen])
 
   const savePrefs = async (next: Omit<ListenPrefsRow, 'id'>): Promise<void> => {
+    // Second line of defence behind the door gate: never persist the
+    // pre-load defaults over the stored prefs.
+    if (!prefsLoaded) return
     await prefsStore.save(next)
     setPrefs({ id: 'listen', ...next })
   }
@@ -158,16 +168,20 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
       <TabHeader
         title={t('tabListen')}
         action={
-          <button
-            type="button"
-            ref={manageButtonRef}
-            onClick={() => setManageOpen(true)}
-            aria-label={t('listenManageAria')}
-            aria-haspopup="dialog"
-            style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '4px 12px', color: 'var(--fg)' }}
-          >
-            ☰
-          </button>
+          // Android renders no manage door while loading; same here —
+          // the door appears only once the saved prefs are applied.
+          prefsLoaded ? (
+            <button
+              type="button"
+              ref={manageButtonRef}
+              onClick={() => setManageOpen(true)}
+              aria-label={t('listenManageAria')}
+              aria-haspopup="dialog"
+              style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '4px 12px', color: 'var(--fg)' }}
+            >
+              ☰
+            </button>
+          ) : undefined
         }
       />
 
@@ -212,7 +226,7 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
           so it renders even when the listener's own shelves are empty. */}
       <CollectionsRail collections={visibleRail} onOpen={setOpenedCollection} />
 
-      {manageOpen && (
+      {prefsLoaded && manageOpen && (
         <ManageShelvesSheet
           prefs={prefs}
           onClose={() => setManageOpen(false)}

@@ -8,7 +8,7 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DomainStore } from '../local/domain'
 import { EditionLinkStore } from '../local/editionLinks'
 import { ListenPrefsStore } from '../local/listenPrefs'
@@ -181,6 +181,114 @@ describe('Listen', () => {
     render(<Listen {...props} />)
     await waitFor(() => expect(screen.queryByText('Інша')).toBeNull())
     expect(await screen.findByText('Герой')).toBeTruthy()
+  })
+
+  it('hiding every shelf shows «Усі полиці приховано» with a visible manage action, not the save-a-book hint (AC-1)', async () => {
+    const user = userEvent.setup()
+    const domain = new DomainStore()
+    const links = new EditionLinkStore()
+    await seedBook(domain, links, 'книга|а', 'Книга')
+    render(
+      <Listen
+        domainStore={domain}
+        linkStore={links}
+        listening={makeListening([snapshot('ed-книга|а', NOW - DAY)])}
+        prefsStore={new ListenPrefsStore()}
+        recommendationPrefs={new RecommendationPrefsStore()}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('Книга')).toBeTruthy())
+
+    // Hide every composed shelf through «Керувати полицями».
+    await user.click(screen.getByRole('button', { name: 'Керувати полицями' }))
+    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Продовжити слухати' }))
+    // Once the hero is hidden the book falls through to «Щось коротке»,
+    // so that shelf must go too — every composed shelf, literally.
+    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Щось коротке' }))
+    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Нещодавно додані' }))
+    await user.click(screen.getByRole('button', { name: 'Готово' }))
+
+    expect(await screen.findByText('Усі полиці приховано')).toBeTruthy()
+    expect(screen.queryByText(/Збережіть книгу в Огляді/)).toBeNull()
+    // A visible, signed action beyond the header ☰ — its text is the label.
+    const visibleAction = screen
+      .getAllByRole('button', { name: 'Керувати полицями' })
+      .find((button) => button.textContent?.trim() === 'Керувати полицями')
+    expect(visibleAction).toBeTruthy()
+    await user.click(visibleAction!)
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
+  it('books present but no shelf composes shows «Поки немає жодної полиці» + «Огляд» action (AC-2)', async () => {
+    const user = userEvent.setup()
+    const domain = new DomainStore()
+    const links = new EditionLinkStore()
+    await seedBook(domain, links, 'книга|а', 'Книга')
+    // The only book is dismissed («Не цікаво»), so no shelf composes at all;
+    // a stale hidden id must not turn this into «Усі полиці приховано».
+    const recommendationPrefs = new RecommendationPrefsStore()
+    await recommendationPrefs.add('HIDE_WORK', 'книга|а', 'книга|а')
+    const prefsStore = new ListenPrefsStore()
+    await prefsStore.save({ order: [], hidden: ['hero'] })
+    const onBrowse = vi.fn()
+    render(
+      <Listen
+        domainStore={domain}
+        linkStore={links}
+        listening={makeListening([snapshot('ed-книга|а', NOW - DAY)])}
+        prefsStore={prefsStore}
+        recommendationPrefs={recommendationPrefs}
+        onBrowse={onBrowse}
+      />,
+    )
+
+    expect(await screen.findByText('Поки немає жодної полиці')).toBeTruthy()
+    expect(screen.queryByText('Усі полиці приховано')).toBeNull()
+    expect(screen.queryByText(/Збережіть книгу в Огляді/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Огляд' }))
+    expect(onBrowse).toHaveBeenCalledTimes(1)
+  })
+
+  it('an empty library keeps the current hint in English (AC-3)', async () => {
+    setUiLocale('en')
+    render(
+      <Listen
+        domainStore={new DomainStore()}
+        linkStore={new EditionLinkStore()}
+        listening={makeListening([])}
+        prefsStore={new ListenPrefsStore()}
+        recommendationPrefs={new RecommendationPrefsStore()}
+      />,
+    )
+    expect(await screen.findByText('Your shelves will appear here')).toBeTruthy()
+    expect(screen.getByText(/Save a book in Explore/)).toBeTruthy()
+  })
+
+  it('a failed load shows an error with retry instead of endless loading, and retry reloads (AC-3)', async () => {
+    const user = userEvent.setup()
+    let calls = 0
+    const failingDomain = {
+      libraryEntries: async () => {
+        calls += 1
+        if (calls === 1) throw new Error('storage unavailable')
+        return []
+      },
+    } as unknown as DomainStore
+    render(
+      <Listen
+        domainStore={failingDomain}
+        linkStore={new EditionLinkStore()}
+        listening={makeListening([])}
+        prefsStore={new ListenPrefsStore()}
+        recommendationPrefs={new RecommendationPrefsStore()}
+      />,
+    )
+
+    expect(await screen.findByText('Не вдалося завантажити ваші полиці.')).toBeTruthy()
+    expect(screen.queryByText('Завантажуємо…')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Спробувати ще раз' }))
+    expect(await screen.findByText('Тут з’являться ваші полиці')).toBeTruthy()
+    expect(calls).toBe(2)
   })
 
   it('closing the manage sheet returns focus to its opener', async () => {

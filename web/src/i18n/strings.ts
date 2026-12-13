@@ -118,6 +118,15 @@ const uk = {
   listenEmptyTitle: "Тут з’являться ваші полиці",
   listenEmptyHint:
     "Збережіть книгу в Огляді й почніть слухати — полиці «що я слухаю?» заповняться самі.",
+  // #1997 — the two non-fresh empty states, Android's
+  // listen_all_shelves_hidden_* / listen_no_matching_shelves_* verbatim.
+  listenAllHiddenTitle: "Усі полиці приховано",
+  listenAllHiddenHint:
+    "Ваші книги на місці — поверніть потрібну полицю, і вона знову з’явиться тут.",
+  listenNoMatchingTitle: "Поки немає жодної полиці",
+  listenNoMatchingHint:
+    "У медіатеці є книжки, але жодна не підходить під поточні полиці. Загляньте в «Огляд» або змініть полиці.",
+  listenLoadFailed: "Не вдалося завантажити ваші полиці.",
   listenManageAria: "Керувати полицями",
   manageTitle: "Керувати полицями",
   manageHint:
@@ -538,6 +547,13 @@ const en: Strings = {
   listenEmptyTitle: "Your shelves will appear here",
   listenEmptyHint:
     "Save a book in Explore and start listening — the “what am I listening to?” shelves fill themselves.",
+  listenAllHiddenTitle: "All shelves are hidden",
+  listenAllHiddenHint:
+    "Your books are still here — bring a shelf back and it appears here again.",
+  listenNoMatchingTitle: "No shelf yet",
+  listenNoMatchingHint:
+    "Your library has books, but none fits the current shelves. Explore or manage your shelves.",
+  listenLoadFailed: "Could not load your shelves.",
   listenManageAria: "Manage shelves",
   manageTitle: "Manage shelves",
   manageHint:

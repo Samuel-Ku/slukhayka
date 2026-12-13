@@ -777,6 +777,7 @@ export function App({
           recommendationPrefs={recommendationPrefsStore}
           collectionsStore={collectionsStore}
           profile={profile}
+          onBrowse={() => selectRoot("explore")}
         />
       );
     }

@@ -828,6 +828,14 @@ class SnapshotGoldenBytesGuardTest {
          * strip; the book area below is the same renderer. The six other pins
          * (both `explore_header_*`, `home_feed_phone_fold`, all three player
          * frames) kept their bytes — the «Огляд» canon did not move.
+         *
+         * **2026-12-13 — one-bar player (slk-20261213-d30426, #1769):** THREE pins
+         * moved, all player frames. The read-only book ruler and the separate
+         * chapter slider became ONE book bar that is itself the scrubber, with
+         * the single book clock; the three phone player goldens (and the
+         * unpinned large player frames) show exactly that surface. Recorded by
+         * CI `record-snapshots.yml` run 49111883616 on head b9dc5c5 (the same
+         * renderer that verifies); the other six pins kept their bytes.
          */
         val PINS = listOf(
             Pin(
@@ -863,17 +871,17 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_" + "no_narrator.png",
-                "2e32388f3ecef02c6d714755840fc575" + "774b906b6a9ea0e0cc413df4d8de6d00"
+                "3648478fbd949c5c9f00249045cc06afeeb" + "283ebc8de51e9d3a8945025159b6a"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_redesign_" + "dark.png",
-                "8a0a0c4e3080af91e6707d0a3f6c0e84" + "26c4ee819497470a09bedc79632715d2"
+                "add99452174fc6d5befb537b20420933" + "520126a6bbd4f1d3419055bcda8c1ce6"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_tight_" + "viewport.png",
-                "2344dd61025d482420256a851f7b62c5" + "4ebcfe86784de61a2c0a03eb57df5f6b"
+                "e3406f29bd7f1c10305cd6d3c92a5de26" + "e76af6f55d5e3e7e1a58dca2937ba1a"
             )
         )
     }

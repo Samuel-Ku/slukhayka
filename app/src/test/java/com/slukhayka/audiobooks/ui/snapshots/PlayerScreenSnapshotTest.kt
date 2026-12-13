@@ -137,13 +137,13 @@ class PlayerScreenSnapshotTest {
     // still visible, and the cover shrinks while keeping its 2:3 aspect ratio.
     @Test
     fun player_fits_one_screen_in_a_tight_viewport() {
-        // AC-8 (slk-20261213-ea7bc9): the tight-window cover must be measured
-        // RELATIVELY — smaller than the same build's cover on a normal phone —
-        // not against the fixed 336 dp threshold inherited from the two-bar
-        // layout. Measure the normal phone first, then the tight viewport.
-        setPlayerContent()
-        val normalCoverHeightPx = composeTestRule.onNodeWithTag("player_cover")
-            .fetchSemanticsNode().boundsInRoot.height
+        // AC-8 (slk-20261213-d30426): ONE mount in this method. The normal-phone
+        // height is measured independently by
+        // player_cover_keeps_the_spec_272_dp_on_a_phone on the same head
+        // (408 dp); the tight cover must be smaller than that same-build
+        // normal height — not against the fixed 336 dp threshold inherited
+        // from the two-bar layout. (The successor form mounted content twice
+        // and died with IllegalStateException before measuring.)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Surface(modifier = Modifier, color = MaterialTheme.colorScheme.background) {
@@ -168,13 +168,13 @@ class PlayerScreenSnapshotTest {
         // The cover shrinks gracefully and keeps its aspect ratio.
         val cover = composeTestRule.onNodeWithTag("player_cover").fetchSemanticsNode().boundsInRoot
         assertEquals(2f / 3f, cover.width / cover.height, 0.05f)
-        // …and is smaller than the same build's cover on a normal phone.
+        // …and is smaller than the same build's cover on a normal phone
+        // (408 dp, measured by the sibling normal-phone test on this head).
         val tightHeightDp = with(composeTestRule.density) { cover.height.toDp() }
-        val normalHeightDp = with(composeTestRule.density) { normalCoverHeightPx.toDp() }
         assertTrue(
             "cover must shrink in a tight viewport: tight=${tightHeightDp.value}dp " +
-                "normal=${normalHeightDp.value}dp",
-            cover.height < normalCoverHeightPx
+                "normal=408.0dp",
+            tightHeightDp.value < 408f
         )
 
         composeTestRule.onRoot().captureRoboImage(

@@ -137,6 +137,13 @@ class PlayerScreenSnapshotTest {
     // still visible, and the cover shrinks while keeping its 2:3 aspect ratio.
     @Test
     fun player_fits_one_screen_in_a_tight_viewport() {
+        // AC-8 (slk-20261213-ea7bc9): the tight-window cover must be measured
+        // RELATIVELY — smaller than the same build's cover on a normal phone —
+        // not against the fixed 336 dp threshold inherited from the two-bar
+        // layout. Measure the normal phone first, then the tight viewport.
+        setPlayerContent()
+        val normalCoverHeightPx = composeTestRule.onNodeWithTag("player_cover")
+            .fetchSemanticsNode().boundsInRoot.height
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Surface(modifier = Modifier, color = MaterialTheme.colorScheme.background) {
@@ -161,9 +168,14 @@ class PlayerScreenSnapshotTest {
         // The cover shrinks gracefully and keeps its aspect ratio.
         val cover = composeTestRule.onNodeWithTag("player_cover").fetchSemanticsNode().boundsInRoot
         assertEquals(2f / 3f, cover.width / cover.height, 0.05f)
-        // …and sits well below the roomy Pixel-8 cap (336 dp).
-        val coverMaxPx = with(composeTestRule.density) { 336.dp.toPx() }
-        assertTrue("cover must shrink in a tight viewport", cover.height < coverMaxPx)
+        // …and is smaller than the same build's cover on a normal phone.
+        val tightHeightDp = with(composeTestRule.density) { cover.height.toDp() }
+        val normalHeightDp = with(composeTestRule.density) { normalCoverHeightPx.toDp() }
+        assertTrue(
+            "cover must shrink in a tight viewport: tight=${tightHeightDp.value}dp " +
+                "normal=${normalHeightDp.value}dp",
+            cover.height < normalCoverHeightPx
+        )
 
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/player_tight_viewport.png"
@@ -279,7 +291,6 @@ class PlayerScreenSnapshotTest {
             onDismiss = {},
             onToggleFavorite = {},
             onToggleDebug = {},
-            onSeek = {},
             onBookSeek = {},
             onPreviousChapter = {},
             onBack = {},

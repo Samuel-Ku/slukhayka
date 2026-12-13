@@ -341,7 +341,7 @@ class UiSurfaceAuditTest {
         PlayerScreenContent(
             playerState = state, book = book, currentChapterTitle = chapters[1].title,
             progress = calculatePlayerProgress(chapters, 1, 120_000, 600_000, emptyList()), artworkAccent = null,
-            onArtworkLoaded = {}, onDismiss = {}, onToggleFavorite = {}, onToggleDebug = {}, onSeek = {}, onBookSeek = {},
+            onArtworkLoaded = {}, onDismiss = {}, onToggleFavorite = {}, onToggleDebug = {}, onBookSeek = {},
             onPreviousChapter = {}, onBack = {}, onPlayPause = {}, onForward = {}, onNextChapter = {}, onUndoSeek = {},
             onSpeed = {}, onTimer = {}, onBookmark = {}, onChapters = {},
             onRetryPlayback = onRetry, onFindAnotherSource = onAlternative

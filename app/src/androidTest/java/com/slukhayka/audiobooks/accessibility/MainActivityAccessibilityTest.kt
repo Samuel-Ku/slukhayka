@@ -399,7 +399,7 @@ class MainActivityAccessibilityTest {
 
         val progress = composeTestRule.onNodeWithTag("player_progress_slider")
         progress
-            .assertContentDescriptionEquals("Позиція в поточному розділі")
+            .assertContentDescriptionEquals("Позиція у книзі, Дія перша")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
             .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
                 setProgress(0.5f)

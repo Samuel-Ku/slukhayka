@@ -425,7 +425,6 @@ class LandscapePhoneLayoutTest {
                             onDismiss = {},
                             onToggleFavorite = {},
                             onToggleDebug = {},
-                            onSeek = {},
                             onBookSeek = {},
                             onPreviousChapter = {},
                             onBack = {},

@@ -14,14 +14,13 @@ package com.slukhayka.audiobooks.player
  * a duration already truncated to seconds on one side would let the two answers
  * differ by a second for durations that are not a whole number of seconds.
  *
- * The player on `main` has ONE adjustable control — the chapter seek. The
- * #1490 «Папір і голос» refresh made the book ruler read-only: «у плеєрі ОДИН
- * регульований контрол — seek розділу … лінія книги стала read-only»
- * (`docs/specs/2026-10-26-ui-refresh-2027.md`). There is therefore no
- * chapter-crossing `Prepare` target here: a scrub can only commit a position
- * inside the current chapter, and [commitPositionMs] answers with it. The screen
- * wiring executes the answer with the same `playerManager.seekTo(...)` call as
- * before — this module never calls the manager.
+ * Since #1769 (slk-20261129-538f06) the player has ONE adjustable control — the
+ * book bar — and it spans chapters, so its commit goes through
+ * `calculateBookSeekTarget`/`prepareChapter` instead of this module. The
+ * preview half is still the same rule: the bar feeds the fraction and the
+ * honest book total (whole seconds) to [previewSeconds], so the second under
+ * the finger is the second the book seek lands in. This module never calls the
+ * player manager.
  *
  * Out-of-range input is clamped, not trusted: a fraction below 0 or above 1,
  * and a non-positive duration (an unknown chapter length — the slider is

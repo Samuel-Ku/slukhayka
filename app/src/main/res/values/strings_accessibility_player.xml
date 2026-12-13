@@ -54,6 +54,7 @@
 
     <string name="a11y_player_chapter_position">Позиція в поточному розділі</string>
     <string name="a11y_player_book_position">Позиція у книзі</string>
+    <string name="a11y_player_book_position_in_chapter">Позиція у книзі, %1$s</string>
     <string name="a11y_player_time_of">%1$s із %2$s</string>
     <string name="a11y_player_duration_unknown">Тривалість невідома</string>
 

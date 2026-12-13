@@ -49,6 +49,7 @@
 
     <string name="a11y_player_chapter_position">Position in the current chapter</string>
     <string name="a11y_player_book_position">Position in the book</string>
+    <string name="a11y_player_book_position_in_chapter">Position in the book, %1$s</string>
     <string name="a11y_player_time_of">%1$s of %2$s</string>
     <string name="a11y_player_duration_unknown">Duration unknown</string>
 

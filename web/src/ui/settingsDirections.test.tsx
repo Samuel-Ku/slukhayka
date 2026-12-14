@@ -9,10 +9,11 @@
  */
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Settings } from './Settings'
+import { ClearConfirmation } from './settingsDirections'
 import { IdbListeningStateStore } from '../local/listeningState'
 import { HybridListeningStateStorage } from '../local/hybridListeningState'
 import { DomainStore } from '../local/domain'
@@ -228,5 +229,64 @@ describe('Приватність direction', () => {
     // No dead switches anywhere on the screen.
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByRole('switch')).toBeNull()
+  })
+})
+/**
+ * #1841 (slk-20261129-f87f77) — the exact-scope destructive confirmation is a
+ * modal alertdialog: Tab/Shift+Tab stay inside, Escape cancels it and never
+ * confirms. While the action is in flight (D5) Escape is ignored, so the
+ * sheet cannot vanish and no second action starts.
+ */
+describe('the destructive confirmation is a keyboard-contained modal', () => {
+  function renderConfirmation(working = false) {
+    const onConfirm = vi.fn()
+    const onDismiss = vi.fn()
+    render(
+      <ClearConfirmation
+        title="Очистити кеш аудіо?"
+        consequence="Нещодавно слухані розділи зникнуть з офлайн-доступу."
+        confirmLabel="Очистити"
+        working={working}
+        onConfirm={onConfirm}
+        onDismiss={onDismiss}
+      />
+    )
+    return {
+      dialog: screen.getByRole('alertdialog'),
+      onConfirm,
+      onDismiss,
+    }
+  }
+
+  it('AC-1: wraps Tab and Shift+Tab inside the alertdialog', () => {
+    const { dialog } = renderConfirmation()
+    const controls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => !element.hasAttribute('disabled'))
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+
+    last.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    first.focus()
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+  })
+
+  it('AC-2: Escape cancels and never confirms the destructive action', () => {
+    const { onConfirm, onDismiss } = renderConfirmation()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('AC-6: Escape is ignored while the action is in flight', () => {
+    const { onConfirm, onDismiss } = renderConfirmation(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onDismiss).not.toHaveBeenCalled()
+    expect(onConfirm).not.toHaveBeenCalled()
   })
 })

@@ -31,6 +31,7 @@ import {
   reviewWorkIdFor,
   ListenerReviewFormSheet,
   ReviewCard,
+  ReviewDeleteConfirmation,
 } from "./bookReviews";
 import { combinedAverage } from "../reviews/combinedAverage";
 import { editionIdFor, mergeKeyFor } from "../sync/edition";
@@ -555,5 +556,55 @@ describe("the finish prompt opens the same form", () => {
       screen.getByRole("dialog", { name: "Review of “Неостанній бій”" })
     ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Your review" })).toBeTruthy();
+  });
+});
+
+/**
+ * #1841 (slk-20261129-f87f77) — the review delete confirmation is a modal
+ * alertdialog: Tab/Shift+Tab stay inside, and Escape cancels it without ever
+ * confirming the destructive action.
+ */
+describe("the review delete confirmation is a keyboard-contained modal", () => {
+  function renderConfirmation() {
+    const onConfirm = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <ReviewDeleteConfirmation
+        workTitle="Неостанній бій"
+        review={seededReview()}
+        onConfirm={onConfirm}
+        onDismiss={onDismiss}
+      />
+    );
+    return {
+      dialog: screen.getByRole("alertdialog"),
+      onConfirm,
+      onDismiss,
+    };
+  }
+
+  it("AC-1: wraps Tab and Shift+Tab inside the alertdialog", () => {
+    const { dialog } = renderConfirmation();
+    const controls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => !element.hasAttribute("disabled"));
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it("AC-2: Escape cancels and never confirms the deletion", () => {
+    const { onConfirm, onDismiss } = renderConfirmation();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 });

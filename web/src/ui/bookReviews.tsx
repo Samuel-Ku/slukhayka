@@ -363,12 +363,31 @@ export function ReviewDeleteConfirmation({
 }) {
   const t = useTranslate();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  // The dismiss prop changes identity on every parent render; the listener
+  // reads the newest one without re-subscribing (and without re-running focus).
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
   useEffect(() => {
     headingRef.current?.focus();
+  }, []);
+  // #1841 — the confirmation is a modal alertdialog: Tab/Shift+Tab stay
+  // inside and Escape cancels it. Escape never confirms the deletion.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        dismissRef.current();
+      } else if (event.key === "Tab") {
+        trapFocus(sheetRef.current, event);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
   return (
     <div className="lib-dialog-backdrop" onClick={onDismiss}>
       <div
+        ref={sheetRef}
         className="lib-sheet"
         role="alertdialog"
         aria-modal="true"

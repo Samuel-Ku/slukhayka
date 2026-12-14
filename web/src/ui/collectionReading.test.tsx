@@ -8,7 +8,7 @@
  */
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
@@ -250,6 +250,31 @@ describe('the collection screen vote and complaint (#697/#694/#696)', () => {
     await user.click(await screen.findByRole('button', { name: new RegExp(`^Відкрити добірку: ${title}`) }))
     return screen.findByRole('dialog', { name: new RegExp(`Добірка: ${title}`) })
   }
+
+  it('keeps Tab inside the collection sheet and Escape closes it', async () => {
+    const store = new InMemoryCollectionsStore()
+    store.seed(collection({ collectionId: 'c1', title: 'Космос' }))
+    const dialog = await openCollection(store)
+    const controls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => !element.hasAttribute('disabled'))
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+
+    // AC-1: Tab from the last control wraps to the first, Shift+Tab back.
+    last.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    first.focus()
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+
+    // AC-2: Escape is the web's Back — it closes the sheet.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
 
   it('votes 1–5, and a re-vote replaces the SAME document instead of adding one', async () => {
     const user = userEvent.setup()

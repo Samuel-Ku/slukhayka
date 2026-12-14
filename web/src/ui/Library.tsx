@@ -36,6 +36,7 @@ import {
   TabHeader,
 } from "./components";
 import { DeleteBookSheet, type DownloadedCopy } from "./DeleteBookSheet";
+import { trapFocus } from "./focusTrap";
 import { deleteEverythingScopeText, type DeleteScope } from "./deleteModel";
 import type { PersonBookmarkSyncController } from "../sync/personBookmarkController";
 import {
@@ -114,6 +115,7 @@ export function Library({
   // never on the destructive button, and hands focus back to the ⋮ row that
   // opened it when everything closes.
   const dialogTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const openedFrom = useRef<string | null>(null);
 
@@ -129,6 +131,23 @@ export function Library({
       origin === null ? undefined : menuButtonRefs.current.get(origin);
     if (node?.isConnected === true) node.focus();
   }, [confirmFor, sheetFor]);
+
+  // #1841 — the exact-scope confirmation declares itself a modal
+  // alertdialog, so Tab/Shift+Tab stay inside and Escape is the web's Back:
+  // it CANCELS (the same path as «Скасувати») and never confirms the delete.
+  useEffect(() => {
+    if (confirmFor === null) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        openedFrom.current = confirmFor.mergeKey;
+        setConfirmFor(null);
+      } else if (event.key === "Tab") {
+        trapFocus(confirmDialogRef.current, event);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [confirmFor]);
 
   const load = async (): Promise<void> => {
     const [loadedEntries, loadedLinks, loadedSnapshots, loadedPeople] =
@@ -373,6 +392,7 @@ export function Library({
       {confirmFor !== null && (
         <div className="lib-dialog-backdrop">
           <div
+            ref={confirmDialogRef}
             className="lib-dialog"
             role="alertdialog"
             aria-modal="true"

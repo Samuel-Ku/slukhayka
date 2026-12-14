@@ -16,6 +16,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { useTranslate } from '../i18n/locale'
+import { trapFocus } from './focusTrap'
 
 /** A downloaded copy's honest scope; web reports null until downloads exist. */
 export interface DownloadedCopy {
@@ -32,6 +33,7 @@ export function DeleteBookSheet({ workTitle, downloads, onRemoveFromLibrary, onD
 }) {
   const t = useTranslate()
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
   // The dismiss prop changes identity every render; the listener reads the
   // newest one without re-subscribing (and without re-running the focus).
   const dismissRef = useRef(onDismiss)
@@ -39,9 +41,12 @@ export function DeleteBookSheet({ workTitle, downloads, onRemoveFromLibrary, onD
 
   useEffect(() => {
     headingRef.current?.focus()
-    // Android dismisses the sheet with Back; Escape is the web's Back.
+    // Android dismisses the sheet with Back; Escape is the web's Back. The
+    // sheet also declares itself a modal dialog (#1841), so Tab/Shift+Tab
+    // stay inside it.
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') dismissRef.current()
+      else if (event.key === 'Tab') trapFocus(sheetRef.current, event)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -57,6 +62,7 @@ export function DeleteBookSheet({ workTitle, downloads, onRemoveFromLibrary, onD
   return (
     <div className="lib-dialog-backdrop" onClick={onDismiss}>
       <div
+        ref={sheetRef}
         className="lib-sheet"
         role="dialog"
         aria-modal="true"

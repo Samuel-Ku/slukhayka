@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../i18n/locale'
 import { LANGUAGE_LABELS } from './contentLanguagePrefs'
+import { trapFocus } from './focusTrap'
 
 export function FirstLanguageChoiceSheet({ languages, onAnswer }: {
   languages: readonly string[]
@@ -16,10 +17,19 @@ export function FirstLanguageChoiceSheet({ languages, onAnswer }: {
 }) {
   const t = useTranslate()
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set(languages))
 
   useEffect(() => {
     headingRef.current?.focus()
+    // #1841 — the sheet is a modal dialog, so Tab/Shift+Tab stay inside it.
+    // The question is TERMINAL (D3): no Escape handler on purpose — only an
+    // explicit answer button closes it.
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Tab') trapFocus(sheetRef.current, event)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
   const toggle = (code: string): void =>
@@ -36,7 +46,7 @@ export function FirstLanguageChoiceSheet({ languages, onAnswer }: {
 
   return (
     <div className="lib-dialog-backdrop">
-      <div className="lib-sheet" role="dialog" aria-modal="true" aria-label={t('firstLanguageChoiceTitle')}>
+      <div ref={sheetRef} className="lib-sheet" role="dialog" aria-modal="true" aria-label={t('firstLanguageChoiceTitle')}>
         <div className="lib-sheet-head">
           <h2 ref={headingRef} tabIndex={-1} className="lib-sheet-title">
             {t('firstLanguageChoiceTitle')}

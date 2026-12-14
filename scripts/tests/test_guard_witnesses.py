@@ -228,6 +228,8 @@ GUARD_TESTS = (
     ".test_the_same_new_number_in_two_open_prs_names_both",
     "test_test_count_guard.TestCountGuardTest"
     ".test_removing_a_test_without_a_declared_removal_fails",
+    "test_renovate_activation_doc.RenovateActivationDocTest"
+    ".test_runbook_names_the_dated_activation_verdict",
 )
 EXPECTED_GUARDS = len(GUARD_TESTS)
 

@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 108 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 109 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -2087,6 +2087,26 @@ GUARDS = (
                 file="scripts/whereami.sh",
                 find="if [ \"$ONLY_MAIN\" = \"0\" ] && [ \"$ONLY_HERE\" = \"0\" ]; then\n    exit 0\nfi\nexit 1",
                 replace="if [ \"$ONLY_MAIN\" = \"0\" ] && [ \"$ONLY_HERE\" = \"0\" ]; then\n    exit 0\nfi\nexit 0",
+            ),
+        ),
+    ),
+    Guard(
+        test="test_renovate_activation_doc.RenovateActivationDocTest"
+             ".test_runbook_names_the_dated_activation_verdict",
+        protects="runbook оновлень не видає `renovate.json` за доведену "
+                 "активацію Renovate (#2025, slk-20261214-95f273): дата "
+                 "перевірки 2026-12-14 і вердикт «НЕ доведена» мусять "
+                 "лишатись у `docs/runbooks/component-updates.md`, інакше "
+                 "конфігурація знову читатиметься як активність бота. "
+                 "Мутація веде шов сторожа на інший файл — копія дерева "
+                 "лінкує все, крім `scripts/`, тож правити документ у "
+                 "мутанті механізм відмовляється",
+        edits=(
+            Edit(
+                file="scripts/tests/test_renovate_activation_doc.py",
+                find='RUNBOOK = REPO_ROOT / "docs" / "runbooks" '
+                     '/ "component-updates.md"',
+                replace='RUNBOOK = REPO_ROOT / "renovate.json"',
             ),
         ),
     ),

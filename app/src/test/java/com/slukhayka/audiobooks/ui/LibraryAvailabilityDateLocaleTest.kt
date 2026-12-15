@@ -38,46 +38,79 @@ class LibraryAvailabilityDateLocaleTest {
             // date formatting would default to the Ukrainian device locale.
             Locale.setDefault(Locale.forLanguageTag("uk-UA"))
             TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            val book = buildLibraryBooks(
-                books = listOf(
-                    AudiobookEntity(
-                        id = "unavailable-book",
-                        title = "Dune",
-                        author = "Frank Herbert",
-                        narrator = "A Narrator",
-                        description = "",
-                        coverDrawableRes = 0,
-                        genre = "fiction",
-                        sourceUrl = "",
-                        totalDurationSeconds = 36_000L,
-                        totalChapters = 0
-                    )
-                ),
-                progressList = emptyList(),
-                chaptersByBook = emptyMap()
-            ).single()
-            compose.setContent {
-                AudiobookTheme(darkTheme = true) {
-                    LibraryBookCard(
-                        book = book,
-                        grid = false,
-                        onClick = {},
-                        availability = AvailabilityView(AvailabilityStatus.NOT_FOUND, "", 1_701_786_600_000L)
-                    )
-                }
-            }
-
-            val label = "No sources found · checked 5 Dec, 14:30"
-            compose.onNodeWithText(label, useUnmergedTree = true).assertExists()
-            compose.onNodeWithTag("library_book_item_${book.book.id}").assert(
-                SemanticsMatcher("the availability label is part of the spoken state") { node ->
-                    node.config.getOrNull(SemanticsProperties.StateDescription)?.contains(label) == true
-                }
-            )
+            assertAvailabilityLabelVisibleAndSpoken("No sources found · checked 5 Dec, 14:30")
             EnglishChromeWalk.assertNoCyrillic(compose, "library availability")
         } finally {
             TimeZone.setDefault(timeZone)
             Locale.setDefault(deviceLocale)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "pl-rPL", sdk = [36])
+    fun checkedDateUsesPolishAppLocaleInVisibleAndSpokenLabels() {
+        val deviceLocale = Locale.getDefault()
+        val timeZone = TimeZone.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            assertAvailabilityLabelVisibleAndSpoken("Nie znaleziono źródeł · sprawdzono 5 gru, 14:30")
+        } finally {
+            TimeZone.setDefault(timeZone)
+            Locale.setDefault(deviceLocale)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA", sdk = [36])
+    fun checkedDateUsesUkrainianAppLocaleInVisibleAndSpokenLabels() {
+        val deviceLocale = Locale.getDefault()
+        val timeZone = TimeZone.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            assertAvailabilityLabelVisibleAndSpoken("Джерел не знайдено · перевірено 5 груд., 14:30")
+        } finally {
+            TimeZone.setDefault(timeZone)
+            Locale.setDefault(deviceLocale)
+        }
+    }
+
+    private fun assertAvailabilityLabelVisibleAndSpoken(expectedLabel: String) {
+        val book = buildLibraryBooks(
+            books = listOf(
+                AudiobookEntity(
+                    id = "unavailable-book",
+                    title = "Dune",
+                    author = "Frank Herbert",
+                    narrator = "A Narrator",
+                    description = "",
+                    coverDrawableRes = 0,
+                    genre = "fiction",
+                    sourceUrl = "",
+                    totalDurationSeconds = 36_000L,
+                    totalChapters = 0
+                )
+            ),
+            progressList = emptyList(),
+            chaptersByBook = emptyMap()
+        ).single()
+        compose.setContent {
+            AudiobookTheme(darkTheme = true) {
+                LibraryBookCard(
+                    book = book,
+                    grid = false,
+                    onClick = {},
+                    availability = AvailabilityView(AvailabilityStatus.NOT_FOUND, "", 1_701_786_600_000L)
+                )
+            }
+        }
+
+        compose.onNodeWithText(expectedLabel, useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("library_book_item_${book.book.id}").assert(
+            SemanticsMatcher("the availability label is part of the spoken state") { node ->
+                node.config.getOrNull(SemanticsProperties.StateDescription)?.contains(expectedLabel) == true
+            }
+        )
     }
 }

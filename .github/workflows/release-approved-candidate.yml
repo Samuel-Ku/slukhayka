@@ -1,0 +1,36 @@
+name: Publish approved Android candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: Factory manifest for the approved APK
+        required: true
+        type: string
+      signature:
+        description: Factory approval signature
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-approved-android-candidate
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify the approval and publish the exact signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_RELEASE_APPROVAL_KEY: ${{ secrets.FACTORY_RELEASE_APPROVAL_KEY }}
+          FACTORY_RELEASE_MANIFEST: ${{ inputs.manifest }}
+          FACTORY_RELEASE_SIGNATURE: ${{ inputs.signature }}
+        run: python3 -I scripts/factory/publish-approved-candidate.py

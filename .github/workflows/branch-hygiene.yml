@@ -1,7 +1,7 @@
 name: branch-hygiene
 
 # Нічний сторож порядку в гілках: прибирає те, що доведено вже в main, і
-# оновлює звіт-issue про застій. Політика — docs/runbooks/branch-hygiene.md.
+# оновлює rolling-PR зі звітом про застій. Політика — docs/runbooks/branch-hygiene.md.
 #
 # Видаляються ЛИШЕ гілки, чий вміст доведено вже в main:
 #   - tip — предок main;
@@ -11,7 +11,7 @@ name: branch-hygiene
 # `backup/*` і релізні лінії без тега v*. Решта безладу не видаляється, а
 # потрапляє у звіт: агент не прибирає роботу, яку не завершили.
 #
-# Сухий прогін: workflow_dispatch із dry_run — нічого не видаляється, issue не
+# Сухий прогін: workflow_dispatch із dry_run — нічого не видаляється, звіт-PR не
 # оновлюється, а повний текст звіту видно в summary прогону.
 #
 # Секрети: BRANCH_HYGIENE_LLM_TOKEN — ключ LLM-endpoint для наративу звіту
@@ -32,7 +32,7 @@ on:
 permissions:
   contents: write
   issues: write
-  pull-requests: read
+  pull-requests: write
 
 concurrency:
   group: branch-hygiene
@@ -70,7 +70,7 @@ jobs:
           fi
           python3 scripts/branch-hygiene.py "${args[@]}"
 
-      - name: Оновити нічний звіт
+      - name: Оновити звіт-PR
         if: always()
         run: |
           set -euo pipefail
@@ -80,7 +80,7 @@ jobs:
           fi
           args+=(--run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
           if [ "$DRY_RUN" != "true" ]; then
-            args+=(--upsert)
+            args+=(--pr)
           fi
           python3 scripts/branch-hygiene.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 

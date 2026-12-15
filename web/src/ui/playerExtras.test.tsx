@@ -194,7 +194,7 @@ describe("ChapterList", () => {
       />
     );
     expect(screen.getByRole("button", { name: /Глава 1/ })).toBeTruthy();
-    const current = screen.getByRole("button", { name: /Глава 2/ });
+    const current = screen.getByRole("button", { name: /^Глава 2/ });
     expect(current).toBeTruthy();
     expect(current.getAttribute("aria-current")).toBe("true");
     expect(screen.getByText("00:42")).toBeTruthy();
@@ -244,7 +244,7 @@ describe("ChapterList", () => {
         onJump={onJump}
       />
     );
-    fireEvent.click(screen.getByRole("button", { name: /Глава 2/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Глава 2/ }));
     expect(onJump).toHaveBeenCalledWith(1);
   });
 });
@@ -575,7 +575,7 @@ describe("PlayerSheet panes (W5.1)", () => {
       expect(screen.getByRole("tab", { name: "Закладки (1)" })).toBeTruthy()
     );
     // Chapters tab: current chapter marked with its position.
-    expect(screen.getByRole("button", { name: /Глава 2/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Глава 2/ })).toBeTruthy();
     // Bookmarks tab: the seeded bookmark appears and jumps via the engine.
     await user.click(screen.getByRole("tab", { name: /Закладки/ }));
     await waitFor(() => expect(screen.getByText("00:10")).toBeTruthy());
@@ -718,7 +718,7 @@ describe("PlayerSheet panes (W5.1)", () => {
     );
     // Online: no offline chip; only the truly cached chapter carries the badge.
     await waitFor(() => expect(screen.getByText("у кеші")).toBeTruthy());
-    const rows = screen.getAllByRole("button", { name: /Глава/ });
+    const rows = screen.getAllByRole("button", { name: /^Глава/ });
     expect(rows[0]!.textContent).toContain("у кеші");
     expect(rows[1]!.textContent).not.toContain("у кеші");
     expect(screen.queryByText("Офлайн — грає з кешу")).toBeNull();
@@ -975,11 +975,11 @@ describe("player overlay is a modal dialog (#1688)", () => {
     } as const;
     setUiLocale("uk");
     const view = render(<PlayerSheet {...props} />);
-    expect(screen.getByRole("button", { name: "Грати" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Грати/ })).toBeTruthy();
     view.unmount();
     setUiLocale("en");
     render(<PlayerSheet {...props} />);
-    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Play/ })).toBeTruthy();
   });
 
   it("uses the pause name while the engine is playing", async () => {
@@ -1009,7 +1009,7 @@ describe("player overlay is a modal dialog (#1688)", () => {
         bookmarksStore={null}
       />
     );
-    expect(screen.getByRole("button", { name: "Пауза" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Пауза/ })).toBeTruthy();
   });
 
   it("falls back to the chapter-only heading when no book is loaded", async () => {

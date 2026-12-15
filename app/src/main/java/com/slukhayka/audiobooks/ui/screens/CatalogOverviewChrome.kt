@@ -83,7 +83,22 @@ fun CatalogBrowseMap(onGenres: () -> Unit, onAuthors: () -> Unit, onSeries: () -
     }
 }
 
-internal fun catalogLanguageLabel(tag: String): String {
-    val locale = java.util.Locale.forLanguageTag(tag)
-    return locale.getDisplayLanguage(locale).takeIf { it.isNotBlank() } ?: tag
+/**
+ * Spec slk-20261202-371b33 — catalog language names render in the CURRENT App
+ * Locale (same dimension as [contentLanguageDisplayName]), never in the content
+ * language's own locale. Pure over an explicit [locale] so the fallback rule is
+ * JVM-testable.
+ */
+fun catalogLanguageDisplayName(tag: String, locale: java.util.Locale): String {
+    val name = java.util.Locale.forLanguageTag(tag).getDisplayLanguage(locale)
+    if (name.isBlank() || name.equals(tag, ignoreCase = true)) return tag
+    return name.replaceFirstChar { it.titlecase(locale) }
+}
+
+/** The label a catalog-language chip/summary shows for [tag] in the App Locale. */
+@Composable
+internal fun catalogLanguageLabel(tag: String): String = when (tag) {
+    "uk" -> stringResource(R.string.content_language_uk)
+    "en" -> stringResource(R.string.content_language_en)
+    else -> catalogLanguageDisplayName(tag, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
 }

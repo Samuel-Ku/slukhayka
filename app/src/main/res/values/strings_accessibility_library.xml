@@ -6,6 +6,7 @@
     <string name="a11y_library_add">Додати аудіо до медіатеки</string>
     <string name="a11y_library_search">Пошук у медіатеці</string>
     <string name="a11y_library_entry_description">%1$s, %2$s</string>
+    <string name="a11y_library_recheck_sources">Перевірити джерела ще раз: %1$s</string>
     <string name="a11y_library_progress">Прослухано %1$d відсотків, залишилося %2$s</string>
     <string name="a11y_library_progress_unknown">Тривалість невідома</string>
     <string name="a11y_library_local">Локальна книга</string>

@@ -6,6 +6,7 @@
     <string name="a11y_library_add">Add audio to the library</string>
     <string name="a11y_library_search">Search the library</string>
     <string name="a11y_library_entry_description">%1$s, %2$s</string>
+    <string name="a11y_library_recheck_sources">Recheck sources: %1$s</string>
     <string name="a11y_library_progress">Listened %1$d percent, %2$s remaining</string>
     <string name="a11y_library_progress_unknown">Duration unknown</string>
     <string name="a11y_library_local">Local book</string>

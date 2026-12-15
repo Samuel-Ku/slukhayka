@@ -13,6 +13,12 @@ that does not check"». Спільне в усіх: **число в доку, я
 `python3 scripts/guard_witnesses.py --check` — **опції, якої не існує**. Тому
 друга половина механізму перевіряє команди, а не лише числа.
 
+Третя половина — **путівник у знімках** (`docs/discovery/**`): датований запис
+сесії не має чисел, які хтось відтворить, тож у ньому перевіряється ЛИШЕ шлях —
+скрипт із код-спана мусить існувати в дереві. Так знайшлися `check.sh` і
+`sdlc.py`, названі командами цього дерева, яких у ньому немає: огляд побачив це
+очима, а не гейтом.
+
 Три варіанти, які тікет просив розглянути, і що з них вийшло:
 
   (а) **лінтер, який вимагає команду біля кожного числа**, — форми немає, і це
@@ -61,6 +67,12 @@ that does not check"». Спільне в усіх: **число в доку, я
 `scripts/mutate.sh --patch … --class …` називає два скрипти й одну команду.
 Межа: команда, яка не називає скрипта з `scripts/` (`./gradlew …`, `git …`,
 `npm ci`), не перевіряється — її опцій у дереві немає звідки взяти.
+
+**Команда в крапковій формі.** `python3 -m unittest scripts.tests.<модуль>` —
+окремий крок: він сканує `docs/agents/**`, а не `SCANNED`, бо це команда, а не
+число. Модуль мусить існувати (`scripts/tests/<модуль>.py`): інакше документ
+обіцяє прогін, якого немає (виміряно 2026-12-05 — `manual-qa.md` цитував
+`scripts.tests.test_factory_manual_qa` місяцями, і жоден гейт цього не бачив).
 
 Що механізм знайшов на своєму першому прогоні (чим він червоний, а не «працює в
 теорії»): `docs/agents/local-environment.md:337` казав «The **seventh** case…»
@@ -869,6 +881,43 @@ CITED = re.compile(
     r"(?<![\w./-])(scripts/[\w./-]+\.(?:py|sh|mjs))|(?<![\w-])(--[a-z][\w-]*)"
 )
 OPTION = re.compile(r"(?<![\w-])(--[a-z][\w-]*)")
+# `python3 -m unittest scripts.tests.<модуль>` — команда в КРАПКОВІЙ формі, якої
+# `CITED` не бачить: вона ловить лише `scripts/…py` зі слешем і розширенням.
+# Виміряно 2026-12-05: `docs/agents/manual-qa.md` цитував
+# `scripts.tests.test_factory_manual_qa`, якого не існувало, і жоден гейт цього
+# не бачив — діра ховала зламаний глоб `newest_apk` і відсутню команду `type`.
+UNITTEST = re.compile(r"python3 -m unittest\s+(scripts\.tests\.[\w.]+)")
+AGENT_DOCS = "docs/agents"
+
+
+def agent_docs(root: Path) -> list[str]:
+    """Документи агентів: тут живуть команди, які мусять існувати."""
+    base = root / AGENT_DOCS
+    if not base.is_dir():
+        return []
+    return sorted(str(path.relative_to(root)) for path in base.rglob("*.md"))
+
+
+def cited_test_module_findings(root: Path, paths) -> list[str]:
+    """`python3 -m unittest scripts.tests.<модуль>`, якого немає в дереві."""
+    findings: list[str] = []
+    for relative in paths:
+        path = root / relative
+        if not path.is_file():
+            continue
+        for span in code_spans(path.read_text(encoding="utf-8")):
+            for match in UNITTEST.finditer(span):
+                module = match.group(1)
+                stem = module.rsplit(".", 1)[-1]
+                target = root / "scripts" / "tests" / (stem + ".py")
+                if target.is_file():
+                    continue
+                findings.append(
+                    "%s — тест-модуль, якого немає в дереві: `%s` "
+                    "(немає scripts/tests/%s.py); створи його або прибери команду"
+                    % (relative, module, stem)
+                )
+    return findings
 
 
 def cited_scripts(root: Path, scanned) -> set[str]:
@@ -967,6 +1016,42 @@ def command_findings(root: Path, scanned) -> tuple[list[str], list[str]]:
                             % (relative, current, option)
                         )
     return findings, unknowns
+
+
+# --------------------------------------------------------------------------
+# Путівник у знімках: шлях у `docs/discovery/**` мусить існувати
+# --------------------------------------------------------------------------
+
+# Знімок (`docs/discovery/<тема>-<дата>/`) — датований запис сесії, і його числа
+# про приватний Dispatcher ніхто не відтворить, тож у ньому перевіряється ЛИШЕ
+# шлях: скрипт, названий у код-спані, мусить існувати в дереві. Інакше
+# «команда, якої немає» читається як інструкція — так `dsh-roles.md` вів до
+# `scripts/check.sh`, якого немає ні тут, ні на `origin/main`, і це знайшлося
+# очима, а не гейтом. Знімок лишається знімком: `SCANNED` із його числами
+# вимагав би реєстру, якого ніхто не відтворить.
+DISCOVERY = "docs/discovery"
+
+
+def discovery_files(root: Path = ROOT) -> list[str]:
+    """Знімки сесій під `docs/discovery/`, відносними шляхами дерева."""
+    base = root / DISCOVERY
+    if not base.is_dir():
+        return []
+    return sorted(path.relative_to(root).as_posix() for path in base.rglob("*.md"))
+
+
+def discovery_findings(root: Path = ROOT) -> list[str]:
+    """Скрипт, названий у знімку, мусить існувати — шлях, не число."""
+    findings: list[str] = []
+    for relative in discovery_files(root):
+        for span in code_spans((root / relative).read_text(encoding="utf-8")):
+            for match in CITED.finditer(span):
+                if match.group(1) and not (root / match.group(1)).is_file():
+                    findings.append(
+                        "%s — команда, якої немає в дереві: %s (знімок називає шлях, "
+                        "а не команду)" % (relative, match.group(1))
+                    )
+    return findings
 
 
 # --------------------------------------------------------------------------
@@ -1078,6 +1163,8 @@ def check(root: Path = ROOT, figures=FIGURES, scanned=SCANNED) -> tuple[list[str
     command_found, command_unknown = command_findings(root, scanned)
     findings.extend(command_found)
     unknowns.extend(command_unknown)
+    findings.extend(cited_test_module_findings(root, agent_docs(root)))
+    findings.extend(discovery_findings(root))
     for relative in scanned:
         path = root / relative
         if not path.is_file():
@@ -1107,6 +1194,7 @@ def listing(root: Path = ROOT) -> list[str]:
     lines = [
         "CASES (%d): %s" % (len(CASES), ", ".join(issue for issue, _ in CASES)),
         "audit корпусу: %d фігур «число + одиниця», %d без дати" % (units, undated),
+        "знімки: %s — шлях перевіряється, число лишається знімком" % DISCOVERY,
     ]
     try:
         lines.append("guards (%d): %s" % (len(guards()), "GUARDS"))

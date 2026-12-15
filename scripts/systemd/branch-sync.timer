@@ -1,0 +1,14 @@
+[Unit]
+Description=Одна копія, що не відстає (таймер)
+Documentation=file:%h/Projects/slukhayka/docs/runbooks/branch-hygiene.md
+
+[Timer]
+# 02:55 — після нічного прибирання (02:40) і нічного прогону CI (він біжить за
+# cron у GitHub, машини не торкається). Persistent=true доганяє пропущений
+# запуск, якщо машина спала.
+OnCalendar=*-*-* 02:55:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

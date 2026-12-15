@@ -30,7 +30,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NEW_LANE = REPO_ROOT / "scripts" / "new-lane.sh"
 LANE_SCRIPTS = ("guard_witnesses.py", "tmp_budget.py", "ci_job_time.py",
-                "issue_premise.py")
+                "issue_premise.py", "doc_numbers.py")
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 GITIGNORE = REPO_ROOT / ".gitignore"
 
@@ -311,6 +311,31 @@ class CreateTest(LaneTest):
 
 class RefusalTest(LaneTest):
     """Відмова — код 2 і назва, і жодної створеної копії по собі."""
+
+    def test_every_import_of_a_lane_script_is_in_the_copy(self):
+        """Кроку потрібен модуль ⇒ той модуль мусить бути в копії.
+
+        `LANE_SCRIPTS` — це ПЕРЕЛІК, а не виведення: `guard_witnesses.py`
+        дістав `import doc_numbers`, копія його не мала, і `--count` у смузі
+        впав `ModuleNotFoundError`-ом (CI, `Script unit tests`, 5 хв 23 с).
+        Тому перелік пінить цей тест: кожен імпорт, який не зі стандартної
+        бібліотеки, мусить бути в ньому — за `ast`, а не за читанням очей.
+        """
+        import ast
+        for name in LANE_SCRIPTS:
+            tree = ast.parse((REPO_ROOT / "scripts" / name).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    modules = [alias.name.split(".")[0] for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    modules = [(node.module or "").split(".")[0]]
+                else:
+                    continue
+                for module in modules:
+                    if not module or module in sys.stdlib_module_names:
+                        continue
+                    with self.subTest(script=name, module=module):
+                        self.assertIn("%s.py" % module, LANE_SCRIPTS)
 
     def test_a_second_lane_in_the_same_copy_is_refused(self):
         first = self.create_lane()

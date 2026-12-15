@@ -7,8 +7,9 @@ AI agents working in this repository should first read:
   when the task touches its concept, its rules, or a reference in the diff;
   the directory is a list to choose from, not reading for its own sake
 - `CONTRIBUTING.md` — how to contribute and what the repository expects
-- `docs/agents/local-environment.md` — the shared build slot, offline flags,
-  partitions and work claims on this machine
+- `docs/agents/local-environment.md` — the sandbox and `.git` writes, the
+  script suite and its subsets, mutations, stand-in programs, the build slot
+  and work claims on this machine
 
 All other guidance lives in the documentation tree; this file only points to
 it. The repository welcomes external contributions (see `CONTRIBUTING.md`).
@@ -26,9 +27,15 @@ guidance file in its set (`AGENTS.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 merged a PR without ever reading the merge gate; `--no-fetch` is the explicit
 offline opt-out and is only as fresh as the local ref.
 
+`scripts/branch-sync.py sync` advances the copy itself — `main` and every
+clean lane of it — and prunes what is already in `main`; `plan` prints what
+it would do, and the nightly timer runs it (see the branch-hygiene runbook).
+
 When a path that should exist is missing, `scripts/whereami.sh` prints the
 branch, ahead/behind `origin/main`, the file-set difference (only-in-main /
-only-here) and the uncommitted count in one read. Its exit code is about the
+only-here), the uncommitted count and the branch totals (local, worktrees,
+`origin`) in one read; `--mine <path>…` says which of the paths you name
+are dirty, so someone else's edits are not counted as yours. Its exit code is about the
 FILE SET, not the branch name: a content-only branch has an equal file set and
 can exit 0 while not being `main`; `--quiet` is the branch verdict, with the
 named limit that a detached HEAD counts as not-main. A tree where git itself
@@ -48,7 +55,8 @@ be irreversible.
 
 Every text that leaves this repository (README, release notes, posts, issue
 replies) must sound like the author's own voice. Read `docs/voice.md` before
-writing any of them.
+writing any of them. Answer the user in the language they write in: the
+repository's own texts are Ukrainian.
 
 ## Agent skills
 
@@ -82,6 +90,12 @@ Use the five canonical triage labels with their default names. See
 
 This is a single-context repository with root `CONTEXT.md` and `docs/adr/`.
 See `docs/agents/domain.md`.
+
+### Analysis reports
+
+An analysis or review the user asks for lands in `docs/discovery/<date-slug>/`,
+not in a temp folder; `docs/agents/reports.md` names the format and why a
+Mermaid diagram never reaches the user.
 
 ### UI and design
 

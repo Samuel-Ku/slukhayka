@@ -1,0 +1,21 @@
+[Unit]
+Description=Одна копія, що не відстає: main і смуги підтягнуті, поглинуте прибрано
+Documentation=file:%h/Projects/slukhayka/docs/runbooks/branch-hygiene.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/slukhayka
+# Секрет не потрібен: origin оновлюється по HTTPS, GitHub не питається.
+EnvironmentFile=-%h/.config/slukhayka/branch-hygiene.env
+# Скрипт беремо з `origin/main`, а не з робочого дерева: головне дерево
+# мейнтейнера стоїть на своїй гілці, і після мержу PR скрипта в ньому може не
+# бути. `--no-fetch` — бо `origin/main` уже оновлено тут, одним читанням.
+# `--no-prune` немає: прибирання — половина роботи (правила й межі —
+# `scripts/branch-hygiene.py`). `--rebase-local` немає навмисно: переписування
+# власних комітів `main` — рішення людини, і таймер його не робить.
+ExecStart=/usr/bin/env bash -c 'git fetch --prune --force https://github.com/Samuel-Ku/slukhayka.git refs/heads/main:refs/remotes/origin/main && git show origin/main:scripts/branch-sync.py | python3 - sync --quiet --no-fetch'
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true

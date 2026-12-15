@@ -8,6 +8,10 @@ what the last GitHub comment on those issues says. Full GitHub payloads are
 written to a caller-chosen file, never to stdout, so the main output stays small.
 Nothing here mutates git, the index, the working tree, reservations, issues or
 PRs — it only reads.
+
+Use --watch NUMBER=FULL_SHA to follow CI without rereading the full queue.
+Watch exits 0 on green checks, 1 on failure, 3 on unavailable GitHub, 4 on
+head drift or closure, and 5 on timeout. It does not replace the merge gate.
 """
 
 import argparse
@@ -15,21 +19,22 @@ from datetime import datetime, timezone
 import json
 import subprocess
 import sys
+import time
+import re
+import math
 from pathlib import Path
 
+from pr_facts import GithubUnavailable, PR_LIMIT, fetch_prs, repo_slug
 from pr_queue import queue_snapshot
 
 FAILURE_STATES = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
                   "STARTUP_FAILURE", "ERROR"}
 PENDING_STATES = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED"}
 SKIPPED_STATES = {"SKIPPED", "NEUTRAL"}
-# `gh pr list --limit`; a full page means the list may be truncated and says so.
-PR_LIMIT = 1000
+# `gh api --paginate` reads one page of comments at a time.
 COMMENTS_PER_PAGE = 100
-
-
-class GithubUnavailable(Exception):
-    """GitHub could not be read at all — never report that as an empty state."""
+# Читач, межа сторінки, `GithubUnavailable` і власник/назва — у `pr_facts`:
+# один список полів на `pr-snapshot`, `factory/status` і `pr_queue`.
 
 
 def git_common_dir():
@@ -40,25 +45,6 @@ def git_common_dir():
         ).strip())
     except (OSError, subprocess.CalledProcessError):
         return None
-
-
-def repo_from_remote():
-    try:
-        url = subprocess.check_output(
-            ["git", "remote", "get-url", "origin"], text=True
-        ).strip()
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise GithubUnavailable(f"cannot read git remote: {error}")
-    if url.startswith("git@github.com:"):
-        slug = url[len("git@github.com:"):]
-    elif "github.com/" in url:
-        slug = url.split("github.com/", 1)[1]
-    else:
-        raise GithubUnavailable(f"origin is not a GitHub remote: {url}")
-    slug = slug.removesuffix(".git").strip("/")
-    if slug.count("/") != 1:
-        raise GithubUnavailable(f"cannot derive owner/name from {url}")
-    return slug
 
 
 def load_claims(registry):
@@ -78,38 +64,6 @@ def load_claims(registry):
         except (TypeError, ValueError):
             continue
     return claims
-
-
-def fetch_prs(repo, gh="gh", fixture=None):
-    """Returns (pulls, fixture comments, truncated flag)."""
-    if fixture:
-        try:
-            payload = json.loads(Path(fixture).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            raise GithubUnavailable(f"cannot read fixture: {error}")
-        if isinstance(payload, dict):
-            pulls = payload.get("pulls", [])
-            return (
-                pulls,
-                payload.get("comments", {}),
-                payload.get("truncated", len(pulls) >= PR_LIMIT),
-            )
-        return payload, {}, len(payload) >= PR_LIMIT
-    command = [
-        gh, "pr", "list", "--repo", repo, "--state", "open", "--limit", str(PR_LIMIT),
-        "--json",
-        "number,title,isDraft,baseRefName,baseRefOid,headRefOid,url,statusCheckRollup,"
-        "closingIssuesReferences,labels,reviewDecision",
-    ]
-    try:
-        completed = subprocess.run(command, capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise GithubUnavailable(str(error))
-    try:
-        pulls = json.loads(completed.stdout or "[]")
-    except ValueError as error:
-        raise GithubUnavailable(f"gh returned invalid JSON: {error}")
-    return pulls, {}, len(pulls) >= PR_LIMIT
 
 
 def check_counts(rollup):
@@ -202,6 +156,8 @@ def divergence(claims_for_issues, comment_texts):
     return "none"
 
 
+
+
 def compact_line(pull, claims, comment_texts=None):
     number = pull.get("number")
     ready = "draft" if pull.get("isDraft") else "ready"
@@ -268,6 +224,84 @@ def parse_expect_head(values, parser):
     return expected
 
 
+def watch_payload(repo, number, gh):
+    fields = "headRefOid,state,statusCheckRollup"
+    result = subprocess.run(
+        [gh, "pr", "view", str(number), "--repo", repo, "--json", fields],
+        capture_output=True, text=True, check=True, timeout=20,
+    )
+    return json.loads(result.stdout)
+
+def watch_checks(payload):
+    """Keep the latest execution of each named check across reruns."""
+    latest = {}
+    for item in payload.get("statusCheckRollup") or []:
+        key = (item.get("workflowName", ""), item.get("name") or item.get("context", ""))
+        stamp = (item.get("startedAt") or item.get("createdAt") or item.get("completedAt") or "",
+                 item.get("completedAt") or "")
+        previous = latest.get(key)
+        if previous is None or stamp >= previous[0]:
+            latest[key] = stamp, item
+    return [value[1] for value in latest.values()]
+
+def watch_attempt(repo, gh, checks):
+    urls = (check.get("detailsUrl", "") for check in checks if check.get("workflowName") == "CI")
+    runs = [match[1] for url in urls if (match := re.search(r"/actions/runs/(\d+)", url or ""))]
+    if not runs:
+        return None
+    run = max(runs, key=int)
+    result = subprocess.run(
+        [gh, "run", "view", run, "--repo", repo, "--json", "attempt,status,conclusion"],
+        capture_output=True, text=True, check=True, timeout=20,
+    )
+    return run, json.loads(result.stdout)
+
+def watch_pr(repo, number, sha, gh, interval, timeout):
+    end = time.monotonic() + timeout
+    previous = None
+    while True:
+        try:
+            payload = watch_payload(repo, number, gh)
+            if payload.get("headRefOid") != sha:
+                print(f"head-drift: #{number} expected={sha} actual={payload.get('headRefOid')}", flush=True)
+                return 4
+            checks = watch_checks(payload)
+            attempt = watch_attempt(repo, gh, checks)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"github-unavailable: #{number}: {error}", file=sys.stderr)
+            return 3
+        counts = check_counts(checks)
+        if payload.get("state") != "OPEN":
+            print(f"final: #{number} state={payload.get('state')} head={sha[:12]}", flush=True)
+            return 4
+        failed_checks = sorted(
+            (item for item in checks if check_counts([item])["failure"]),
+            key=lambda item: (item.get("completedAt") or item.get("startedAt") or "~",
+                              item.get("name") or item.get("context") or ""),
+        )
+        failed = [item.get("name") or item.get("context") or "unknown" for item in failed_checks]
+        attempt_key = (attempt[0], attempt[1].get("attempt")) if attempt else None
+        stage = (attempt_key, counts, failed)
+        if stage != previous:
+            print(f"checks: #{number} head={sha[:12]} attempt={attempt_key} "
+                  f"counts={counts} first_failed={failed[0] if failed else None}", flush=True)
+        previous = stage
+        ci_running = attempt is not None and attempt[1].get("status") != "completed"
+        if counts and not counts["pending"] and not ci_running:
+            ci_failed = attempt is not None and (attempt[1].get("conclusion") or "").upper() in FAILURE_STATES
+            if counts["failure"] or ci_failed:
+                print(f"final: #{number} checks=failed", flush=True)
+                return 1
+            if counts["success"]:
+                print(f"final: #{number} checks=green (observation only)", flush=True)
+                return 0
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            print(f"final: #{number} checks=timeout", flush=True)
+            return 5
+        time.sleep(min(interval, remaining))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help="owner/name; derived from the git remote by default")
@@ -285,13 +319,29 @@ def main(argv=None):
     )
     parser.add_argument("--queue-state", help="local JSON handoff receipts; see docs/agents/pr-loop.md")
     parser.add_argument("--queue-json", help="write advisory next steps as JSON (requires --queue-state)")
+    parser.add_argument("--watch", metavar="NUMBER=SHA", help="wait for checks on one full PR head")
+    parser.add_argument("--interval", type=float, default=20, help="watch polling interval in seconds")
+    parser.add_argument("--timeout", type=float, default=7200, help="watch time limit in seconds")
     args = parser.parse_args(argv)
     if args.queue_json and not args.queue_state:
         parser.error("--queue-json requires --queue-state")
     expected_heads = parse_expect_head(args.expect_head, parser)
+    if args.watch:
+        number, sha = parse_expect_head([args.watch], parser)[0]
+        if (len(sha) != 40 or not math.isfinite(args.interval) or not math.isfinite(args.timeout)
+                or args.interval < 1 or args.timeout < 0):
+            parser.error("--watch needs a full 40-character SHA, interval >= 1 and timeout >= 0")
+        if args.fixture or expected_heads or args.full_json:
+            parser.error("--watch cannot be combined with --fixture, --expect-head or --full-json")
+        try:
+            repo = args.repo or repo_slug()
+        except GithubUnavailable as error:
+            print(f"github-unavailable: {error}", file=sys.stderr)
+            return 3
+        return watch_pr(repo, number, sha.lower(), args.gh, args.interval, args.timeout)
 
     try:
-        repo = args.repo or repo_from_remote()
+        repo = args.repo or repo_slug()
         pulls, fixture_comments, truncated = fetch_prs(repo, gh=args.gh, fixture=args.fixture)
     except GithubUnavailable as error:
         print(json.dumps({"error": "github-unavailable", "detail": str(error)},

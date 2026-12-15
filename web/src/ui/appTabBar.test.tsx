@@ -31,17 +31,16 @@ afterEach(() => {
 });
 
 describe("App tab bar", () => {
-  it("renders the four Android tabs in order and nothing else", async () => {
+  it("renders the three root tabs in order and nothing else", async () => {
     setUiLocale("uk");
     setViewportWidth(599);
     render(<App profile={profile} />);
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       "Слухати",
       "Огляд",
       "Медіатека",
-      "Налаштування",
     ]);
     // The persisted default lands on Огляд until W2.1 fills Слухати.
     expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
@@ -55,9 +54,9 @@ describe("App tab bar", () => {
     setViewportWidth(599);
     const user = userEvent.setup();
     render(<App profile={profile} />);
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
 
-    await user.click(screen.getByRole("tab", { name: "Налаштування" }));
+    await user.click(screen.getByRole("button", { name: "Налаштування" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Налаштування" })
     ).toBeTruthy();
@@ -80,7 +79,7 @@ describe("App tab bar", () => {
     setViewportWidth(599);
     window.localStorage.setItem("slukhayka.selected_tab", "library");
     render(<App profile={profile} />);
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     const tabs = screen.getAllByRole("tab");
     expect(tabs[2]!.getAttribute("aria-selected")).toBe("true");
     // Медіатека is the W1.2 library screen under its canonical header;
@@ -93,7 +92,7 @@ describe("App tab bar", () => {
     setViewportWidth(599);
     window.localStorage.setItem("slukhayka.selected_tab", "profile");
     render(<App profile={profile} />);
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     const tabs = screen.getAllByRole("tab");
     expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
   });
@@ -122,12 +121,11 @@ describe("App tab bar", () => {
     setUiLocale("en");
     setViewportWidth(599);
     render(<App profile={profile} />);
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Listen",
       "Explore",
       "Library",
-      "Settings",
     ]);
   });
 });

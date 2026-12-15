@@ -4,16 +4,29 @@ import type { EngineState } from "../player/engine";
 import { useTranslate } from "../i18n/locale";
 import { useOnline } from "../offline/status";
 import { formatClock } from "./playerExtras";
+import { composePlayPauseLabel, chapterLabelFor } from "./playPauseLabel";
 
 export function MiniPlayer({
   engine,
   onExpand,
   placement = "compact",
+  workTitle,
+  title,
+  bookTitle,
+  work,
+  lastPlayed,
+  chapters: chaptersProp,
 }: {
   engine: AudioEngine;
   onExpand: () => void;
   /** #1236 — the full-width strip, or the leading column under the rail. */
   placement?: "compact" | "bottom" | "rail";
+  workTitle?: string;
+  title?: string;
+  bookTitle?: string;
+  work?: string;
+  lastPlayed?: { title?: string } | null;
+  chapters?: { title: string }[] | null;
 }) {
   const t = useTranslate();
   const online = useOnline();
@@ -21,6 +34,21 @@ export function MiniPlayer({
   useEffect(() => engine.subscribe(setState), [engine]);
   if (state.status === "idle") return null;
   const isPlaying = state.status === "playing";
+  const resolvedWorkTitle =
+    workTitle ?? title ?? bookTitle ?? work ?? lastPlayed?.title ?? undefined;
+  const chapters =
+    chaptersProp ??
+    (typeof engine.chaptersOf === "function" ? engine.chaptersOf() : []);
+  const chapterLabel = chapterLabelFor(
+    chapters[state.chapterIndex]?.title,
+    state.chapterIndex,
+    (n) => t("chapter", { n })
+  );
+  const transportLabel = composePlayPauseLabel(
+    isPlaying ? t("miniPause") : t("miniPlay"),
+    resolvedWorkTitle,
+    chapterLabel
+  );
   const placementStyle: CSSProperties =
     placement === "rail"
       ? {
@@ -47,10 +75,8 @@ export function MiniPlayer({
             gap: 12,
           }
         : {
-            position: "fixed",
-            bottom: "calc(env(safe-area-inset-bottom) + 56px)",
-            left: 8,
-            right: 8,
+            position: "static",
+            margin: "0 8px 8px",
             background: "var(--surface)",
             border: "1px solid var(--line)",
             borderRadius: 12,
@@ -58,7 +84,6 @@ export function MiniPlayer({
             display: "flex",
             alignItems: "center",
             gap: 12,
-            zIndex: 40,
           };
   return (
     <div
@@ -108,7 +133,7 @@ export function MiniPlayer({
       <button
         type="button"
         className="mini-transport"
-        aria-label={isPlaying ? t("miniPause") : t("miniPlay")}
+        aria-label={transportLabel}
         onClick={() => (isPlaying ? engine.pause() : engine.play())}
         style={{
           background: "var(--accent)",

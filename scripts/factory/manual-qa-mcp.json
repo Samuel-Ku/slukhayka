@@ -1,0 +1,13 @@
+{
+  "note": "MCP-інструменти ручного QA. `mobile` — безкоштовний mobile-mcp (Apache-2.0): ті самі очі й руки, що `manual-qa.py`, але з агента напряму. Ставиться на хабі, де телефон.",
+  "mcpServers": {
+    "mobile": {
+      "command": "npx",
+      "args": ["-y", "@mobilenext/mobile-mcp@latest"],
+      "env": {
+        "PATH": "/home/stealth/.local/bin:/usr/local/bin:/usr/bin:/bin",
+        "ANDROID_HOME": "/home/stealth/android-sdk"
+      }
+    }
+  }
+}

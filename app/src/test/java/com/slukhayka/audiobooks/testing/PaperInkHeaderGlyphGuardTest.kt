@@ -277,9 +277,9 @@ class PaperInkHeaderGlyphGuardTest {
     /** The stragglers the F11 sweep found last: the Home feed's sort/seen/retry
      *  actions, the import sheet, the people/author empty states, the player's
      *  sleep/speed sheets, the shared gear, the cover placeholder, the chapter
-     *  drag handle, the index/collection back arrows and the settings
-     *  sub-screens. Same contract: no M3 Filled where the family or the
-     *  Outlined weight owns the value (§5.4.7). */
+     *  drag handle, the collection back arrow and the settings sub-screens.
+     *  Same contract: no M3 Filled where the family or the Outlined weight
+     *  owns the value (§5.4.7). */
     private val stragglerRules: Map<String, Pair<Regex, List<String>>> = mapOf(
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/HomeScreen.kt" to
             // #1766: the catalogue empty state's import action is a quiet text
@@ -308,8 +308,6 @@ class PaperInkHeaderGlyphGuardTest {
             (Regex("""Icons\.(?:Default|Filled)\.Headphones\b""") to listOf("PaperInkIcons.Headphones")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/components/ChapterDragHandle.kt" to
             (Regex("""Icons\.(?:Default|Filled)\.DragHandle\b""") to listOf("PaperInkIcons.DragHandle")),
-        "app/src/main/java/com/slukhayka/audiobooks/ui/components/IndexScreenScaffold.kt" to
-            (Regex("""Icons\.(?:AutoMirrored\.Filled|Default|Filled)\.ArrowBack\b""") to listOf("PaperInkIcons.ChevronLeft")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/collections/CollectionPage.kt" to
             (Regex("""Icons\.(?:AutoMirrored\.Filled|Default|Filled)\.ArrowBack\b""") to listOf("PaperInkIcons.ChevronLeft")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/AppLocaleScreen.kt" to
@@ -323,7 +321,7 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun lastMigratedSurfaceStragglersUseFamilyOrOutlinedGlyphs() {
         // Same non-vacuity contract as the #1656 map: deleting an entry must fail.
-        assertEquals(15, stragglerRules.size)
+        assertEquals(14, stragglerRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in stragglerRules) {

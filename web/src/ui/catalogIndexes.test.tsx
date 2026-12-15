@@ -13,7 +13,9 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { api } from '../api/client'
 import { setUiLocale } from '../i18n/locale'
+import { warmKey } from '../api/warmCache'
 import { Catalog } from './Catalog'
+import { PeopleIndexPanel, SeriesIndexPanel, Top100IndexPanel } from './catalogIndexes'
 import type { ParsedCatalog, UnifiedWorkPage } from '../worker/types'
 
 const page: UnifiedWorkPage = {
@@ -56,6 +58,16 @@ const readers: ParsedCatalog = {
     cards: [
       { url: 'https://4read.org/xfsearch/chitaet/Ада Роговцева/', title: 'Ада Роговцева', author: '', count: 23 },
       { url: 'https://4read.org/xfsearch/chitaet/Аліна Лукащук/', title: 'Аліна Лукащук', author: '', count: 1 },
+    ],
+  }],
+}
+
+const authors: ParsedCatalog = {
+  sections: [{
+    id: 'people',
+    title: 'Автори',
+    cards: [
+      { url: 'https://4read.org/xfsearch/avtor/Леся Українка/', title: 'Леся Українка', author: '', count: 7 },
     ],
   }],
 }
@@ -163,16 +175,112 @@ describe('W3.2 indexes', () => {
     expect(openSpy).toHaveBeenCalledWith('https://4read.org/xfsearch/chitaet/Ада Роговцева/', '_blank', 'noopener')
   })
 
-  it('a failing index fetch shows the canonical empty state, never a crash', async () => {
+  it('a failing index fetch shows an error with retry, and retry reloads the index (AC-1)', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.catalog).mockImplementation(async (_source, url) => (url === undefined ? fourreadHome : null))
+    let authorsAttempts = 0
+    vi.mocked(api.catalog).mockImplementation(async (_source, url) => {
+      if (url === undefined) return fourreadHome
+      if (url.endsWith('/avtors.html')) {
+        authorsAttempts++
+        return authorsAttempts === 1 ? null : authors
+      }
+      return null
+    })
     render(<Catalog onOpenBook={vi.fn()} onPlay={vi.fn(async () => true)} />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Автори' })).toBeTruthy())
     await user.click(screen.getByRole('button', { name: 'Автори' }))
 
-    await waitFor(() => expect(screen.getByText('Список з’явиться після завантаження каталогу.')).toBeTruthy())
-    // No fabricated count on an empty index.
+    // A failed fetch without a snapshot is an error with a retry action —
+    // never the waiting text that promised the list would appear (ADR-0014).
+    await waitFor(() => expect(screen.getByText('Не вдалося завантажити список.')).toBeTruthy())
+    expect(screen.queryByText('Список з’явиться після завантаження каталогу.')).toBeNull()
+    // No fabricated count on a failed index.
     expect(screen.getByRole('heading', { level: 2, name: /Автори/ }).textContent).not.toContain('·')
+
+    await user.click(screen.getByRole('button', { name: 'Спробувати ще раз' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Відкрити сторінку: Леся Українка' })).toBeTruthy())
+    expect(authorsAttempts).toBeGreaterThanOrEqual(2)
+  })
+
+  it('a failing Серії fetch shows its error with retry, and a repeated failure shows it again (AC-1)', async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    vi.mocked(api.catalog).mockImplementation(async () => { attempts++; return null })
+    render(<SeriesIndexPanel onBack={vi.fn()} onOpenSeries={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByText('Не вдалося завантажити серії.')).toBeTruthy())
+    expect(screen.queryByText('Серії з’являться після завантаження каталогу.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Спробувати ще раз' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Спробувати ще раз' })).toBeTruthy())
+    expect(screen.getByText('Не вдалося завантажити серії.')).toBeTruthy()
+    expect(attempts).toBeGreaterThanOrEqual(2)
+  })
+
+  it('a failing ТОП 100 fetch shows its error with retry, not the waiting text (AC-1)', async () => {
+    vi.mocked(api.catalog).mockResolvedValue(null)
+    render(<Top100IndexPanel onBack={vi.fn()} onOpenBook={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByText('Не вдалося завантажити ТОП 100.')).toBeTruthy())
+    expect(screen.queryByText('ТОП 100 з’явиться після завантаження каталогу.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Спробувати ще раз' })).toBeTruthy()
+  })
+
+  it('a successful empty Серії section stays the honest empty state, no retry (AC-2)', async () => {
+    const empty: ParsedCatalog = { sections: [{ id: 'series', title: 'Цикли', cards: [] }] }
+    vi.mocked(api.catalog).mockResolvedValue(empty)
+    render(<SeriesIndexPanel onBack={vi.fn()} onOpenSeries={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByText('Серії з’являться після завантаження каталогу.')).toBeTruthy())
+    expect(screen.queryByText('Не вдалося завантажити серії.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Спробувати ще раз' })).toBeNull()
+  })
+
+  it('a successful empty ТОП 100 section stays the honest empty state, no retry (AC-2)', async () => {
+    const empty: ParsedCatalog = { sections: [{ id: 'top100', title: 'ТОП 100', cards: [] }] }
+    vi.mocked(api.catalog).mockResolvedValue(empty)
+    render(<Top100IndexPanel onBack={vi.fn()} onOpenBook={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByText('ТОП 100 з’явиться після завантаження каталогу.')).toBeTruthy())
+    expect(screen.queryByText('Не вдалося завантажити ТОП 100.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Спробувати ще раз' })).toBeNull()
+  })
+
+  it('a successful empty Виконавці section stays the honest empty state, no retry (AC-2)', async () => {
+    const empty: ParsedCatalog = { sections: [{ id: 'people', title: 'Виконавці', cards: [] }] }
+    vi.mocked(api.catalog).mockResolvedValue(empty)
+    render(<PeopleIndexPanel kind="performers" onBack={vi.fn()} onOpenPerson={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByText('Список з’явиться після завантаження каталогу.')).toBeTruthy())
+    expect(screen.queryByText('Не вдалося завантажити список.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Спробувати ще раз' })).toBeNull()
+  })
+
+  it('a failing fetch with a stale snapshot still shows the snapshot, no error (AC-1)', async () => {
+    // Seed a stale (>24h catalog TTL) warm entry directly: writeWarm always
+    // stamps now, so the stale snapshot is written through IndexedDB.
+    const key = warmKey('catalog', 'fourread', 'top100')
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.open('slukhayka-warm-cache', 1)
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('responses')) {
+          request.result.createObjectStore('responses', { keyPath: 'key' })
+        }
+      }
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('responses', 'readwrite')
+        tx.objectStore('responses').put({ key, value: top100, savedAt: Date.now() - 49 * 60 * 60 * 1000 })
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => { db.close(); resolve() }
+      }
+      request.onerror = () => resolve()
+    })
+    vi.mocked(api.catalog).mockResolvedValue(null)
+    render(<Top100IndexPanel onBack={vi.fn()} onOpenBook={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /Відкрити книгу: Чорти/ })).toBeTruthy())
+    expect(screen.queryByText('Не вдалося завантажити ТОП 100.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Спробувати ще раз' })).toBeNull()
   })
 
   it('back returns focus to the chip that opened the index', async () => {

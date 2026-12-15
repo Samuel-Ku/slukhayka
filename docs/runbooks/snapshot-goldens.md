@@ -29,6 +29,8 @@ scripts/goldens.sh record --all        # свідомий повний запи�
 scripts/goldens.sh pin library_redesign_grid.png   # sha256 + пара 32+32 для guard
 ```
 
+Щоб перевірити, що `verify` не додав змін до збережених снапшотів, особливо коли в робочому дереві вже є власні правки, виконайте `git diff -- app/src/test/snapshots/` до і після `verify` та звірте, що у збережених снапшотах не з’явився новий diff. Наявний diff вважайте вихідним станом.
+
 - `record`/`verify` ідуть через `scripts/test-all.sh` з
   `SLUKHAYKA_GRADLE_ARGS_FILE`, тобто той самий JDK-21/резолвер і слот, що й
   решта прогонів; `-Ptest.selectedClasses=…` обмежує набір, `--all` його

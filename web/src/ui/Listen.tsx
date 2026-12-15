@@ -44,7 +44,7 @@ export function blockTitleKey(id: ListenBlockId): StringKey {
   return BLOCK_TITLE_KEYS[id]
 }
 
-export function Listen({ domainStore, linkStore, listening, prefsStore, recommendationPrefs, collectionsStore, profile }: {
+export function Listen({ domainStore, linkStore, listening, prefsStore, recommendationPrefs, collectionsStore, profile, onBrowse }: {
   domainStore: DomainStore
   linkStore: EditionLinkStore
   listening: Pick<ListenerDatabase, 'allSnapshots'>
@@ -55,9 +55,18 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
   collectionsStore?: CollectionsStore | null
   /** spec-51 (#694/#696) — the listener identity behind a vote or a complaint. */
   profile?: ListenerProfile | null
+  /**
+   * #1997 — go to «Огляд» from the no-matching-shelf empty state; the root
+   * owns tab selection (App's selectRoot). Absent => no such action.
+   */
+  onBrowse?: () => void
 }) {
   const t = useTranslate()
   const [views, setViews] = useState<LibraryBookView[] | null>(null)
+  // #1997 — a rejected store read is an honest error + retry, never an
+  // endless «Завантажуємо…»; retry bumps the attempt and re-reads.
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [prefs, setPrefs] = useState<ListenPrefsRow>({ id: 'listen', order: [], hidden: [] })
   // #586 W2.2 — «Не цікаво» mergeKeys; the HIDE_WORK preference targets.
   const [dismissed, setDismissed] = useState<string[]>([])
@@ -76,15 +85,26 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
     void Promise.all([domainStore.libraryEntries(), linkStore.all(), listening.allSnapshots(), prefsStore.load(), recommendationPrefs.all()]).then(
       ([entries, links, snapshots, loadedPrefs, loadedPreferences]) => {
         if (!alive) return
+        setLoadFailed(false)
         setViews(buildLibraryViews(entries, links, snapshots))
         setPrefs(loadedPrefs)
         setDismissed(loadedPreferences.filter((p) => p.kind === 'HIDE_WORK').map((p) => p.targetKey))
+      },
+      () => {
+        if (!alive) return
+        setLoadFailed(true)
       },
     )
     return () => {
       alive = false
     }
-  }, [domainStore, linkStore, listening, prefsStore, recommendationPrefs])
+  }, [domainStore, linkStore, listening, prefsStore, recommendationPrefs, loadAttempt])
+
+  const retryLoad = (): void => {
+    setLoadFailed(false)
+    setViews(null)
+    setLoadAttempt((attempt) => attempt + 1)
+  }
 
   const blocks: ListenBlock[] = useMemo(() => {
     if (views === null) return []
@@ -93,6 +113,18 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
     // whole screen.
     return deduplicateListenShelves(
       composeListenBlocks(views, { order: prefs.order, hidden: prefs.hidden }, dismissed, { now: Date.now() }),
+    ).filter((block) => block.books.length > 0)
+  }, [views, prefs, dismissed])
+
+  // #1997 — the shelves that compose BEFORE the listener's hidden filter,
+  // Android's `composedBlocks` in listenContentFor: re-compose with no
+  // hidden ids (the composition rules themselves are unchanged), deduped
+  // and non-empty exactly like the visible list. «Усі полиці приховано»
+  // needs one such shelf to bring back; stale hidden ids alone do not.
+  const composedBlocks: ListenBlock[] = useMemo(() => {
+    if (views === null) return []
+    return deduplicateListenShelves(
+      composeListenBlocks(views, { order: prefs.order, hidden: [] }, dismissed, { now: Date.now() }),
     ).filter((block) => block.books.length > 0)
   }, [views, prefs, dismissed])
 
@@ -171,10 +203,49 @@ export function Listen({ domainStore, linkStore, listening, prefsStore, recommen
         }
       />
 
-      {views === null ? (
+      {loadFailed ? (
+        <EmptyState
+          message={t('listenLoadFailed')}
+          actions={(
+            <button type="button" onClick={retryLoad}>
+              {t('retry')}
+            </button>
+          )}
+        />
+      ) : views === null ? (
         <EmptyStateRow message={t('loading')} />
       ) : blocks.length === 0 ? (
-        <EmptyState icon="🎧" message={t('listenEmptyTitle')} hint={t('listenEmptyHint')} />
+        // #1997 — Android's listenContentFor: an empty library keeps the
+        // fresh-install hint; books present but every composed shelf
+        // hidden is the listener's own choice (visible way back to
+        // «Керувати полицями»); books present and nothing composes at
+        // all — stale hidden ids included — is «Поки немає жодної
+        // полиці» with the way to «Огляд».
+        views.length === 0 ? (
+          <EmptyState icon="🎧" message={t('listenEmptyTitle')} hint={t('listenEmptyHint')} />
+        ) : composedBlocks.length > 0 && prefs.hidden.length > 0 ? (
+          <EmptyState
+            icon="🎧"
+            message={t('listenAllHiddenTitle')}
+            hint={t('listenAllHiddenHint')}
+            actions={(
+              <button type="button" onClick={() => setManageOpen(true)}>
+                {t('manageTitle')}
+              </button>
+            )}
+          />
+        ) : (
+          <EmptyState
+            icon="🎧"
+            message={t('listenNoMatchingTitle')}
+            hint={t('listenNoMatchingHint')}
+            actions={onBrowse === undefined ? undefined : (
+              <button type="button" onClick={onBrowse}>
+                {t('tabCatalog')}
+              </button>
+            )}
+          />
+        )
       ) : (
         blocks.map((block) => (
           <section key={block.id}>

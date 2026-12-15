@@ -254,7 +254,8 @@ jobs:
         shell: bash
         # Fail-safe: будь-яка невдача визначення -> усе біжить, як доти.
         # Мета — не пропустити нічого, а зекономити Android-ноги на правках,
-        # які фізично не можуть їх зламати (docs/**, scripts/**).
+        # які не змінюють Android-збірку, зокрема окремий workflow публікації
+        # вже перевіреного APK. Інші зміни .github/ залишають повну матрицю.
         run: |
           set +e
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -262,11 +263,12 @@ jobs:
           else
             base="${{ github.event.before }}"; head="${{ github.sha }}"
           fi
-          changed=$(git diff --name-only "$base".."$head" 2>/dev/null)
+          # A rename out of Android or CI must still classify its old path.
+          changed=$(git diff --no-renames --name-only "$base".."$head" 2>/dev/null)
           if [ -z "$changed" ]; then
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if printf '%s\n' "$changed" | grep -qvE '^(docs/|.*\.md$|scripts/)'; then
+          if printf '%s\n' "$changed" | grep -qvE '^(docs/|.*\.md$|scripts/|\.github/workflows/release-approved-candidate\.yml$)'; then
             echo "android=true" >> "$GITHUB_OUTPUT"
           else
             echo "android=false" >> "$GITHUB_OUTPUT"

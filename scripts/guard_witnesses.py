@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 107 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 109 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -112,6 +112,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import doc_numbers
 import tmp_budget
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -232,6 +233,29 @@ class Report:
 # реєстр мовчки не можна: його пінить
 # `test_guard_witnesses.RegistryTest.test_the_registry_is_the_named_set`, і
 # зникнення запису видно як правку тесту. Розширюють його разом зі сторожем.
+#
+# Число, на яке спирається мутація, приходить із РЕЄСТРУ (`register_price`), а
+# не з літерала тут: літерал `144` у записі про ціну пережив перемір реєстру
+# `001c31df` (144 → 149), і `Script unit tests` почервонів на `find` 0 раз —
+# тобто прочитав це як «код зрушив». `scripts/merge-audit.py` називає таку
+# пару одним читанням: гілка повторює рядок, який `main` уже змінив.
+
+
+def register_price(name: str) -> int:
+    """Число реєстру `PRICES` — те саме, що читає гейт `doc_numbers`.
+
+    Читає ДЖЕРЕЛО (`ast`), а не імпорт: імпорт віддав би байт-код із
+    `__pycache__`, а не те, що в дереві, — та сама межа, що в `doc_numbers`.
+    """
+    try:
+        return doc_numbers.derive(("record", "prices", name))
+    except doc_numbers.NumberError as error:
+        raise GuardError("реєстр `PRICES` не називає %r: %s" % (name, error)) from error
+
+
+# Число, на яке спирається сторож ціни, — з реєстру: інакше перемір реєстру
+# лишає якір позаду, і мутація перестає застосовуватися тихо.
+ANY_MATCH_PRICE = register_price("будь-який збіг-дерево")
 
 GUARDS = (
     Guard(
@@ -283,6 +307,30 @@ GUARDS = (
                     "            p for p in prs\n"
                     '            if p["state"] == "MERGED"\n'
                     "        ],\n"
+                ),
+            ),
+        ),
+    ),
+    Guard(
+        test="test_branch_hygiene.ArchiveBranchTest"
+             ".test_failed_tag_push_keeps_the_branch",
+        protects="порядок архіву: тег на origin і bundle мусять з'явитися ДО "
+                 "видалення. Мутація знімає відмову на невдалому push тега — і "
+                 "гілка з унікальною роботою зникає без жодної копії, хоч "
+                 "сторож називає її заархівованою",
+        edits=(
+            Edit(
+                file="scripts/branch-hygiene.py",
+                find=(
+                    "    pushed, error = push_tag(tag)\n"
+                    "    if not pushed:\n"
+                    '        record["error"] = f"тег не запушено: {error}"\n'
+                    "        return record\n"
+                ),
+                replace=(
+                    "    pushed, error = push_tag(tag)\n"
+                    "    if not pushed:\n"
+                    '        record["error"] = f"тег не запушено: {error}"  # mutated\n'
                 ),
             ),
         ),
@@ -714,19 +762,19 @@ GUARDS = (
         protects="ЦІНУ правила про теку в шапках (#1308): число в шапці "
                  "`issue_premise.py` (і те саме в `docs/agents/issue-tracker.md`) "
                  "мусить дорівнювати реєстру `PRICES`. До #1308 ці файли не читав "
-                 "жоден гейт, і заміна 146 на 147 — у шапці механізму та в доку — "
-                 "проходила зеленим, хоч шапка й обіцяла протилежне",
+                 "жоден гейт, і заміна числа в шапці на сусіднє — у шапці "
+                 "механізму та в доку — проходила зеленим, хоч шапка й обіцяла "
+                 "протилежне",
         edits=(
             # Живий приклад тікета, відтворений оглядом PR #1306 і автором:
-            # шапка каже число, якого реєстр не має. Сторож мусить почервоніти
-            # саме на цьому рядку, а не лишитися зеленим, як було до #1308.
-            # Числа зсунулися 2026-10-29, вдруге 2026-11-27 і втретє
-            # 2026-11-30 разом із реєстром: мутація рухається за реєстром,
-            # інакше вона перестала б ловити розходження.
+            # шапка каже сусіднє число. Якір рахується з реєстру
+            # (`ANY_MATCH_PRICE`), а не повторює його: перемір `PRICES` рухає
+            # якір разом із собою, тож мутація ловить розходження, а не
+            # «код зрушив».
             Edit(
                 file="scripts/issue_premise.py",
-                find="«будь-який збіг-дерево» — 149",
-                replace="«будь-який збіг-дерево» — 148",
+                find="«будь-який збіг-дерево» — %d" % ANY_MATCH_PRICE,
+                replace="«будь-який збіг-дерево» — %d" % (ANY_MATCH_PRICE - 1),
             ),
         ),
     ),
@@ -2042,6 +2090,26 @@ GUARDS = (
             ),
         ),
     ),
+    Guard(
+        test="test_renovate_activation_doc.RenovateActivationDocTest"
+             ".test_runbook_names_the_dated_activation_verdict",
+        protects="runbook оновлень не видає `renovate.json` за доведену "
+                 "активацію Renovate (#2025, slk-20261214-95f273): дата "
+                 "перевірки 2026-12-14 і вердикт «НЕ доведена» мусять "
+                 "лишатись у `docs/runbooks/component-updates.md`, інакше "
+                 "конфігурація знову читатиметься як активність бота. "
+                 "Мутація веде шов сторожа на інший файл — копія дерева "
+                 "лінкує все, крім `scripts/`, тож правити документ у "
+                 "мутанті механізм відмовляється",
+        edits=(
+            Edit(
+                file="scripts/tests/test_renovate_activation_doc.py",
+                find='RUNBOOK = REPO_ROOT / "docs" / "runbooks" '
+                     '/ "component-updates.md"',
+                replace='RUNBOOK = REPO_ROOT / "renovate.json"',
+            ),
+        ),
+    ),
 )
 
 GUARDS_BY_TEST = {guard.test: guard for guard in GUARDS}
@@ -2134,6 +2202,13 @@ def apply_edits(root: Path, guard_relative: str, span: tuple[int, int],
     """
     texts: dict[str, str] = {}
     changed: list[str] = []
+    # The copy's root may arrive UNRESOLVED: on macOS `mkdtemp` hands back
+    # `/var/folders/…`, and `/var` is a symlink to `/private/var`, so every
+    # `path.resolve()` left the root and each mutation refused with "веде поза
+    # корінь" — the shape of a real regression. Measured 2026-12-05: the three
+    # mechanism tests in `test_named_boundaries` red on that refusal, and
+    # `TMPDIR` on a real path turned all 24 green.
+    root = root.resolve()
     for edit in edits:
         path = (root / edit.file).resolve()
         if not path.is_relative_to(root):
@@ -2192,6 +2267,26 @@ def read_counts(artifact: Path) -> dict[str, int] | None:
     return counts
 
 
+# Причина червоного — перший рядок, що її називає: `AssertionError: …`,
+# `…Error: …`, `fatal: …`, `[Errno 13]`. Останні шість рядків виводу — це
+# підсумок (`FAILED (failures=1)`), а причина лишається вище, у зворотному
+# стеку. Без неї «сторож червоний БЕЗ мутації» не відрізнити від піску: у цьому
+# чаті `git init` відмовляє (`Operation not permitted`), тож кожна фікстура з
+# git помирає до мутації — і це та сама фраза, що справжня регресія.
+REASON = re.compile(
+    r"^(?:[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception)\b|fatal:|\[Errno \d+\])"
+)
+
+
+def reason_of(output: str) -> str:
+    """Перший рядок виводу, що називає ПРИЧИНУ; порожній — не назвав."""
+    for line in output.splitlines():
+        stripped = line.strip()
+        if REASON.match(stripped):
+            return stripped
+    return ""
+
+
 def outcome_of(status: int, counts: dict[str, int] | None, output: str) -> Outcome:
     """Що сказав прогін — тією самою трійцею, що `scripts/mutate.sh`.
 
@@ -2200,6 +2295,9 @@ def outcome_of(status: int, counts: dict[str, int] | None, output: str) -> Outco
     (`skipped == tests`), і саме вона закриває скіп-сліпоту ґарда оточення.
     """
     tail = "\n".join(output.strip().splitlines()[-6:])
+    reason = reason_of(output)
+    if reason and reason not in tail:
+        tail = "%s\nпричина: %s" % (tail, reason)
     if counts is None:
         return Outcome("unknown", 0, 0,
                        "прогін не лишив артефакту (код %d)\n%s" % (status, tail))

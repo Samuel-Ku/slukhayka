@@ -58,6 +58,7 @@ FAKE_GH = """#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
   pr) cat "$here/pulls.json" ;;
+  run) cat "$here/attempt.json" ;;
   api) cat "$here/comment.json" 2>/dev/null; exit "$(cat "$here/exit.code" 2>/dev/null || echo 1)" ;;
   *) exit 1 ;;
 esac
@@ -336,6 +337,31 @@ class PrSnapshotTest(unittest.TestCase):
         self.assertEqual(3, completed.returncode)
         self.assertIn("github-unavailable", completed.stderr)
         self.assertNotIn("prs=0", completed.stdout)
+
+
+class WatchTest(unittest.TestCase):
+    def test_watch_uses_latest_attempt_and_rejects_head_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "attempt.json").write_text('{"attempt":2,"status":"completed","conclusion":"success"}')
+            old = {"name": "Room", "workflowName": "CI", "startedAt": "2026-12-05T10:00:00Z",
+                   "conclusion": "FAILURE", "detailsUrl": "https://github.com/x/y/actions/runs/50/job/1"}
+            latest = {**old, "startedAt": "2026-12-05T11:00:00Z", "conclusion": "SUCCESS"}
+            payload = {"headRefOid": SHA["head"], "state": "OPEN", "statusCheckRollup": [old, latest]}
+            fake = fake_gh(root, payload)
+            args = ["--repo", "x/y", "--gh", fake, "--watch", f"1={SHA['head']}", "--timeout", "0"]
+            checked = run(args)
+            self.assertEqual(0, checked.returncode, checked.stdout + checked.stderr)
+            self.assertIn("attempt=('50', 2)", checked.stdout)
+            self.assertIn("checks=green", checked.stdout)
+            (root / "attempt.json").write_text('{"attempt":2,"status":"completed","conclusion":"failure"}')
+            self.assertEqual(1, run(args).returncode)
+            fake_gh(root, {**payload, "headRefOid": SHA["base"]})
+            self.assertEqual(4, run(args).returncode)
+            fake_gh(root, {**payload, "statusCheckRollup": [old]})
+            checked = run(args)
+            self.assertEqual(1, checked.returncode)
+            self.assertIn("first_failed=Room", checked.stdout)
 
 
 if __name__ == "__main__":

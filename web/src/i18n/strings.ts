@@ -118,6 +118,15 @@ const uk = {
   listenEmptyTitle: "Тут з’являться ваші полиці",
   listenEmptyHint:
     "Збережіть книгу в Огляді й почніть слухати — полиці «що я слухаю?» заповняться самі.",
+  // #1997 — the two non-fresh empty states, Android's
+  // listen_all_shelves_hidden_* / listen_no_matching_shelves_* verbatim.
+  listenAllHiddenTitle: "Усі полиці приховано",
+  listenAllHiddenHint:
+    "Ваші книги на місці — поверніть потрібну полицю, і вона знову з’явиться тут.",
+  listenNoMatchingTitle: "Поки немає жодної полиці",
+  listenNoMatchingHint:
+    "У медіатеці є книжки, але жодна не підходить під поточні полиці. Загляньте в «Огляд» або змініть полиці.",
+  listenLoadFailed: "Не вдалося завантажити ваші полиці.",
   listenManageAria: "Керувати полицями",
   manageTitle: "Керувати полицями",
   manageHint:
@@ -202,6 +211,9 @@ const uk = {
   collectionsIndexEmpty: "Колекції з’являться після завантаження каталогу.",
   top100IndexEmpty: "ТОП 100 з’явиться після завантаження каталогу.",
   peopleIndexEmpty: "Список з’явиться після завантаження каталогу.",
+  seriesIndexFailed: "Не вдалося завантажити серії.",
+  top100IndexFailed: "Не вдалося завантажити ТОП 100.",
+  peopleIndexFailed: "Не вдалося завантажити список.",
   openPersonAria: "Відкрити сторінку: {name}",
   openRankedAria: "Відкрити книгу: {title}",
   peopleBookOne: "книга",
@@ -328,6 +340,15 @@ const uk = {
   miniOpenPlayer: "Відкрити плеєр",
   miniPlay: "Грати",
   miniPause: "Пауза",
+  // #1910 — play/pause accessible names carry Work + Chapter context.
+  miniPlayPause: "Грати. {work}, {chapter}",
+  miniPlayPauseChapter: "Грати. {chapter}",
+  miniPlayAria: "Грати. {work}, {chapter}",
+  miniPauseAria: "Пауза. {work}, {chapter}",
+  playerPlayPause: "{action}. {work}, {chapter}",
+  playerPlayPauseChapter: "{action}. {chapter}",
+  playPauseAria: "{action}. {work}, {chapter}",
+  playPauseChapterAria: "{action}. {chapter}",
   miniSeekForward: "Перемотати вперед на 15 секунд",
   close: "✕ Закрити",
   completed: "Завершено",
@@ -526,6 +547,13 @@ const en: Strings = {
   listenEmptyTitle: "Your shelves will appear here",
   listenEmptyHint:
     "Save a book in Explore and start listening — the “what am I listening to?” shelves fill themselves.",
+  listenAllHiddenTitle: "All shelves are hidden",
+  listenAllHiddenHint:
+    "Your books are still here — bring a shelf back and it appears here again.",
+  listenNoMatchingTitle: "No shelf yet",
+  listenNoMatchingHint:
+    "Your library has books, but none fits the current shelves. Explore or manage your shelves.",
+  listenLoadFailed: "Could not load your shelves.",
   listenManageAria: "Manage shelves",
   manageTitle: "Manage shelves",
   manageHint:
@@ -607,6 +635,9 @@ const en: Strings = {
   collectionsIndexEmpty: "Collections will appear after the catalog loads.",
   top100IndexEmpty: "Top 100 will appear after the catalog loads.",
   peopleIndexEmpty: "The list will appear after the catalog loads.",
+  seriesIndexFailed: "Could not load series.",
+  top100IndexFailed: "Could not load Top 100.",
+  peopleIndexFailed: "Could not load the list.",
   openPersonAria: "Open page: {name}",
   openRankedAria: "Open book: {title}",
   peopleBookOne: "book",
@@ -731,6 +762,14 @@ const en: Strings = {
   miniOpenPlayer: "Open player",
   miniPlay: "Play",
   miniPause: "Pause",
+  miniPlayPause: "Play. {work}, {chapter}",
+  miniPlayPauseChapter: "Play. {chapter}",
+  miniPlayAria: "Play. {work}, {chapter}",
+  miniPauseAria: "Pause. {work}, {chapter}",
+  playerPlayPause: "{action}. {work}, {chapter}",
+  playerPlayPauseChapter: "{action}. {chapter}",
+  playPauseAria: "{action}. {work}, {chapter}",
+  playPauseChapterAria: "{action}. {chapter}",
   miniSeekForward: "Skip forward 15 seconds",
   close: "✕ Close",
   completed: "Completed",

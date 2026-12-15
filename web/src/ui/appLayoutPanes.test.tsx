@@ -128,7 +128,7 @@ describe("#1236 the list-detail split", () => {
       )
     )[0]!;
     // The compact surface keeps the phone's bottom bar.
-    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
     expect(document.querySelector(".list-detail")).toBeNull();
 
     const surface = document.querySelector(".surface") as HTMLElement;
@@ -370,13 +370,13 @@ describe("mini-player a11y (#1689)", () => {
     const { unmount } = render(
       <MiniPlayer engine={paused} onExpand={vi.fn()} />
     );
-    await user.click(screen.getByRole("button", { name: "Грати" }));
+    await user.click(screen.getByRole("button", { name: /^Грати/ }));
     expect(paused.play).toHaveBeenCalledTimes(1);
     unmount();
 
     const playing = fakeEngine("playing");
     render(<MiniPlayer engine={playing} onExpand={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: "Пауза" }));
+    await user.click(screen.getByRole("button", { name: /^Пауза/ }));
     expect(playing.pause).toHaveBeenCalledTimes(1);
     expect(
       screen.getByRole("button", {
@@ -403,6 +403,19 @@ describe("mini-player a11y (#1689)", () => {
     const strip = document.querySelector(".mini-player");
     expect(strip?.textContent).toContain("Розділ 1 · 2:05:07");
     expect(strip?.textContent).not.toContain("125:07");
+  });
+
+  it("keeps the compact mini-player in flow so it does not cover list content", () => {
+    render(
+      <MiniPlayer
+        engine={fakeEngine("playing")}
+        onExpand={vi.fn()}
+        placement="compact"
+      />
+    );
+    const strip = document.querySelector<HTMLElement>(".mini-player-compact");
+    expect(strip).not.toBeNull();
+    expect(strip?.style.position).toBe("static");
   });
 
   it("keeps the 48 px floor through one class, not per-button inline magic", () => {
@@ -438,5 +451,34 @@ describe("mini-player a11y (#1689)", () => {
     expect(themeCss).toMatch(
       /\.mini-player \.mini-transport \{[^}]*justify-content:\s*center/
     );
+  });
+});
+
+describe("mini-player play/pause names Work and Chapter (#1910)", () => {
+  it("includes the Work and Chapter titles in the accessible name", () => {
+    const engine = {
+      getState: () => ({
+        status: "paused",
+        chapterIndex: 0,
+        positionSeconds: 0,
+        speed: 1,
+        isCompleted: false,
+      }),
+      subscribe: () => () => undefined,
+      skip: vi.fn(),
+      play: vi.fn(),
+      pause: vi.fn(),
+      chaptersOf: () => [
+        {
+          title: "Глава 1",
+          streamUrl: "https://4read.org/1.mp3",
+          durationSeconds: 60,
+        },
+      ],
+    } as unknown as import("../player/audioEngine").AudioEngine;
+    render(<MiniPlayer engine={engine} onExpand={vi.fn()} workTitle="Книга" />);
+    const btn = screen.getByRole("button", { name: /^Грати/ });
+    expect(btn.getAttribute("aria-label")).toContain("Книга");
+    expect(btn.getAttribute("aria-label")).toContain("Глава 1");
   });
 });

@@ -428,15 +428,23 @@ export function TabHeader({
   const t = useTranslate();
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef(false);
   // The field is expanded while the user opened it OR a query exists (so a
   // return to the tab with an active search lands back in the field).
   const expanded = open || searchQuery.trim() !== "";
 
   useEffect(() => {
-    if (expanded) inputRef.current?.focus();
+    if (expanded) {
+      inputRef.current?.focus();
+    } else if (returnFocusRef.current) {
+      returnFocusRef.current = false;
+      searchButtonRef.current?.focus();
+    }
   }, [expanded]);
 
   const collapse = (): void => {
+    returnFocusRef.current = true;
     setOpen(false);
     // ✕/Back collapses AND clears — the shared gesture (ADR-0033).
     if (searchQuery !== "") onSearchQueryChange?.("");
@@ -446,15 +454,35 @@ export function TabHeader({
     display: "flex",
     alignItems: "center",
     gap: 8,
+    position: "relative",
+  };
+
+  // The heading stays in the accessibility tree while search is expanded so
+  // heading navigation still finds the screen (AC-2). Visually the search
+  // field replaces it; the 1px clip keeps layout unchanged.
+  const srOnlyStyle: CSSProperties = {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: "hidden",
+    clip: "rect(0, 0, 0, 0)",
+    whiteSpace: "nowrap",
+    border: 0,
   };
 
   if (expanded) {
     return (
       <div className="tabheader tabheader-searching" style={headerStyle}>
+        <h1 className="tabheader-title" style={srOnlyStyle}>
+          {title}
+        </h1>
         <input
           ref={inputRef}
           type="search"
           role="searchbox"
+          aria-label={t("searchAria")}
           className="tabheader-search-field"
           placeholder={t(searchPlaceholderKey)}
           value={searchQuery}
@@ -496,6 +524,7 @@ export function TabHeader({
         {action}
         {search && (
           <button
+            ref={searchButtonRef}
             type="button"
             className="tabheader-btn"
             onClick={() => setOpen(true)}

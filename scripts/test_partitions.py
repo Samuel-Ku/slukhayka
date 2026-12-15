@@ -2,7 +2,8 @@
 """Classify JVM tests and select the narrowest safe verification scope.
 
 `select` answers with the JVM partitions a diff touches and the non-JVM checks
-it needs — `web/**` maps to the web check, not to the full Android matrix.
+it needs — `web/**` maps to the web check, and `scripts/**` maps to the Python
+pins, not to the full Android matrix.
 """
 
 from __future__ import annotations
@@ -35,7 +36,6 @@ SHARED_PREFIXES = (
     "app/schemas/",
     "buildSrc/",
     "gradle/",
-    "scripts/",
 )
 SHARED_FILES = {
     "app/build.gradle.kts",
@@ -98,6 +98,67 @@ def web_check_steps(root: Path | None = None) -> tuple[str, ...]:
 
 def web_check_description(root: Path | None = None) -> str:
     return f"{WEB_CHECK} check ({', '.join(web_check_steps(root))})"
+
+
+# A change under `scripts/` used to be "shared infrastructure": it ran the full
+# Android matrix and never a Python test. Measured 2026-12-05: a new
+# heading in `scripts/branch-sync.py` reddened the pin of the headings, nothing
+# local ran it, and CI's `Script unit tests` — a full job run — was the first
+# witness; its two guards then cascaded into two more red checks. The pins read
+# the WHOLE
+# tree, so they run on every change under `scripts/`; a changed script's own
+# module runs when it has one, and the Android matrix stays out.
+SCRIPT_CHECK = "script-tests"
+SCRIPT_CHECK_PREFIX = "scripts/"
+SCRIPT_PINS = (
+    "scripts/tests/test_named_boundaries.py",
+    "scripts/tests/test_doc_numbers.py",
+)
+# A shell wrapper is covered by the module that pins it, not by a module named
+# after the file (`test_test-all.py` does not exist).
+SCRIPT_WRAPPER_MODULES = {
+    "scripts/test-all.sh": "scripts/tests/test_test_wrappers.py",
+    "scripts/test-changed.sh": "scripts/tests/test_test_wrappers.py",
+}
+# Реєстр підставних програм (`test_fixture_environments`) сканує КОЖЕН файл під
+# `scripts/tests/` і кожен файл під `fixtures/`, тож зміна там може почервонити
+# його — а `select` його не вибирав, і новий `FAKE_GH` у `test_pr_facts.py`
+# почервонив CI через 5 хв 48 с (вимір 2026-12-06). Скан — 11 тестів, 0,7 с.
+SCRIPT_REGISTRY_PREFIX = "scripts/tests/"
+SCRIPT_REGISTRY_FILE = "scripts/tests/test_fixture_environments.py"
+SCRIPT_REGISTRY = "scripts.tests.test_fixture_environments.RegistryTest"
+
+
+def script_test_modules(root: Path, path: str) -> set[str]:
+    """Python modules that cover one changed file under `scripts/`."""
+    modules = {pin[:-3].replace("/", ".") for pin in SCRIPT_PINS}
+    wrapper = SCRIPT_WRAPPER_MODULES.get(path)
+    if wrapper is not None:
+        modules.add(wrapper[:-3].replace("/", "."))
+    elif path.endswith(".py"):
+        # Script names carry hyphens (`branch-sync.py`); module names carry
+        # underscores. A nested script's module may carry its folder too
+        # (`scripts/factory/dsh-role.py` → `test_factory_dsh_role.py`).
+        stem = Path(path).name[:-3].replace("-", "_")
+        parent = Path(path).parent.name
+        if stem.startswith("test_"):
+            candidates = [f"{stem}.py"]
+        else:
+            candidates = [f"test_{stem}.py"]
+            if parent not in ("scripts", "tests"):
+                candidates.append(f"test_{parent}_{stem}.py")
+        for candidate in candidates:
+            if (root / "scripts" / "tests" / candidate).is_file():
+                modules.add("scripts.tests." + candidate[:-3])
+                break
+    return modules
+
+
+def script_check_description() -> str:
+    return (f"{SCRIPT_CHECK} check (`python3 -m unittest` — "
+            f"{', '.join(Path(pin).name for pin in SCRIPT_PINS)}, the changed "
+            "script's own module, and the fixture registry for a change under "
+            "scripts/tests)")
 
 
 @dataclass(frozen=True)
@@ -269,7 +330,9 @@ def ancestor_packages(package: str) -> list[str]:
     return result
 
 
-def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str, object]:
+def select(test_classes: list[TestClass], changed_files: list[str],
+           root: Path | None = None) -> dict[str, object]:
+    root = root or Path(__file__).resolve().parents[1]
     if not changed_files:
         return {"fullSuite": True, "partitions": {}, "reason": "no changed files"}
     if any(is_shared_or_unknown(path) for path in changed_files):
@@ -279,8 +342,16 @@ def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str,
 
     selected: dict[str, set[str]] = {}
     checks: set[str] = set()
+    modules: set[str] = set()
     by_fqcn = {test_class.fqcn: test_class for test_class in test_classes}
     for path in changed_files:
+        if path.startswith(SCRIPT_CHECK_PREFIX):
+            checks.add(SCRIPT_CHECK)
+            modules.update(script_test_modules(root, path))
+            if (path.startswith(SCRIPT_REGISTRY_PREFIX)
+                    and path != SCRIPT_REGISTRY_FILE):
+                modules.add(SCRIPT_REGISTRY)
+            continue
         exact_fqcns = changed_test_fqcns(test_classes, path)
         if exact_fqcns is not None:
             if not exact_fqcns:
@@ -351,10 +422,20 @@ def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str,
         for test_class in matches:
             selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
 
-    if checks and not selected:
-        reason = f"changed paths map to the {web_check_description()}"
-    elif checks:
-        reason = f"matched changed logical modules and the {web_check_description()}"
+    # Цілий модуль уже містить `RegistryTest`: обидва імені прогнали б ті самі
+    # одинадцять тестів двічі, і `unittest` цього не зливає.
+    if "scripts.tests.test_fixture_environments" in modules:
+        modules.discard(SCRIPT_REGISTRY)
+    surfaces: list[str] = []
+    if WEB_CHECK in checks:
+        surfaces.append(web_check_description())
+    if SCRIPT_CHECK in checks:
+        surfaces.append(script_check_description())
+    described = " and the ".join(surfaces)
+    if surfaces and not selected:
+        reason = f"changed paths map to the {described}"
+    elif surfaces:
+        reason = f"matched changed logical modules and the {described}"
     else:
         reason = "matched changed logical modules"
     result: dict[str, object] = {
@@ -375,6 +456,8 @@ def select(test_classes: list[TestClass], changed_files: list[str]) -> dict[str,
     }
     if checks:
         result["checks"] = sorted(checks)
+    if modules:
+        result["scriptModules"] = sorted(modules)
     return result
 
 
@@ -414,7 +497,8 @@ def main() -> int:
                 if test_class.partition == args.partition and cohort_match:
                     print(test_class.fqcn)
         else:
-            print(json.dumps(select(test_classes, args.changed_file), sort_keys=True))
+            print(json.dumps(select(test_classes, args.changed_file, args.root.resolve()),
+                             sort_keys=True))
     except ValueError as error:
         print(f"test partition error: {error}", file=sys.stderr)
         return 2

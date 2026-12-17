@@ -65,7 +65,7 @@ biometric = "1.1.0"
 # Spec 2026-08-26: the YouTube engine (JitPack, upstream Git tags v0.26.x).
 # Renovate tracks it via a custom manager on this line (see renovate.json):
 # it is the component that breaks first when YouTube changes.
-newpipe = "v0.26.5"
+newpipe = "v0.27.1"
 [libraries]
 # Core library desugaring runtime: the java.time/Base64 backport L8 rewrites
 # into j$.* for API 24-25 (see the matching `coreLibraryDesugaring` line in

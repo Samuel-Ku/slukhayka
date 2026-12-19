@@ -1,0 +1,6 @@
+rules:
+  - id: slukhayka.web.review-html-rendering
+    languages: [javascript, typescript]
+    message: Review raw HTML rendering and keep sanitization at the render site.
+    severity: WARNING
+    pattern: $ELEMENT.innerHTML = $VALUE

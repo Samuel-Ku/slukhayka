@@ -1,0 +1,10 @@
+{
+  "name": "slukhayka-factory-reports",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "dependency-cruiser": "18.9.1",
+    "oxlint": "1.97.0",
+    "typescript": "5.9.3"
+  }
+}

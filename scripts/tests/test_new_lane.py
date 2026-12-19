@@ -20,6 +20,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -456,17 +457,16 @@ class RollbackTest(LaneTest):
         self.git("push", "-q", "origin", "main")
 
     def refuse_removing_the_claim(self):
-        """Фікстура `rm`: відмовляє рівно на шляху запису резервування."""
-        fake_rm = self.bin / "rm"
-        fake_rm.write_text(
+        """Фікстура відхиляє виклик відкату резервації."""
+        python = self.bin / "claim-python"
+        python.write_text(
             "#!/bin/sh\n"
-            "for arg in \"$@\"; do\n"
-            "  case \"$arg\" in *agent-work-claims*) exit 1 ;; esac\n"
-            "done\n"
-            "exec /bin/rm \"$@\"\n",
+            "if [ \"${2:-}\" = rollback ]; then exit 1; fi\n"
+            f"exec {shlex.quote(sys.executable)} \"$@\"\n",
             encoding="utf-8",
         )
-        fake_rm.chmod(0o755)
+        python.chmod(0o755)
+        return {"NEW_LANE_PYTHON": str(python)}
 
     def test_a_rollback_with_a_plain_reservation_removes_the_claim(self):
         """Бік (а): звичайна назва — запис прибрано, і це названо."""
@@ -480,6 +480,30 @@ class RollbackTest(LaneTest):
                          "відкат мусить прибрати власний запис")
         self.assertFalse(self.lane_path().exists(),
                          "«копію прибрано» мусить мати теку, якої справді немає")
+
+    def test_rollback_preserves_a_claim_transferred_to_another_owner(self):
+        guard = self.repo / "scripts" / "guard_witnesses.py"
+        guard.write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "if '--count' in sys.argv:\n"
+            f"    path = Path({str(self.claim_path())!r})\n"
+            "    claim = json.loads(path.read_text(encoding='utf-8'))\n"
+            "    claim['ownerThread'] = 'next-coordinator'\n"
+            "    path.write_text(json.dumps(claim), encoding='utf-8')\n"
+            "    sys.exit(2)\n"
+            "print(0)\n",
+            encoding="utf-8",
+        )
+        self.git("add", "-A")
+        self.commit("змінити власника перед відкатом")
+        self.git("push", "-q", "origin", "main")
+
+        result = self.create_lane("--reservation", "probe", expect=2)
+
+        self.assertIn("резервування ЛИШИЛОСЯ", result.stderr)
+        claim = json.loads(self.claim_path().read_text(encoding="utf-8"))
+        self.assertEqual(("next-coordinator", "probe"), (claim["ownerThread"], claim["reservation"]))
 
     def test_a_quoted_reservation_is_removed_too(self):
         """Бік (б), і він ЧЕРВОНИЙ на старій поведінці.
@@ -501,14 +525,13 @@ class RollbackTest(LaneTest):
     def test_a_claim_that_cannot_be_removed_is_named_not_hidden(self):
         """Другий бік правди: якщо запис лишився, це НАЗВАНО.
 
-        `rm`, який відмовляє, — не екзотика: права, чужа тека, нерозібраний
-        запис. Повідомлення мусить назвати файл, а не повторити «прибрано» —
-        інакше відкат обіцяє стан, якого немає.
+        Помилка видалення або зміна власника лишають резервацію на диску.
+        Повідомлення має назвати шлях до запису, який лишився.
         """
         self.break_the_base()
-        self.refuse_removing_the_claim()
+        environment = self.refuse_removing_the_claim()
 
-        result = self.create_lane("--reservation", "probe", expect=2)
+        result = self.create_lane("--reservation", "probe", expect=2, env=environment)
 
         self.assertIn("резервування ЛИШИЛОСЯ", result.stderr)
         self.assertIn(str(self.claim_path()), result.stderr)

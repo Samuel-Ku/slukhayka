@@ -42,6 +42,48 @@ class QueueTest(unittest.TestCase):
         p = self.pull(); p['statusCheckRollup'] = []
         self.assertEqual('check-ci', queue_snapshot([p], {})['pullRequests'][0]['next'])
 
+    def test_draft_with_green_ci_names_the_planned_ready_owner(self):
+        pull = dict(self.pull(), isDraft=True)
+        pull['statusCheckRollup'].append(dict(name='Review gate', conclusion='FAILURE'))
+        state = self.state()
+        state['pullRequests']['1'].update(readyOwner='ready-executor', implementer='author')
+        row = queue_snapshot([pull], state)['pullRequests'][0]
+        self.assertEqual(('mark-ready', 'ready-executor'), (row['next'], row['owner']))
+        self.assertFalse(row['dispatchReview'])
+
+    def test_draft_with_stale_or_missing_ready_plan_stays_in_preparation(self):
+        pull = dict(self.pull(), isDraft=True)
+        for head, ready_owner in [('old', 'ready-executor'), ('a', None)]:
+            with self.subTest(head=head, ready_owner=ready_owner):
+                state = self.state(head=head)
+                state['pullRequests']['1'].update(readyOwner=ready_owner, implementer='author')
+                row = queue_snapshot([pull], state)['pullRequests'][0]
+                self.assertEqual(('prepare', 'author'), (row['next'], row['owner']))
+                self.assertFalse(row['dispatchReview'])
+
+    def test_draft_ready_plan_waits_for_current_ci(self):
+        state = self.state()
+        state['pullRequests']['1']['readyOwner'] = 'ready-executor'
+        for checks in [[], [dict(name='tests', conclusion='FAILURE')],
+                       [dict(name='tests', conclusion='', status='IN_PROGRESS')]]:
+            with self.subTest(checks=checks):
+                pull = dict(self.pull(), isDraft=True, statusCheckRollup=checks)
+                row = queue_snapshot([pull], state)['pullRequests'][0]
+                self.assertEqual(('check-ci', 'lead'), (row['next'], row['owner']))
+
+    def test_draft_with_failed_review_returns_to_the_implementer(self):
+        pull = dict(self.pull(), isDraft=True)
+        state = self.state(status='fail')
+        state['pullRequests']['1'].update(readyOwner='ready-executor', implementer='author')
+        row = queue_snapshot([pull], state)['pullRequests'][0]
+        self.assertEqual(('fix-review', 'author'), (row['next'], row['owner']))
+
+    def test_blank_ready_owner_is_invalid(self):
+        state = self.state()
+        state['pullRequests']['1']['readyOwner'] = '  '
+        with self.assertRaisesRegex(ValueError, 'invalid Ready owner'):
+            queue_snapshot([dict(self.pull(), isDraft=True)], state)
+
     def test_unreadable_receipt_fails(self):
         with self.assertRaises(ValueError):
             queue_snapshot([self.pull()], {'pullRequests': []})

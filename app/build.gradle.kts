@@ -171,8 +171,16 @@ android {
     // removed — it broke every fresh checkout and CI run at :app:validateSigningDebug.
   }
   compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
+    // Java 17, not 11: AGP turns on D8 global synthetics for debuggable builds
+    // only when the language level is 14+ (ENABLE_API_MODELING_AND_GLOBAL_SYNTHETICS
+    // defaults to getDebuggable() && source/target >= 14). NewPipeExtractor
+    // v0.27.1 contains two Java records (SubscriptionItem, Description); with a
+    // 11 level D8 fails `:app:mergeExtDexDebug` with "Attempt to create a global
+    // synthetic for 'Record desugaring' without a global-synthetics consumer".
+    // The release R8 build already handled them; this keeps debug/emulator builds
+    // working with the canary-green extractor.
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
     // minSdk is 24 and java.time/Base64 arrived in API 26, so on API 24-25 the
     // app died with NoClassDefFoundError. Core library desugaring backports
     // those stdlib classes (lint: "requires API level 26, or core library

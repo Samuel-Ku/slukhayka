@@ -1119,7 +1119,7 @@ fun AudiobookApp(
             .collectAsState(initial = emptyList())
         val books by viewModel.libraryBooks.collectAsState()
         if (stats.isNotEmpty()) {
-            com.slukhayka.audiobooks.ui.screens.ListeningStatsCard(stats, books.size)
+            com.slukhayka.audiobooks.ui.screens.ListeningStatsCard(stats, books.size, compact = true)
         }
     }
 

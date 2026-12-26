@@ -144,7 +144,7 @@ fun BookDetailIdentityHeader(
             .fillMaxWidth()
             .testTag("book_detail_cover")
             .padding(horizontal = PaperInkDimens.SpacePage)
-            .padding(top = 64.dp, bottom = 8.dp),
+            .padding(top = 16.dp, bottom = 8.dp),
     ) {
         // Keep the compact summary on short windows and at accessibility scales.
         val compact = LocalDensity.current.fontScale >= 1.5f || rememberIsLandscapePhoneWindow()

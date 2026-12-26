@@ -683,7 +683,7 @@ fun BookDetailScreen(
 
     PaperInkThemedContent {
     Scaffold(
-        modifier = Modifier.accessibilityModalBackground(
+        modifier = Modifier.horizonBackground(genreAccentColor(currentBook.genre) ?: MaterialTheme.colorScheme.primary).accessibilityModalBackground(
             modalVisible = showAddToCollection || showAddBookmarkDialog || showDeleteSheet || showDeleteDialog ||
                 showReviewForm || bookmarkToDelete != null || reviewToDelete != null ||
                 showNarrationRatingDeleteConfirm || chapterOrderSnapshot != null || showMetadataDialog
@@ -961,11 +961,11 @@ fun BookDetailScreen(
                     // opaque ground is invisible until something scrolls under
                     // it — and then it holds that content back, which is the
                     // job of chrome.
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 )
             )
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -976,8 +976,7 @@ fun BookDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .horizonBackground(genreAccentColor(currentBook.genre) ?: MaterialTheme.colorScheme.primary)
-                .padding(bottom = padding.calculateBottomPadding())
+                .padding(padding)
                 .accessibilityPane(paneTitle)
                 .testTag("book_detail_screen"),
             contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)

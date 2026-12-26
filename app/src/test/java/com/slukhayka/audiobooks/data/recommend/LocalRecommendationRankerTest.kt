@@ -135,7 +135,7 @@ class LocalRecommendationRankerTest {
         assertTrue(first.all { it.isExploration && it.reasonTitle.isEmpty() })
     }
 
-    @Test fun `correcting descriptions changes the suggested book without changing catalog IDs`() {
+    @Test fun `rare description terms retrieve relevant work and corpus updates invalidate index`() {
         val archaeology = "археолог експедиція руїни"
         val cooking = "рецепти випічка кухня"
         val seed = book("seed", description = archaeology)

@@ -13,4 +13,5 @@
     <string name="profile_ratings_empty">Na tym urządzeniu nie ma jeszcze ocen.</string>
     <string name="player_expand">Pełny ekran</string>
     <string name="horizon_wordmark">Słuchajka</string>
+    <string name="listening_last_week">Ostatnie 7 dni</string>
 </resources>

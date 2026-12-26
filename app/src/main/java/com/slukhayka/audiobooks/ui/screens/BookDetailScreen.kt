@@ -1127,6 +1127,7 @@ fun BookDetailScreen(
                         onDownload = onDownloadClick,
                         onAddBookmark = { showAddBookmarkDialog = true },
                         editionBook = currentBook,
+                        heroEditionId = currentBook.id,
                         resumeChapterLabel = if (playState is BookPlayState.InProgress) {
                             val time = MainViewModel.formatTime(playState.resumePositionSeconds)
                             if (currentBook.totalChapters > 0) {

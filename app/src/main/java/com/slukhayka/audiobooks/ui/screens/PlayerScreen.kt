@@ -42,10 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +85,7 @@ import com.slukhayka.audiobooks.player.withLiveDurationFacts
 import com.slukhayka.audiobooks.player.SeekSession
 import com.slukhayka.audiobooks.player.SleepTimerNotice
 import com.slukhayka.audiobooks.ui.MainViewModel
+import com.slukhayka.audiobooks.ui.components.playerChapterTitle
 import com.slukhayka.audiobooks.ui.components.BookCoverImage
 import com.slukhayka.audiobooks.ui.components.BookCoverSemantics
 import com.slukhayka.audiobooks.ui.components.CastButton
@@ -123,12 +121,6 @@ data class PlayerProgressUi(
     val chapterMarkers: List<Float>,
     val bookmarkMarkers: List<Float>
 )
-
-/**
- * F32 — the book is read as three parts on the read-only ruler; the chapter
- * slider is the ONE seek. Two dividers make the three parts.
- */
-internal val BOOK_PART_DIVIDERS: List<Float> = listOf(1f / 3f, 2f / 3f)
 
 data class BookSeekTarget(val chapterIndex: Int, val positionMs: Long)
 
@@ -653,9 +645,7 @@ fun PlayerScreen(
     }
 
     val currentChapter = playerState.chapters.getOrNull(playerState.currentChapterIndex)
-    // v1.4 E5: the untitled-chapter fallback rides the EN/UK resource pair.
-    val currentChapterTitle = currentChapter?.title
-        ?: stringResource(R.string.player_chapter_fallback, playerState.currentChapterIndex + 1)
+    val currentChapterTitle = currentChapter?.title.orEmpty()
     // #1707 — chapter/bookmark markers are a property of the book ruler, not of
     // the ticking position: remember them once per chapter layout + bookmark
     // set, and let the per-tick recomposition only recompute the fractions that
@@ -883,7 +873,7 @@ fun PlayerScreen(
         )
         PlayerQuickTool.Bookmark -> BookmarkBottomSheet(
             timestampSeconds = playerState.currentPositionMs / 1000L,
-            chapterTitle = currentChapterTitle,
+            chapterTitle = playerChapterTitle(currentChapterTitle, playerState.currentChapterIndex),
             onDismiss = { activeTool = null },
             onSave = {
                 viewModel.addBookmarkAtCurrentPosition(it)
@@ -1011,7 +1001,7 @@ fun PlayerScreenContent(
         PlayerScreenContentBody(
             playerState = playerState,
             book = book,
-            currentChapterTitle = currentChapterTitle,
+            currentChapterTitle = playerChapterTitle(currentChapterTitle, playerState.currentChapterIndex),
             progress = progress,
             artworkAccent = artworkAccent,
             artworkAspect = artworkAspect,
@@ -2078,8 +2068,8 @@ private fun SilentlySeekChapter(
 }
 
 /**
- * The whole-book position is a caption, with miniature markers for thirds and
- * bookmarks. Only the chapter slider below accepts a scrub.
+ * Only real bookmarks appear below the book percentage. The chapter slider
+ * remains the only scrub control.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2095,7 +2085,6 @@ private fun BookProgressLine(
     onShowAllBookmarks: () -> Unit,
 ) {
     val activeMarker = MaterialTheme.colorScheme.tertiary
-    val inactiveMarker = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -2112,20 +2101,12 @@ private fun BookProgressLine(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("book_progress_caption").semantics { hideFromAccessibility() },
             )
-            Canvas(
+            if (progress.bookmarkMarkers.isNotEmpty()) Canvas(
                 modifier = Modifier.width(64.dp).height(8.dp)
                     .testTag("book_progress_markers")
                     .semantics { hideFromAccessibility() },
             ) {
                 val centerY = size.height / 2f
-                BOOK_PART_DIVIDERS.forEach { divider ->
-                    val color = if (divider <= progress.bookFraction) {
-                        activeMarker.copy(alpha = 0.72f)
-                    } else {
-                        inactiveMarker
-                    }
-                    drawMarker(divider, color, size.height, 1.5.dp.toPx())
-                }
                 progress.bookmarkMarkers.forEach { marker ->
                     val color = if (marker <= progress.bookFraction) activeMarker else activeMarker.copy(alpha = 0.55f)
                     drawCircle(color, radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * marker, centerY))
@@ -2162,18 +2143,6 @@ private fun BookProgressLine(
                 PaperInkIcon(PaperInkIcons.BookmarkFilled, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
             }
         }
-    }
-}
-
-private fun DrawScope.drawMarker(fraction: Float, color: Color, height: Float, width: Float) {
-    translate(left = size.width * fraction) {
-        drawLine(
-            color = color,
-            start = androidx.compose.ui.geometry.Offset(0f, (size.height - height) / 2f),
-            end = androidx.compose.ui.geometry.Offset(0f, (size.height + height) / 2f),
-            strokeWidth = width,
-            cap = StrokeCap.Round
-        )
     }
 }
 
@@ -2561,6 +2530,7 @@ internal fun BookmarksListSheet(
                 .padding(bottom = AppDimens.SpaceLg)
         ) {
             itemsIndexed(bookmarks, key = { _, bookmark -> bookmark.id }) { _, bookmark ->
+                val bookmarkTitle = playerChapterTitle(bookmark.chapterTitle, bookmark.chapterIndex)
                 val timestamp = MainViewModel.formatTime(bookmark.timestampSeconds)
                 val deleteFocusRequester = remember(bookmark.id) { FocusRequester() }
                 Row(
@@ -2574,7 +2544,7 @@ internal fun BookmarksListSheet(
                     PaperInkIcon(PaperInkIcons.BookmarkFilled, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                     Spacer(Modifier.width(AppDimens.SpaceSm))
                     Column(Modifier.weight(1f)) {
-                        Text(bookmark.chapterTitle, style = MaterialTheme.typography.bodyMedium)
+                        Text(bookmarkTitle, style = MaterialTheme.typography.bodyMedium)
                         Text(
                             if (bookmark.note.isBlank()) timestamp else "$timestamp · ${bookmark.note}",
                             style = MaterialTheme.typography.bodySmall,
@@ -2596,7 +2566,7 @@ internal fun BookmarksListSheet(
                             PaperInkIcons.Trash,
                             contentDescription = stringResource(
                                 R.string.a11y_player_bookmark_delete,
-                                bookmark.chapterTitle,
+                                bookmarkTitle,
                                 timestamp
                             ),
                             tint = MaterialTheme.colorScheme.error
@@ -2766,9 +2736,10 @@ internal fun ChapterBottomSheet(
                     } else {
                         stringResource(R.string.a11y_duration_unknown_value)
                     }
+                    val displayTitle = playerChapterTitle(chapter.title, index)
                     val chapterDescription = stringResource(
                         R.string.a11y_chapter_option,
-                        chapter.title,
+                        displayTitle,
                         spokenDuration,
                         if (isCurrent) " $currentDescription" else ""
                     )
@@ -2791,7 +2762,7 @@ internal fun ChapterBottomSheet(
                             Spacer(Modifier.width(AppDimens.SpaceMd))
                         }
                         Text(
-                            chapter.title,
+                            displayTitle,
                             modifier = Modifier
                                 .weight(1f)
                                 .clearAndSetSemantics { },

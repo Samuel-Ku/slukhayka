@@ -105,6 +105,13 @@ class PlayerAccessibilityTest {
     )
 
     @Test
+    fun noMarkersBelowTheBookCaptionWithoutBookmarks() {
+        setPlayerContent(progressUi = progress.copy(bookmarkMarkers = emptyList()))
+        composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("book_progress_markers", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun bookRulerHasAVisibleWholeBookCaption() {
         setPlayerContent()
         composeTestRule.onNodeWithText("−05:40", useUnmergedTree = true).assertIsDisplayed()

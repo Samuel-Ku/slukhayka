@@ -131,6 +131,7 @@ internal fun BookDetailPrimaryActions(
     modifier: Modifier = Modifier,
     editionBook: AudiobookEntity? = null,
     resumeChapterLabel: String? = null,
+    heroEditionId: String? = null,
 ) {
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val progressPercent = (downloadProgress.coerceIn(0f, 1f) * 100).toInt()
@@ -171,12 +172,13 @@ internal fun BookDetailPrimaryActions(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         editionBook?.let { edition ->
+            val shownInHero = edition.id == heroEditionId
             val facts = buildList {
-                if (edition.displayNarrator.isNotBlank()) {
+                if (!shownInHero && edition.displayNarrator.isNotBlank()) {
                     add(stringResource(R.string.book_detail_narrator_label, edition.displayNarrator))
                 }
                 if (edition.language.isNotBlank()) add(contentLanguageLabel(edition.language))
-                if (edition.totalDurationSeconds > 0L) add(MainViewModel.formatTime(edition.totalDurationSeconds))
+                if (!shownInHero && edition.totalDurationSeconds > 0L) add(MainViewModel.formatTime(edition.totalDurationSeconds))
             }
             if (facts.isNotEmpty()) {
                 Text(

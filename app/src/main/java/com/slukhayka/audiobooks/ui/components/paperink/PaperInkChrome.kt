@@ -173,7 +173,7 @@ fun PaperInkMiniPlayerBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     PaperInkIcon(PaperInkIcons.Rew15, contentDescription = rewindDescription,
-                        size = 23.dp, tint = colorScheme.onSurface)
+                        size = com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes.Chrome, tint = colorScheme.onSurface)
                 }
             }
             val progressPercent = (clampedProgress * 100).toInt()

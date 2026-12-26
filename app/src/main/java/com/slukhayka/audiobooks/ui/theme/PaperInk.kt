@@ -270,9 +270,9 @@ object PaperInkType {
      * The steps, in descending order (ADR-0033: no fifth size may appear):
      *
      * - [Page] — a root tab's title («Слухати», «Медіатека»): 34/36
-     *   ExtraBold, −1.1 tracking. Same style as [ScreenTitle].
+     *   SemiBold, −1.1 tracking. Same style as [ScreenTitle].
      * - [Section] — a shelf/block heading or a pushed screen's own title:
-     *   21/26 Bold, −0.45 tracking. Same style as [SectionTitle].
+     *   21/26 SemiBold, −0.45 tracking. Same style as [SectionTitle].
      * - [Sub] — a pushed screen's or a sheet's heading: 16/24 SemiBold.
      *   Reuses [BodyStrong]'s measurements, so the step adds no size.
      * - [Group] — a group heading inside a form, settings page or dialog:

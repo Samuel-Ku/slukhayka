@@ -27,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -86,6 +87,82 @@ class GlobalSearchRepositoryTest {
 
     private fun imports(vararg adapters: SourceAdapter) =
         LibraryImport(dao, context, adapters.toList())
+
+    private fun deferredAdapter(sourceId: String): SourceAdapter {
+        val store = com.slukhayka.audiobooks.data.source.InMemorySourceGateBudgetStore()
+        store.save("deferred.example", com.slukhayka.audiobooks.data.source.SourceBucketState(0, 1000L))
+        val gate = com.slukhayka.audiobooks.data.source.SourceRequestGate(
+            budgetStore = store,
+            clock = { 1000L }
+        )
+        val fetcher = com.slukhayka.audiobooks.data.source.SourceGateFetcher(
+            object : com.slukhayka.audiobooks.data.source.HttpFetcher() {
+                override fun getText(url: String): String = error("dry gate must not fetch")
+            }, gate,
+            { com.slukhayka.audiobooks.data.source.SourceRequestProfile(
+                com.slukhayka.audiobooks.data.source.SourceRequestClass.BACKGROUND, 0L
+            ) }
+        )
+        return object : SourceAdapter by FakeAdapter(sourceId) {
+            override suspend fun search(query: String): List<SourceBook> {
+                fetcher.getText("https://deferred.example/search", com.slukhayka.audiobooks.data.source.SourceEndpoint.SEARCH)
+                return emptyList()
+            }
+        }
+    }
+
+    @Test
+    fun `catalogue exposes partial status and a retry fills the list without duplicate cards`() = runBlocking<Unit> {
+        var deferred = true
+        val prefix = book("Кобзар", "Шевченко", "sluhayua")
+        val rest = book("Енеїда", "Котляревський", "sluhayua")
+        val adapter = object : SourceAdapter by FakeAdapter("sluhayua") {
+            override suspend fun fetchCatalog(limit: Int): List<SourceBook> {
+                if (deferred) {
+                    com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                        com.slukhayka.audiobooks.data.source.GateOutcome.Deferred(1000L)
+                    )
+                    return listOf(prefix)
+                }
+                return listOf(prefix, prefix, rest)
+            }
+        }
+        val repository = repo(adapter)
+        assertEquals(1, repository.refreshUnifiedCatalog().size)
+        assertTrue(repository.unifiedCatalogHasSourceFailures.value)
+        deferred = false
+        assertEquals(2, repository.refreshUnifiedCatalog().size)
+        assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+    }
+
+    @Test
+    fun `deferred sources settle as partial failure instead of an honest zero`() = runBlocking<Unit> {
+        val repository = repo(deferredAdapter("sluhayua"), deferredAdapter("soundbooks"))
+        val updates = mutableListOf<com.slukhayka.audiobooks.data.search.GlobalSearchUpdate>()
+        assertTrue(repository.searchAllSources("кобзар", onUpdate = { updates += it }).isEmpty())
+        assertTrue(updates.last().hasSourceFailures)
+        assertFalse(updates.last().isSearchingSources)
+    }
+
+    @Test
+    fun `one deferred source keeps the successful books and the retry signal`() = runBlocking {
+        val repository = repo(
+            deferredAdapter("sluhayua"),
+            FakeAdapter("soundbooks", searchBooks = listOf(book("Кобзар", "Шевченко", "soundbooks")))
+        )
+        val updates = mutableListOf<com.slukhayka.audiobooks.data.search.GlobalSearchUpdate>()
+        val results = repository.searchAllSources("кобзар", onUpdate = { updates += it })
+        assertEquals(1, results.size)
+        assertTrue(updates.last().hasSourceFailures)
+    }
+
+    @Test
+    fun `successful empty sources settle without the partial failure signal`() = runBlocking<Unit> {
+        val repository = repo(FakeAdapter("sluhayua"), FakeAdapter("soundbooks"))
+        val updates = mutableListOf<com.slukhayka.audiobooks.data.search.GlobalSearchUpdate>()
+        assertTrue(repository.searchAllSources("без збігів", onUpdate = { updates += it }).isEmpty())
+        assertFalse(updates.last().hasSourceFailures)
+    }
 
     @Test
     fun `sluhayua urls map to the sluhayua source`() {

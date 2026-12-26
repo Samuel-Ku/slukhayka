@@ -77,6 +77,12 @@ android {
 
   defaultConfig {
     applicationId = "com.slukhayka.audiobooks"
+    // Play builds opt in with -PplayDistribution=true; GitHub releases keep APK updates.
+    val playDistribution = providers.gradleProperty("playDistribution").orElse("false").get()
+    require(playDistribution == "true" || playDistribution == "false") {
+      "playDistribution must be true or false"
+    }
+    buildConfigField("boolean", "PLAY_DISTRIBUTION", playDistribution)
     // Empty until a reviewed public graph is published. Never points at a listener endpoint.
     val graphUrl = providers.gradleProperty("recommendation.graphUrl").orElse("").get()
     require(graphUrl.isEmpty() || graphUrl.startsWith("https://"))

@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.listening
 
+import com.slukhayka.audiobooks.data.db.BookmarkEntity
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
 import kotlinx.coroutines.test.runTest
@@ -67,4 +68,45 @@ class ListeningStateStoreTest {
 
         assertTrue(dao.getPlaybackProgressSync(book.id)?.isCompleted == true)
     }
+
+    @Test
+    fun `explicit chapter anchor from another book cannot create a mixed bookmark`() = runTest {
+        val otherBook = TestDataFactory.dataBooks().first { it.id != book.id }
+        val foreignChapter = TestDataFactory.chaptersFor(otherBook)[1]
+        val bookmark = BookmarkEntity(
+            bookId = book.id,
+            chapterIndex = foreignChapter.chapterIndex,
+            chapterTitle = foreignChapter.title,
+            timestampSeconds = 2400L,
+            note = ""
+        )
+
+        store.addBookmark(bookmark, chapterId = foreignChapter.id)
+
+        assertTrue(dao.getBookmarksForBookSync(book.id).isEmpty())
+        assertTrue(dao.getBookmarksForBookSync(otherBook.id).isEmpty())
+    }
+
+    @Test
+    fun `explicit chapter anchor preserves selected book chapter and timestamp`() = runTest {
+        val chapter = TestDataFactory.chaptersFor(book)[1]
+        val bookmark = BookmarkEntity(
+            bookId = book.id,
+            // A stale display index must not override the explicit chapter.
+            chapterIndex = 0,
+            chapterTitle = chapter.title,
+            timestampSeconds = 83L,
+            note = "Місце"
+        )
+
+        store.addBookmark(bookmark, chapterId = chapter.id)
+
+        val saved = dao.getBookmarksForBookSync(book.id).single()
+        assertEquals(book.id, saved.bookId)
+        assertEquals(chapter.chapterIndex, saved.chapterIndex)
+        assertEquals(chapter.title, saved.chapterTitle)
+        assertEquals(83L, saved.timestampSeconds)
+        assertEquals(chapter.id, store.chapterIdForBookmark(saved))
+    }
+
 }

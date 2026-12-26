@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.listening
 
 import com.slukhayka.audiobooks.data.identity.ListenerIdentity
 import com.slukhayka.audiobooks.data.identity.LocalOnlyIdentity
+import kotlinx.coroutines.CancellationException
 
 /**
  * #581 W0.3 (R-W3, R-W13, ADR-0034) — the Android writer of the
@@ -18,8 +19,8 @@ import com.slukhayka.audiobooks.data.identity.LocalOnlyIdentity
  * Every path degrades silently — no Firebase config, a switched-off toggle
  * or a `local-…` identity leaves the app exactly as it was, never an
  * exception into the library flow (same contract as
- * [ProgressSyncController]). Sync is on by default (ADR-0051 п.1): the rows
- * carry nothing until the listener's own devices share one profile.
+ * [ProgressSyncController]). The shared profile switch requires recorded
+ * consent when no previous choice exists (Q24, ADR-0051).
  */
 class WorkRelationshipsSync(
     private val identity: ListenerIdentity,
@@ -55,7 +56,12 @@ class WorkRelationshipsSync(
             uid = uid,
             updatedAtServerMs = 0L // stamped by the server at the transport
         )
-        if (!isEnabled()) return // the switch stops it mid-flight too
+        if (!isEnabled()) return
+        val currentUid = try { identity.current()?.uid } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { null }
+        if (currentUid != uid) return
+        if (!isEnabled()) return
         remoteStore.push(uid, row)
     }
 

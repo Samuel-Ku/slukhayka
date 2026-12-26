@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * #1238 — the shared delta cursor is durable and server-ordered: it survives a
+ * #1238 — the scan cursor is durable: it survives a
  * restart of the store object, a pre-#1238 cursor written with the observation
  * time is NOT mistaken for a revision, and saving removes the stale field.
  */
@@ -29,6 +29,14 @@ class CollectiveBlockSyncCursorStoreTest {
         val afterRestart = SharedPreferencesCollectiveBlockSyncCursorStore(context)
 
         assertEquals(cursor, afterRestart.load())
+    }
+
+    @Test
+    fun `completed sweep reset survives restart`() {
+        val store = SharedPreferencesCollectiveBlockSyncCursorStore(context)
+        store.save(CollectiveBlockCursor(42L, "doc-42"))
+        store.save(null)
+        assertNull(SharedPreferencesCollectiveBlockSyncCursorStore(context).load())
     }
 
     @Test

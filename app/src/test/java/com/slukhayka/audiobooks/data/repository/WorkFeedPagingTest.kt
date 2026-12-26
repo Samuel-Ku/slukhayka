@@ -12,6 +12,7 @@ import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.WorkFeedRow
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.facets.GenreFacetAssertion
+import com.slukhayka.audiobooks.data.facets.CanonicalGenreFacetAssertion
 import com.slukhayka.audiobooks.data.facets.GenreSourceFacetReplacement
 import com.slukhayka.audiobooks.data.facets.EditionFacetDelta
 import com.slukhayka.audiobooks.data.facets.LocalFacetDelta
@@ -35,9 +36,9 @@ import org.robolectric.annotation.Config
  * large synthetic catalogue without gaps or duplicates, and the local facet
  * sets / sort state compose with paging. Pages are pulled directly from
  * the PagingSource (deterministic — no flow-collection timing), which is
- * exactly what Pager does over these sources: `LoadParams.Refresh(key =
- * offset)` returns a page whose `nextKey` is the next offset, looped until
- * exhaustion. Dedup is inherited from merge-on-write — the feed never
+ * what Pager does over these sources: an initial Refresh followed by
+ * Append loads using each page's nextKey until exhaustion.
+ * Dedup is inherited from merge-on-write — the feed never
  * re-implements it at read time.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -66,13 +67,17 @@ class WorkFeedPagingTest {
     // directly — no god module.
     private fun catalog() = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()))
 
-    /** Pulls every page of [source] via Refresh-key loops, mimicking Pager. */
+    /** Pulls every page of [source] with an initial Refresh followed by Appends. */
     private suspend fun collectAll(source: PagingSource<Int, WorkFeedRow>): List<WorkFeedRow> {
         val rows = mutableListOf<WorkFeedRow>()
         var key: Int? = null
         do {
             val result = source.load(
-                PagingSource.LoadParams.Refresh(key = key, loadSize = 25, placeholdersEnabled = false)
+                if (key == null) {
+                    PagingSource.LoadParams.Refresh(key = null, loadSize = 25, placeholdersEnabled = false)
+                } else {
+                    PagingSource.LoadParams.Append(key = key, loadSize = 25, placeholdersEnabled = false)
+                }
             )
             assertTrue("expected a page, got $result", result is PagingSource.LoadResult.Page)
             val page = result as PagingSource.LoadResult.Page
@@ -165,8 +170,7 @@ class WorkFeedPagingTest {
             setOf("Mixed Facet"),
             collectAll(catalog.pagedWorkFeedRecent(WorkFacetFilter(languages = setOf("uk")))).map { it.title }.toSet()
         )
-        // The same rule on the title-sorted feed and on later pages (Refresh
-        // with a key beyond the first page exercises the paging cursor).
+        // The same rule on the title-sorted feed.
         assertEquals(
             setOf("Mixed Facet"),
             collectAll(catalog.pagedWorkFeedByTitle(WorkFacetFilter(languages = setOf("uk")))).map { it.title }.toSet()
@@ -459,6 +463,100 @@ class WorkFeedPagingTest {
         )
 
         assertEquals("sluhay", sources.first().sourceId)
+    }
+
+    @Test
+    fun `playable now and language must match one Edition in both sorts and count`() = runBlocking {
+        val now = 10_000L
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            feedNowMillis = { now })
+        val work = catalog.writeWorkEdition("4read", "Дві мови", "Автор", "", "https://4read/two").work
+        suspend fun edition(id: String, language: String, available: Boolean, observedAt: Long) {
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(
+                work = WorkFacetDelta(work.id),
+                editions = listOf(EditionFacetDelta(
+                    editionId = id, workId = work.id, language = language,
+                    durationSeconds = if (language == "pl") 43_200L else 3_600L,
+                    availabilityAvailable = available,
+                    availabilityObservedAtMillis = observedAt,
+                    availabilityTtlSeconds = 9L,
+                    updatedAt = observedAt
+                ))
+            )))
+        }
+        edition("uk", "uk", false, 999L)
+        edition("pl", "pl", true, 9_000L)
+        val ukNow = WorkFacetFilter(catalogLanguages = setOf("uk"), playableNow = true)
+        val legacyUkNow = WorkFacetFilter(languages = setOf("uk"), playableNow = true)
+        for (filter in listOf(ukNow, legacyUkNow)) {
+            assertTrue(collectAll(catalog.pagedWorkFeedRecent(filter)).isEmpty())
+            assertTrue(collectAll(catalog.pagedWorkFeedByTitle(filter)).isEmpty())
+            assertEquals(0, catalog.filteredWorkCount(filter).first())
+        }
+        val plNow = ukNow.copy(catalogLanguages = setOf("pl"))
+        assertEquals("pl", collectAll(catalog.pagedWorkFeedRecent(plNow)).single().matchingEditionId)
+        assertEquals(1, catalog.filteredWorkCount(plNow).first())
+
+        // The TTL edge is exclusive. Unknown inclusion never turns stale or
+        // negative availability into proof that the Edition plays now.
+        edition("uk", "uk", true, 1_000L)
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent(ukNow.copy(includeUnknown = true))).isEmpty())
+        edition("uk", "uk", true, 9_001L)
+        assertEquals("uk", collectAll(catalog.pagedWorkFeedByTitle(ukNow)).single().matchingEditionId)
+        assertEquals(1, catalog.filteredWorkCount(ukNow).first())
+        val longUkNow = ukNow.copy(durationBucketIds = setOf(FacetDurationBucket.TEN_TO_TWENTY_HOURS.wireName))
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent(longUkNow)).isEmpty())
+        assertEquals(0, catalog.filteredWorkCount(longUkNow).first())
+        assertEquals(1, collectAll(catalog.pagedWorkFeedRecent(WorkFacetFilter())).size)
+    }
+
+    @Test
+    fun `playable unknown language obeys explicit filter and implicit preference contracts`() = runBlocking {
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            feedNowMillis = { 10_000L })
+        val work = catalog.writeWorkEdition("4read", "Мова невідома", "Автор", "", "https://4read/unknown-language").work
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(
+            work = WorkFacetDelta(work.id),
+            editions = listOf(EditionFacetDelta(
+                editionId = "unknown-language", workId = work.id, language = "",
+                availabilityAvailable = true, availabilityObservedAtMillis = 9_000L,
+                availabilityTtlSeconds = 9L, updatedAt = 9_000L
+            ))
+        )))
+        val explicit = WorkFacetFilter(catalogLanguages = setOf("uk"), playableNow = true)
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent(explicit)).isEmpty())
+        assertEquals(0, catalog.filteredWorkCount(explicit).first())
+        assertEquals(1, collectAll(catalog.pagedWorkFeedRecent(explicit.copy(includeUnknown = true))).size)
+        assertEquals(1, collectAll(catalog.pagedWorkFeedRecent(
+            WorkFacetFilter(languages = setOf("uk"), playableNow = true)
+        )).size)
+    }
+
+    @Test
+    fun `playable now counts Works once across pages and reset restores unavailable Works`() = runBlocking {
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            feedNowMillis = { 10_000L })
+        repeat(28) { index ->
+            val work = catalog.writeWorkEdition("4read", "Твір $index", "Автор", "", "https://4read/page-$index").work
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(
+                work = WorkFacetDelta(work.id),
+                editions = listOf("a", "b").map { suffix -> EditionFacetDelta(
+                    editionId = "edition-$index-$suffix", workId = work.id, language = "uk",
+                    availabilityAvailable = true, availabilityObservedAtMillis = 9_000L,
+                    availabilityTtlSeconds = 9L, updatedAt = 9_000L
+                ) }
+            )))
+        }
+        catalog.writeWorkEdition("4read", "Без перевірки", "Автор", "", "https://4read/unknown")
+        val filter = WorkFacetFilter(catalogLanguages = setOf("uk"), playableNow = true)
+        val recent = collectAll(catalog.pagedWorkFeedRecent(filter))
+        val title = collectAll(catalog.pagedWorkFeedByTitle(filter))
+        assertEquals(28, recent.size)
+        assertEquals(28, recent.map { it.workId }.toSet().size)
+        assertEquals(recent.map { it.workId }.toSet(), title.map { it.workId }.toSet())
+        assertEquals(28, catalog.filteredWorkCount(filter).first())
+        assertEquals(29, collectAll(catalog.pagedWorkFeedRecent(WorkFacetFilter())).size)
+        assertEquals(29, catalog.filteredWorkCount(WorkFacetFilter()).first())
     }
 
     @Test
@@ -947,6 +1045,127 @@ class WorkFeedPagingTest {
         assertTrue(second.work.id !in completed)
         assertTrue(url !in completed)
 
+    }
+
+    @Test
+    fun `Fantasy aliases across admitted sources page as unique Works and playable now narrows the whole genre`() = runBlocking {
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            feedNowMillis = { 10_000L })
+        val providers = listOf("sluhayua", "soundbooks")
+        assertTrue("Fixture providers must remain admitted", providers.none {
+            com.slukhayka.audiobooks.data.source.SourceRegistry.isScam(it)
+        })
+        val expectedPlayable = (0 until 28).map { "Fantasy %02d".format(it) }
+        for ((index, title) in (expectedPlayable + "Fantasy unavailable").withIndex()) {
+            val source = providers[index % providers.size]
+            val written = catalog.writeWorkEdition(source, title, "Автор фентезі", "Голос",
+                "https://$source.example/fantasy-$index", language = "uk",
+                genreTexts = listOf(if (index % 2 == 0) "Fantasy" else "Фентезі"))
+            val edition = catalog.collectionEditionMetadata(listOf(written.work.id)).single()
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(
+                work = WorkFacetDelta(written.work.id),
+                editions = listOf(EditionFacetDelta(
+                    editionId = edition.editionId, workId = written.work.id, language = "uk",
+                    availabilityAvailable = index < 28, availabilityObservedAtMillis = 9_000L,
+                    availabilityTtlSeconds = 60L, updatedAt = System.currentTimeMillis() + 1
+                ))
+            )))
+        }
+        val duplicate = catalog.writeWorkEdition("soundbooks", expectedPlayable.first(), "Автор фентезі", "Голос",
+            "https://soundbooks.example/shared-fantasy", language = "uk", genreTexts = listOf("Фентезі"))
+        catalog.writeWorkEdition("sluhayua", "Detective", "Автор детективу", "Голос",
+            "https://sluhayua.example/detective", language = "uk", genreTexts = listOf("Детектив"))
+
+        val wholeGenre = WorkFacetFilter(genreIds = setOf("fantasy"), catalogLanguages = setOf("uk"))
+        val playable = wholeGenre.copy(playableNow = true)
+        assertEquals(30, catalog.catalogWorkCount.first())
+        assertEquals(29, catalog.catalogGenreFacetOptions.first().single { it.id == "fantasy" }.workCount)
+        for ((filter, expected) in listOf(
+            wholeGenre to (expectedPlayable + "Fantasy unavailable"),
+            playable to expectedPlayable
+        )) {
+            val recent = collectAll(catalog.pagedWorkFeedRecent(filter))
+            val byTitle = collectAll(catalog.pagedWorkFeedByTitle(filter))
+            assertEquals(expected.toSet(), recent.map { it.title }.toSet())
+            assertEquals(expected, byTitle.map { it.title })
+            assertEquals(expected.size, recent.size)
+            assertEquals(expected.size, recent.map { it.workId }.toSet().size)
+            assertEquals(expected.size, catalog.filteredWorkCount(filter).first())
+            assertEquals(2, recent.single { it.workId == duplicate.work.id }.sourceCount)
+        }
+        assertTrue(dao.getPersonalAudiobooksOnce().isEmpty())
+    }
+
+    @Test
+    fun `legacy Fantasy hashes match every synonym without rebuilding or duplicating Works`() = runBlocking {
+        val catalog = catalog()
+        val legacyTitles = mutableSetOf<String>()
+        for ((index, wording) in listOf("Fantasy", "Фентезі", "Фантазія").withIndex()) {
+            val title = "Legacy $wording"
+            legacyTitles += title
+            val work = catalog.writeWorkEdition("sluhayua", title, "Автор", "",
+                "https://sluhayua.example/legacy-$index").work
+            val normalized = wording.lowercase(java.util.Locale.ROOT)
+            val oldId = com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", normalized)
+            dao.insertGenreFacets(listOf(com.slukhayka.audiobooks.data.db.GenreFacetEntity(oldId, wording, normalized)))
+            dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(work.id, oldId, "sluhayua")))
+            dao.insertGenreAssertions(listOf(com.slukhayka.audiobooks.data.db.GenreAssertionEntity(
+                "legacy-$index", "source-$index", work.id, oldId, wording, "sluhayua", 1L)))
+        }
+        catalog.writeWorkEdition("sluhayua", "Два жанри", "Автор", "",
+            "https://sluhayua.example/multi", genreTexts = listOf("Фентезі", "Детектив"))
+        catalog.writeWorkEdition("sluhayua", "Наукова фантастика", "Автор", "",
+            "https://sluhayua.example/science", genreTexts = listOf("Наукова фантастика"))
+        catalog.writeWorkEdition("sluhayua", "Без жанру", "Автор", "",
+            "https://sluhayua.example/unknown")
+        val shared = catalog.writeWorkEdition("sluhayua", "Shared detective", "Автор", "",
+            "https://sluhayua.example/shared-detective").work
+        // Shared ids are opaque. Their spelling is not evidence that the
+        // source claimed Fantasy: this legal assertion explicitly says Detective.
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(WorkFacetDelta(
+            workId = shared.id,
+            genreSourceReplacements = listOf(GenreSourceFacetReplacement(
+                sourceId = "shared", documentUpdatedAt = 1L,
+                assertions = listOf(CanonicalGenreFacetAssertion(
+                    genreId = "фантазія", rawText = "Детектив", sourceId = "shared",
+                    observedAt = 1L, assertionId = "shared-detective", documentUpdatedAt = 1L
+                ))
+            ))
+        ))))
+        val expected = legacyTitles + "Два жанри"
+        for (wording in listOf("Fantasy", "Фентезі", "Фантазія")) {
+            val id = com.slukhayka.audiobooks.data.facets.GenreIdentity.fromSourceText(wording).single().id
+            val filter = WorkFacetFilter(genreIds = setOf(id))
+            assertEquals(expected, collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.title }.toSet())
+            val byTitle = collectAll(catalog.pagedWorkFeedByTitle(filter))
+            assertEquals(expected.size, byTitle.size)
+            assertEquals(expected, byTitle.map { it.title }.toSet())
+            assertEquals(expected.size, catalog.filteredWorkCount(filter).first())
+        }
+        for (wording in listOf("fantasy", "фентезі", "фантазія")) {
+            val legacyId = com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", wording)
+            val filter = WorkFacetFilter(genreIds = setOf(legacyId))
+            assertEquals(expected, collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.title }.toSet())
+            assertEquals(expected, collectAll(catalog.pagedWorkFeedByTitle(filter)).map { it.title }.toSet())
+            assertEquals(expected.size, catalog.filteredWorkCount(filter).first())
+        }
+        val both = WorkFacetFilter(genreIds = setOf("fantasy", "detective"))
+        assertEquals(expected.size, collectAll(catalog.pagedWorkFeedRecent(both)).size)
+        assertEquals(setOf("Наукова фантастика"), collectAll(catalog.pagedWorkFeedRecent(
+            WorkFacetFilter(genreIds = setOf("science-fiction")))).map { it.title }.toSet())
+        val sharedFilter = WorkFacetFilter(genreIds = setOf("фантазія"))
+        assertEquals(listOf("Shared detective"), collectAll(catalog.pagedWorkFeedRecent(sharedFilter)).map { it.title })
+        assertEquals(listOf("Shared detective"), collectAll(catalog.pagedWorkFeedByTitle(sharedFilter)).map { it.title })
+        assertEquals(1, catalog.filteredWorkCount(sharedFilter).first())
+        assertEquals(7, catalog.filteredWorkCount(WorkFacetFilter()).first())
+        assertTrue(collectAll(catalog.pagedWorkFeedRecent()).any { it.title == "Без жанру" })
+        assertEquals(expected + "Без жанру", collectAll(catalog.pagedWorkFeedRecent(
+            WorkFacetFilter(genreIds = setOf("fantasy"), includeUnknown = true))).map { it.title }.toSet())
+        db.openHelper.readableDatabase.query("SELECT rawText FROM genre_assertions WHERE id LIKE 'legacy-%' ORDER BY id").use { cursor ->
+            val raw = mutableListOf<String>()
+            while (cursor.moveToNext()) raw += cursor.getString(0)
+            assertEquals(listOf("Fantasy", "Фентезі", "Фантазія"), raw)
+        }
     }
 
 }

@@ -971,9 +971,12 @@ class AudioPlayerManager(
          * Leaving both untouched makes that true by construction.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (isCasting) return
             if (!playWhenReady &&
-                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
             ) {
+                shouldAutoPlay = false
                 _playerState.value = _playerState.value.copy(isPlaying = false)
             }
         }
@@ -1035,6 +1038,12 @@ class AudioPlayerManager(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState != Player.STATE_READY && !isCasting) stopActualListening()
+            // READY only ends the current wait. A resume seek or a depleted
+            // stream can BUFFER again without another prepareChapter call.
+            if (playbackState == Player.STATE_BUFFERING && !isCasting) {
+                _playerState.value = _playerState.value.copy(isBuffering = true)
+                armBufferingTimeout()
+            }
             if (playbackState == Player.STATE_READY) {
                 prepareTimeoutJob?.cancel()
                 // #1750: while a receiver is active it owns the play state and
@@ -1062,9 +1071,16 @@ class AudioPlayerManager(
                     // that re-armed on every READY and stalled resume forever.
                     val pendingSeek = pendingResumeSeekMs
                     pendingResumeSeekMs = -1L
-                    if (pendingSeek > 0 && pendingSeek < validDur) {
-                        try { mp.seekTo(pendingSeek) } catch (_: Exception) {}
+                    var checkpointPositionReady = pendingSeek < 0L
+                    // An explicit skip may land exactly at the chapter end.
+                    // Positions beyond the resolved duration remain stale resumes.
+                    if (validDur > 0 && pendingSeek >= 0 && pendingSeek <= validDur) {
+                        try {
+                            mp.seekTo(pendingSeek)
+                            checkpointPositionReady = true
+                        } catch (_: Exception) {}
                     }
+                    if (!checkpointPositionReady) pendingManualProgressCheckpoint = null
                     if (shouldAutoPlay || _playerState.value.isPlaying) {
                         try {
                             mp.play()
@@ -1074,6 +1090,10 @@ class AudioPlayerManager(
                         }
                     } else {
                         _playerState.value = _playerState.value.copy(isPlaying = false)
+                    }
+                    if (pendingManualProgressCheckpoint == prepareRequestId && !_playerState.value.isBuffering) {
+                        pendingManualProgressCheckpoint = null
+                        saveCurrentProgressToDb(expectedPrepareRequestId = prepareRequestId)
                     }
                 }
             } else if (playbackState == Player.STATE_ENDED) {
@@ -1510,7 +1530,14 @@ class AudioPlayerManager(
         // Edition, not the source that happens to play it. (The old code
         // recorded a SOURCE_SWITCH transition here.)
         lastLoadedBookId = book.id
+        // A fresh paused load must cancel the previous engine's play request.
+        if (!autoPlay) {
+            try { mediaPlayer?.pause() } catch (e: Exception) {
+                Log.e("AudioPlayer", "Error pausing before load", e)
+            }
+        }
         _playerState.value = _playerState.value.copy(
+            isPlaying = false,
             currentBook = book,
             chapters = loadChapters,
             currentChapterIndex = chapterIdx,
@@ -1668,7 +1695,9 @@ class AudioPlayerManager(
         }
     }
 
+    @Volatile
     private var prepareRequestId = 0L
+    private var pendingManualProgressCheckpoint: Long? = null
 
     // A pending Play may still hold a queue resolved before the database commit.
     // Keep the last saved stable ids so both sides of that race use the same order.
@@ -1765,13 +1794,15 @@ class AudioPlayerManager(
         // #1722 — an already-resolved session cookie from the caller's IO
         // refresh. Null falls back to the cached value; neither path may call
         // CookieManager on the main thread.
-        cookieHeader: String? = null
+        cookieHeader: String? = null,
+        checkpointOnReady: Boolean = false
     ) {
         val chapters = _playerState.value.chapters
         if (chapters.isEmpty() || chapterIndex !in chapters.indices) return
         actualCastTerminal = null
         stopActualListening()
         val requestId = ++prepareRequestId
+        pendingManualProgressCheckpoint = requestId.takeIf { checkpointOnReady }
         if (resetHealBudget) {
             healAttemptsForChapter = 0
             fallbackAttemptsForChapter = 0
@@ -1849,35 +1880,7 @@ class AudioPlayerManager(
         pendingResumeSeekMs = startPositionMs.takeIf { it > 0 } ?: -1L
 
         prepareTimeoutJob?.cancel()
-        prepareTimeoutJob = scope.launch {
-            delay(PREPARE_TIMEOUT_MS)
-            if (_playerState.value.isBuffering) {
-                Log.w("AudioPlayer", "Primary stream timeout")
-                // Issue #381: Ukrainian-first wording (string resource); the
-                // raw second count stays as the technical detail in brackets.
-                val timeoutMessage =
-                    context.getString(R.string.a11y_player_error_timeout, PREPARE_TIMEOUT_MS / 1000L)
-                // #1413 — the timeout must also STOP CLAIMING PLAYBACK. It
-                // used to write only the error text, leaving `isBuffering`
-                // and the optimistic `isPlaying = true` that play() sets
-                // before the engine starts. The transport button then showed
-                // "playing / buffering" over silence forever — exactly the
-                // stuck-play report. `shouldAutoPlay` is deliberately NOT
-                // cleared: a stream that merely needs longer than 45 s must
-                // still start on its own if it does reach READY.
-                _playerState.value = _playerState.value.copy(
-                    isBuffering = false,
-                    isPlaying = false,
-                    lastErrorMsg = timeoutMessage,
-                    errorKind = PlaybackErrorKind.TRANSIENT
-                )
-                reportPlaybackFailure(
-                    errorCodeName = "PREPARE_TIMEOUT",
-                    detail = timeoutMessage,
-                    kind = PlaybackErrorKind.TRANSIENT
-                )
-            }
-        }
+        armBufferingTimeout()
 
         if (autoPlay) {
             ensurePlaybackServiceStarted()
@@ -1962,6 +1965,24 @@ class AudioPlayerManager(
         }
     }
 
+    /** Bound every uninterrupted buffering episode, including post-READY seeks. */
+    private fun armBufferingTimeout() {
+        // Repeated BUFFERING notifications must not postpone the deadline.
+        if (prepareTimeoutJob?.isActive == true) return
+        prepareTimeoutJob = scope.launch {
+            delay(PREPARE_TIMEOUT_MS)
+            if (!_playerState.value.isBuffering || isCasting) return@launch
+            Log.w("AudioPlayer", "Primary stream timeout")
+            reportPlaybackFailure(
+                errorCodeName = "PREPARE_TIMEOUT",
+                detail = context.getString(
+                    R.string.a11y_player_error_timeout, PREPARE_TIMEOUT_MS / 1000L
+                ),
+                kind = PlaybackErrorKind.TRANSIENT
+            )
+        }
+    }
+
     /**
      * Issue #381: a generic [prepareChapter] exception surfaced honestly —
      * Ukrainian-first detail from a resource plus the exception class as the
@@ -2005,6 +2026,7 @@ class AudioPlayerManager(
         prepareTimeoutJob?.cancel()
         val state = _playerState.value
         prepareRequestId++
+        pendingManualProgressCheckpoint = null
         shouldAutoPlay = false
         pendingResumeSeekMs = -1L
         mediaPlayer?.let { player ->
@@ -2226,7 +2248,7 @@ class AudioPlayerManager(
 
     fun pause() {
         stopActualListening()
-        // Cancel a prepare-time play request before the buffering early return.
+        // Cancel a prepare-time play request before touching the engine.
         // Otherwise a later READY callback resurrects playback after the user
         // has already pressed pause.
         shouldAutoPlay = false
@@ -2250,14 +2272,16 @@ class AudioPlayerManager(
             // to honour remotely (the mirror state already carries truth).
             hook.pause()
         } else {
-            if (_playerState.value.isBuffering) return
             mediaPlayer?.let { mp ->
                 try {
-                    if (mp.isPlaying) mp.pause()
+                    // A buffering or focus-suppressed engine can still have
+                    // playWhenReady armed even though isPlaying is false.
+                    mp.pause()
                 } catch (e: Exception) {
                     Log.e("AudioPlayer", "Error pause", e)
                 }
             }
+            if (_playerState.value.isBuffering) return
         }
         // ADR-0051 (spec-43 T6): a pause is an honest moment — push at once.
         saveCurrentProgressToDb(immediateSync = true)
@@ -2305,11 +2329,14 @@ class AudioPlayerManager(
 
         // Seek requested while the engine is still preparing/buffering: the
         // player cannot honour it now, so arm the one-shot READY seek instead.
-        // (A target of 0 needs no arm: a fresh prepare starts at 0 anyway.)
+        // Zero also replaces any pending nonzero resume or rebuffer position.
         if (_playerState.value.isBuffering) {
-            if (targetMs > 0) pendingResumeSeekMs = targetMs
+            pendingResumeSeekMs = targetMs
             return
         }
+
+        // A ready local or Cast seek is an explicit progress checkpoint.
+        saveCurrentProgressToDb()
 
         // ADR-0024 (#362): a remote seek rides the same history bookkeeping
         // above; only the engine command routes to the receiver.
@@ -2325,22 +2352,55 @@ class AudioPlayerManager(
                 Log.e("AudioPlayer", "Error seeking", e)
             }
         }
-        saveCurrentProgressToDb()
     }
 
     fun skipForward(seconds: Int = 30) {
-        seekTo(_playerState.value.currentPositionMs + (seconds * 1000L))
+        skipBy(seconds * 1000L)
     }
 
     fun skipBackward(seconds: Int = 15) {
-        seekTo(_playerState.value.currentPositionMs - (seconds * 1000L))
+        skipBy(-seconds * 1000L)
+    }
+
+    private fun skipBy(deltaMs: Long) {
+        val state = _playerState.value
+        if (state.durationMs <= 0L) return
+        var index = state.currentChapterIndex
+        var positionMs = state.currentPositionMs + deltaMs
+        fun durationMs(chapterIndex: Int): Long =
+            if (chapterIndex == state.currentChapterIndex) state.durationMs
+            else state.chapters.getOrNull(chapterIndex)?.durationSeconds?.times(1000L) ?: 0L
+        fun available(chapterIndex: Int): Boolean {
+            val track = playableChapters.getOrNull(chapterIndex)?.track ?: return false
+            return SmartRetryPolicy.localAddressReady(track.localFilePath, track.url) ||
+                !track.url.isNullOrBlank()
+        }
+        while (positionMs < 0L && index > 0) {
+            val previousDurationMs = durationMs(index - 1)
+            if (previousDurationMs <= 0L || !available(index - 1)) break
+            index--
+            positionMs += previousDurationMs
+        }
+        while (durationMs(index) > 0L && positionMs >= durationMs(index) &&
+            index < state.chapters.lastIndex
+        ) {
+            if (durationMs(index + 1) <= 0L || !available(index + 1)) break
+            positionMs -= durationMs(index)
+            index++
+        }
+        positionMs = positionMs.coerceIn(0L, durationMs(index).coerceAtLeast(0L))
+        if (index == state.currentChapterIndex) {
+            seekTo(positionMs)
+        } else {
+            selectChapterWithHistory(index, autoPlay = state.isPlaying, startPositionMs = positionMs)
+        }
     }
 
     fun nextChapter() {
         val chapters = _playerState.value.chapters
         val nextIdx = _playerState.value.currentChapterIndex + 1
         if (nextIdx in chapters.indices) {
-            prepareChapter(nextIdx, startPositionMs = 0L, autoPlay = _playerState.value.isPlaying)
+            selectChapterWithHistory(nextIdx, autoPlay = _playerState.value.isPlaying)
         }
     }
 
@@ -2348,17 +2408,28 @@ class AudioPlayerManager(
         val chapters = _playerState.value.chapters
         val prevIdx = _playerState.value.currentChapterIndex - 1
         if (prevIdx in chapters.indices) {
-            prepareChapter(prevIdx, startPositionMs = 0L, autoPlay = _playerState.value.isPlaying)
+            selectChapterWithHistory(prevIdx, autoPlay = _playerState.value.isPlaying)
         } else {
             seekTo(0L)
         }
     }
 
     fun selectChapter(index: Int) {
-        val chapters = _playerState.value.chapters
-        if (index in chapters.indices) {
-            prepareChapter(index, startPositionMs = 0L, autoPlay = true)
+        val state = _playerState.value
+        if (index != state.currentChapterIndex && index in state.chapters.indices) {
+            selectChapterWithHistory(index, autoPlay = true)
         }
+    }
+
+    private fun selectChapterWithHistory(index: Int, autoPlay: Boolean, startPositionMs: Long = 0L) {
+        val state = _playerState.value
+        seekHistory.recordChapterJump(state.currentPositionMs, state.currentChapterIndex, index)
+        prepareChapter(index, startPositionMs = startPositionMs, autoPlay = autoPlay, checkpointOnReady = true)
+        val jump = seekHistory.lastJump
+        _playerState.value = _playerState.value.copy(
+            canUndoSeek = jump != null,
+            undoFromPositionMs = jump?.fromPositionMs ?: 0L
+        )
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -2410,11 +2481,11 @@ class AudioPlayerManager(
             positionSeconds = jump.fromPositionMs / 1000L,
             fromPositionSeconds = null
         )
-        if (jump.fromPositionMs == jump.toPositionMs) return
         if (jump.chapterIndex != _playerState.value.currentChapterIndex &&
             jump.chapterIndex in _playerState.value.chapters.indices
         ) {
-            prepareChapter(jump.chapterIndex, jump.fromPositionMs, autoPlay = _playerState.value.isPlaying)
+            prepareChapter(jump.chapterIndex, jump.fromPositionMs, autoPlay = _playerState.value.isPlaying,
+                checkpointOnReady = true)
         } else {
             // recordInHistory = false: the jump back is not a new candidate
             // (it was just logged explicitly above).
@@ -2639,6 +2710,9 @@ class AudioPlayerManager(
     private fun startProgressTracker() {
         updateProgressJob?.cancel()
         updateProgressJob = scope.launch {
+            var ticksSinceSave = 0
+            var lastSavedSecond: Long? = null
+            var lastSavedChapter: String? = null
             while (isActive) {
                 delay(1000L)
                 val state = _playerState.value
@@ -2674,10 +2748,20 @@ class AudioPlayerManager(
                         onChapterCompleted()
                     } else {
                         _playerState.value = state.copy(currentPositionMs = newPos)
-                    }
-
-                    if ((newPos / 1000L) % 5 == 0L) {
-                        saveCurrentProgressToDb()
+                        // A fast player can skip every fifth second between samples.
+                        // Leave room for the next tick and the DB's whole-second precision.
+                        val second = newPos / 1000L
+                        val chapterId = state.chapters.getOrNull(state.currentChapterIndex)?.id
+                        val previous = lastSavedSecond.takeIf { chapterId == lastSavedChapter }
+                        ticksSinceSave++
+                        if (previous == null || second < previous || ticksSinceSave >= 5 ||
+                            newPos - previous * 1000L + state.playbackSpeed * 1000 >= 5000
+                        ) {
+                            if (previous != second) saveCurrentProgressToDb()
+                            lastSavedChapter = chapterId
+                            lastSavedSecond = second
+                            ticksSinceSave = 0
+                        }
                     }
                 }
             }
@@ -2723,12 +2807,13 @@ class AudioPlayerManager(
         }
     }
 
-    private fun saveCurrentProgressToDb(immediateSync: Boolean = false) {
+    private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null) {
         val book = _playerState.value.currentBook ?: return
         val currentChapter = _playerState.value.currentChapterIndex
         val chapterId = _playerState.value.chapters.getOrNull(currentChapter)?.id ?: return
         val posSec = _playerState.value.currentPositionMs / 1000L
         scope.launch(ioDispatcher) {
+            if (expectedPrepareRequestId != null && expectedPrepareRequestId != prepareRequestId) return@launch
             // ADR-0007: progress is keyed by the Edition — no source key.
             listeningState.updateProgressForChapter(book.id, chapterId, posSec)
             // ADR-0051 (spec-43 T6): pauses/completions push at once, periodic

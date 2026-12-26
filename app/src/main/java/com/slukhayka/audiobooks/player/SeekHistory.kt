@@ -12,7 +12,7 @@ data class SeekJump(
 
 /**
  * Position history for the "Повернутися" (undo) action (wayfinder #25): when a
- * seek jumps more than [jumpThresholdMs], the pre-jump position is remembered
+ * seek jumps at least [jumpThresholdMs] or a chapter is selected, the pre-jump position is remembered
  * so the UI can offer to jump back. Only the latest jump is kept — the
  * listener can always undo once.
  */
@@ -35,6 +35,13 @@ class SeekHistory(
     fun recordSeek(fromPositionMs: Long, toPositionMs: Long, chapterIndex: Int) {
         if (abs(toPositionMs - fromPositionMs) >= jumpThresholdMs) {
             jump = SeekJump(fromPositionMs, toPositionMs, chapterIndex)
+        }
+    }
+
+    /** A manual chapter jump is undoable even when both offsets are zero. */
+    fun recordChapterJump(fromPositionMs: Long, fromChapterIndex: Int, toChapterIndex: Int) {
+        if (fromChapterIndex != toChapterIndex) {
+            jump = SeekJump(fromPositionMs, 0L, fromChapterIndex)
         }
     }
 

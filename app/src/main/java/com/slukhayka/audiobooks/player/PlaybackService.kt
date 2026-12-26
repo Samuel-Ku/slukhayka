@@ -7,6 +7,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Process
 import androidx.annotation.VisibleForTesting
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.ListenableFuture
@@ -83,8 +85,12 @@ class PlaybackService : MediaSessionService() {
             NotificationIntents.openPlayer(this),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val localSessionPlayer by lazy {
+            val manager = App.instance.playerManager
+            sessionTransportPlayer(manager.player, { manager.play() }, manager::pause)
+        }
         mediaSession = mediaSessionFactory?.invoke(this)
-            ?: MediaSession.Builder(this, App.instance.playerManager.player)
+            ?: MediaSession.Builder(this, localSessionPlayer)
                 .setSessionActivity(sessionActivity)
                 .setCallback(PlaybackResumptionCallback())
                 .build()
@@ -94,7 +100,7 @@ class PlaybackService : MediaSessionService() {
             // it ends, the local player takes back over. A null argument means
             // «restore local».
             App.instance.castController.sessionPlayerSwapper = { remoteOrNull ->
-                mediaSession?.player = remoteOrNull ?: App.instance.playerManager.player
+                mediaSession?.player = remoteOrNull ?: localSessionPlayer
             }
         }
     }
@@ -252,3 +258,18 @@ internal object MediaControllerAccessPolicy {
  */
 internal fun isLegacyMediaButtonStart(intent: Intent?): Boolean =
     intent?.action == Intent.ACTION_MEDIA_BUTTON && intent.data == null
+
+/** Keep external transport intent in the manager without classifying engine callbacks. */
+internal fun sessionTransportPlayer(
+    player: Player,
+    play: () -> Unit,
+    pause: () -> Unit,
+): Player = object : ForwardingPlayer(player) {
+    override fun play() = play.invoke()
+
+    override fun pause() = pause.invoke()
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        if (playWhenReady) play.invoke() else pause.invoke()
+    }
+}

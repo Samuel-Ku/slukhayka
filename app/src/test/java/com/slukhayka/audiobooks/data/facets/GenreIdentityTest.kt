@@ -22,6 +22,21 @@ class GenreIdentityTest {
     }
 
     @Test
+    fun `fantasy translations share one facet and leave science fiction separate`() {
+        val fantasy = NormalizedGenre("fantasy", "Фентезі")
+        for (raw in listOf("Фентезі", "Фантазія", "Fantasy", "  FANTASY  ")) {
+            assertEquals(raw, listOf(fantasy), GenreIdentity.fromSourceText(raw))
+        }
+        assertEquals(
+            listOf(fantasy, NormalizedGenre("science-fiction", "Фантастика")),
+            GenreIdentity.fromSourceText("Fantasy / Фантазія / Фентезі / Наукова фантастика")
+        )
+        val stored = GenreIdentity.claimIdentities("Fantasy").single()
+        assertEquals(fantasy, stored.genre)
+        assertEquals(FacetIdentity.boundedId("genre", "fantasy"), stored.priorHashedId)
+    }
+
+    @Test
     fun `blank claims stay unknown and unknown identities are bounded deterministic`() {
         assertTrue(GenreIdentity.fromSourceText("  · , /  ").isEmpty())
         assertTrue(GenreIdentity.fromSourceText("4read Каталог").isEmpty())
@@ -177,4 +192,39 @@ class GenreIdentityTest {
         )
         assertEquals(null, GenreIdentity.fromCanonical("catalog", "Каталог"))
     }
+
+    @Test
+    fun `known shared identities keep vocabulary labels across raw translations`() {
+        assertEquals(
+            NormalizedGenre("fantasy", "Фентезі"),
+            GenreIdentity.fromCanonical("fantasy", "Fantastique")
+        )
+        assertEquals(
+            NormalizedGenre("portal-fantasy", "Попаданці"),
+            GenreIdentity.fromCanonical("portal-fantasy", "Portal fantasy")
+        )
+        assertEquals(
+            NormalizedGenre("shared-unlisted", "Portal fantasy"),
+            GenreIdentity.fromCanonical("shared-unlisted", "Portal fantasy")
+        )
+        assertEquals(null, GenreIdentity.fromCanonical("fantasy", "Каталог"))
+    }
+
+    @Test
+    fun `query aliases include old hashed ids without joining science fiction`() {
+        val fantasyIds = GenreIdentity.queryIds(listOf("fantasy")).toSet()
+        for (wording in listOf("fantasy", "фентезі", "фантазія")) {
+            val oldId = FacetIdentity.boundedId("genre", wording)
+            assertEquals(fantasyIds, GenreIdentity.queryIds(listOf(oldId)).toSet())
+        }
+        for (sharedId in listOf("фентезі", "фантазія")) {
+            assertEquals(listOf(sharedId), GenreIdentity.queryIds(listOf(sharedId)))
+            assertEquals(false, sharedId in fantasyIds)
+            assertEquals(NormalizedGenre(sharedId, "Детективи"), GenreIdentity.fromCanonical(sharedId, "Детектив"))
+        }
+        assertEquals(emptyList<String>(), GenreIdentity.queryIds(emptyList()))
+        assertEquals(listOf("unlisted"), GenreIdentity.queryIds(listOf("unlisted")))
+        assertEquals(emptySet<String>(), fantasyIds.intersect(GenreIdentity.queryIds(listOf("science-fiction")).toSet()))
+    }
+
 }

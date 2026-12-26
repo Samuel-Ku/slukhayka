@@ -339,8 +339,8 @@ fun HomeScreen(
         modalVisible = showRecommendationDisclosure || showWorkFeedFilters || discoveryCollection != null,
         modifier = Modifier.fillMaxSize()
     ) {
-        Column(Modifier.fillMaxSize()) {
-            Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().horizonBackground(PaperInkPalette.CatalogGlow)) {
+            Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
                 Column {
                     HomeHeader(
                         onOpenSettings = onOpenSettings,

@@ -542,7 +542,7 @@ fun WebSourceBrowserScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .horizonBackground(PaperInkPalette.CatalogGlow)
             .alpha(if (recoverySurface == BrowserRecoverySurface.HIDDEN) 0f else 1f)
             .testTag(
                 if (recoverySurface == BrowserRecoverySurface.CLOUDFLARE_ONLY) {
@@ -554,8 +554,8 @@ fun WebSourceBrowserScreen(
     ) {
         if (recoverySurface == BrowserRecoverySurface.FULL_BROWSER) {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+            shape = RoundedCornerShape(bottomStart = PaperInkDimens.RadiusLarge, bottomEnd = PaperInkDimens.RadiusLarge),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -572,7 +572,7 @@ fun WebSourceBrowserScreen(
                                 .semantics { contentDescription = actionLabels.closeSource }
                         ) {
                             Icon(
-                                imageVector = PaperInkIcons.ChevronLeft,
+                                imageVector = PaperInkIcons.Close,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
@@ -645,7 +645,7 @@ fun WebSourceBrowserScreen(
                         },
                         enabled = !isImporting,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(AppDimens.RadiusCard),
+                        shape = RoundedCornerShape(AppDimens.RadiusPill),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(

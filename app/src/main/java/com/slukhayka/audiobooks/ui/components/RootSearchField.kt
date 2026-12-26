@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +43,7 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkType
  * «Search Field on Roots» (CONTEXT.md, ADR-0033 amended 2026-09-18) — ONE
  * permanently visible search row for every root that searches.
  *
- * The «Огляд» row is the canon (F24/F6): 52 dp tall, 16 dp corners, a 22 dp
+ * The «Огляд» row is the canon (F24/F6): 52 dp tall, pill corners, a 22 dp
  * magnifier in the secondary text colour, the scope's own hint, and a 48 dp ✕
  * that only empties the query. «Медіатека» used to draw its own 44 dp pill with
  * its own icon, clear zone and Back handler; both roots now compose this
@@ -99,13 +100,17 @@ fun RootSearchField(
     }
     val shape = RoundedCornerShape(PaperInkDimens.SearchFieldRadius)
 
+    val fill = if (paperInk) colorScheme.surface else colorScheme.surfaceContainerHighest
+    val edge = Brush.linearGradient(
+        listOf(colorScheme.outline, colorScheme.outline.copy(alpha = 0.36f), colorScheme.outline)
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = PaperInkDimens.SearchFieldHeight)
             .clip(shape)
-            .background(if (paperInk) colorScheme.surface else colorScheme.surfaceContainerHighest)
-            .border(width = 1.dp, color = colorScheme.outline, shape = shape)
+            .background(fill.copy(alpha = 0.80f))
+            .border(width = 1.dp, brush = edge, shape = shape)
             .testTag(surfaceTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

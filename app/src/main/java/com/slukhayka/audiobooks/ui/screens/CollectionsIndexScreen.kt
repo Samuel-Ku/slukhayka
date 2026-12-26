@@ -155,8 +155,8 @@ fun CollectionsIndexContent(
             }
             item(key = "row_${collection.id}") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = AppDimens.PageSides),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(collection.books, key = { it.key }) { result ->
                         // v1.4 C2 (ADR-0033): the canonical PosterCard; the

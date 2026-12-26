@@ -153,17 +153,13 @@ internal fun SettingsScreen(
                 onBackClick = onBackClick,
             )
             Column(Modifier.padding(horizontal = PaperInkDimens.SpacePage)) {
-                GroupLabel(R.string.settings_group_appearance)
-                ThemeChoiceRow(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
-                PaperDivider()
-                DensityChoiceRow(density = density, onDensityChange = onDensityChange)
-                PaperDivider()
-                PlayerInkRow(
-                    playerAlwaysInk = playerAlwaysInk,
-                    onPlayerAlwaysInkChange = onPlayerAlwaysInkChange,
+                SettingsRow(
+                    destination = SettingsDestination.Profile,
+                    focusRequester = rowFocus.getValue(SettingsDestination.Profile),
+                    onClick = { onOpen(SettingsDestination.Profile) },
                 )
                 PaperDivider()
-
+                GroupLabel(R.string.settings_group_appearance)
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     SettingsSwitchRow(
                         title = stringResource(R.string.settings_glass),
@@ -175,9 +171,19 @@ internal fun SettingsScreen(
                     PaperDivider()
                 }
 
+                ThemeChoiceRow(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+                PaperDivider()
+                DensityChoiceRow(density = density, onDensityChange = onDensityChange)
+                PaperDivider()
+                PlayerInkRow(
+                    playerAlwaysInk = playerAlwaysInk,
+                    onPlayerAlwaysInkChange = onPlayerAlwaysInkChange,
+                )
+                PaperDivider()
+
                 groups.forEach { group ->
                     GroupLabel(group.titleRes)
-                    group.destinations.forEach { destination ->
+                    group.destinations.filterNot { it == SettingsDestination.Profile }.forEach { destination ->
                         SettingsRow(
                             destination = destination,
                             focusRequester = rowFocus.getValue(destination),
@@ -570,13 +576,16 @@ private fun SettingsRow(
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
+            val nickname = if (destination == SettingsDestination.Profile) {
+                com.slukhayka.audiobooks.ui.components.paperink.LocalHeaderProfile.current?.name?.takeIf { it.isNotBlank() }
+            } else null
             Text(
-                text = stringResource(destination.titleRes),
+                text = nickname ?: stringResource(destination.titleRes),
                 style = PaperInkType.RowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = stringResource(destination.descriptionRes),
+                text = stringResource(if (nickname != null) destination.titleRes else destination.descriptionRes),
                 style = PaperInkType.Micro,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -49,6 +49,10 @@ class PaperInkTokensTest {
         for ((scheme, night) in listOf(light to false, dark to true)) {
             val brightest = horizonGlow(scheme.background, if (night) Color.White else Color.Black, night)
             assertText("Horizon", "metadata over artwork", scheme.onSurfaceVariant, brightest)
+            for (accent in listOf(scheme.primary, PaperInkPalette.CatalogGlow)) {
+                assertText("Horizon", "metadata over page glow", scheme.onSurfaceVariant,
+                    horizonGlow(scheme.background, accent, night))
+            }
         }
     }
 

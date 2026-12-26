@@ -1957,6 +1957,12 @@ fun AudiobookApp(
                 // сторінки книги»). Below the line there is no pane: the same
                 // content fills the window and the player is the full-screen
                 // surface this file has always drawn over it.
+                val profile = com.slukhayka.audiobooks.ui.components.paperink.HeaderProfile(
+                    listenerProfile?.nickname.orEmpty(), viewModel::openProfileSettings,
+                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.slukhayka.audiobooks.ui.components.paperink.LocalHeaderProfile provides profile,
+                ) {
                 if (playerPaneOpen) {
                     PlayerPane(
                         playerPaneTitle = stringResource(R.string.pane_player),
@@ -1965,6 +1971,7 @@ fun AudiobookApp(
                     )
                 } else {
                     appContent()
+                }
                 }
             }
             }

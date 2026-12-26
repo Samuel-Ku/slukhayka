@@ -169,7 +169,7 @@ fun MiniPlayerBar(
             enableDismissFromEndToStart = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
             // The bar follows the window's scheme (chrome, not a night surface)
             // and uses the floating 64 dp / linear-progress primitive.

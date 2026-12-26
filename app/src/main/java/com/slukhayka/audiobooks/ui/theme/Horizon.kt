@@ -18,8 +18,15 @@ import androidx.compose.ui.unit.dp
 
 val LocalHorizonGlass = staticCompositionLocalOf { Build.VERSION.SDK_INT >= 31 }
 
-internal fun horizonGlow(base: Color, accent: Color, night: Boolean) =
-    lerp(base, accent, if (night) 0.21f else 0.065f)
+internal fun horizonGlow(base: Color, accent: Color, night: Boolean): Color {
+    if (!night) return lerp(base, accent, .065f)
+    val hue = when (accent) {
+        PaperInkPalette.CatalogGlow -> Color(0xFF253760)
+        PaperInkPalette.VerdigrisNight -> Color(0xFF784016)
+        else -> lerp(base, accent, .27f)
+    }
+    return hue
+}
 
 /** Light is anchored to the viewport, never to the height of a scrolling list. */
 @Composable
@@ -28,13 +35,24 @@ fun Modifier.horizonBackground(accent: Color = MaterialTheme.colorScheme.primary
     val night = isPaperInkInkTheme()
     if (!LocalHorizonGlass.current) return background(ground)
     return drawWithCache {
-        val depth = minOf(size.height, 620.dp.toPx()).coerceAtLeast(1f)
+        val depth = minOf(size.height * .78f, 550.dp.toPx()).coerceAtLeast(1f)
+        val glow = horizonGlow(ground, accent, night)
         val wash = Brush.radialGradient(
-            listOf(horizonGlow(ground, accent, night), ground),
-            center = Offset(size.width * .7f, depth * .12f),
-            radius = depth,
+            0f to glow,
+            .48f to lerp(ground, glow, .63f),
+            1f to ground,
+            center = Offset(size.width * .52f, depth * .34f),
+            radius = depth * .83f,
         )
-        onDrawBehind { drawRect(wash) }
+        val rim = Brush.verticalGradient(
+            listOf(if (night && accent == PaperInkPalette.VerdigrisNight) Color(0x98410E0B)
+                else ground.copy(alpha = .46f), Color.Transparent),
+            endY = depth * .33f,
+        )
+        onDrawBehind {
+            drawRect(wash)
+            drawRect(rim)
+        }
     }
 }
 

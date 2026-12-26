@@ -1,5 +1,11 @@
 package com.slukhayka.audiobooks.ui.components.paperink
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +52,9 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkType
  * (`settings_gear`, «Налаштування»), so every root keeps working identically
  * while only this screen is migrated.
  */
+internal data class HeaderProfile(val name: String, val open: () -> Unit)
+internal val LocalHeaderProfile = androidx.compose.runtime.compositionLocalOf<HeaderProfile?> { null }
+
 @Composable
 fun PaperInkTabHeader(
     title: String,
@@ -86,16 +96,18 @@ fun PaperInkTabHeader(
     // A compact ROOT header (a landscape phone) deliberately keeps only the
     // title line; a pushed compact screen names its honest count under it.
     showSubtitleInCompact: Boolean = false,
+    brandAsTitle: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val branded = !compact && showBrandMark
     val backDescription = backContentDescription ?: stringResource(R.string.action_back)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 56.dp else 104.dp)
+            .heightIn(min = if (compact || brandAsTitle) 56.dp else 104.dp)
             .padding(
                 horizontal = PaperInkDimens.SpacePage,
-                vertical = if (compact) 4.dp else 20.dp,
+                vertical = if (compact) 4.dp else 12.dp,
             )
             .testTag("tab_header_root"),
         // F25 review: a no-brand header (e.g. the Library section view) has
@@ -104,29 +116,47 @@ fun PaperInkTabHeader(
         // children keeps that case on the same centre line as the brand case.
         verticalArrangement = Arrangement.Center,
     ) {
-        // F25 (аудит 2026-10-28): the brand line is its OWN row. Before, the
-        // wordmark and the title shared one Column, so the back arrow and the
-        // gear centred on the brand+title BLOCK — 8 dp above the title's
-        // centre. They now centre on the title line, where the prototype puts
-        // them (`.sl-header` brand above, `.sl-header h1` + gear on one line).
-        if (!compact && showBrandMark) {
+        if (branded) {
             Row(
-                modifier = Modifier.testTag("tab_header_brand"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tab_header_brand"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                PaperInkIcon(
-                    imageVector = PaperInkIcons.Wave,
-                    contentDescription = null,
-                    size = 20.dp,
-                    tint = colorScheme.tertiary,
-                )
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = PaperInkType.TrackingLabel,
-                    color = colorScheme.onSurfaceVariant,
-                )
+                if (onBackClick != null) {
+                    PushedBackControl(onBackClick = onBackClick, description = backDescription,
+                        testTag = backTestTag, tint = colorScheme.onSurface)
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    PaperInkIcon(PaperInkIcons.Wave, contentDescription = null,
+                        size = PaperInkIconSizes.Transport, tint = colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.horizon_wordmark),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).then(
+                            if (brandAsTitle) Modifier.testTag(headingTestTag ?: "brand_title")
+                                .semantics { heading(); contentDescription = title }
+                            else Modifier
+                        ),
+                    )
+                }
+                SettingsGear(onSettingsClick, colorScheme)
+                LocalHeaderProfile.current?.let { profile ->
+                    val label = stringResource(R.string.profile_title)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = profile.open)
+                            .testTag("open_profile").semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        HorizonAvatar(profile.name, Modifier.size(40.dp))
+                    }
+                }
             }
+            if (brandAsTitle && actions == null) return@Column
+            Spacer(Modifier.size(10.dp))
         }
         if (compact && narrow) {
             // #1235 — navigation and actions on their own line; the title then
@@ -138,7 +168,7 @@ fun PaperInkTabHeader(
                     .heightIn(min = PaperInkDimens.TouchTarget),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onBackClick != null) {
+                if (!branded && onBackClick != null) {
                     PushedBackControl(
                         onBackClick = onBackClick,
                         description = backDescription,
@@ -148,7 +178,7 @@ fun PaperInkTabHeader(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 if (actions != null) actions()
-                SettingsGear(onSettingsClick, colorScheme)
+                if (!branded) SettingsGear(onSettingsClick, colorScheme)
             }
             HeaderTitle(
                 title = title,
@@ -164,7 +194,7 @@ fun PaperInkTabHeader(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onBackClick != null) {
+                if (!branded && onBackClick != null) {
                     PushedBackControl(
                         onBackClick = onBackClick,
                         description = backDescription,
@@ -189,7 +219,7 @@ fun PaperInkTabHeader(
                     )
                 }
                 if (actions != null) actions()
-                SettingsGear(onSettingsClick, colorScheme)
+                if (!branded) SettingsGear(onSettingsClick, colorScheme)
             }
         }
         // The subtitle sits UNDER the title line, not inside the title's
@@ -283,7 +313,7 @@ private fun SettingsGear(
         Box(
             modifier = Modifier
                 .size(PaperInkDimens.TouchTarget)
-                .horizonPanel(CircleShape)
+                .clip(CircleShape)
                 .clickable(onClick = onSettingsClick)
                 .testTag("settings_gear")
                 .semantics { contentDescription = settingsDescription },
@@ -295,6 +325,25 @@ private fun SettingsGear(
                 size = PaperInkIconSizes.Chrome,
                 tint = colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+internal fun HorizonAvatar(name: String, modifier: Modifier) {
+    val ink = Color(0xFF361509)
+    Box(
+        modifier.clip(CircleShape).background(
+            Brush.linearGradient(listOf(Color(0xFFFFD6A9), Color(0xFFDC8256))),
+        ).then(Modifier.clearAndSetSemantics {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            PaperInkIcon(PaperInkIcons.Person, contentDescription = null, size = PaperInkIconSizes.Chrome, tint = ink)
+        } else {
+            Text(trimmed.substring(0, trimmed.offsetByCodePoints(0, 1)).uppercase(),
+                style = MaterialTheme.typography.titleLarge, maxLines = 1, color = ink)
         }
     }
 }

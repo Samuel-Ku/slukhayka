@@ -38,7 +38,7 @@ class PaperInkTabHeaderLayoutTest {
     val compose = createComposeRule()
 
     @Test
-    fun `the root gear centres on the title line, not on the brand block`() {
+    fun `the root gear shares the brand row above the page title`() {
         compose.setContent {
             AudiobookTheme(darkTheme = false) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -58,15 +58,9 @@ class PaperInkTabHeaderLayoutTest {
             .fetchSemanticsNode().boundsInRoot
         val gear = compose.onNodeWithTag("settings_gear")
             .fetchSemanticsNode().boundsInRoot
-        assertEquals(
-            "the gear must share the title's centre line: title=${title.center.y} gear=${gear.center.y}",
-            title.center.y,
-            gear.center.y,
-            1f,
-        )
-        // The wordmark is a separate line ABOVE the title.
         val brand = compose.onNodeWithTag("tab_header_brand", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
+        assertEquals(brand.center.y, gear.center.y, 1f)
         assertTrue(
             "the brand line must sit above the title: brand=${brand.bottom} title=${title.top}",
             brand.bottom <= title.top + 1f,
@@ -137,12 +131,7 @@ class PaperInkTabHeaderLayoutTest {
             .fetchSemanticsNode().boundsInRoot
         val plus = compose.onNodeWithTag("header_plus_action")
             .fetchSemanticsNode().boundsInRoot
-        assertEquals(
-            "the gear must stay on the title's centre: title=${title.center.y} gear=${gear.center.y}",
-            title.center.y,
-            gear.center.y,
-            1f,
-        )
+        assertTrue("settings stay in the brand row", gear.bottom <= title.top + 1f)
         assertEquals(
             "the + action must stay on the title's centre: title=${title.center.y} plus=${plus.center.y}",
             title.center.y,

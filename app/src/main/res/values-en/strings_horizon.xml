@@ -9,4 +9,6 @@
     <string name="social_sent">Sent</string>
     <string name="social_accept">Accept</string>
     <string name="social_decline">Decline</string>
+    <string name="profile_ratings">My ratings</string>
+    <string name="profile_ratings_empty">No ratings saved on this device yet.</string>
 </resources>

@@ -84,7 +84,8 @@ internal fun ListenScreen(
      */
     onDismissBook: (String) -> Unit,
     /** ADR-0049 / #860 — the gear opens Settings from THIS root. */
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    weeklySummary: (@Composable () -> Unit)? = null,
 ) {
     val state = shelves.state.collectAsState().value
     LaunchedEffect(state.heroBook?.id) {
@@ -222,6 +223,10 @@ internal fun ListenScreen(
                     }
                 )
             }
+        }
+
+        if (weeklySummary != null) {
+            item(key = "weekly-summary") { weeklySummary() }
         }
 
         // v1.4 E1 / UI: the ONE shelf-management door — always the LAST

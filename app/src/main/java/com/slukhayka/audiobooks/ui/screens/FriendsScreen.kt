@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,6 +134,7 @@ fun FriendsScreen(
     onOpenBook: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
+    playerOpen: Boolean = false,
     onAnswer: ((String, Boolean) -> Unit)? = null,
 ) {
     // The audience/block/friendship rule is applied HERE, at the moment of
@@ -152,7 +154,7 @@ fun FriendsScreen(
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
         val contacts = feed.friendsNow.filterNot(feed.blocks::hides).sorted()
         val person = selected?.takeIf { it in contacts && tab == 1 }
-        BackHandler(enabled = person != null) { selected = null }
+        BackHandler(enabled = person != null && !playerOpen) { selected = null }
         Column(
             modifier.fillMaxSize().horizonBackground().testTag("friends_screen")
                 .accessibilityPane(stringResource(R.string.a11y_friends_pane))
@@ -190,8 +192,13 @@ fun FriendsScreen(
                     items(incoming) { name ->
                         SocialName(name)
                         if (onAnswer != null) Row(Modifier.padding(horizontal = PaperInkDimens.SpacePage)) {
-                            TextButton(onClick = { onAnswer(name, true) }) { Text(stringResource(R.string.social_accept)) }
-                            TextButton(onClick = { onAnswer(name, false) }) { Text(stringResource(R.string.social_decline)) }
+                            for (accept in listOf(true, false)) {
+                                val label = stringResource(if (accept) R.string.social_accept else R.string.social_decline)
+                                TextButton(
+                                    onClick = { onAnswer(name, accept) },
+                                    modifier = Modifier.semantics { contentDescription = "$label · $name" },
+                                ) { Text(label) }
+                            }
                         }
                     }
                     if (outgoing.isNotEmpty()) item { SocialLabel(R.string.social_sent) }

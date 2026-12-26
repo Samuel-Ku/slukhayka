@@ -61,6 +61,14 @@ class SocialStore(
         snapshotOf(dao.friendshipStates(), dao.blocks())
     }
 
+    suspend fun answerRequest(pseudonym: String, accept: Boolean): Boolean {
+        if (pseudonym.isBlank()) return false
+        val answer = if (accept) FriendshipState.ACCEPTED else FriendshipState.DECLINED
+        return withContext(ioDispatcher) {
+            dao.answerIfPending(pseudonym, FriendshipState.INCOMING.name, answer.name, clock()) == 1
+        }
+    }
+
     // --- friendship -------------------------------------------------------
 
     /**

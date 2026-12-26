@@ -9,4 +9,6 @@
     <string name="social_sent">Wysłane</string>
     <string name="social_accept">Przyjmij</string>
     <string name="social_decline">Odrzuć</string>
+    <string name="profile_ratings">Moje oceny</string>
+    <string name="profile_ratings_empty">Na tym urządzeniu nie ma jeszcze ocen.</string>
 </resources>

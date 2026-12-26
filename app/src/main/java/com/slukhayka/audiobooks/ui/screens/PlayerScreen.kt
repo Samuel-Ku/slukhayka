@@ -2078,8 +2078,8 @@ private fun DualProgress(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             val clock = PaperInkType.Meta.copy(fontFeatureSettings = "tnum")
+            Text(MainViewModel.formatTime(shownChapterPositionSeconds), style = clock)
             if (hasChapterDuration) {
-                Text(MainViewModel.formatTime(shownChapterPositionSeconds), style = clock)
                 val remaining = (chapterDurationSeconds - shownChapterPositionSeconds).coerceAtLeast(0L)
                 Text("−" + MainViewModel.formatTime(remaining), style = clock)
             } else {

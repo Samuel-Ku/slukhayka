@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import com.slukhayka.audiobooks.data.social.FriendshipState
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -457,10 +456,10 @@ fun AudiobookApp(
     val top100BookListState = rememberLazyListState()
     val personBookListState = rememberLazyListState()
     val showFullPlayer by viewModel.showFullPlayer.collectAsState()
-    // #1205 — from 840 dp the player stands BESIDE the content it was opened
-    // from instead of covering it; the width alone answers, with no height
-    // condition (the owner's decision 3), and the answer follows a resize.
-    val playerPaneOpen = rememberShowsPlayerPane(showFullPlayer)
+    // Keep split viewing in short landscape windows. Give a tablet player
+    // the whole width for the cover, transport and continuation shelf.
+    val window = androidx.compose.ui.platform.LocalConfiguration.current
+    val playerPaneOpen = rememberShowsPlayerPane(showFullPlayer) && window.screenHeightDp < 640
     // The AnimatedVisibility further down is the MODAL, so it is visible only
     // where the player is not a pane. On a window with room the content beside
     // the player stays visible and reachable, and the Scaffold must not hide it
@@ -501,11 +500,7 @@ fun AudiobookApp(
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
     val miniPlayerVisible = !miniPlayerDismissed &&
-        selectedTab != SelectedTab.LISTEN &&
-        // #1857 — the book page already owns the play CTA; a floating bar there
-        // duplicates it, and the spec hides the bar on BOTH surfaces regardless
-        // of which tab opened the page.
-        selectedBookId == null
+        (selectedTab != SelectedTab.LISTEN || selectedBookId != null)
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit
@@ -1119,6 +1114,15 @@ fun AudiobookApp(
     // with it. Two placements, one surface — the same rule #900 wrote for the
     // library («лише інша розкладка тих самих»), so the two routes cannot drift
     // into two players.
+    val listeningSummary: @Composable () -> Unit = {
+        val stats by remember(viewModel) { viewModel.listeningState.getAllListeningStats() }
+            .collectAsState(initial = emptyList())
+        val books by viewModel.libraryBooks.collectAsState()
+        if (stats.isNotEmpty()) {
+            com.slukhayka.audiobooks.ui.screens.ListeningStatsCard(stats, books.size)
+        }
+    }
+
     val playerContent: @Composable () -> Unit = {
         PlayerScreen(
             viewModel = viewModel,
@@ -1702,6 +1706,26 @@ fun AudiobookApp(
                         // from Settings.
                         profileOpen -> ProfileScreen(
                             identity = viewModel.listenerIdentityModule,
+                            summary = {
+                                listeningSummary()
+                                val uid = listenerProfile?.uid.orEmpty()
+                                val reviews by androidx.compose.runtime.produceState(
+                                    initialValue = emptyList<com.slukhayka.audiobooks.data.reviews.ListenerReview>(),
+                                    key1 = uid,
+                                ) {
+                                    value = App.instance.listenerReviews?.cachedRatings(uid).orEmpty()
+                                }
+                                val books by viewModel.libraryEntries.allBooks.collectAsState(initial = emptyList())
+                                val titles = remember(books) {
+                                    books.associate { com.slukhayka.audiobooks.ui.reviewWorkIdFor(it.id, it.workId) to it.title }
+                                }
+                                com.slukhayka.audiobooks.ui.screens.ProfileRatings(
+                                    reviews.filter { it.uid == uid }, titles,
+                                )
+                                androidx.compose.material3.TextButton(onClick = viewModel::openAchievements) {
+                                    androidx.compose.material3.Text(stringResource(R.string.achievements_title))
+                                }
+                            },
                             onBackClick = {
                                 viewModel.closeProfileSettings()
                             },
@@ -1800,6 +1824,7 @@ fun AudiobookApp(
                                 // button fell through to ListenScreen's
                                 // `onOpenSettings = {}` default and did nothing.
                                 onOpenSettings = { openSettings(SelectedTab.LISTEN) },
+                                weeklySummary = listeningSummary,
                                 shelves = viewModel.listenShelves,
                                 onHeroChanged = viewModel::loadNextInSeries,
                                 onBookClick = { id -> viewModel.selectBook(id) },
@@ -1873,12 +1898,10 @@ fun AudiobookApp(
                                     outgoing = socialSnapshot.outgoingRequests,
                                 ),
                                 viewerPseudonym = listenerProfile?.nickname.orEmpty(),
+                                playerOpen = showFullPlayer,
                                 onAnswer = { name, accepted ->
                                     rootScope.launch {
-                                        val store = App.instance.socialStore
-                                        if (name in store.read().incomingRequests) {
-                                            store.setState(name, if (accepted) FriendshipState.ACCEPTED else FriendshipState.DECLINED)
-                                        }
+                                        App.instance.socialStore.answerRequest(name, accepted)
                                     }
                                 },
                                 // A post's `sourceId` points at a Work/review; the

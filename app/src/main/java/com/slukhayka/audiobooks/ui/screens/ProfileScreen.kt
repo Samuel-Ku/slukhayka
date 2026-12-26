@@ -101,6 +101,7 @@ fun ProfileScreen(
     progressSyncSettings: ProgressSyncSettingsStore? = null,
     crashReporting: CrashReporting? = null,
     /** Session cookies stay inside WebView; clearing one source never signs out of another. */
+    summary: (@Composable () -> Unit)? = null,
     onClearSourceSession: (String) -> Unit = {}
 ) {
     // The module is read directly (ADR-0008); suspend calls ride the
@@ -157,6 +158,7 @@ fun ProfileScreen(
                 Text(name, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp),
                     style = MaterialTheme.typography.titleLarge)
             }
+            summary?.invoke()
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
@@ -773,5 +775,27 @@ private fun RecoverySection(
                 }
             }
         )
+    }
+}
+
+@Composable
+internal fun ProfileRatings(
+    reviews: List<com.slukhayka.audiobooks.data.reviews.ListenerReview>,
+    titles: Map<String, String>,
+) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
+        Text(stringResource(R.string.profile_ratings) + " · " + reviews.size)
+    }
+    if (!expanded) return
+    if (reviews.isEmpty()) {
+        Text(stringResource(R.string.profile_ratings_empty), style = MaterialTheme.typography.bodyMedium)
+    }
+    reviews.forEach { review ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Text(titles[review.workId] ?: review.editionTag ?: stringResource(R.string.feedback_book_rating),
+                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("★ " + review.rating, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }

@@ -2654,9 +2654,29 @@ private fun LibraryBookGridContent(
 fun ListeningStatsCard(
     listeningStats: List<com.slukhayka.audiobooks.data.db.ListeningStatEntity>,
     totalBooks: Int,
-    today: java.time.LocalDate = java.time.LocalDate.now()
+    today: java.time.LocalDate = java.time.LocalDate.now(),
+    compact: Boolean = false,
 ) {
     val summary = ListeningStatsSummary.of(listeningStats, today)
+    if (compact) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+        ) {
+            Text(
+                text = listeningDuration(summary.weekMillis),
+                style = PaperInkType.ScreenTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.listening_last_week),
+                style = PaperInkType.Meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(20.dp))
+            ListeningWeekChart(today, summary.dailyMillis)
+        }
+        return
+    }
     val todayMinutes = summary.todayMillis / 60_000L
 
     val weekHours = String.format(java.util.Locale.US, "%.1f", summary.weekMillis / 3_600_000.0)
@@ -2724,8 +2744,19 @@ fun ListeningStatsCard(
 }
 
 @Composable
+private fun listeningDuration(millis: Long): String = when {
+    millis <= 0L -> stringResource(R.string.lib_stats_today_value, 0L)
+    millis < 60_000L -> stringResource(R.string.listen_elapsed_seconds, millis / 1_000L)
+    else -> formatRemainingTime(millis / 1_000L, stringRemainingTimeUnits())
+}
+
+@Composable
 private fun ListeningWeekChart(today: java.time.LocalDate, dailyMillis: List<Long>) {
-    val peak = (dailyMillis.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val peak = (dailyMillis.maxOrNull() ?: 0L).coerceAtLeast(60_000L)
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f)
+    val bars = Brush.verticalGradient(listOf(accent, accent.copy(alpha = .22f)))
+    val empty = androidx.compose.ui.graphics.SolidColor(muted)
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2733,23 +2764,19 @@ private fun ListeningWeekChart(today: java.time.LocalDate, dailyMillis: List<Lon
     ) {
         dailyMillis.forEachIndexed { index, millis ->
             val day = today.minusDays((dailyMillis.lastIndex - index).toLong()).dayOfWeek
-            val minutes = stringResource(R.string.lib_stats_today_value, millis / 60_000L)
+            val duration = listeningDuration(millis)
             val label = day.getDisplayName(java.time.format.TextStyle.FULL, locale)
             Column(
                 modifier = Modifier.weight(1f).clearAndSetSemantics {
-                    contentDescription = "$label, $minutes"
+                    contentDescription = "$label, $duration"
                 },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
-                    Modifier.width(12.dp)
-                        .height((84.dp * (millis.toFloat() / peak)).coerceAtLeast(3.dp))
-                        .background(
-                            if (millis > 0) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant,
-                            CircleShape,
-                        )
+                    Modifier.width(22.dp)
+                        .height((84.dp * (millis.toFloat() / peak)).coerceAtLeast(if (millis > 0) 7.dp else 3.dp))
+                        .background(if (millis > 0) bars else empty, CircleShape)
                 )
                 Text(
                     text = day.getDisplayName(java.time.format.TextStyle.SHORT, locale),

@@ -34,6 +34,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -103,7 +107,7 @@ import com.slukhayka.audiobooks.data.listening.knownBookTotalSeconds
 import com.slukhayka.audiobooks.ui.displayAuthor
 import com.slukhayka.audiobooks.ui.displayNarrator
 import com.slukhayka.audiobooks.ui.theme.AppDimens
-import com.slukhayka.audiobooks.ui.theme.PaperInkColors
+import com.slukhayka.audiobooks.ui.components.paperink.horizonCoverAccent
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
@@ -1105,8 +1109,9 @@ private fun PlayerScreenContentBody(
     wideQueue: @Composable () -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
-    val tint = if (LocalHorizonGlass.current) artworkAccent ?: background else background
-    val largeFont = LocalDensity.current.fontScale >= 2f
+    val tint = if (LocalHorizonGlass.current) artworkAccent ?: horizonCoverAccent(book.title) else background
+    val dark = LocalPaperInkDarkTheme.current
+    val largeFont = LocalDensity.current.fontScale >= 1.5f
     // #962 — a wide-but-SHORT window (a phone in landscape: 905 × 411 dp on
     // the device this was found on) cannot fit the portrait column. The cover
     // slot is the flexible element there, and there is no leftover height to
@@ -1124,6 +1129,8 @@ private fun PlayerScreenContentBody(
     val timerFocusRequester = remember { FocusRequester() }
     val bookmarkFocusRequester = remember { FocusRequester() }
     val chaptersFocusRequester = remember { FocusRequester() }
+    val chapterPickerFocus = remember { FocusRequester() }
+    var openedFromPicker by remember { mutableStateOf(false) }
     val bookmarksFocusRequester = remember { FocusRequester() }
     var restoreTool by remember { mutableStateOf<PlayerQuickTool?>(null) }
     // #597 — the local, user-shared problem report (allowlisted fields only).
@@ -1160,7 +1167,7 @@ private fun PlayerScreenContentBody(
         PlayerQuickTool.Speed -> speedFocusRequester
         PlayerQuickTool.Timer -> timerFocusRequester
         PlayerQuickTool.Bookmark -> bookmarkFocusRequester
-        PlayerQuickTool.Chapters -> chaptersFocusRequester
+        PlayerQuickTool.Chapters -> if (openedFromPicker) chapterPickerFocus else chaptersFocusRequester
         PlayerQuickTool.Bookmarks -> if (lastBookmarkTarget != null) {
             bookmarksFocusRequester
         } else {
@@ -1178,21 +1185,21 @@ private fun PlayerScreenContentBody(
         modifier = modifier
             .fillMaxSize()
             .testTag("full_player_screen")
-            .background(
-                // The player is a full-screen OVERLAY on top of whatever screen
-                // was open (AnimatedVisibility in MainActivity), so its backdrop
-                // must be fully opaque — a translucent gradient let the previous
-                // screen (book page, list) show through the top of the player,
-                // which read as a rendering bug. The accent is blended INTO the
-                // background color (lerp) instead of painted with alpha, keeping
-                // the soft tinted look with zero see-through.
-                Brush.verticalGradient(
-                    0f to lerp(background, tint, 0.24f),
-                    0.28f to lerp(background, tint, 0.46f),
-                    0.72f to background,
-                    1f to background
-                )
-            )
+            // The overlay stays opaque. Paint a single halo across the whole
+            // window so the glow never stops at the cover slot's edges.
+            .background(background)
+            .drawBehind {
+                if (tint == background) return@drawBehind
+                val glow = if (dark) lerp(Color.Black, tint, 0.88f) else lerp(Color.White, tint, 0.42f)
+                drawRect(Brush.radialGradient(
+                    0f to glow,
+                    0.42f to lerp(background, glow, 0.64f),
+                    0.76f to lerp(background, glow, 0.16f),
+                    1f to background,
+                    center = Offset(size.width * if (size.width > size.height) 0.23f else 0.5f, size.height * 0.27f),
+                    radius = maxOf(size.height * 0.52f, size.width * 0.55f),
+                ))
+            }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             PlayerTopBar(
@@ -1247,6 +1254,13 @@ private fun PlayerScreenContentBody(
                 // Secondary tools and recovery remain reachable by scrolling.
                 val compactPane = !twoColumns && maxHeight <= PlayerCompactPaneMaxHeight
                 val scrolls = largeFont || compactPane || (landscapeWindow && !twoColumns)
+                val roomy = !twoColumns && !compactPane && !largeFont
+                val identity: @Composable () -> Unit = {
+                    PlayerIdentity(
+                        book, playerNarrator, playerContextDescription, playerContextFocusRequester,
+                        largeFont, compactPane, bookmarkFocusRequester, onBookmark,
+                    )
+                }
                 val primaryControls: @Composable () -> Unit = {
                     DualProgress(
                         progress = progress,
@@ -1258,11 +1272,14 @@ private fun PlayerScreenContentBody(
                         bookmarkFocusRequester = bookmarksFocusRequester,
                         onJumpToBookmark = onJumpToBookmark,
                         onShowAllBookmarks = onShowAllBookmarks,
-                        addBookmarkFocus = bookmarkFocusRequester,
-                        onBookmark = onBookmark,
+                        chapterLabel = if (playerState.currentChapterIndex in playerState.chapters.indices) {
+                            stringResource(R.string.listen_chapter_of, playerState.currentChapterIndex + 1, playerState.chapters.size)
+                        } else currentChapterTitle,
+                        chapterPickerFocus = chapterPickerFocus,
+                        onChapters = { openedFromPicker = true; onChapters() },
                     )
 
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(if (roomy) 12.dp else 2.dp))
                     TransportControls(
                         wide = wide,
                         bookTitle = book.title,
@@ -1292,13 +1309,14 @@ private fun PlayerScreenContentBody(
                             Text(stringResource(R.string.player_return_to, MainViewModel.formatTime(playerState.undoFromPositionMs / 1000L)))
                         }
                     }
-                    Spacer(Modifier.height(if (compactPane) AppDimens.SpaceXs else AppDimens.SpaceSm))
+                    Spacer(Modifier.height(if (roomy) 24.dp else AppDimens.SpaceXs))
                     QuickTools(
                         speed = playerState.playbackSpeed,
                         timerMinutes = playerState.sleepTimerMinutes,
                         onSpeed = onSpeed,
                         onTimer = onTimer,
-                        onChapters = onChapters,
+                        onChapters = { openedFromPicker = false; onChapters() },
+                        roomy = roomy,
                         speedFocusRequester = speedFocusRequester,
                         timerFocusRequester = timerFocusRequester,
                         chaptersFocusRequester = chaptersFocusRequester
@@ -1320,19 +1338,8 @@ private fun PlayerScreenContentBody(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                PlayerArtworkPane(
-                                    book = book,
-                                    playerNarrator = playerNarrator,
-                                    currentChapterTitle = currentChapterTitle,
-                                    playerContextDescription = playerContextDescription,
-                                    artworkAspect = artworkAspect,
-                                    onArtworkLoaded = onArtworkLoaded,
-                                    playerContextFocusRequester = playerContextFocusRequester,
-                                    largeFont = largeFont,
-                                    tint = tint,
-                                    slotWeight = 1f,
-                                    showIdentity = !wide,
-                                )
+                                PlayerArtworkPane(book, artworkAspect, onArtworkLoaded, scrolls = false)
+                                if (!wide) identity()
                             }
                             Column(
                                 modifier = Modifier
@@ -1342,7 +1349,7 @@ private fun PlayerScreenContentBody(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 if (wide) {
-                                    PlayerIdentity(book, playerNarrator, currentChapterTitle, playerContextDescription, playerContextFocusRequester, largeFont)
+                                    identity()
                                     Spacer(Modifier.height(AppDimens.SpaceLg))
                                 }
                                 primaryControls()
@@ -1368,44 +1375,11 @@ private fun PlayerScreenContentBody(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             if (compactPane) {
-                                Text(
-                                    text = book.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("player_context")
-                                        .focusRequester(playerContextFocusRequester)
-                                        .focusable()
-                                        .clearAndSetSemantics {
-                                            contentDescription = playerContextDescription
-                                            heading()
-                                        },
-                                )
+                                identity()
                                 primaryControls()
-                                Text(
-                                    text = currentChapterTitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             } else {
-                                PlayerArtworkPane(
-                                    book = book,
-                                    playerNarrator = playerNarrator,
-                                    currentChapterTitle = currentChapterTitle,
-                                    playerContextDescription = playerContextDescription,
-                                    artworkAspect = artworkAspect,
-                                    onArtworkLoaded = onArtworkLoaded,
-                                    playerContextFocusRequester = playerContextFocusRequester,
-                                    largeFont = largeFont,
-                                    scrolls = scrolls,
-                                    tint = tint,
-                                    slotWeight = 1f
-                                )
+                                PlayerArtworkPane(book, artworkAspect, onArtworkLoaded, scrolls = scrolls)
+                                identity()
                             }
                         if (playerState.isBuffering) {
                             // Issue #381 (a11y/UX-аудит v1.3.6): під час резолюції
@@ -1562,6 +1536,7 @@ private fun PlayerScreenContentBody(
                         if (!compactPane) primaryControls()
 
                         playerTools()
+                        if (roomy) Spacer(Modifier.height(20.dp))
                         // The player is a full-screen OVERLAY rendered outside the
                         // host Scaffold, so it gets no bottom inset from it. Pad
                         // past the system navigation bar / gesture zone so the
@@ -1596,27 +1571,12 @@ private fun PlayerScreenContentBody(
  */
 @Composable
 private fun ColumnScope.PlayerArtworkPane(
-    // The artwork accent (or the brand primary before a cover loads) — the
-    // glow behind the cover is tinted with it, so the pane cannot resolve it.
-    tint: Color,
     book: AudiobookEntity,
-    playerNarrator: String,
-    currentChapterTitle: String,
-    playerContextDescription: String,
     artworkAspect: Float,
     onArtworkLoaded: (Drawable) -> Unit,
-    playerContextFocusRequester: FocusRequester,
-    largeFont: Boolean,
-    slotWeight: Float,
-    showIdentity: Boolean = true,
-    /** #1708 — a scrolling column has no bounded height to weight a slot in. */
-    scrolls: Boolean = false
+    scrolls: Boolean,
 ) {
-    val slotModifier: Modifier = if (largeFont || scrolls) {
-        Modifier.height(208.dp)
-    } else {
-        Modifier.weight(slotWeight)
-    }
+    val slotModifier = if (scrolls) Modifier.height(208.dp) else Modifier.weight(1f)
     // The cover absorbs the leftover vertical space (weight slot).
     // Issue #385: розмір обкладинки рахується напряму від живої
     // висоти слота (BoxWithConstraints дає її в dp), а не через
@@ -1633,63 +1593,16 @@ private fun ColumnScope.PlayerArtworkPane(
         modifier = slotModifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        // Soft glow behind the cover — tinted with the artwork accent
-        // (or the brand accent before the cover loads) so the shadow
-        // hue matches the scene instead of reading as flat black.
-        // Sized and painted in dp so the falloff is density-stable.
-        val glowRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 300.dp.toPx() }
-        // The glow mirrors the cover's (real) aspect ratio instead
-        // of a hard-coded square, so the halo hugs the artwork.
         val coverAspect = artworkAspect.coerceIn(0.6f, 1.6f)
-        val glowWidth = maxWidth * 0.9f
-        Box(
-            modifier = Modifier
-                .size(width = glowWidth, height = glowWidth / coverAspect)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            tint.copy(alpha = 0.28f),
-                            tint.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        radius = glowRadiusPx
-                    )
-                )
-        )
-        // Cover width keeps the old widthIn(272.dp) + fillMaxWidth(0.76f)
-        // result; the height is w/ratio while it fits the slot and
-        // clamps to the slot (ratio kept) when the loading status
-        // squeezes the column — so the artwork can never
-        // outgrow its slot into the title.
-        // #885 (wave 3) — the prototype sizes the art as
-        // `max-width:215px; width:67%` (`:1193`), i.e. 67 % of the container
-        // CAPPED at 215. The app had it the other way round — 76 % of
-        // min(272, container) — which is a different curve at every width:
-        // at 400 dp it gave 207 against the prototype's 215, and at 300 dp
-        // 207 against 201. The cap now applies AFTER the fraction, as written.
-        //
-        // The responsive contract from spec-24 T6 / #385 is preserved: the
-        // cover still shrinks with the container and stays inside its slot
-        // (`player_tight_viewport` pins it).
-        // F7 (аудит 2026-10-28): спека міряє 67 % від ШИРИНИ ЕКРАНА, а не від
-        // вузького слота з page-полями: 0.67 × 411 = 275 → кап 272. Стара
-        // формула давала 0.67 × 379 = 254 ще ДО обмеження висотою.
         val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
         val coverWidth = (screenWidth * 0.67f)
             .coerceAtMost(PaperInkDimens.CoverPlayerWidth)
             .coerceAtMost(maxWidth)
-        val coverHeight = (coverWidth / coverAspect).coerceAtMost(maxHeight)
+        val coverHeight = (coverWidth / coverAspect).coerceAtMost((maxHeight - 24.dp).coerceAtLeast(0.dp))
+        val shape = RoundedCornerShape(9.dp)
         Surface(
-            shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
-            // #885 (wave 3) — the prototype gives the art ONE shadow:
-            // `box-shadow: 0 12px 34px #0002` (`:1194`). The app had two
-            // effects (a 1 dp tonal tint plus a 6 dp drop shadow), which is a
-            // different recipe for the same intent.
-            //
-            // Compose cannot express a CSS offset/blur pair, so
-            // `shadowElevation` is an APPROXIMATION — the 12 dp carries the
-            // prototype's 12 px offset. This is "closer to the written
-            // design", not "identical to it", and the golden shows which.
+            shape = shape,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
             // Test seam: the tight-viewport snapshot measures the
@@ -1706,17 +1619,9 @@ private fun ColumnScope.PlayerArtworkPane(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 onImageLoaded = onArtworkLoaded,
-                // The player is always ink: a missing cover is a paper/ink
-                // block with the book's letter, never the genre's neon tile
-                // that fights the whole screen.
-                placeholderAccentOverride = MaterialTheme.colorScheme.surfaceVariant,
-                placeholderContentColorOverride = MaterialTheme.colorScheme.onSurfaceVariant,
+                typographicFallback = false,
             )
         }
-    }
-
-    if (showIdentity) {
-        PlayerIdentity(book, playerNarrator, currentChapterTitle, playerContextDescription, playerContextFocusRequester, largeFont)
     }
 }
 
@@ -1724,64 +1629,64 @@ private fun ColumnScope.PlayerArtworkPane(
 private fun PlayerIdentity(
     book: AudiobookEntity,
     playerNarrator: String,
-    currentChapterTitle: String,
     playerContextDescription: String,
     playerContextFocusRequester: FocusRequester,
     largeFont: Boolean,
+    compact: Boolean,
+    bookmarkFocus: FocusRequester,
+    onBookmark: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("player_context")
-            .focusRequester(playerContextFocusRequester)
-            .focusable()
-            .clearAndSetSemantics {
-                contentDescription = playerContextDescription
-                heading()
-            },
-        horizontalAlignment = Alignment.Start
-    ) {
-        Text(
-            text = book.title,
-            style = PaperInkType.BookTitlePlayer,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = if (largeFont) 3 else 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Start
-        )
-        Spacer(Modifier.height(AppDimens.SpaceXs))
-        Text(
-            text = book.displayAuthor,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (largeFont) 2 else 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        // Spec-20 T2: narrator renders only when real — the fabricated
-        // "4read Voice Narrator" placeholder is scrubbed away. The
-        // real narrator lands once the book page fetch back-fills it.
-        if (playerNarrator.isNotBlank()) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .testTag("player_context")
+                .focusRequester(playerContextFocusRequester)
+                .focusable()
+                .clearAndSetSemantics {
+                    contentDescription = playerContextDescription
+                    heading()
+                },
+            horizontalAlignment = Alignment.Start
+        ) {
             Text(
-                text = stringResource(R.string.player_narrated_by, playerNarrator),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (largeFont) 2 else 1,
-                overflow = TextOverflow.Ellipsis
+                text = book.title,
+                style = if (compact) MaterialTheme.typography.titleSmall else PaperInkType.BookTitlePlayer.copy(
+                    fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-1).sp,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = if (compact) 1 else if (largeFont) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start
             )
+            if (!compact) {
+                Text(
+                    text = book.displayAuthor,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (largeFont) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                // Spec-20 T2: narrator renders only when real — the fabricated
+                // "4read Voice Narrator" placeholder is scrubbed away. The
+                // real narrator lands once the book page fetch back-fills it.
+                if (playerNarrator.isNotBlank()) {
+                    Text(
+                        text = stringResource(R.string.player_narrated_by, playerNarrator),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (largeFont) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
-        // F7 — the chapter line follows the author directly; the second
-        // 8 dp spacer spent artwork height on air.
-        Text(
-            text = currentChapterTitle,
-            style = MaterialTheme.typography.titleSmall,
-            // F32 — the current chapter is SOUND: the direction's lamp, not the
-            // verdigris action colour. On the always-ink player that is
-            // LampNight, i.e. the same role `lampText` names elsewhere.
-            color = PaperInkColors.lampText,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = if (largeFont) 2 else 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        IconButton(
+            onClick = onBookmark,
+            modifier = Modifier.size(48.dp).focusRequester(bookmarkFocus).focusable().testTag("add_bookmark_chip"),
+        ) {
+            Icon(PaperInkIcons.Bookmark, stringResource(R.string.a11y_player_tool_bookmark), Modifier.size(28.dp))
+        }
     }
 }
 
@@ -1855,10 +1760,11 @@ private fun PlayerTopBar(
             // consumed status-bar inset is not added a second time here.
             .testTag("player_top_bar")
             .statusBarsPadding()
+            .padding(top = if (rememberIsLandscapePhoneWindow() || LocalDensity.current.fontScale > 1.3f) 0.dp else 10.dp)
             // F7 — 48 dp header line: the controls inside are 48 dp targets,
             // so the line itself carries no air; the height belongs to the art.
             .heightIn(min = 48.dp)
-            .padding(horizontal = AppDimens.SpaceSm),
+            .padding(horizontal = AppDimens.PageSides),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
@@ -1896,6 +1802,7 @@ private fun PlayerTopBar(
             ) {
                 Icon(
                     PaperInkIcons.More,
+                    modifier = Modifier.rotate(90f),
                     contentDescription = stringResource(R.string.a11y_player_actions, bookTitle)
                 )
             }
@@ -1948,8 +1855,9 @@ private fun DualProgress(
     bookmarkFocusRequester: FocusRequester,
     onJumpToBookmark: (BookmarkEntity) -> Unit = {},
     onShowAllBookmarks: () -> Unit = {},
-    addBookmarkFocus: FocusRequester,
-    onBookmark: () -> Unit,
+    chapterLabel: String,
+    chapterPickerFocus: FocusRequester,
+    onChapters: () -> Unit,
 ) {
     // #1571 — the display and the seek read the SAME exact duration: the
     // label's whole seconds are derived from it and the drag preview maps
@@ -2035,7 +1943,7 @@ private fun DualProgress(
     val colorScheme = MaterialTheme.colorScheme
     val sliderColorsSlot = remember(colorScheme) { arrayOfNulls<SliderColors>(1) }
     val chapterSliderColors = sliderColorsSlot[0] ?: SliderDefaults.colors(
-        thumbColor = colorScheme.tertiary,
+        thumbColor = colorScheme.onBackground,
         activeTrackColor = colorScheme.tertiary,
         inactiveTrackColor = colorScheme.outlineVariant
     ).also { sliderColorsSlot[0] = it }
@@ -2048,6 +1956,18 @@ private fun DualProgress(
             stringResource(R.string.player_book_progress_caption_unknown)
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)
+                    .focusRequester(chapterPickerFocus).focusable()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onChapters)
+                    .testTag("player_chapter_picker"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(chapterLabel, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Icon(PaperInkIcons.ChevronDown, null, Modifier.size(20.dp))
+            }
             BookProgressLine(
                 modifier = Modifier.weight(1f),
                 caption = bookCaption,
@@ -2058,13 +1978,6 @@ private fun DualProgress(
                 bookmarkFocusRequester = bookmarkFocusRequester,
                 onJumpToBookmark = onJumpToBookmark,
                 onShowAllBookmarks = onShowAllBookmarks,
-            )
-            QuickTool(
-                PaperInkIcons.BookmarkAdd,
-                stringResource(R.string.a11y_player_tool_bookmark),
-                stringResource(R.string.player_tool_bookmark_label),
-                null, null, "add_bookmark_chip", addBookmarkFocus, onBookmark,
-                compact = true,
             )
         }
         SilentlySeekChapter(
@@ -2142,7 +2055,7 @@ private fun SilentlySeekChapter(
                 interactionSource = interactionSource,
                 colors = colors,
                 enabled = hasDuration,
-                thumbSize = DpSize(PaperInkDimens.SeekThumb, PaperInkDimens.SeekThumb),
+                thumbSize = DpSize(4.dp, 40.dp),
             )
         },
         track = { sliderState ->
@@ -2185,7 +2098,7 @@ private fun BookProgressLine(
             }
             .testTag("book_progress_line"),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
             Text(
                 text = caption,
                 style = PaperInkType.Label,
@@ -2421,6 +2334,7 @@ private fun Modifier.horizonGlass(): Modifier {
 
 @Composable
 private fun QuickTools(
+    roomy: Boolean,
     speed: Float,
     timerMinutes: Int,
     onSpeed: () -> Unit,
@@ -2455,7 +2369,7 @@ private fun QuickTools(
     }
     val chaptersLabel = stringResource(R.string.a11y_player_tool_chapters)
     val chaptersVisualLabel = stringResource(R.string.player_tool_chapters_label)
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().horizonGlass()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().horizonGlass().padding(vertical = if (roomy) 6.dp else 0.dp)) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
         val style = MaterialTheme.typography.labelMedium
@@ -2492,15 +2406,17 @@ private fun QuickTools(
                 }
             }
         } else {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 QuickTool(
                     PaperInkIcons.Speed, speedLabel, speedVisualLabel, speedVisualValue,
                     speedState, "speed_chip", speedFocusRequester, onSpeed
                 )
+                VerticalDivider(Modifier.height(20.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
                 QuickTool(
                     PaperInkIcons.Moon, timerLabel, timerVisualLabel, timerVisualValue,
                     timerState, "sleep_timer_chip", timerFocusRequester, onTimer
                 )
+                VerticalDivider(Modifier.height(20.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
                 QuickTool(
                     PaperInkIcons.List, chaptersLabel, chaptersVisualLabel, null,
                     null, "chapters_chip", chaptersFocusRequester, onChapters
@@ -2548,13 +2464,15 @@ private fun RowScope.QuickTool(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(PaperInkIconSizes.Inline),
-        )
-        Spacer(Modifier.width(AppDimens.SpaceXs))
+        if (icon != PaperInkIcons.Speed) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(PaperInkIconSizes.Inline),
+            )
+            Spacer(Modifier.width(AppDimens.SpaceXs))
+        }
         Text(
             visualValue ?: visualLabel,
             style = MaterialTheme.typography.labelMedium,
@@ -2904,10 +2822,15 @@ private fun extractArtworkAccent(drawable: Drawable): Color? = runCatching {
         for (x in 0 until bitmap.width step 2) {
             val pixel = bitmap.getPixel(x, y)
             if (android.graphics.Color.alpha(pixel) < 128) continue
-            red += android.graphics.Color.red(pixel)
-            green += android.graphics.Color.green(pixel)
-            blue += android.graphics.Color.blue(pixel)
-            count++
+            // Let the illustrated parts outweigh black margins and white type.
+            val r = android.graphics.Color.red(pixel)
+            val g = android.graphics.Color.green(pixel)
+            val b = android.graphics.Color.blue(pixel)
+            val weight = 12L + maxOf(r, g, b) - minOf(r, g, b)
+            red += r * weight
+            green += g * weight
+            blue += b * weight
+            count += weight
         }
     }
     if (count == 0L) null else Color((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())

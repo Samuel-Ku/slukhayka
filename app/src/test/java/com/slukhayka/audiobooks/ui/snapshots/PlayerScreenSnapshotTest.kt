@@ -99,6 +99,11 @@ class PlayerScreenSnapshotTest {
     @Test
     fun full_player_dark() {
         setPlayerContent()
+        val identity = composeTestRule.onNodeWithTag("player_context").fetchSemanticsNode().boundsInRoot
+        val bookmark = composeTestRule.onNodeWithTag("add_bookmark_chip").fetchSemanticsNode().boundsInRoot
+        assertTrue("bookmark belongs beside the book", bookmark.left >= identity.right &&
+            bookmark.center.y in identity.top..identity.bottom)
+        composeTestRule.onNodeWithTag("player_chapter_picker").assertIsDisplayed()
         // Spec-24 T7 (#168): the fixture narrator is a real name, so the
         // «Читає …» line renders — self-verifying on top of the image.
         composeTestRule.onNodeWithTag("player_context").assertContentDescriptionEquals(

@@ -329,6 +329,11 @@ class PlayerAccessibilityTest {
                 closeDescription = "Закрити додавання закладки"
             ),
             ToolExpectation(
+                triggerTag = "player_chapter_picker",
+                headingTag = "chapter_sheet_heading",
+                closeDescription = "Закрити вибір розділу"
+            ),
+            ToolExpectation(
                 triggerTag = "chapters_chip",
                 headingTag = "chapter_sheet_heading",
                 closeDescription = "Закрити вибір розділу"

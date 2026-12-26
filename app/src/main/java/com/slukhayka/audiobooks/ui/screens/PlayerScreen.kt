@@ -1269,7 +1269,7 @@ private fun PlayerScreenContentBody(
                             if (currentChapterTitle.isBlank() || currentChapterTitle == fallback || currentChapterTitle == count) {
                                 count
                             } else {
-                                "$currentChapterTitle · $count"
+                                currentChapterTitle
                             }
                         } else currentChapterTitle,
                         chapterPickerFocus = chapterPickerFocus,

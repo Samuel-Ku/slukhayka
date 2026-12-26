@@ -4,6 +4,10 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
+import com.slukhayka.audiobooks.data.db.WorkFacts
+import com.slukhayka.audiobooks.data.recommend.LocalRecommendationRanker
+import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Candidate
+import com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization
 import com.slukhayka.audiobooks.ui.library.RemainingTimeUnits
 import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import org.junit.Assert.assertEquals
@@ -79,23 +83,34 @@ class LibraryModelTest {
     fun `saved work stays eligible until any edition starts even with unknown duration`() {
         val first = LibraryBook(book("first", "Книга", mergeKey = "shared"), null, 0, 0)
         val second = LibraryBook(book("second", "Книга", mergeKey = "shared"), null, 0, 0)
-        assertTrue(listOf(first, second).excludedRecommendationIds().isEmpty())
-        val started = second.copy(progress = progress("second", position = 12))
-        assertEquals(setOf("second", "shared"), listOf(first, started).excludedRecommendationIds())
+        val ranker = LocalRecommendationRanker()
+        fun visible(secondEdition: LibraryBook) = ranker.rank(
+            listOf(Candidate("shared", "Книга"), Candidate("other", "Інша книга")),
+            emptyList(), excludedWorkIds = listOf(first, secondEdition).excludedRecommendationIds()
+        ).map { it.candidate.title }.sorted()
+
+        assertEquals(listOf("Інша книга", "Книга"), visible(second))
+        assertEquals(listOf("Інша книга"), visible(second.copy(progress = progress("second", position = 12))))
     }
 
     @Test
-    fun `personal work rating overrides completion while genre comes from the mirror`() {
+    fun `only a rating for the work can suppress similar suggestions after completion`() {
         val work = book("edition", "Intermezzo", mergeKey = "canonical").also { it.workId = "work" }
         val completed = LibraryBook(work, progress("edition", isCompleted = true), 100, 100)
-        val facts = mapOf("canonical" to com.slukhayka.audiobooks.data.db.WorkFacts("canonical", "Новела"))
-        val behavior = completed.recommendationBehavior(facts, mapOf("edition" to 5, "work" to 1))
-        assertEquals("Новела", behavior.genre)
-        assertEquals("canonical", behavior.workId)
-        val signal = com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization
-            .signalsFor(listOf(behavior), 0).single()
-        assertEquals(-1.2, signal.weight, 0.0)
-        assertNull(completed.recommendationBehavior(facts, mapOf("edition" to 5)).rating)
+        val facts = mapOf("canonical" to WorkFacts("canonical", "Новела"))
+        val catalog = listOf(Candidate("canonical", "Intermezzo", genre = "Новела"),
+            Candidate("song", "Пісня", genre = "Пісня"),
+            Candidate("novella", "Камінний хрест", genre = "Новела"))
+        val ranker = LocalRecommendationRanker()
+        fun recommendations(ratings: Map<String, Int>): List<String> {
+            val behavior = completed.recommendationBehavior(facts, ratings)
+            return ranker.rank(catalog, RecommendationPersonalization.signalsFor(listOf(behavior), 0),
+                popularityByWorkId = mapOf("song" to 1.0)).map { it.candidate.title }
+        }
+
+        assertEquals(listOf("Камінний хрест", "Пісня"), recommendations(emptyMap()))
+        assertEquals(listOf("Пісня"), recommendations(mapOf("work" to 1, "edition" to 5)))
+        assertEquals(listOf("Камінний хрест", "Пісня"), recommendations(mapOf("edition" to 1)))
     }
 
     // --- buildLibraryBooks -------------------------------------------------

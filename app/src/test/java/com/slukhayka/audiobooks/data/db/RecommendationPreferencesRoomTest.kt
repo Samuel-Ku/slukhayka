@@ -8,7 +8,10 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.slukhayka.audiobooks.testing.PartitionCoverageProbe
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.AfterClass
@@ -45,13 +48,21 @@ class RecommendationPreferencesRoomTest {
                 WorkGenreEntity("mirror", "n", "b"),
                 WorkGenreEntity("source-id", "d", "a")
             ))
-            val facts = dao.observeWorkFacts().first().associateBy { it.mergeKey }
-            assertEquals(setOf("novella", "source-id"), facts.keys)
-            assertEquals("Новела", facts.getValue("novella").genre)
-            assertEquals("Драма", facts.getValue("source-id").genre)
-            dao.deleteWorkGenresForSource("mirror", "a")
-            dao.deleteWorkGenresForSource("mirror", "b")
-            assertEquals("source-id", dao.observeWorkFacts().first().single().mergeKey)
+            withTimeout(10_000) {
+                val updates = dao.observeWorkFacts().produceIn(this)
+                try {
+                    val facts = updates.receive().associateBy { it.mergeKey }
+                    assertEquals(setOf("novella", "source-id"), facts.keys)
+                    assertEquals("Новела", facts.getValue("novella").genre)
+                    assertEquals("Драма", facts.getValue("source-id").genre)
+                    dao.deleteWorkGenresForSource("mirror", "a")
+                    dao.deleteWorkGenresForSource("mirror", "b")
+                    val remaining = updates.receiveAsFlow().first { rows -> rows.none { it.mergeKey == "novella" } }
+                    assertEquals("source-id", remaining.single().mergeKey)
+                } finally {
+                    updates.cancel()
+                }
+            }
         } finally {
             db.close()
         }

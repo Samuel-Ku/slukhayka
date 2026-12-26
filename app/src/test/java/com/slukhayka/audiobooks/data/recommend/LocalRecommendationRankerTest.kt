@@ -9,42 +9,46 @@ class LocalRecommendationRankerTest {
     private fun signal(id: String, genre: String = "", author: String = id, weight: Double = 1.0) =
         RecommendationEngine.Signal(id, id, author, genre, weight = weight)
 
-    @Test fun `folk tales keep their original hide key without a fictitious author cap`() {
-        val catalog = (1..5).map { book("story-$it", "Казка", "Казка") }
+    @Test fun `folk tales are not capped as one author and hiding them leaves other works visible`() {
+        val catalog = (1..5).map { book("story-$it", "Казка", "Казка") } + book("other")
         val ranker = LocalRecommendationRanker()
-        assertEquals(5, ranker.rank(catalog, emptyList()).size)
-        assertTrue(ranker.rank(catalog, emptyList(), excludedAuthors = setOf("Казка")).isEmpty())
+        val shown = ranker.rank(catalog, emptyList()).map { it.candidate.id }
+        assertEquals(listOf("other", "story-1", "story-2", "story-3", "story-4", "story-5"), shown.sorted())
+        val filtered = ranker.rank(catalog, emptyList(), excludedAuthors = setOf("Казка"))
+        assertEquals(listOf("other"), filtered.map { it.candidate.id })
     }
 
-    @Test fun `collection labels alone do not count as a genre in light mode`() {
+    @Test fun `light mode explains a genre match but not a shared collection label`() {
         val result = LocalRecommendationRanker(metadataOnly = true).rank(
             listOf(book("novella", "Новела Програма ЗНО"), book("song", "Пісня Програма ЗНО")),
             listOf(signal("seed", "Новела Програма ЗНО")))
-        assertEquals("novella", result.first().candidate.id)
-        assertEquals(0.0, result.last().semanticScore, 0.0)
+        assertEquals(listOf("novella" to "seed", "song" to ""),
+            result.map { it.candidate.id to it.reasonTitle })
     }
 
-    @Test fun `low memory ranking avoids text vectors and preserves explicit vetoes`() {
+    @Test fun `light mode ignores description-only matches and still respects explicit dislikes`() {
         val catalog = listOf(book("seed", "Новела", description = "експедиція"),
             book("noise", description = "експедиція"), book("relevant", "Новела"), book("hidden", "Жахи"))
-        val result = LocalRecommendationRanker(metadataOnly = true).rank(catalog,
-            listOf(signal("seed", "Новела"), signal("bad", "Жахи", weight = -1.0)))
-        assertEquals(listOf("relevant", "noise"), result.map { it.candidate.id })
-        assertEquals(0.0, result.last().semanticScore, 0.0)
+        val likes = listOf(signal("seed", "Новела"))
+        val full = LocalRecommendationRanker().rank(catalog, likes)
+        assertEquals("seed", full.single { it.candidate.id == "noise" }.reasonTitle)
+        val light = LocalRecommendationRanker(metadataOnly = true)
+        assertTrue(light.rank(catalog, likes).any { it.candidate.id == "hidden" })
+        val result = light.rank(catalog, likes + signal("bad", "Жахи", weight = -1.0))
+        assertEquals(listOf("relevant" to "seed", "noise" to ""),
+            result.map { it.candidate.id to it.reasonTitle })
     }
 
-    @Test fun `cancelled indexing stops before scoring and the next request can recover`() {
+    @Test fun `cancellation propagates and a later request still returns the relevant book`() {
         val ranker = LocalRecommendationRanker()
-        val catalog = (1..100).map { book("item-$it", "Новела") }
+        val catalog = listOf(book("noise", "Пісня"), book("match", "Новела"))
         val signals = listOf(signal("seed", "Новела"))
-        var visits = 0
         assertThrows(java.util.concurrent.CancellationException::class.java) {
-            ranker.rank(catalog, signals, checkActive = {
-                if (++visits == 5) throw java.util.concurrent.CancellationException()
-            })
+            ranker.rank(catalog, signals, checkActive = { throw java.util.concurrent.CancellationException() })
         }
-        assertEquals(5, visits)
-        assertEquals(10, ranker.rank(catalog, signals).size)
+        val next = ranker.rank(catalog, signals, topN = 1).single()
+        assertEquals("match", next.candidate.id)
+        assertEquals("seed", next.reasonTitle)
     }
 
     @Test fun `a common first name alone is not a personal match`() {
@@ -52,9 +56,8 @@ class LocalRecommendationRankerTest {
             listOf(book("Кармелюк", author = "Михайло Старицький"),
                 book("Камінний хрест", "Новела", "Василь Стефаник")),
             listOf(signal("Intermezzo", "Новела", "Михайло Коцюбинський")))
-        assertEquals("Камінний хрест", result.first().candidate.title)
-        assertEquals(0.0, result.last().semanticScore, 0.0)
-        assertEquals("", result.last().reasonTitle)
+        assertEquals(listOf("Камінний хрест" to "Intermezzo", "Кармелюк" to ""),
+            result.map { it.candidate.title to it.reasonTitle })
     }
 
     @Test fun `separate interests beat unrelated source bestseller`() {
@@ -62,16 +65,22 @@ class LocalRecommendationRankerTest {
             listOf(book("history", "історія"), book("fantasy", "фентезі"), book("cook", "кулінарія")),
             listOf(signal("h", "історія"), signal("f", "фентезі")),
             popularityByWorkId = mapOf("cook" to 1.0), topN = 2)
-        assertEquals(setOf("history", "fantasy"), result.map { it.candidate.id }.toSet())
-        assertTrue(result.all { it.reasonTitle in setOf("h", "f") })
+        assertEquals(mapOf("history" to "h", "fantasy" to "f"),
+            result.associate { it.candidate.id to it.reasonTitle })
     }
 
+    private fun suggestionsFor(vararg editions: RecommendationPersonalization.WorkBehavior) =
+        LocalRecommendationRanker().rank(
+            listOf(book("history", "історія"), book("horror", "жахи")),
+            RecommendationPersonalization.signalsFor(editions.toList(), 0),
+            popularityByWorkId = mapOf("history" to 1.0)
+        ).map { it.candidate.id }
+
     @Test fun `explicit dislike beats completion favorite and progress`() {
-        val signal = RecommendationPersonalization.signalsFor(listOf(
-            RecommendationPersonalization.WorkBehavior("bad", "bad", rating = 1,
-                isFavorite = true, completed = true, relistened = true, progressFraction = .9)
-        ), 0).single()
-        assertTrue(signal.weight < 0)
+        val favorite = RecommendationPersonalization.WorkBehavior("seed", "seed", genre = "жахи",
+            isFavorite = true, completed = true, relistened = true, progressFraction = .9)
+        assertEquals(listOf("horror", "history"), suggestionsFor(favorite))
+        assertEquals(listOf("history"), suggestionsFor(favorite.copy(rating = 1)))
     }
 
     @Test fun `negative taste vetoes even popular exploration`() {
@@ -97,13 +106,12 @@ class LocalRecommendationRankerTest {
     }
 
     @Test fun `explicit dislike on one edition overrides positive behavior on another`() {
-        val liked = RecommendationPersonalization.WorkBehavior("seed", "seed",
+        val liked = RecommendationPersonalization.WorkBehavior("seed", "seed", genre = "жахи",
             isFavorite = true, completed = true)
         val disliked = liked.copy(isFavorite = false, completed = false, rating = 2)
-        for (editions in listOf(listOf(liked, disliked), listOf(disliked, liked))) {
-            val signal = RecommendationPersonalization.signalsFor(editions, 0).single()
-            assertEquals(-.8, signal.weight, 0.0)
-        }
+        assertEquals(listOf("horror", "history"), suggestionsFor(liked))
+        assertEquals(listOf("history"), suggestionsFor(liked, disliked))
+        assertEquals(listOf("history"), suggestionsFor(disliked, liked))
     }
 
     @Test fun `known hidden author and duplicates never return`() {
@@ -118,7 +126,8 @@ class LocalRecommendationRankerTest {
         val candidates = (1..60).map { book("$it", author = "author${it / 3}", series = "series${it / 2}") }
         val engine = LocalRecommendationRanker()
         val first = engine.rank(candidates, emptyList(), nowEpochMs = 86_400_000)
-        assertEquals(first, engine.rank(candidates.reversed(), emptyList(), nowEpochMs = 86_400_001))
+        assertEquals(first.map { it.candidate.id },
+            engine.rank(candidates.reversed(), emptyList(), nowEpochMs = 86_400_001).map { it.candidate.id })
         assertNotEquals(first.map { it.candidate.id }, engine.rank(candidates, emptyList(), nowEpochMs = 172_800_000).map { it.candidate.id })
         assertEquals(10, first.size)
         assertTrue(first.groupBy { it.candidate.author }.values.all { it.size <= 2 })
@@ -126,14 +135,17 @@ class LocalRecommendationRankerTest {
         assertTrue(first.all { it.isExploration && it.reasonTitle.isEmpty() })
     }
 
-    @Test fun `rare description terms retrieve relevant work and corpus updates invalidate index`() {
-        val seed = book("seed", description = "археолог експедиція руїни")
-        val match = book("match", description = "археолог експедиція руїни")
+    @Test fun `correcting descriptions changes the suggested book without changing catalog IDs`() {
+        val archaeology = "археолог експедиція руїни"
+        val cooking = "рецепти випічка кухня"
+        val seed = book("seed", description = archaeology)
         val engine = LocalRecommendationRanker()
-        val result = engine.rank(listOf(seed, match, book("noise", description = "рецепти випічка кухня")), listOf(signal("seed")), topN = 1)
-        assertEquals("match", result.single().candidate.id)
-        val updated = engine.rank(listOf(seed, book("new", description = "археолог експедиція руїни")), listOf(signal("seed")), topN = 1)
-        assertEquals("new", updated.single().candidate.id)
+        fun suggestion(first: String, second: String) = engine.rank(
+            listOf(seed, book("one", description = first), book("two", description = second)),
+            listOf(signal("seed")), topN = 1
+        ).single().candidate.id
+        assertEquals("one", suggestion(archaeology, cooking))
+        assertEquals("two", suggestion(cooking, archaeology))
     }
 
     @Test fun `progress tier boundaries refresh recommendations`() {

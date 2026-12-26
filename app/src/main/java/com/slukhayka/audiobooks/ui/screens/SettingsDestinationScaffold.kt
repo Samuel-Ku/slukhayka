@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import com.slukhayka.audiobooks.ui.theme.horizonBackground
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
@@ -132,6 +133,7 @@ internal fun SettingsDestinationScaffold(
     PaperInkThemedContent {
         Scaffold(
             modifier = Modifier
+                .horizonBackground()
                 .testTag(destination.paneTag)
                 .accessibilityPane(title)
                 .accessibilityModalBackground(modalVisible),
@@ -152,7 +154,8 @@ internal fun SettingsDestinationScaffold(
                     maxTitleLines = 3,
                 )
             },
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
     }

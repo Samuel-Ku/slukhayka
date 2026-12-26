@@ -1,0 +1,10 @@
+<resources>
+    <string name="settings_glass">Прозорість</string>
+    <string name="settings_glass_desc">Підсвічувати тло й робити панелі напівпрозорими</string>
+    <string name="social_feed">Стрічка</string>
+    <string name="social_contacts">Друзі</string>
+    <string name="social_requests">Запити</string>
+    <string name="social_no_requests">Запитів немає</string>
+    <string name="social_incoming">Вхідні</string>
+    <string name="social_sent">Надіслані</string>
+</resources>

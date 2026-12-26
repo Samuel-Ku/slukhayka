@@ -1,0 +1,10 @@
+<resources>
+    <string name="settings_glass">Transparency</string>
+    <string name="settings_glass_desc">Add a background glow and translucent panels</string>
+    <string name="social_feed">Feed</string>
+    <string name="social_contacts">Friends</string>
+    <string name="social_requests">Requests</string>
+    <string name="social_no_requests">No requests</string>
+    <string name="social_incoming">Incoming</string>
+    <string name="social_sent">Sent</string>
+</resources>

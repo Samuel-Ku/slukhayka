@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.slukhayka.audiobooks.ui.theme.horizonBackground
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -56,6 +57,8 @@ internal fun SettingsScreen(
     returnDestination: SettingsDestination? = null,
     themeMode: AppThemeMode = AppThemeMode.AUTO,
     onThemeModeChange: (AppThemeMode) -> Unit = {},
+    glass: Boolean = true,
+    onGlassChange: (Boolean) -> Unit = {},
     playerAlwaysInk: Boolean = true,
     onPlayerAlwaysInkChange: (Boolean) -> Unit = {},
     notificationSourceAppearance: Boolean = true,
@@ -127,7 +130,7 @@ internal fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .horizonBackground()
                 .testTag("settings_screen")
                 .accessibilityPane(title)
                 .onSizeChanged { size ->
@@ -160,6 +163,17 @@ internal fun SettingsScreen(
                     onPlayerAlwaysInkChange = onPlayerAlwaysInkChange,
                 )
                 PaperDivider()
+
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.settings_glass),
+                        description = stringResource(R.string.settings_glass_desc),
+                        checked = glass,
+                        onCheckedChange = onGlassChange,
+                        testTag = "settings_glass",
+                    )
+                    PaperDivider()
+                }
 
                 groups.forEach { group ->
                     GroupLabel(group.titleRes)
@@ -194,7 +208,7 @@ internal fun SettingsScreen(
 private fun GroupLabel(titleRes: Int) {
     Text(
         text = stringResource(titleRes),
-        style = PaperInkType.Label,
+        style = PaperInkType.SectionTitle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .padding(top = 24.dp, bottom = 6.dp)

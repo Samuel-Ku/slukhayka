@@ -35,8 +35,8 @@ val NarrowIndexHeaderMaxWidth = 280.dp
  * Material 3 `TopAppBar`s — 21 sp system font over the legacy ground — one tap
  * from a «Папір і голос» root. They now sit in the paper theme (so the bodies
  * read the paper palette; their own type/layout migration stays a separate
- * step) and draw [PaperInkTabHeader] in its compact pushed mode, the same
- * header «Налаштування» already uses. The subtitle rides the header under the
+ * step) and draw [PaperInkTabHeader] with a large title when space allows.
+ * Narrow panes, short windows and large text use the compact header. The subtitle rides the header under the
  * title (v1.4 E6 / R10, ADR-0014 — rendered only when a real count exists).
  *
  * #1235 — a wide window's list pane is 192–208 dp, and the small TopAppBar

@@ -16,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
-import com.slukhayka.audiobooks.ui.theme.PaperInkPalette
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.horizonBackground
 
@@ -74,19 +73,19 @@ fun IndexScreenScaffold(
     PaperInkThemedContent {
         Scaffold(
             modifier = Modifier
-                .horizonBackground(PaperInkPalette.CatalogGlow)
+                .horizonBackground()
                 .testTag("secondary_screen_pane")
                 .accessibilityPane(title),
             topBar = {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val narrow = maxWidth < NarrowIndexHeaderMaxWidth
+                    val roomy = !narrow && maxHeight >= 560.dp &&
+                        androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f
                     PaperInkTabHeader(
                         title = title,
-                        // A pushed screen: compact, no wordmark (the brand
-                        // belongs to roots), the visible way back, the honest
-                        // count under the title.
-                        compact = true,
-                        showBrandMark = false,
+                        // In the expanded header the back button replaces the wordmark.
+                        compact = !roomy,
+                        showBrandMark = roomy,
                         subtitle = subtitle,
                         showSubtitleInCompact = true,
                         subtitleTestTag = "secondary_screen_subtitle",

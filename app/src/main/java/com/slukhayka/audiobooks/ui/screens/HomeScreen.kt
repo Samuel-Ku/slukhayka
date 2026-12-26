@@ -5,7 +5,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -317,6 +322,13 @@ fun HomeScreen(
 
     // Text-search mode: genre filtering has one home in the feed sheet.
     val inSearchMode = searchQuery.isNotBlank()
+    val openPeople: (com.slukhayka.audiobooks.ui.PeopleKind) -> Unit = { kind ->
+        if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
+            viewModel.openCatalogAuthorsIndex()
+        } else {
+            viewModel.openPeople(kind)
+        }
+    }
 
     // F5 — the rare «update available» action is a compact paper row emitted
     // below the curated shelves (never the first thing on the screen). The
@@ -339,7 +351,9 @@ fun HomeScreen(
         modalVisible = showRecommendationDisclosure || showWorkFeedFilters || discoveryCollection != null,
         modifier = Modifier.fillMaxSize()
     ) {
-        Column(Modifier.fillMaxSize().horizonBackground(PaperInkPalette.CatalogGlow)) {
+        Column(Modifier.fillMaxSize().horizonBackground(
+            if (inSearchMode) MaterialTheme.colorScheme.primary else PaperInkPalette.CatalogGlow
+        )) {
             Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
                 Column {
                     HomeHeader(
@@ -348,7 +362,21 @@ fun HomeScreen(
                         onRefresh = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
                         onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) }
                     )
-                    if (!inSearchMode) CatalogOverviewModeBar(catalogMode, catalogCount, viewModel::setCatalogOverviewMode)
+                    if (!inSearchMode) {
+                        if (catalogMode) {
+                            CatalogOverviewModeBar(true, catalogCount, viewModel::setCatalogOverviewMode)
+                        } else {
+                            CatalogNavRow(
+                                onTop100Click = { viewModel.openTop100() },
+                                onPeopleClick = openPeople,
+                                onSeriesClick = { viewModel.openCatalogSeriesIndex() },
+                                onCollectionsClick = { viewModel.openCatalogCollectionsIndex() },
+                                leadingModes = {
+                                    CatalogOverviewModeBar(false, catalogCount, viewModel::setCatalogOverviewMode, inRail = true)
+                                },
+                            )
+                        }
+                    }
                 }
             }
             LazyColumn(
@@ -489,13 +517,8 @@ fun HomeScreen(
                     onRefreshCatalog = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
                     onGoToLibrary = { viewModel.selectTab(com.slukhayka.audiobooks.ui.SelectedTab.LIBRARY) },
                     onOpenTop100 = { viewModel.openTop100() },
-                    onOpenPeople = { kind ->
-                        if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
-                            viewModel.openCatalogAuthorsIndex()
-                        } else {
-                            viewModel.openPeople(kind)
-                        }
-                    },
+                    onOpenPeople = openPeople,
+                    navigationPinned = true,
                     onOpenSeriesIndex = { viewModel.openCatalogSeriesIndex() },
                     onOpenCollectionsIndex = { viewModel.openCatalogCollectionsIndex() },
                     onOpenSeries = { title, url -> viewModel.openSeries(title, url) },
@@ -905,7 +928,8 @@ fun HomeHeader(
     PaperInkThemedContent {
         Column(modifier = modifier.fillMaxWidth()) {
             PaperInkTabHeader(
-                title = stringResource(R.string.nav_explore),
+                title = stringResource(if (searchQuery.isNotBlank()) R.string.lib_search_section_title else R.string.nav_explore),
+                onBackClick = if (searchQuery.isNotBlank()) ({ onSearchQueryChange("") }) else null,
                 onSettingsClick = onOpenSettings,
                 actions = {
                     // F15/F34 class: this was the ONE header action below the
@@ -1221,7 +1245,8 @@ fun CatalogNavRow(
     onTop100Click: () -> Unit,
     onPeopleClick: (com.slukhayka.audiobooks.ui.PeopleKind) -> Unit,
     onSeriesClick: () -> Unit,
-    onCollectionsClick: () -> Unit
+    onCollectionsClick: () -> Unit,
+    leadingModes: (@Composable () -> Unit)? = null,
 ) {
     // spec-46 T16 (#577): every chip label is chrome and comes from the
     // resources; the people chips carry a stable PeopleKindType, never the
@@ -1234,17 +1259,39 @@ fun CatalogNavRow(
     val showScrollHint by remember {
         derivedStateOf { chipsState.canScrollForward }
     }
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = PaperInkDimens.SpaceMd, bottom = PaperInkDimens.SpaceXs)
+            .then(if (showScrollHint) Modifier.testTag("home_chips_scroll_hint") else Modifier)
     ) {
+        val availableWidth = (maxWidth - PaperInkDimens.SpacePage * 2).coerceAtLeast(1.dp)
         LazyRow(
+            verticalAlignment = Alignment.CenterVertically,
             state = chipsState,
-            modifier = Modifier.testTag("home_chips_row"),
+            modifier = Modifier.testTag("home_chips_row").then(
+                if (!showScrollHint) Modifier else Modifier
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithCache {
+                        val mask = Brush.horizontalGradient(
+                            colors = listOf(Color.Black, Color.Transparent),
+                            startX = size.width - 24.dp.toPx(),
+                            endX = size.width,
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(mask, blendMode = BlendMode.DstIn)
+                        }
+                    }
+            ),
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (leadingModes != null) {
+                item(key = "overview_modes") {
+                    Box(Modifier.widthIn(max = availableWidth)) { leadingModes() }
+                }
+            }
             item {
                 NavigationChip(title = stringResource(R.string.catalog_nav_rating), onClick = onTop100Click)
             }
@@ -1292,24 +1339,6 @@ fun CatalogNavRow(
                 NavigationChip(
                     title = stringResource(R.string.collections_index_title),
                     onClick = onCollectionsClick
-                )
-            }
-        }
-        if (showScrollHint) {
-            Box(modifier = Modifier.matchParentSize().testTag("home_chips_scroll_hint")) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(32.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    MaterialTheme.colorScheme.background,
-                                )
-                            )
-                        )
                 )
             }
         }
@@ -1417,17 +1446,20 @@ fun WorkFeedFilters(
         if (includeUnknown && (selectedGenreIds.isNotEmpty() || selectedDurationBucketIds.isNotEmpty() || selectedCatalogLanguages.isNotEmpty())) add(stringResource(R.string.catalog1826_include_unknown))
         if (sharedLibraryOnly) add(stringResource(R.string.feed_origin_only_shared))
     }
-    BoxWithConstraints {
+    // Only the pinned toolbar needs a solid backdrop to keep moving book text out.
+    var pinned by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.onPlaced { pinned = it.positionInParent().y <= 0f }) {
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val compact = maxWidth < 400.dp * fontScale.coerceAtLeast(1f) || fontScale > 1.3f
         val sortLabel = stringResource(if (sortByTitle) R.string.feed_sort_title else R.string.catalog1826_recently_added)
         val filtersLabel = stringResource(R.string.feed_filters)
         Surface(
-            color = if (paperInk) {
-                MaterialTheme.colorScheme.background
-            } else {
-                MaterialTheme.colorScheme.surface
+            color = when {
+                !paperInk -> MaterialTheme.colorScheme.surface
+                pinned -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> Color.Transparent
             },
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = if (paperInk) 0.dp else 2.dp,
             modifier = Modifier.fillMaxWidth().testTag("work_feed_toolbar")
         ) {

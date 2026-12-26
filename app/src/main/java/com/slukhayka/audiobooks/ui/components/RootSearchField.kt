@@ -100,16 +100,18 @@ fun RootSearchField(
     }
     val shape = RoundedCornerShape(PaperInkDimens.SearchFieldRadius)
 
-    val fill = if (paperInk) colorScheme.surface else colorScheme.surfaceContainerHighest
+    val fill = if (paperInk && com.slukhayka.audiobooks.ui.theme.LocalHorizonGlass.current) {
+        colorScheme.onSurface.copy(alpha = 0.075f)
+    } else colorScheme.surfaceContainerHighest
     val edge = Brush.linearGradient(
-        listOf(colorScheme.outline, colorScheme.outline.copy(alpha = 0.36f), colorScheme.outline)
+        listOf(colorScheme.onSurface.copy(alpha = 0.32f), colorScheme.onSurface.copy(alpha = 0.1f), colorScheme.onSurface.copy(alpha = 0.22f))
     )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = PaperInkDimens.SearchFieldHeight)
             .clip(shape)
-            .background(fill.copy(alpha = 0.80f))
+            .background(fill)
             .border(width = 1.dp, brush = edge, shape = shape)
             .testTag(surfaceTag),
         verticalAlignment = Alignment.CenterVertically,

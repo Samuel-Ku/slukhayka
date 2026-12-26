@@ -141,6 +141,7 @@ fun LazyListScope.homeFeedContent(
     // emitted below the first curated shelf, never above the search row.
     updateBanner: (@Composable () -> Unit)? = null,
     showCollections: Boolean = true,
+    navigationPinned: Boolean = false,
     showCatalog: Boolean = true,
     catalogLanguages: Set<String> = emptySet(),
     hideFinished: Boolean = false,
@@ -270,7 +271,7 @@ fun LazyListScope.homeFeedContent(
     // never filter-shaped chips. They follow the search row directly: a
     // separate «Швидкі переходи» caption above five self-describing chips was
     // pure chrome (F5), so it is gone.
-    item {
+    if (!navigationPinned) item {
         CatalogNavRow(
             onTop100Click = onOpenTop100,
             onPeopleClick = onOpenPeople,

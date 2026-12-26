@@ -643,6 +643,13 @@ class AudioPlayerManager(
         if (isCasting && ownChapter && receiverPositionMs != null && receiverPositionMs >= 0L) {
             actualCastPosition = CastPositionEvidence(receiverBookId!!, receiverChapterIndex!!,
                 loadRequestSequence, receiverPositionMs)
+            val checkpoint = pendingManualProgressCheckpoint
+            if (!isBuffering && checkpoint != null && checkpoint.requestId == prepareRequestId &&
+                receiverChapterIndex == checkpoint.chapterIndex) {
+                pendingManualProgressCheckpoint = null
+                saveCurrentProgressToDb(expectedPrepareRequestId = prepareRequestId,
+                    confirmedCastPosition = actualCastPosition)
+            }
             val terminal = actualCastTerminal
             if (terminal != null && (isPlaying || terminal.chapterIndex != receiverChapterIndex ||
                     terminal.positionMs != receiverPositionMs)) {
@@ -1091,7 +1098,7 @@ class AudioPlayerManager(
                     } else {
                         _playerState.value = _playerState.value.copy(isPlaying = false)
                     }
-                    if (pendingManualProgressCheckpoint == prepareRequestId && !_playerState.value.isBuffering) {
+                    if (pendingManualProgressCheckpoint?.requestId == prepareRequestId && !_playerState.value.isBuffering) {
                         pendingManualProgressCheckpoint = null
                         saveCurrentProgressToDb(expectedPrepareRequestId = prepareRequestId)
                     }
@@ -1697,7 +1704,8 @@ class AudioPlayerManager(
 
     @Volatile
     private var prepareRequestId = 0L
-    private var pendingManualProgressCheckpoint: Long? = null
+    private data class ManualProgressCheckpoint(val requestId: Long, val chapterIndex: Int)
+    private var pendingManualProgressCheckpoint: ManualProgressCheckpoint? = null
 
     // A pending Play may still hold a queue resolved before the database commit.
     // Keep the last saved stable ids so both sides of that race use the same order.
@@ -1802,7 +1810,7 @@ class AudioPlayerManager(
         actualCastTerminal = null
         stopActualListening()
         val requestId = ++prepareRequestId
-        pendingManualProgressCheckpoint = requestId.takeIf { checkpointOnReady }
+        pendingManualProgressCheckpoint = if (checkpointOnReady) ManualProgressCheckpoint(requestId, chapterIndex) else null
         if (resetHealBudget) {
             healAttemptsForChapter = 0
             fallbackAttemptsForChapter = 0
@@ -2807,11 +2815,12 @@ class AudioPlayerManager(
         }
     }
 
-    private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null) {
+    private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null,
+        confirmedCastPosition: CastPositionEvidence? = null) {
         val book = _playerState.value.currentBook ?: return
-        val currentChapter = _playerState.value.currentChapterIndex
+        val currentChapter = confirmedCastPosition?.chapterIndex ?: _playerState.value.currentChapterIndex
         val chapterId = _playerState.value.chapters.getOrNull(currentChapter)?.id ?: return
-        val posSec = _playerState.value.currentPositionMs / 1000L
+        val posSec = (confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs) / 1000L
         scope.launch(ioDispatcher) {
             if (expectedPrepareRequestId != null && expectedPrepareRequestId != prepareRequestId) return@launch
             // ADR-0007: progress is keyed by the Edition — no source key.

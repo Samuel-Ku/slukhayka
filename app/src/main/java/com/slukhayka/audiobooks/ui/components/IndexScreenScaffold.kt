@@ -104,7 +104,8 @@ fun IndexScreenScaffold(
                     )
                 }
             },
-            containerColor = Color.Transparent
+            containerColor = Color.Transparent,
+            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
         ) { padding ->
             content(padding)
         }

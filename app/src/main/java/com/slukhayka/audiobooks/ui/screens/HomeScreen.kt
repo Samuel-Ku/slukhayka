@@ -930,29 +930,32 @@ fun HomeHeader(
             PaperInkTabHeader(
                 title = stringResource(if (searchQuery.isNotBlank()) R.string.lib_search_section_title else R.string.nav_explore),
                 onBackClick = if (searchQuery.isNotBlank()) ({ onSearchQueryChange("") }) else null,
-                onSettingsClick = onOpenSettings,
+                compact = searchQuery.isNotBlank(),
+                onSettingsClick = if (searchQuery.isBlank()) onOpenSettings else null,
                 actions = {
-                    // F15/F34 class: this was the ONE header action below the
-                    // 48 dp floor (a bare 44 dp circle) while every other
-                    // root's action/gear is 48 dp. It stays quiet — no tonal
-                    // disc — but the target is the canonical TouchTarget.
-                    Box(
-                        modifier = Modifier
-                            .size(PaperInkDimens.TouchTarget)
-                            .clip(CircleShape)
-                            .clickable(onClick = onRefresh)
-                            .testTag("home_refresh")
-                            .semantics {
-                                contentDescription = refreshDescription
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = PaperInkIcons.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
+                    if (searchQuery.isBlank()) {
+                        // F15/F34 class: this was the ONE header action below the
+                        // 48 dp floor (a bare 44 dp circle) while every other
+                        // root's action/gear is 48 dp. It stays quiet — no tonal
+                        // disc — but the target is the canonical TouchTarget.
+                        Box(
+                            modifier = Modifier
+                                .size(PaperInkDimens.TouchTarget)
+                                .clip(CircleShape)
+                                .clickable(onClick = onRefresh)
+                                .testTag("home_refresh")
+                                .semantics {
+                                    contentDescription = refreshDescription
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = PaperInkIcons.Refresh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 },
             )

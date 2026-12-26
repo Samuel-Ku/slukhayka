@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import com.slukhayka.audiobooks.ui.screens.ChapterBottomSheet
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -233,6 +235,20 @@ class PlayerScreenSnapshotTest {
         setPlayerContent(bookmarks = emptyList())
 
         composeTestRule.onNodeWithTag("jump_to_last_bookmark").assertDoesNotExist()
+    }
+
+    @Test
+    fun chapterPickerAboveCurrentPlayer() {
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    PlayerContent()
+                    ChapterBottomSheet(chapters, state.currentChapterIndex, {}, {})
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("chapter_option_1").assertIsSelected()
+        composeTestRule.onNodeWithTag("chapter_sheet").captureRoboImage("src/test/snapshots/route_chapters.png")
     }
 
     private fun setPlayerContent(

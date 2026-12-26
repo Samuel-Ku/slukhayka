@@ -966,6 +966,7 @@ fun BookDetailScreen(
             )
         },
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,

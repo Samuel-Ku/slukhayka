@@ -726,7 +726,6 @@
     <string name="lib_stats_today">Today</string>
     <string name="lib_stats_today_value">%1$d min</string>
     <string name="lib_stats_week">This week</string>
-    <string name="lib_stats_week_value">%1$s h</string>
     <string name="lib_stats_streak">Day streak</string>
     <string name="lib_stats_streak_value">%1$d days in a row</string>
     <string name="lib_stats_total">Total in the library</string>

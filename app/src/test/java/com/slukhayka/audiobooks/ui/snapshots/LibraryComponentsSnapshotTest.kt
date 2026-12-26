@@ -208,6 +208,7 @@ class LibraryComponentsSnapshotTest {
                 }
             }
         }
+        composeTestRule.onNodeWithText("30 хв").assertExists()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/library_stats_card_populated.png"
         )

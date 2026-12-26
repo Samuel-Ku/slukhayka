@@ -187,7 +187,7 @@ private fun CollectionTile(
             contentAlignment = Alignment.BottomStart,
         ) {
             if (featured?.coverImageUrl.isNullOrBlank()) {
-                HorizonCover(collection.name, Modifier.matchParentSize())
+                HorizonCover(collection.name, Modifier.matchParentSize(), printed = false)
             } else {
                 CatalogCoverImage(
                     coverImageUrl = featured?.coverImageUrl, title = collection.name,
@@ -216,7 +216,7 @@ private fun CollectionTile(
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(book.title, style = PaperInkType.Meta, maxLines = 2,
+                Text(book.title, style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurface, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Icon(PaperInkIcons.ChevronRight, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)

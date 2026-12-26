@@ -214,7 +214,6 @@
     <string name="lib_stats_total">Razem w bibliotece</string>
     <string name="lib_stats_total_value">%1$d książek</string>
     <string name="lib_stats_week">W tym tygodniu</string>
-    <string name="lib_stats_week_value">%1$s godz.</string>
     <string name="lib_untitled">Bez tytułu</string>
     <string name="lib_view_grid">Siatka</string>
     <string name="lib_view_list">Lista</string>

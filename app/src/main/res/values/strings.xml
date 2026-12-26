@@ -797,7 +797,6 @@
     <string name="lib_stats_today">Сьогодні</string>
     <string name="lib_stats_today_value">%1$d хв</string>
     <string name="lib_stats_week">За тиждень</string>
-    <string name="lib_stats_week_value">%1$s год</string>
     <string name="lib_stats_streak">Серія днів</string>
     <string name="lib_stats_streak_value">%1$d дн поспіль</string>
     <string name="lib_stats_total">Всього в бібліотеці</string>

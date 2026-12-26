@@ -838,7 +838,7 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "CatalogRows" + "SnapshotTest",
                 "explore_header_" + "expanded.png",
-                "6ead886bc2ee7bcc468c5742881a00de" + "bb901b1865cdc2f59bdb61fd87edb997"
+                "1a4c316b2e65431896687da192b20d12" + "d39430c4b8a6a86d0136e3c9f51624fb"
             ),
             Pin(
                 "HomeFeedPhoneFold" + "SnapshotTest",

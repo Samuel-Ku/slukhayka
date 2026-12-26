@@ -1643,7 +1643,7 @@ internal fun LibraryContinueCard(
                             contentColor = MaterialTheme.colorScheme.background
                         )
                     ) {
-                        Icon(PaperInkIcons.Play, playLabel, modifier = Modifier.size(24.dp))
+                        Icon(PaperInkIcons.Play, playLabel, modifier = Modifier.size(PaperInkIconSizes.Header))
                     }
                 }
             }
@@ -2572,10 +2572,6 @@ fun ListeningStatsCard(
         }
         return
     }
-    val todayMinutes = summary.todayMillis / 60_000L
-
-    val weekHours = String.format(java.util.Locale.US, "%.1f", summary.weekMillis / 3_600_000.0)
-
     val streakDays = summary.streakDays
 
     Column(
@@ -2600,14 +2596,14 @@ fun ListeningStatsCard(
         ) {
             StatItemCard(
                 title = stringResource(R.string.lib_stats_today),
-                value = stringResource(R.string.lib_stats_today_value, todayMinutes),
+                value = listeningDuration(summary.todayMillis),
                 icon = Icons.Outlined.Today,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
             StatItemCard(
                 title = stringResource(R.string.lib_stats_week),
-                value = stringResource(R.string.lib_stats_week_value, weekHours),
+                value = listeningDuration(summary.weekMillis),
                 icon = Icons.Outlined.DateRange,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.weight(1f)
@@ -2653,6 +2649,8 @@ private fun ListeningWeekChart(today: java.time.LocalDate, dailyMillis: List<Lon
     val bars = Brush.verticalGradient(listOf(accent, accent.copy(alpha = .22f)))
     val empty = androidx.compose.ui.graphics.SolidColor(muted)
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val weekdayStyle = if (LocalDensity.current.fontScale > 1.3f) java.time.format.TextStyle.NARROW
+        else java.time.format.TextStyle.SHORT
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -2674,8 +2672,8 @@ private fun ListeningWeekChart(today: java.time.LocalDate, dailyMillis: List<Lon
                         .background(if (millis > 0) bars else empty, CircleShape)
                 )
                 Text(
-                    text = day.getDisplayName(java.time.format.TextStyle.SHORT, locale),
-                    style = PaperInkType.Micro,
+                    text = day.getDisplayName(weekdayStyle, locale),
+                    style = PaperInkType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

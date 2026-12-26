@@ -318,8 +318,7 @@ fun PosterCard(
             // plain MetadataChip, on its OWN slot: `caption` below stays a
             // bare Text so «Частина N» on the Listen shelf is untouched.
             reason?.let {
-                MetadataChip(
-                    text = it,
+                MetadataChip(text = it,
                     modifier = if (reasonDescription != null && reasonDescription != it) {
                         Modifier.clearAndSetSemantics { contentDescription = reasonDescription }
                     } else Modifier,

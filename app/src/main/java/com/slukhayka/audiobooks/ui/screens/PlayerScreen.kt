@@ -1649,7 +1649,7 @@ private fun PlayerIdentity(
             Text(
                 text = book.title,
                 style = if (compact) MaterialTheme.typography.titleSmall else PaperInkType.BookTitlePlayer.copy(
-                    fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-1).sp,
+                    fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-1).sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = if (compact) 1 else if (largeFont) 3 else 2,
@@ -1963,7 +1963,7 @@ private fun DualProgress(
             ) {
                 Text(chapterLabel, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Icon(PaperInkIcons.ChevronDown, null, Modifier.size(20.dp))
+                Icon(PaperInkIcons.ChevronDown, null, Modifier.size(PaperInkIconSizes.Inline))
             }
             BookProgressLine(
                 modifier = Modifier.weight(1f),
@@ -2758,7 +2758,7 @@ internal fun ChapterBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isCurrent) {
-                            Icon(PaperInkIcons.Wave, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(PaperInkIcons.Wave, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(PaperInkIconSizes.Inline))
                             Spacer(Modifier.width(AppDimens.SpaceMd))
                         }
                         Text(

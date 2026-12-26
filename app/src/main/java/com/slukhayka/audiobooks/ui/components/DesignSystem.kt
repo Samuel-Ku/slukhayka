@@ -193,7 +193,6 @@ fun EmptyStatePanel(
     body: String,
     modifier: Modifier = Modifier,
     stateDescription: String? = null,
-    showCoverArt: Boolean = false,
     action: (@Composable () -> Unit)? = null,
     quietAction: (@Composable () -> Unit)? = null
 ) {
@@ -201,7 +200,7 @@ fun EmptyStatePanel(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val roomForArt = showCoverArt && constraints.hasBoundedHeight &&
+        val roomForArt = action != null && quietAction != null && constraints.hasBoundedHeight &&
             maxHeight >= 430.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
         Column(
             modifier = Modifier
@@ -307,7 +306,7 @@ fun EmptyStatePrimaryAction(
         modifier = modifier
             .heightIn(min = PaperInkDimens.PrimaryButtonHeight)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        shape = CircleShape,
+        shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.onSurface,
             contentColor = MaterialTheme.colorScheme.surface,

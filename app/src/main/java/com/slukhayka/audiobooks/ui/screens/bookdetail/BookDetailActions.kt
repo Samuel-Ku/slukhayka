@@ -348,7 +348,7 @@ private fun BookDetailDownloadButton(
             Icon(
                 imageVector = if (action == BookDetailDownloadAction.Remove) PaperInkIcons.Downloaded else PaperInkIcons.Download,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes.Chrome),
             )
         } else if (action == BookDetailDownloadAction.Cancel) {
             CircularProgressIndicator(

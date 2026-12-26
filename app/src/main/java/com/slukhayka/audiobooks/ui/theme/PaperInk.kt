@@ -44,6 +44,9 @@ object PaperInkPalette {
 
     // ── Dark theme: «Чорнило» ───────────────────────────────────────────────
     val CatalogGlow = Color(0xFF9CBFFF)
+    val AvatarInk = Color(0xFF361509)
+    val AvatarHighlight = Color(0xFFFFD6A9)
+    val AvatarShade = Color(0xFFDC8256)
     val Night = Color(0xFF100E0E)
     val NightSurface = Color(0xFF211C1A)
     val NightHigh = Color(0xFF302A28)

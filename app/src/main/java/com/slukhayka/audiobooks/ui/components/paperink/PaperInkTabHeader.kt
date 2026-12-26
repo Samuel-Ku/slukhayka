@@ -3,7 +3,7 @@ package com.slukhayka.audiobooks.ui.components.paperink
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import com.slukhayka.audiobooks.ui.theme.PaperInkPalette
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
@@ -322,10 +322,10 @@ private fun SettingsGear(
 
 @Composable
 internal fun HorizonAvatar(name: String, modifier: Modifier) {
-    val ink = Color(0xFF361509)
+    val ink = PaperInkPalette.AvatarInk
     Box(
         modifier.clip(CircleShape).background(
-            Brush.linearGradient(listOf(Color(0xFFFFD6A9), Color(0xFFDC8256))),
+            Brush.linearGradient(listOf(PaperInkPalette.AvatarHighlight, PaperInkPalette.AvatarShade)),
         ).then(Modifier.clearAndSetSemantics {}),
         contentAlignment = Alignment.Center,
     ) {

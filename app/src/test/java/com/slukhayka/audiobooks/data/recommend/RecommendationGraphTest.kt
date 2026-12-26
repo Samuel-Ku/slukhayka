@@ -40,12 +40,12 @@ class RecommendationGraphTest {
         assertNull(PrecomputedRecommendationGraph.parse(artifact().toString(), now + 86_400_000L))
     }
 
-    @Test fun `store keeps good cache on failure and throttles across restarts`() {
+    @Test fun `store keeps good cache on failure and throttles across restarts`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-graph").toFile()
         try {
             var time = now
             var bodies = 0
-            val fetch: (String, Int) -> String? = { _, _ ->
+            val fetch: suspend (String, Int, String?) -> String? = { _, _, _ ->
                 bodies++
                 if (bodies == 1) SignedGraphEnvelope.encode(
                     artifact().replace("87400000", (now + 3 * 86_400_000L).toString()), signature)
@@ -64,12 +64,55 @@ class RecommendationGraphTest {
         } finally { directory.deleteRecursively() }
     }
 
-    @Test fun `invalid signature never replaces the cached graph`() {
+    @Test fun `offline visits preserve the daily attempt and only fresh verified graphs send a validator`() = kotlinx.coroutines.runBlocking {
+        val directory = Files.createTempDirectory("graph-network").toFile()
+        try {
+            var time = now
+            val body = artifact().replace("87400000", (now + 3 * DAY_MS).toString())
+            val tags = mutableListOf<String?>()
+            fun store() = RecommendationGraphStore(directory, "https://example.org/graph", verify,
+                { _, _, tag ->
+                    tags.add(tag)
+                    if (tags.size == 1) SignedGraphEnvelope.encode(body, signature) else null
+                }) { time }
+            assertNull(store().refresh(allowNetwork = false))
+            assertTrue(tags.isEmpty())
+            assertNotNull(store().refresh())
+            time += DAY_MS
+            assertNotNull(store().refresh(allowNetwork = false))
+            assertEquals(1, tags.size)
+            assertNotNull(store().refresh())
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            assertEquals(listOf(null, "W/\"$digest\""), tags)
+            time += 2 * DAY_MS
+            assertNull(store().refresh())
+            assertEquals(3, tags.size)
+            assertNull(tags.last())
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun `an older signed download cannot roll back a fresh graph`() = kotlinx.coroutines.runBlocking {
+        val directory = Files.createTempDirectory("graph-rollback").toFile()
+        try {
+            var time = now
+            var body = artifact().replace("87400000", (now + 3 * DAY_MS).toString())
+            fun store() = RecommendationGraphStore(directory, "https://example.org/graph", verify,
+                { _, _, _ -> SignedGraphEnvelope.encode(body, signature) }) { time }
+            assertEquals(now, store().refresh()!!.generatedAt)
+            time += DAY_MS
+            body = body.replace("1000000", "999999")
+            assertEquals(now, store().refresh()!!.generatedAt)
+            assertEquals(now, store().refresh(allowNetwork = false)!!.generatedAt)
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun `invalid signature never replaces the cached graph`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-signature").toFile()
         try {
             var time = now
             var signed = signature
-            val fetch: (String, Int) -> String? = { _, _ ->
+            val fetch: suspend (String, Int, String?) -> String? = { _, _, _ ->
                 SignedGraphEnvelope.encode(artifact().replace("87400000", "604800000"), signed)
             }
             fun store() = RecommendationGraphStore(directory, "https://example.org/graph.json",
@@ -83,27 +126,27 @@ class RecommendationGraphTest {
         } finally { directory.deleteRecursively() }
     }
 
-    @Test fun `pending update cannot destroy the last complete cached envelope`() {
+    @Test fun `pending update cannot destroy the last complete cached envelope`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-atomic").toFile()
         try {
             val envelope = SignedGraphEnvelope.encode(artifact(), signature)
             val store = RecommendationGraphStore(directory, "https://example.org/graph.json", verify,
-                { _, _ -> envelope }) { now }
+                { _, _, _ -> envelope }) { now }
             assertNotNull(store.refresh())
             // Simulate interruption after staging the next version but before the single rename.
             java.io.File(directory, "content-graph.signed.tmp").writeText("incomplete update")
-            val offline = RecommendationGraphStore(directory, "", verify, { _, _ -> error("network") }) { now }
+            val offline = RecommendationGraphStore(directory, "", verify, { _, _, _ -> error("network") }) { now }
             assertNotNull(offline.refresh())
             assertEquals(envelope, java.io.File(directory, "content-graph.signed.json").readText())
         } finally { directory.deleteRecursively() }
     }
 
-    @Test fun `old detached cache remains readable during migration`() {
+    @Test fun `old detached cache remains readable during migration`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-legacy").toFile()
         try {
             java.io.File(directory, "content-graph.json").writeText(artifact())
             java.io.File(directory, "content-graph.json.sig").writeText(signature)
-            val store = RecommendationGraphStore(directory, "", verify, { _, _ -> error("network") }) { now }
+            val store = RecommendationGraphStore(directory, "", verify, { _, _, _ -> error("network") }) { now }
             assertNotNull(store.refresh())
         } finally { directory.deleteRecursively() }
     }
@@ -118,20 +161,20 @@ class RecommendationGraphTest {
         assertNull(SignedGraphEnvelope.decode(encoded.replace("\"formatVersion\":1", "\"formatVersion\":2")))
     }
 
-    @Test fun `unsigned cached graph is ignored`() {
+    @Test fun `unsigned cached graph is ignored`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-unsigned").toFile()
         try {
             directory.mkdirs()
             java.io.File(directory, "content-graph.json").writeText(artifact())
-            val graph = RecommendationGraphStore(directory, "", verify, { _, _ -> null }) { now }.refresh()
+            val graph = RecommendationGraphStore(directory, "", verify, { _, _, _ -> null }) { now }.refresh()
             assertNull(graph)
         } finally { directory.deleteRecursively() }
     }
 
-    @Test fun `unset endpoint never makes network request`() {
+    @Test fun `unset endpoint never makes network request`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-no-endpoint").toFile()
         try {
-            assertNull(RecommendationGraphStore(directory, "", verify, { _, _ -> error("network") }) { now }.refresh())
+            assertNull(RecommendationGraphStore(directory, "", verify, { _, _, _ -> error("network") }) { now }.refresh())
         } finally { directory.deleteRecursively() }
     }
 }

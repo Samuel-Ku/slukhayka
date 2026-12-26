@@ -8,6 +8,7 @@ exact graph text and base64 DER ECDSA P-256 signature, replaced atomically.
 """
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -91,7 +92,8 @@ def deliver(graph: Path, key: Path, public_key: Path, output_dir: Path) -> dict:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return {"graph": str(graph_out), "bytes": len(envelope), "graphBytes": len(content),
+    # Serve this weak ETag for graph.json. Re-signing identical graph bytes changes only the envelope.
+    return {"etag": f'W/"{hashlib.sha256(content).hexdigest()}"', "graph": str(graph_out), "bytes": len(envelope), "graphBytes": len(content),
             "signatureBytes": len(signature), "formatVersion": 1}
 
 

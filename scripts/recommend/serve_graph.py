@@ -7,6 +7,8 @@ production static host) may put HTTPS in front of it; the model process never
 runs this and never holds the signing key.
 """
 import argparse
+import hashlib
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -33,10 +35,22 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self.send_error(404)
             return
-        self.send_response(200)
+        try:
+            content = json.loads(body)["graph"].encode("utf-8")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.send_error(500)
+            return
+        tag = f'W/"{hashlib.sha256(content).hexdigest()}"'
+        validators = {value.strip() for value in self.headers.get("If-None-Match", "").split(",")}
+        unchanged = bool(validators & {tag, tag[2:], "*"})
+        self.send_response(304 if unchanged else 200)
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "no-store")
+        if unchanged:
+            self.end_headers()
+            return
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if not head:
             self.wfile.write(body)

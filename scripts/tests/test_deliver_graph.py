@@ -1,5 +1,10 @@
 """Tests for the separate graph delivery process (sign + stage, never the model)."""
 import base64
+from contextlib import ExitStack
+import hashlib
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from threading import Thread
 import importlib.util
 import json
 from pathlib import Path
@@ -8,6 +13,8 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+
+from scripts.recommend.serve_graph import Handler
 
 SPEC = importlib.util.spec_from_file_location(
     "deliver_graph", Path(__file__).parents[1] / "recommend/deliver_graph.py")
@@ -58,8 +65,39 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(self.graph.read_bytes(), captured.read_bytes())
         signature = base64.b64decode(envelope["signature"])
         self.assertTrue(delivery.verify(captured, self.public, signature))
+        self.assertEqual(f'W/"{hashlib.sha256(captured.read_bytes()).hexdigest()}"', result["etag"])
         self.assertEqual(len(delivered), result["bytes"])
         self.assertEqual(1, envelope["formatVersion"])
+
+    def test_conditional_download_reuses_graph_after_resigning_but_serves_changed_content(self):
+        class LocalGraph(Handler):
+            store = self.output
+
+        result = delivery.deliver(self.graph, self.key, self.public, self.output)
+        with ThreadingHTTPServer(("127.0.0.1", 0), LocalGraph) as server, ExitStack() as cleanup:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            cleanup.callback(thread.join, 5)
+            cleanup.callback(server.shutdown)
+
+            def request(tag=None):
+                connection = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    headers = {"If-None-Match": tag} if tag else {}
+                    connection.request("GET", "/graph.json", headers=headers)
+                    response = connection.getresponse()
+                    return response.status, response.getheader("ETag"), response.read()
+                finally:
+                    connection.close()
+
+            tag = result["etag"]
+            self.assertEqual((200, tag, Path(result["graph"]).read_bytes()), request())
+            delivery.deliver(self.graph, self.key, self.public, self.output)
+            self.assertEqual((304, tag, b""), request(tag))
+            self.graph.write_bytes(graph_bytes(generatedAt=2_000_000))
+            newer = delivery.deliver(self.graph, self.key, self.public, self.output)
+            self.assertNotEqual(tag, newer["etag"])
+            self.assertEqual((200, newer["etag"], Path(newer["graph"]).read_bytes()), request(tag))
 
     def test_private_graph_cannot_replace_the_public_snapshot(self):
         delivery.deliver(self.graph, self.key, self.public, self.output)

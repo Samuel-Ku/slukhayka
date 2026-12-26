@@ -406,6 +406,13 @@ open class HttpFetcher(
         }
     }
 
+    /** Keep cancellation attached until the last byte, including a stalled response body. */
+    internal suspend fun conditionalUtf8(url: String, maxBytes: Int, validator: String?): String? {
+        val headers = if (validator == null) emptyMap() else mapOf("If-None-Match" to validator)
+        val call = TransportClients.calls.newCall(buildRequest(url, headers))
+        return readConditionalText(call, maxBytes)
+    }
+
     /**
      * The single place a request takes shape: the URL goes through the relay
      * seam first (spec-38 T6 — untouched unless the relay route is resolved),
@@ -524,3 +531,24 @@ open class HttpFetcher(
         val contentType: String?
     )
 }
+
+internal suspend fun readConditionalText(call: okhttp3.Call, maxBytes: Int): String? =
+    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                continuation.resumeWith(Result.success(null))
+            }
+
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                val text = runCatching {
+                    response.use {
+                        val body = it.body ?: return@use null
+                        if (it.code != 200 || body.contentLength() > maxBytes) return@use null
+                        BoundedBodyReader.read(body.byteStream(), Charsets.UTF_8, maxBytes)
+                    }
+                }.getOrNull()
+                continuation.resumeWith(Result.success(text))
+            }
+        })
+    }

@@ -4287,13 +4287,27 @@ class MainViewModel @JvmOverloads constructor(
         verify = com.slukhayka.audiobooks.data.recommend.GraphSignatureVerifier(
             com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_PUBLIC_KEY
         )::verify,
-        fetch = { url, limit -> com.slukhayka.audiobooks.data.source.HttpFetcher().getTextBounded(url, limit) }
+        fetch = com.slukhayka.audiobooks.data.source.HttpFetcher()::conditionalUtf8
     )
 
     suspend fun refreshRecommendationGraph() {
         if (lightRecommendations || !recommendationSettings.value.localPersonalizationEnabled ||
-            com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_URL.isBlank()) return
-        val graph = withContext(Dispatchers.IO) { recommendationGraphStore.refresh() }
+            com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_URL.isBlank() ||
+            com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_PUBLIC_KEY.isBlank()) return
+        val graph = withContext(Dispatchers.IO) {
+            // The compressed size is unknown before the GET, so budget for the largest allowed package.
+            val app = getApplication<Application>()
+            val allowNetwork = runCatching {
+                val network = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching false
+                val caps = network.getNetworkCapabilities(network.activeNetwork) ?: return@runCatching false
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                    app.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true &&
+                    app.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == false
+            }.getOrDefault(false)
+            recommendationGraphStore.refresh(allowNetwork)
+        }
         if (recommendationSettings.value.localPersonalizationEnabled) recommendationContentGraph.value = graph
     }
 

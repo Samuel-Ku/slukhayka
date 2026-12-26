@@ -189,6 +189,10 @@ fun HomeScreen(
     val recommendedBooks by viewModel.recommendedBooks.collectAsStateWithLifecycle()
     val recommendationsReady by viewModel.recommendationsReady.collectAsState()
     val recommendationSettings by viewModel.recommendationSettings.collectAsState()
+    val graphLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (recommendationSettings.localPersonalizationEnabled && graphLifecycle == androidx.lifecycle.Lifecycle.State.RESUMED) {
+        LaunchedEffect(viewModel) { viewModel.refreshRecommendationGraph() }
+    }
     var showRecommendationDisclosure by rememberSaveable { mutableStateOf(false) }
     val recommendationDisclosureTriggerFocusRequester = remember { FocusRequester() }
     var showWorkFeedFilters by rememberSaveable { mutableStateOf(false) }
@@ -278,7 +282,6 @@ fun HomeScreen(
         // #522 — one bounded cursor delta of the collective catalogue: cards
         // other installs verified land in the local mirror, no source request.
         launch { App.instance.collectiveDeltaSync.syncOnce() }
-        launch { viewModel.refreshRecommendationGraph() }
         // #523 — collective blocks: instant from the persisted snapshot, then
         // one leased stale-while-revalidate pass per source.
         launch { viewModel.refreshCollectiveBlocks() }

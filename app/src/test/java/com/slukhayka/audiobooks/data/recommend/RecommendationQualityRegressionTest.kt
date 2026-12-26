@@ -193,7 +193,7 @@ class RecommendationQualityRegressionTest {
         assertFalse(graph.containsWork("new"))
     }
 
-    @Test fun `unchanged verified graph is reused within a store and still expires`() {
+    @Test fun `unchanged verified graph is reused within a store and still expires`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("graph-reuse").toFile()
         try {
             var time = now
@@ -201,7 +201,7 @@ class RecommendationQualityRegressionTest {
             var downloads = 0
             val store = RecommendationGraphStore(directory, "https://example.org/graph",
                 { _, _ -> verifications++; true },
-                { _, _ -> downloads++; SignedGraphEnvelope.encode(graphText(), "signature") }) { time }
+                { _, _, _ -> downloads++; SignedGraphEnvelope.encode(graphText(), "signature") }) { time }
             val accepted = store.refresh()
             assertNotNull(accepted)
             assertSame(accepted, store.refresh())

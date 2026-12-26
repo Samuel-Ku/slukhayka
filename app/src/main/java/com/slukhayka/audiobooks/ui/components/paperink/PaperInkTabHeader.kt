@@ -98,7 +98,7 @@ fun PaperInkTabHeader(
             .heightIn(min = if (compact || brandAsTitle) 56.dp else 104.dp)
             .padding(
                 horizontal = PaperInkDimens.SpacePage,
-                vertical = if (compact) 4.dp else 12.dp,
+                vertical = if (compact) 4.dp else 8.dp,
             )
             .testTag("tab_header_root"),
         // F25 review: a no-brand header (e.g. the Library section view) has
@@ -147,7 +147,7 @@ fun PaperInkTabHeader(
                 }
             }
             if (brandAsTitle && actions == null) return@Column
-            Spacer(Modifier.size(10.dp))
+            Spacer(Modifier.size(4.dp))
         }
         if (compact && narrow) {
             // #1235 — navigation and actions on their own line; the title then

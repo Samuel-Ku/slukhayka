@@ -439,9 +439,9 @@ fun HomeScreen(
                             onLanguages = { showWorkFeedFilters = true }
                         )
                     }
-                    item(key = "catalog_count") {
+                    if (hasCatalogFilters || unknownCount > 0 || catalogCount == null) item(key = "catalog_count") {
                         Column(Modifier.padding(horizontal = PaperInkDimens.SpacePage, vertical = 8.dp)) {
-                            Text(stringResource(R.string.catalog1826_growing), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (catalogCount == null) Text(stringResource(R.string.catalog1826_growing), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (hasCatalogFilters) filteredCount?.let { Text(stringResource(R.string.catalog1826_result_count, it), style = PaperInkType.Meta, modifier = Modifier.testTag("catalog_result_count")) }
                             if (unknownCount > 0) {
                                 Text(stringResource(R.string.catalog1826_unknown_count, unknownCount), style = PaperInkType.Meta)
@@ -1138,28 +1138,18 @@ fun PeopleNewArrivalsRail(
     }
 }
 
-/**
- * Card of the on-device «Рекомендовано для вас» row (spec-19 Track A):
- * title + author, with the reason chip («схоже на X») underneath — the
- * engine explains every pick (Q3).
- */
+/** The first recommended shelf gives the title, author and reason their own column. */
 @Composable
 fun RecommendedBookCard(
     rec: com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
     onPreflight: () -> Unit = {},
     onFeedback: (String) -> Unit = {}
 ) {
-    // v1.4 C2/C4 (ADR-0033, #564): the recommendation rejoins the poster
-    // rhythm — the same canonical 120×168 PosterCard as every other shelf,
-    // its ⋮ menu as a cover overlay. The reason line renders through the
-    // canonical plain MetadataChip via PosterCard's dedicated `reason` slot
-    // (NOT `caption`, which stays a bare Text for the Listen shelf); the
-    // per-Source badge keeps its own phrasing (#486).
-    var menuExpanded by remember { mutableStateOf(false) }
-    var feedbackExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(rec.candidate.id) { onPreflight() }
     val reasonLine = if (rec.isExploration && rec.sourceLabel != null) {
         stringResource(R.string.home_recommendation_source_badge, rec.sourceLabel)
     } else if (rec.reasonTitle.isNotBlank()) {
@@ -1167,67 +1157,126 @@ fun RecommendedBookCard(
     } else {
         null
     }
-    com.slukhayka.audiobooks.ui.components.PosterCard(
-        title = rec.candidate.title,
-        coverUrl = rec.candidate.coverImageUrl,
-        genre = rec.candidate.genre,
-        author = rec.candidate.author.takeIf { it.isNotBlank() },
-        onClick = onClick,
-        reason = if (rec.isExploration) rec.sourceLabel ?: reasonLine else reasonLine,
-        reasonDescription = reasonLine,
-        preflightKey = rec.candidate.id,
-        onPreflight = onPreflight,
-        testTag = "recommended_${rec.candidate.id}",
-        actionHost = { CatalogCardStatus(rec.candidate.id, actionState, onOpenBrowser) },
-        overlay = {
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(AppDimens.TouchTarget)
-                    .testTag("recommendation_menu_${rec.candidate.id}")
-            ) {
-                Icon(
-                    PaperInkIcons.More,
-                    contentDescription = stringResource(
-                        R.string.a11y_recommendation_actions,
-                        rec.candidate.title
+    val book = rec.candidate
+    Column(modifier = modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .testTag("recommended_${book.id}")
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.a11y_open_work, book.title),
+                    onClick = onClick,
+                )
+        ) {
+            val stacked = maxWidth < 260.dp ||
+                androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+            val jacketWidth = (maxWidth * if (stacked) 0.6f else 0.39f).coerceAtMost(148.dp)
+            @Composable
+            fun Jacket() {
+                Box {
+                    CatalogCoverImage(
+                        coverImageUrl = book.coverImageUrl,
+                        title = book.title,
+                        genre = book.genre,
+                        semantics = BookCoverSemantics.Decorative,
+                        modifier = Modifier.width(jacketWidth).aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(PaperInkDimens.RadiusSmall)),
                     )
-                )
-            }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_not_recommend)) },
-                    onClick = {
-                        menuExpanded = false
-                        feedbackExpanded = true
+                    Box(Modifier.align(Alignment.BottomEnd)) {
+                        RecommendationMenu(rec, onFeedback)
                     }
-                )
+                }
             }
-            DropdownMenu(expanded = feedbackExpanded, onDismissRequest = { feedbackExpanded = false }) {
-                FeedbackMenuItem(
-                    stringResource(R.string.a11y_hide_recommended_work, rec.candidate.title)
-                ) {
-                    onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_WORK)
-                    feedbackExpanded = false
-                }
-                FeedbackMenuItem(
-                    stringResource(R.string.a11y_reduce_similar_recommendations, rec.candidate.title)
-                ) {
-                    onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.REDUCE_SIMILAR)
-                    feedbackExpanded = false
-                }
-                if (rec.candidate.author.isNotBlank()) {
-                    FeedbackMenuItem(
-                        stringResource(R.string.a11y_hide_recommended_author, rec.candidate.author)
-                    ) {
-                        onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_AUTHOR)
-                        feedbackExpanded = false
+            @Composable
+            fun Details() {
+                Column(verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs)) {
+                    Text(book.title, style = PaperInkType.SectionTitle, maxLines = 4,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                    if (book.author.isNotBlank()) {
+                        Text(book.author, style = PaperInkType.Body, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (reasonLine != null) {
+                        Spacer(Modifier.height(PaperInkDimens.SpaceSm))
+                        Text(reasonLine, style = PaperInkType.Meta, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
+            }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceMd)) {
+                    Jacket()
+                    Details()
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceLg)) {
+                    Jacket()
+                    Details()
                 }
             }
         }
-    )
+        CatalogCardStatus(book.id, actionState, onOpenBrowser)
+    }
+}
+
+@Composable
+private fun RecommendationMenu(
+    rec: com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation,
+    onFeedback: (String) -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    var feedbackExpanded by remember { mutableStateOf(false) }
+    IconButton(
+        onClick = { menuExpanded = true },
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        modifier = Modifier
+            .size(AppDimens.TouchTarget)
+            .testTag("recommendation_menu_${rec.candidate.id}")
+    ) {
+        Icon(
+            PaperInkIcons.More,
+            contentDescription = stringResource(
+                R.string.a11y_recommendation_actions,
+                rec.candidate.title
+            )
+        )
+    }
+    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.home_not_recommend)) },
+            onClick = {
+                menuExpanded = false
+                feedbackExpanded = true
+            }
+        )
+    }
+    DropdownMenu(expanded = feedbackExpanded, onDismissRequest = { feedbackExpanded = false }) {
+        FeedbackMenuItem(
+            stringResource(R.string.a11y_hide_recommended_work, rec.candidate.title)
+        ) {
+            onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_WORK)
+            feedbackExpanded = false
+        }
+        FeedbackMenuItem(
+            stringResource(R.string.a11y_reduce_similar_recommendations, rec.candidate.title)
+        ) {
+            onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.REDUCE_SIMILAR)
+            feedbackExpanded = false
+        }
+        if (rec.candidate.author.isNotBlank()) {
+            FeedbackMenuItem(
+                stringResource(R.string.a11y_hide_recommended_author, rec.candidate.author)
+            ) {
+                onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_AUTHOR)
+                feedbackExpanded = false
+            }
+        }
+    }
 }
 
 @Composable

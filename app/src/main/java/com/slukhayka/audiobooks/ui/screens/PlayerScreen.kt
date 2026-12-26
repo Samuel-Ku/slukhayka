@@ -40,8 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -1593,17 +1591,16 @@ private fun ColumnScope.PlayerArtworkPane(
         contentAlignment = Alignment.Center
     ) {
         val coverAspect = artworkAspect.coerceIn(0.6f, 1.6f)
-        val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-        val coverWidth = (screenWidth * 0.67f)
+        val coverWidth = (maxWidth * 0.72f)
             .coerceAtMost(PaperInkDimens.CoverPlayerWidth)
             .coerceAtMost(maxWidth)
         val coverHeight = (coverWidth / coverAspect).coerceAtMost((maxHeight - 24.dp).coerceAtLeast(0.dp))
-        val shape = RoundedCornerShape(9.dp)
+        val shape = RoundedCornerShape(6.dp)
         Surface(
             shape = shape,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
             tonalElevation = 0.dp,
-            shadowElevation = 12.dp,
+            shadowElevation = 18.dp,
             // Test seam: the tight-viewport snapshot measures the
             // cover to pin that it shrinks while keeping its aspect
             // ratio (spec-24 T6) — and, since #385, that it stays
@@ -1618,7 +1615,7 @@ private fun ColumnScope.PlayerArtworkPane(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 onImageLoaded = onArtworkLoaded,
-                typographicFallback = false,
+                typographicFallback = true,
             )
         }
     }
@@ -1651,7 +1648,7 @@ private fun PlayerIdentity(
             Text(
                 text = book.title,
                 style = if (compact) MaterialTheme.typography.titleSmall else PaperInkType.BookTitlePlayer.copy(
-                    fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-1).sp,
+                    fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = if (compact) 1 else if (largeFont) 3 else 2,
@@ -1661,8 +1658,8 @@ private fun PlayerIdentity(
             if (!compact) {
                 Text(
                     text = book.displayAuthor,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = PaperInkType.Body,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = if (largeFont) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1672,7 +1669,7 @@ private fun PlayerIdentity(
                 if (playerNarrator.isNotBlank()) {
                     Text(
                         text = stringResource(R.string.player_narrated_by, playerNarrator),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = PaperInkType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (largeFont) 2 else 1,
                         overflow = TextOverflow.Ellipsis
@@ -1780,8 +1777,8 @@ private fun PlayerTopBar(
             Text(
                 // v1.4 (ADR-0033): the overline rides resources, not code.
                 text = stringResource(R.string.player_now_playing),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
+                style = PaperInkType.Tab,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground
             )
             if (isOffline) {
@@ -2054,40 +2051,18 @@ private fun SilentlySeekChapter(
                 interactionSource = interactionSource,
                 colors = colors,
                 enabled = hasDuration,
-                thumbSize = DpSize(4.dp, 40.dp),
+                thumbSize = DpSize(16.dp, 16.dp),
             )
         },
         track = { sliderState ->
-            // Equal-height marks represent time, without inventing audio amplitudes.
-            // Slider retains its continuous value, drag handling and TalkBack actions.
-            if (hasDuration) {
-                Canvas(Modifier.fillMaxWidth().height(22.dp)) {
-                    val count = (size.width / 6.dp.toPx()).toInt().coerceAtLeast(1)
-                    val step = size.width / count
-                    val stroke = minOf(3.dp.toPx(), step * 0.6f)
-                    val position = sliderState.value * size.width
-                    for (index in 0 until count) {
-                        val offset = (index + 0.5f) * step
-                        if (kotlin.math.abs(offset - position) < 5.dp.toPx()) continue
-                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - offset else offset
-                        drawLine(
-                            color = if (offset < position) colors.activeTrackColor else colors.inactiveTrackColor,
-                            start = Offset(x, stroke / 2),
-                            end = Offset(x, size.height - stroke / 2),
-                            strokeWidth = stroke,
-                            cap = StrokeCap.Round
-                        )
-                    }
-                }
-            } else {
-                SliderDefaults.Track(
-                    sliderState = sliderState,
-                    modifier = Modifier.height(PaperInkDimens.SeekTrack),
-                    colors = colors,
-                    enabled = false,
-                    drawStopIndicator = {},
-                )
-            }
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                modifier = Modifier.height(PaperInkDimens.SeekTrack),
+                colors = colors,
+                enabled = hasDuration,
+                thumbTrackGapSize = 0.dp,
+                drawStopIndicator = {},
+            )
         },
     )
 }
@@ -2122,8 +2097,8 @@ private fun BookProgressLine(
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
             Text(
                 text = caption,
-                style = PaperInkType.Label,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = PaperInkType.Meta,
+                color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.testTag("book_progress_caption").semantics { hideFromAccessibility() },
             )
             if (progress.bookmarkMarkers.isNotEmpty()) Canvas(
@@ -2239,7 +2214,7 @@ private fun TransportControls(
         )
         val buttonSize = if (wide) 84.dp else PaperInkDimens.PlayerPlayButton
         val radius by animateDpAsState(
-            targetValue = buttonSize * if (isPlaying) 0.32f else 0.5f,
+            targetValue = buttonSize * if (isPlaying) 0.36f else 0.5f,
             label = "player transport",
         )
         FilledIconButton(

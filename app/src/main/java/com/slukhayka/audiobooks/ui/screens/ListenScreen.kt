@@ -224,6 +224,32 @@ internal fun ListenScreen(
             }
         }
 
+        // A first listen can exhaust the local queue. Offer discovery before
+        // the weekly summary, while leaving any user-ordered shelves intact.
+        if (state.displayBlocks.singleOrNull()?.id == ListenComposer.BlockId.HERO) {
+            item(key = "find-next-book") {
+                TextButton(
+                    onClick = onBrowseClick,
+                    modifier = Modifier
+                        .padding(horizontal = ListenPageInset)
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("listen_find_next_book"),
+                    contentPadding = PaddingValues(vertical = PaperInkDimens.SpaceMd),
+                ) {
+                    Icon(PaperInkIcons.Compass, null, modifier = Modifier.size(PaperInkIconSizes.Chrome))
+                    Spacer(Modifier.width(PaperInkDimens.SpaceMd))
+                    Text(
+                        text = stringResource(R.string.profile_view_catalogue),
+                        style = PaperInkType.BodyStrong,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(PaperInkIcons.ArrowRight, null, modifier = Modifier.size(PaperInkIconSizes.Chrome))
+                }
+            }
+        }
+
         if (weeklySummary != null) {
             item(key = "weekly-summary") { weeklySummary() }
         }
@@ -247,9 +273,6 @@ internal fun ListenScreen(
             )
         }
 
-        // spec-28 (#192): discovery left the tab — the cross-source
-        // «Новинки» rail and the «Більше книг на Sluhay» CTA now live on
-        // Огляд, and the 4read sections render there only.
     }
 }
 
@@ -793,10 +816,6 @@ fun RecentlyListenedRow(
     }
 }
 
-/**
- * Fresh-install state: a placeholder hero card ("your current book will appear
- * here") plus two CTAs — browse the catalogue or import your own files.
- */
 /**
  * The tab's page inset — the SAME [PaperInkDimens.SpacePage] the tab header and
  * the other roots use (#1724). The hero panel, the shelf `contentPadding` and

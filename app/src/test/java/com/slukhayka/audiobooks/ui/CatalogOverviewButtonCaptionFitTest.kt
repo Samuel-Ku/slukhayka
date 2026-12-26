@@ -82,7 +82,7 @@ class CatalogOverviewButtonCaptionFitTest {
         assertTrue(diagnostic, layout.getLineRight(0) <= visibleBounds.width + 1f)
         assertTrue(diagnostic, layout.getLineBottom(0) <= visibleBounds.height + 1f)
         assertFalse(diagnostic, layout.isLineEllipsized(0))
-        assertEquals("Keep the paper theme's accessible label size", PaperInkType.typography.labelLarge.fontSize.value,
+        assertEquals("Use the full-size mode tab caption", PaperInkType.BodyStrong.fontSize.value,
             layout.layoutInput.style.fontSize.value, 0.01f)
         if (requireCounter) {
             val rendered = layout.layoutInput.text.text

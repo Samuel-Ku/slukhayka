@@ -129,7 +129,10 @@ fun BookCoverImage(
                 .then(if (placeholderAccentOverride != null) Modifier.background(placeholderAccentOverride) else Modifier),
             contentAlignment = Alignment.TopCenter
         ) {
-            if (placeholderAccentOverride == null) HorizonCover(book.title, Modifier.matchParentSize())
+            if (placeholderAccentOverride == null) {
+                HorizonCover(book.title, Modifier.matchParentSize(), printed = typographicFallback)
+                return@Box
+            }
             if (!typographicFallback) return@Box
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // Very small row thumbnails cannot fit a readable title.

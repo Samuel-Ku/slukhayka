@@ -217,7 +217,7 @@ fun LibraryStatusRow(
             .horizontalScroll(scrollState)
             .padding(horizontal = StatusRowPadding)
             .testTag("library_status_row"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         STATUS_FILTERS.forEach { f ->
@@ -226,23 +226,14 @@ fun LibraryStatusRow(
                 selected = isSelected,
                 onClick = { onSelect(f) },
                 label = { Text(stringResource(f.labelRes)) },
-                colors = FilterChipAccentColors,
-                // #885 (wave 3) — the prototype draws a status chip as a PILL
-                // (`:1239-1241`, radius 999) and gives the SELECTED one no
-                // border at all: the tonal fill alone marks it. M3's default
-                // 8 dp shape was the only reason these read as a different
-                // control from every other chip in the app.
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
+                    selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                ),
                 shape = RoundedCornerShape(AppDimens.RadiusPill),
-                border = if (isSelected) {
-                    // Selected is tonal WITHOUT a border, per the prototype.
-                    null
-                } else {
-                    FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)
-                    )
-                },
+                border = null,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("library_status_${f.name.lowercase()}")

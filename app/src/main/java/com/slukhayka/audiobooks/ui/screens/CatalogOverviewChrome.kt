@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.slukhayka.audiobooks.ui.theme.AppDimens
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import com.slukhayka.audiobooks.ui.theme.PaperInkType
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -33,50 +36,58 @@ fun CatalogOverviewModeBar(
         else stringResource(R.string.catalog1826_catalog_short_count, workCount)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val labelStyle = MaterialTheme.typography.labelLarge
+    val labelStyle = PaperInkType.BodyStrong
     Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
         BoxWithConstraints(
-            if (inRail) Modifier else Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage, vertical = 10.dp)
+            if (inRail) Modifier else Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage).padding(top = PaperInkDimens.SpaceMd, bottom = PaperInkDimens.SpaceXs)
         ) {
-            // Include chip padding and a small rounding allowance in the measured widths.
+            // Reserve the same width for either state so the routes never jump on selection.
             fun captionWidth(caption: String) = with(density) {
                 textMeasurer.measure(caption, style = labelStyle, maxLines = 1, softWrap = false).size.width.toDp()
-            } + 36.dp
+            } + 16.dp
             val collectionsWidth = captionWidth(collectionsCaption)
             val catalogWidth = captionWidth(catalogCaption)
             val useRow = collectionsWidth + catalogWidth + 8.dp <= maxWidth
             val visibleCatalogCaption = if (catalogWidth <= maxWidth) catalogCaption else compactCatalogCaption
             @Composable
-            fun modeChip(selected: Boolean, caption: String, fullCaption: String, tag: String,
-                         modifier: Modifier, action: () -> Unit) {
-                FilterChip(
-                    shape = RoundedCornerShape(AppDimens.RadiusPill),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-                        selectedLabelColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    border = null,
-                    selected = selected,
-                    onClick = action,
-                    label = { Text(caption, style = labelStyle, maxLines = 1, softWrap = false) },
-                    modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics {
-                        if (caption != fullCaption) contentDescription = fullCaption
-                    },
-                )
+            fun ModeTab(selected: Boolean, caption: String, fullCaption: String, tag: String,
+                        modifier: Modifier, action: () -> Unit) {
+                Box(
+                    modifier = modifier
+                        .testTag(tag)
+                        .selectable(selected, role = Role.Tab, onClick = action)
+                        .heightIn(min = PaperInkDimens.TouchTarget)
+                        .semantics { if (caption != fullCaption) contentDescription = fullCaption },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = caption,
+                        style = labelStyle,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = PaperInkDimens.SpaceSm),
+                    )
+                    if (selected) {
+                        HorizontalDivider(
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            thickness = 2.dp,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
             }
             if (useRow) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    modeChip(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModeTab(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
                         Modifier.width(collectionsWidth)) { onSelect(false) }
-                    modeChip(catalog, catalogCaption, catalogCaption, "overview_mode_catalog",
+                    ModeTab(catalog, catalogCaption, catalogCaption, "overview_mode_catalog",
                         Modifier.width(catalogWidth)) { onSelect(true) }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    modeChip(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ModeTab(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
                         Modifier.fillMaxWidth()) { onSelect(false) }
-                    modeChip(catalog, visibleCatalogCaption, catalogCaption, "overview_mode_catalog",
+                    ModeTab(catalog, visibleCatalogCaption, catalogCaption, "overview_mode_catalog",
                         Modifier.fillMaxWidth()) { onSelect(true) }
                 }
             }
@@ -100,12 +111,11 @@ fun CatalogBrowseMap(onGenres: () -> Unit, onAuthors: () -> Unit, onSeries: () -
                 onClick = action,
                 modifier = Modifier.heightIn(min = PaperInkDimens.TouchTarget).testTag("catalog_browse_$tag"),
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
             ) {
-                Text(stringResource(label), maxLines = 1)
+                Text(stringResource(label), style = PaperInkType.RowTitle, maxLines = 1)
             }
         }
     }

@@ -17,6 +17,13 @@ import com.slukhayka.audiobooks.R
 
 /** Shared day and evening roles for Обрій. See docs/prototypes/paper-glass/horizon/DESIGN.md. */
 object PaperInkPalette {
+    internal val JacketShadow = Color(0xFF0D0B13)
+    internal val JacketPaper = Color(0xFFFFEED1)
+    internal val JacketInks = listOf(
+        Color(0xFFEB5D38), Color(0xFF5496CF), Color(0xFF37A394), Color(0xFF9170C5),
+        Color(0xFFCF476B), Color(0xFFE99C3C), Color(0xFF5270CA), Color(0xFFA3AC54)
+    )
+
 
     // ── Light theme: «Папір» ────────────────────────────────────────────────
     // Warm, slightly grey paper; never pure white, never cream-with-terracotta.
@@ -111,27 +118,27 @@ object PaperInkType {
         letterSpacing = (-0.45).sp,
     )
 
-    /** The hero's book name: Onest 24/29. */
+    /** The hero's book name: Literata 24/29. */
     val BookTitleHero = TextStyle(
-        fontFamily = Ui,
+        fontFamily = Book,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 29.sp,
         letterSpacing = (-0.25).sp,
     )
 
-    /** Book-detail name: Onest 25/31. */
+    /** Book-detail name: Literata 25/31. */
     val BookTitlePage = TextStyle(
-        fontFamily = Ui,
+        fontFamily = Book,
         fontWeight = FontWeight.SemiBold,
         fontSize = 25.sp,
         lineHeight = 31.sp,
         letterSpacing = (-0.3).sp,
     )
 
-    /** Player book name: Onest 28/32. */
+    /** Player book name: Literata 28/32. */
     val BookTitlePlayer = TextStyle(
-        fontFamily = Ui,
+        fontFamily = Book,
         fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 32.sp,

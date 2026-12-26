@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.ui.screens
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -138,21 +140,20 @@ internal fun SettingsDestinationScaffold(
                 .accessibilityPane(title)
                 .accessibilityModalBackground(modalVisible),
             topBar = {
-                PaperInkTabHeader(
-                    title = title,
-                    // A pushed screen: compact, no wordmark (the brand belongs
-                    // to roots), the visible way back. The title may wrap to
-                    // THREE lines: at 320 dp «Завантаження та памʼять» already
-                    // needs two at 1×, and «Персональні рекомендації» needs
-                    // three from ~1.8×; the header grows with its content
-                    // instead of ellipsizing (56 dp stays the floor).
-                    compact = true,
-                    showBrandMark = false,
-                    onBackClick = onBackClick,
-                    headingTestTag = destination.headingTag,
-                    returnFocusRequester = headingFocusRequester,
-                    maxTitleLines = 3,
-                )
+                BoxWithConstraints {
+                    // In a narrow pane the back button gets its own line so the
+                    // title can use every available pixel at a large font scale.
+                    PaperInkTabHeader(
+                        title = title,
+                        compact = true,
+                        narrow = maxWidth < 280.dp,
+                        showBrandMark = false,
+                        onBackClick = onBackClick,
+                        headingTestTag = destination.headingTag,
+                        returnFocusRequester = headingFocusRequester,
+                        maxTitleLines = 3,
+                    )
+                }
             },
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,

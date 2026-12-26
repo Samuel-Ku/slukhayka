@@ -2,13 +2,11 @@ package com.slukhayka.audiobooks.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -42,16 +40,7 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 import kotlinx.coroutines.launch
 
-/**
- * One home for the existing settings destinations; preferences stay in their
- * modules.
- *
- * Plan 2026-2027: the root now leads with the appearance group the direction
- * asks for — theme «Авто / Папір / Чорнило» and the player's ink exception —
- * then the same eight destinations, unchanged and still never more than two
- * taps from anywhere. Groups are sentence case now (the direction's rule), and
- * the row is a paper list row: icon, title, one-line description, chevron.
- */
+/** Settings keeps the way back in view while the preference groups scroll independently. */
 @Composable
 internal fun SettingsScreen(
     returnDestination: SettingsDestination? = null,
@@ -88,18 +77,14 @@ internal fun SettingsScreen(
             // F18: «Досягнення» is the listener's own record, so it belongs beside
             // «Профіль» — the destination existed in the enum and in MainActivity
             // (its pane was wired), but no row ever opened it: a dead screen.
-            SettingsGroup(
-                R.string.settings_group_profile,
-                listOf(SettingsDestination.Profile, SettingsDestination.Achievements)
-            ),
             SettingsGroup(R.string.settings_group_data, listOf(SettingsDestination.Storage)),
-            SettingsGroup(
-                R.string.settings_group_network,
-                listOf(SettingsDestination.NetworkPrivacy, SettingsDestination.SourceAudioRefusal)
-            ),
             SettingsGroup(
                 R.string.settings_group_recommendations,
                 listOf(SettingsDestination.Recommendations)
+            ),
+            SettingsGroup(
+                R.string.settings_group_network,
+                listOf(SettingsDestination.NetworkPrivacy, SettingsDestination.SourceAudioRefusal)
             ),
             SettingsGroup(
                 R.string.settings_group_language,
@@ -107,7 +92,7 @@ internal fun SettingsScreen(
             )
         )
     }
-    val destinations = remember(groups) { groups.flatMap { it.destinations } }
+    val destinations = SettingsDestination.entries
     val headingFocus = remember { FocusRequester() }
     val rowFocus = remember(destinations) { destinations.associateWith { FocusRequester() } }
     LaunchedEffect(returnDestination) {
@@ -133,34 +118,45 @@ internal fun SettingsScreen(
                 .horizonBackground()
                 .testTag("settings_screen")
                 .accessibilityPane(title)
-                .onSizeChanged { size ->
-                    val shrankBy = viewportHeight - size.height
-                    if (viewportHeight > 0 && shrankBy > 0) {
-                        val maxBefore = (scrollState.maxValue - shrankBy).coerceAtLeast(0)
-                        if (scrollState.value >= maxBefore - 1) {
-                            scope.launch { scrollState.scrollTo(scrollState.maxValue) }
-                        }
-                    }
-                    viewportHeight = size.height
-                }
-                .verticalScroll(scrollState)
         ) {
             PaperInkTabHeader(
                 title = title,
-                // Settings is not a root: no gear, the system Back returns.
                 headingTestTag = "settings_heading",
-                showProfile = true,
+                compact = true,
+                showBrandMark = false,
+                maxTitleLines = 3,
                 returnFocusRequester = headingFocus,
                 onBackClick = onBackClick,
             )
-            Column(Modifier.padding(horizontal = PaperInkDimens.SpacePage)) {
-                SettingsRow(
-                    destination = SettingsDestination.Profile,
-                    focusRequester = rowFocus.getValue(SettingsDestination.Profile),
-                    onClick = { onOpen(SettingsDestination.Profile) },
-                )
-                PaperDivider()
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        val shrankBy = viewportHeight - size.height
+                        if (viewportHeight > 0 && shrankBy > 0) {
+                            val maxBefore = (scrollState.maxValue - shrankBy).coerceAtLeast(0)
+                            if (scrollState.value >= maxBefore - 1) {
+                                scope.launch { scrollState.scrollTo(scrollState.maxValue) }
+                            }
+                        }
+                        viewportHeight = size.height
+                    }
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = PaperInkDimens.SpacePage)
+                    .padding(bottom = PaperInkDimens.SpaceLg)
+            ) {
+                // Both personal destinations live together, without repeating the profile name.
+                listOf(SettingsDestination.Profile, SettingsDestination.Achievements).forEach { destination ->
+                    SettingsRow(
+                        destination = destination,
+                        focusRequester = rowFocus.getValue(destination),
+                        onClick = { onOpen(destination) },
+                    )
+                }
                 GroupLabel(R.string.settings_group_appearance)
+                ThemeChoiceRow(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+                DensityChoiceRow(density = density, onDensityChange = onDensityChange)
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     SettingsSwitchRow(
                         title = stringResource(R.string.settings_glass),
@@ -169,28 +165,20 @@ internal fun SettingsScreen(
                         onCheckedChange = onGlassChange,
                         testTag = "settings_glass",
                     )
-                    PaperDivider()
                 }
-
-                ThemeChoiceRow(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
-                PaperDivider()
-                DensityChoiceRow(density = density, onDensityChange = onDensityChange)
-                PaperDivider()
                 PlayerInkRow(
                     playerAlwaysInk = playerAlwaysInk,
                     onPlayerAlwaysInkChange = onPlayerAlwaysInkChange,
                 )
-                PaperDivider()
 
                 groups.forEach { group ->
                     GroupLabel(group.titleRes)
-                    group.destinations.filterNot { it == SettingsDestination.Profile }.forEach { destination ->
+                    group.destinations.forEach { destination ->
                         SettingsRow(
                             destination = destination,
                             focusRequester = rowFocus.getValue(destination),
                             onClick = { onOpen(destination) },
                         )
-                        PaperDivider()
                     }
                     // ADR-0052 — the notification controls sit after the
                     // network group: a separate section for a separate kind
@@ -216,9 +204,9 @@ private fun GroupLabel(titleRes: Int) {
     Text(
         text = stringResource(titleRes),
         style = PaperInkType.SectionTitle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-            .padding(top = 24.dp, bottom = 6.dp)
+            .padding(top = 20.dp, bottom = 8.dp)
             .testTag("settings_group_$titleRes")
             .semantics { heading() }
     )
@@ -226,140 +214,109 @@ private fun GroupLabel(titleRes: Int) {
 
 @Composable
 private fun PaperDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f))
 }
 
-/** The theme choice: three pills, one selected; each pill is a radio option. */
+/** Keep options aligned. At accessibility sizes the labels have the full line. */
+@Composable
+private fun <T> SettingsChoices(
+    values: List<T>,
+    selection: T,
+    label: (T) -> Int,
+    tag: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .padding(4.dp)
+            .selectableGroup()
+    ) {
+        val option: @Composable (T, Modifier) -> Unit = { value, modifier ->
+            val selected = value == selection
+            Box(
+                modifier = modifier.heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(value) })
+                    .testTag(tag(value))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(label(value)),
+                    style = PaperInkType.BodyStrong,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        if (maxWidth < 264.dp * scale) {
+            Column { values.forEach { option(it, Modifier.fillMaxWidth()) } }
+        } else {
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                values.forEach { option(it, Modifier.weight(1f).fillMaxHeight()) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ThemeChoiceRow(
     themeMode: AppThemeMode,
     onThemeModeChange: (AppThemeMode) -> Unit,
 ) {
-    Column(modifier = Modifier.padding(bottom = 14.dp)) {
-        Text(
-            text = stringResource(R.string.settings_theme),
-            style = PaperInkType.RowTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
-        Row(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AppThemeMode.entries.forEach { mode ->
-                val selected = mode == themeMode
-                Box(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            // F3 — the selected state must be visible: a tonal
-                            // `primaryContainer` sat 1.09:1 from paper and
-                            // 1.49:1 from ink, under WCAG 1.4.11's 3:1. The
-                            // muted verdigris `primary` fill is 6.6:1 (paper)
-                            // and reads as a state, not as decoration.
-                            if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            }
-                        )
-                        .selectable(
-                            selected = selected,
-                            role = Role.RadioButton,
-                            onClick = { onThemeModeChange(mode) },
-                        )
-                        .testTag("settings_theme_${mode.name.lowercase()}")
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(
-                            when (mode) {
-                                AppThemeMode.AUTO -> R.string.settings_theme_auto
-                                AppThemeMode.PAPER -> R.string.settings_theme_paper
-                                AppThemeMode.INK -> R.string.settings_theme_ink
-                            }
-                        ),
-                        style = PaperInkType.Label,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
+    Text(
+        stringResource(R.string.settings_theme),
+        style = PaperInkType.RowTitle,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    SettingsChoices(
+        values = AppThemeMode.entries,
+        selection = themeMode,
+        label = {
+            when (it) {
+                AppThemeMode.AUTO -> R.string.settings_theme_auto
+                AppThemeMode.PAPER -> R.string.settings_theme_paper
+                AppThemeMode.INK -> R.string.settings_theme_ink
             }
-        }
-    }
+        },
+        tag = { "settings_theme_${it.name.lowercase()}" },
+        onSelect = onThemeModeChange,
+    )
 }
 
-/** «Зручно / Компактно»: a layout preference, never a smaller touch target. */
 @Composable
 private fun DensityChoiceRow(
     density: ContentDensity,
     onDensityChange: (ContentDensity) -> Unit,
 ) {
-    Column(modifier = Modifier.padding(top = 14.dp, bottom = 14.dp)) {
-        Text(
-            text = stringResource(R.string.settings_density),
-            style = PaperInkType.RowTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(bottom = 10.dp).testTag("settings_density"),
-        )
-        Text(
-            text = stringResource(R.string.settings_density_desc),
-            style = PaperInkType.Micro,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
-        Row(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ContentDensity.entries.forEach { value ->
-                val selected = value == density
-                Box(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            // F3 — same state fix as the theme row: the muted
-                            // verdigris fill, visible at 6.6:1, instead of a
-                            // 1.09:1 tonal container.
-                            if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            }
-                        )
-                        .selectable(
-                            selected = selected,
-                            role = Role.RadioButton,
-                            onClick = { onDensityChange(value) },
-                        )
-                        .testTag("settings_density_${value.name.lowercase()}")
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(
-                            when (value) {
-                                ContentDensity.COMFORTABLE -> R.string.settings_density_comfortable
-                                ContentDensity.COMPACT -> R.string.settings_density_compact
-                            }
-                        ),
-                        style = PaperInkType.Label,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
+    Text(
+        stringResource(R.string.settings_density),
+        style = PaperInkType.RowTitle,
+        modifier = Modifier.padding(top = 16.dp).testTag("settings_density"),
+    )
+    Text(
+        stringResource(R.string.settings_density_desc),
+        style = PaperInkType.Meta,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    SettingsChoices(
+        values = ContentDensity.entries,
+        selection = density,
+        label = {
+            when (it) {
+                ContentDensity.COMFORTABLE -> R.string.settings_density_comfortable
+                ContentDensity.COMPACT -> R.string.settings_density_compact
             }
-        }
-    }
+        },
+        tag = { "settings_density_${it.name.lowercase()}" },
+        onSelect = onDensityChange,
+    )
+    Spacer(Modifier.height(8.dp))
 }
 
 /** Decision A made visible: the player is ink unless the listener says otherwise. */
@@ -388,7 +345,7 @@ private fun PlayerInkRow(
             )
             Text(
                 text = stringResource(R.string.settings_player_always_ink_desc),
-                style = PaperInkType.Micro,
+                style = PaperInkType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -481,7 +438,7 @@ private fun NotificationChannelLink(
     ) {
         Text(
             text = stringResource(R.string.settings_notifications_open_channel),
-            style = PaperInkType.Micro,
+            style = PaperInkType.Meta,
         )
     }
 }
@@ -511,7 +468,7 @@ private fun ServiceNotificationRow(
         )
         Text(
             text = description,
-            style = PaperInkType.Micro,
+            style = PaperInkType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         NotificationChannelLink(testTag = linkTag, onClick = onClick)
@@ -537,7 +494,7 @@ private fun SystemNotificationsDisabledNotice(onOpenSettings: () -> Unit) {
         )
         Text(
             text = stringResource(R.string.settings_notifications_disabled_desc),
-            style = PaperInkType.Micro,
+            style = PaperInkType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         TextButton(
@@ -546,7 +503,7 @@ private fun SystemNotificationsDisabledNotice(onOpenSettings: () -> Unit) {
         ) {
             Text(
                 text = stringResource(R.string.settings_notifications_open_system),
-                style = PaperInkType.Micro,
+                style = PaperInkType.Meta,
             )
         }
     }
@@ -573,7 +530,7 @@ private fun SettingsRow(
             imageVector = destination.icon,
             contentDescription = null,
             size = PaperInkIconSizes.Inline,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -587,7 +544,7 @@ private fun SettingsRow(
             )
             Text(
                 text = stringResource(if (nickname != null) destination.titleRes else destination.descriptionRes),
-                style = PaperInkType.Micro,
+                style = PaperInkType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

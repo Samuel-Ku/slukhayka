@@ -189,10 +189,6 @@ fun MiniPlayerBar(
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(AppDimens.RadiusInner)),
                             contentScale = ContentScale.Crop,
-                            // The bar is chrome on any scheme: a missing cover is
-                            // a quiet paper block, not the genre's neon tile.
-                            placeholderAccentOverride = MaterialTheme.colorScheme.surfaceVariant,
-                            placeholderContentColorOverride = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     },
                     onBarClick = onBarClick,

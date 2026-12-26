@@ -340,16 +340,14 @@ fun PosterCard(
             Text(
                 text = title,
                 style = if (paperInk) {
-                    com.slukhayka.audiobooks.ui.theme.PaperInkType.Meta.copy(
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    com.slukhayka.audiobooks.ui.theme.PaperInkType.RowTitle
                 } else {
                     MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                 },
                 color = MaterialTheme.colorScheme.onSurface,
                 // Keep the byline close to a short title, as on the Horizon shelf.
                 minLines = if (paperInk) 1 else 2,
-                maxLines = 2,
+                maxLines = if (paperInk && !dense) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = captionAlignment,
                 modifier = Modifier.fillMaxWidth()
@@ -366,7 +364,7 @@ fun PosterCard(
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 minLines = 1,
-                maxLines = 1,
+                maxLines = if (paperInk && !dense) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = captionAlignment,
                 modifier = Modifier.fillMaxWidth()

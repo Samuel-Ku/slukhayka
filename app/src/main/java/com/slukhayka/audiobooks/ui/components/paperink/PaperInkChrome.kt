@@ -81,11 +81,11 @@ fun PaperInkMiniPlayerBar(
     val clampedProgress = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier.fillMaxWidth().heightIn(min = PaperInkDimens.MiniPlayerHeight)
-            .horizonPanel(RoundedCornerShape(26.dp)),
+            .horizonPanel(RoundedCornerShape(20.dp)),
     ) {
         LinearProgressIndicator(
             progress = { clampedProgress },
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 18.dp).height(3.dp)
                 .testTag("mini_player_progress").clearAndSetSemantics {},
             color = colorScheme.tertiary,
             trackColor = colorScheme.outlineVariant,
@@ -241,7 +241,7 @@ fun PaperInkNavigationBar(
     }
     androidx.compose.foundation.layout.Column(
         modifier = modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
-            .horizonPanel(RoundedCornerShape(if (perRow == items.size) 40.dp else 28.dp))
+            .horizonPanel(RoundedCornerShape(if (perRow == items.size) 30.dp else 26.dp))
             .padding(5.dp).heightIn(min = 54.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -257,7 +257,7 @@ fun PaperInkNavigationBar(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .background(if (selected) colorScheme.onSurface.copy(alpha = .105f) else Color.Transparent)
+                            .background(if (selected) colorScheme.primary.copy(alpha = .15f) else Color.Transparent)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,
@@ -266,7 +266,7 @@ fun PaperInkNavigationBar(
                             .then(if (item.testTag != null) Modifier.testTag(item.testTag) else Modifier)
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Box(
                             modifier = Modifier
@@ -287,7 +287,7 @@ fun PaperInkNavigationBar(
                         // (now from >1.3×) is what makes 200 % fit.
                         Text(
                             text = item.label,
-                            style = PaperInkType.Micro,
+                            style = PaperInkType.Label,
                             color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             textAlign = TextAlign.Center,

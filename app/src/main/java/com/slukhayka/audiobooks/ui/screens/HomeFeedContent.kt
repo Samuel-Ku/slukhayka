@@ -389,19 +389,33 @@ fun LazyListScope.homeFeedContent(
             } })
         }
         item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(recommendedPreview, key = { it.candidate.id }) { rec ->
-                    RecommendedBookCard(
-                        rec = rec,
-                        onClick = { onOpenRecommendedBook(rec.candidate.id) },
-                        actionState = catalogCardActionState,
-                        onOpenBrowser = onOpenCatalogBrowser,
-                        onPreflight = { onPreflightRecommendedBook(rec.candidate.id) },
-                        onFeedback = { kind -> onRecommendationFeedback(rec, kind) }
-                    )
+            // One featured recommendation at a time. Leave the leading edge of
+            // the next jacket visible to signal horizontal navigation.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val inset = PaperInkDimens.SpacePage
+                val peek = if (recommendedPreview.size > 1 && maxWidth >= 350.dp) 28.dp else 0.dp
+                val width = (maxWidth - inset * 2 - peek).coerceIn(1.dp, 420.dp)
+                val rail = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyRow(
+                    state = rail,
+                    flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
+                        lazyListState = rail,
+                        snapPosition = androidx.compose.foundation.gestures.snapping.SnapPosition.Start,
+                    ),
+                    contentPadding = PaddingValues(horizontal = inset),
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceLg),
+                ) {
+                    items(recommendedPreview, key = { it.candidate.id }) { rec ->
+                        RecommendedBookCard(
+                            rec = rec,
+                            modifier = Modifier.width(width),
+                            onClick = { onOpenRecommendedBook(rec.candidate.id) },
+                            actionState = catalogCardActionState,
+                            onOpenBrowser = onOpenCatalogBrowser,
+                            onPreflight = { onPreflightRecommendedBook(rec.candidate.id) },
+                            onFeedback = { kind -> onRecommendationFeedback(rec, kind) }
+                        )
+                    }
                 }
             }
         }
@@ -565,6 +579,7 @@ fun LazyListScope.homeFeedContent(
                         // per-surface action host.
                         PosterCard(
                             title = book.title,
+                            author = book.author.takeIf { it.isNotBlank() },
                             coverUrl = book.coverImageUrl,
                             onClick = { onOpenCatalogBook(book) },
                             duration = if (book.totalDurationSeconds > 0L) {

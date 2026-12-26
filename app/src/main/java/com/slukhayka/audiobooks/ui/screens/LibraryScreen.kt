@@ -66,10 +66,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,7 +76,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.RootSearchField
-import com.slukhayka.audiobooks.ui.components.paperink.PaperInkResumeAction
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.catalog.CatalogPerson
@@ -596,8 +593,6 @@ fun LibraryScreen(
                     query = query,
                     onQueryChange = { query = it },
                     filter = filter,
-                    onFilterChange = { filter = it },
-                    statusRowScrollState = statusRowScrollState,
                     filterFocusRequester = filterFocusRequester,
                     onShowFilterSheet = { showFilterSheet = true },
                     onBooks = { activeTab = 0 },
@@ -643,12 +638,10 @@ fun LibraryScreen(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                 ) {
-                    libraryStatusStrip(
-                        filter = filter,
-                        onFilterChange = { filter = it },
-                        scrollState = statusRowScrollState,
-                        filterFocusRequester = filterFocusRequester,
-                        onShowFilterSheet = { showFilterSheet = true }
+                    LibraryStatusRow(
+                        selected = filter,
+                        onSelect = { filter = it },
+                        scrollState = statusRowScrollState
                     )
                 }
             }
@@ -1462,146 +1455,53 @@ internal fun LibraryHeaderActionsInner(
     }
 }
 
-/**
- * F30b — the Книги tab's tab row and its permanently visible search, in ONE
- * band: three tabs on the left, the shared 52 dp search row (≥140 dp) on the
- * right.
- *
- * Why one row. The audited chrome reached the first book at ≈400 dp; moving
- * «Мій рік» to «Статистика» and trimming paddings was not enough with the
- * search on its own 52 dp line. An icon-that-reveals-the-field would fit, but
- * ADR-0033 (amended 2026-09-18) forbids a reveal action: the single pattern is
- * the always-visible field, and spec §5's literal "рядок табів з іконкою
- * пошуку" is superseded by that ADR. So the field stays visible and moves INTO
- * the tab row.
- *
- * The row is inline from 400 dp — and only while three EQUAL tabs can hold the
- * widest label at the current fontScale (#1627 measures «Збережене»/«Shelves»
- * with a TextMeasurer, not with a guess). The shared field is measured from its
- * localized hint plus [PaperInkDimens.SearchFieldLeadingInset], with a 140 dp
- * floor, so the tabs get the width left beside that field and one line is
- * guaranteed only when `3 × widest ≤ that`. Below 400 dp, or when the labels do
- * not fit at enlarged text, the search takes its own line under the tabs (the
- * same fallback; #1627 also lets a label wrap there rather than be ellipsized).
- * Both branches keep the field visible without any action.
- */
+/** Shelves and Saved already live in the header menu. Keep the whole row for searching
+ * and make sort/view controls reachable without scrolling to the last status. */
 @Composable
-internal fun LibraryTabsWithSearch(
-    booksSelected: Boolean,
-    savedSelected: Boolean,
-    onBooks: () -> Unit,
-    onShelves: () -> Unit,
-    onSaved: () -> Unit,
+internal fun LibrarySearchAndFilters(
     query: String,
     onQueryChange: (String) -> Unit,
+    filter: LibraryFilter,
+    filterFocusRequester: FocusRequester,
+    onShowFilterSheet: () -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        // #1627 — the inline band draws three EQUAL tabs, so each one needs
-        // the width of the WIDEST label. Measuring the label at the current
-        // fontScale is the only honest way to know: at 411 dp/fontScale 1.15
-        // «Збережене» needs ~86 dp per tab, which the 140 dp search pill leaves
-        // no room for — the same row that works at fontScale 1.0 would ellipsize
-        // it. When it does not fit, the search takes its own line (as it
-        // already does below 400 dp) instead of truncating a tab.
-        val textMeasurer = rememberTextMeasurer()
-        val widestTab = with(LocalDensity.current) {
-            val style = if (LocalPaperInkDesign.current) {
-                com.slukhayka.audiobooks.ui.theme.PaperInkType.Tab
-            } else {
-                MaterialTheme.typography.titleSmall
-            }
-            // #1627 — the WIDEST of the three labels, not just the last one:
-            // in English «Shelves» is wider than «Saved», so measuring by key
-            // order would miss the real overflow at large font scales.
-            listOf(
-                R.string.lib_section_books,
-                R.string.lib_section_shelves,
-                R.string.lib_section_saved
-            ).maxOf { label ->
-                textMeasurer.measure(
-                    text = AnnotatedString(stringResource(label)),
-                    style = style
-                ).size.width
-            }.toDp()
+    val filtered = filter in SHEET_FILTERS
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage)) {
+        // The narrow two-pane library needs the full width for the field.
+        val stack = maxWidth < 196.dp
+        val search: @Composable (Modifier) -> Unit = { modifier ->
+            LibrarySearchField(query, onQueryChange, modifier)
         }
-        val searchWidth = with(LocalDensity.current) {
-            textMeasurer.measure(
-                text = AnnotatedString(stringResource(R.string.lib_search_short_hint)),
-                style = if (LocalPaperInkDesign.current) PaperInkType.Body else MaterialTheme.typography.bodyMedium
-            ).size.width.toDp() + PaperInkDimens.SearchFieldLeadingInset
-        }.coerceAtLeast(140.dp)
-        // The first label is already centred in a wide touch target. Spend
-        // part of its outer inset between the last tab and the search pill.
-        val startInset = PaperInkDimens.SpaceSm
-        val endInset = PaperInkDimens.SpaceLg
-        val searchGap = PaperInkDimens.SpaceMd
-        val tabsWidth = maxWidth - startInset - endInset - searchGap - searchWidth
-        val inline = maxWidth >= 400.dp && widestTab * 3 <= tabsWidth
-        if (inline) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = startInset, end = endInset),
-                verticalAlignment = Alignment.CenterVertically
+        val filters: @Composable () -> Unit = {
+            FilledTonalIconButton(
+                onClick = onShowFilterSheet,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (filtered) MaterialTheme.colorScheme.onBackground
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    contentColor = if (filtered) MaterialTheme.colorScheme.background
+                        else MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.size(48.dp)
+                    .focusRequester(filterFocusRequester)
+                    .testTag("library_filter_button")
             ) {
-                LibrarySectionTabs(
-                    booksSelected = booksSelected,
-                    savedSelected = savedSelected,
-                    onBooks = onBooks,
-                    onShelves = onShelves,
-                    onSaved = onSaved,
-                    modifier = Modifier.weight(1f),
-                    horizontalPadding = 0.dp,
-                    topPadding = 0.dp
-                )
-                Spacer(modifier = Modifier.width(searchGap))
-                LibrarySearchField(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    modifier = Modifier.width(searchWidth)
-                )
+                Icon(PaperInkIcons.Filter, stringResource(if (filtered) filter.labelRes else R.string.lib_filter))
+            }
+        }
+        if (stack) {
+            Column(horizontalAlignment = Alignment.End) {
+                search(Modifier.fillMaxWidth())
+                filters()
             }
         } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                LibrarySectionTabs(
-                    booksSelected = booksSelected,
-                    savedSelected = savedSelected,
-                    onBooks = onBooks,
-                    onShelves = onShelves,
-                    onSaved = onSaved,
-                    // #1627 — with the search on its own line the tabs own the
-                    // row; at very large font scales a label may still need a
-                    // second line. Wrapping keeps it readable; one-line
-                    // ellipsis was the defect.
-                    tabLabelMaxLines = 2
-                )
-                LibrarySearchField(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PaperInkDimens.SpacePage)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                search(Modifier.weight(1f))
+                filters()
             }
         }
     }
 }
 
-/**
- * Бібліотека's scope of the one shared [RootSearchField] (ADR-0033 amended
- * 2026-09-18 / IA §4): **permanently visible, with no reveal toggle**, because
- * the single search pattern is the always-visible field. F30b keeps it INSIDE
- * the section-tab row (spec §5's "рядок табів з іконкою пошуку" is superseded
- * by the ADR: the action keeps no toggle and the field stays one tap cheaper),
- * which is what lets the books list start ≤240 dp from the top; the shared row
- * grows that band from 48 to 52 dp and the chrome test holds the ≤240 dp budget.
- *
- * The field used to be its own 44 dp pill in a 48 dp zone with a private icon,
- * ✕ target and Back handler. Those now live once in [RootSearchField] — 52 dp,
- * 16 dp corners, the 22 dp secondary-colour magnifier and the 48 dp ✕ — and
- * only the scope's strings and the tags this root's tests already use remain
- * here.
- */
 @Composable
 internal fun LibrarySearchField(
     query: String,
@@ -1646,11 +1546,7 @@ internal fun LibraryResultsSummary(
     }
 }
 
-/**
- * UI (v1.5 review) — «Продовжити»: the one book the listener is inside right
- * now, as the first thing on the screen, with the resume action as a single
- * wide CTA. It scrolls with the list and reserves a readable progress line.
- */
+/** A single featured book. Details and immediate playback remain separate focus targets. */
 @Composable
 internal fun LibraryContinueCard(
     book: LibraryBook,
@@ -1682,83 +1578,76 @@ internal fun LibraryContinueCard(
     }
     val state = libraryEntryStateDescription(book, availability = null)
     val openLabel = stringResource(R.string.a11y_library_open_book, book.book.title)
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("library_continue_card"),
-        shape = RoundedCornerShape(PaperInkDimens.RadiusXl),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-    ) {
-        val largeText = LocalDensity.current.fontScale >= 1.5f
-        Column(modifier = Modifier.padding(PaperInkDimens.SpaceMd)) {
-            Row(
-                // The caller may hand in the route-return focus requester: this
-                // row IS the book's card, so focus must be able to land here.
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = modifier
-                    .fillMaxWidth()
-                    .focusProperties { canFocus = true }
-                    .clickable(onClick = onOpen)
-                    .testTag("library_book_item_${book.book.id}")
-                    .clearAndSetSemantics {
-                        contentDescription = description
-                        stateDescription = state
-                        role = Role.Button
-                        onClick(label = openLabel) {
-                            onOpen()
-                            true
+    val remainingLabel = remaining?.let { stringResource(R.string.library_remaining, it) }
+    val playLabel = if (remainingLabel == null) stringResource(R.string.lib_listen_continue)
+        else stringResource(R.string.lib_listen_continue_remaining, remainingLabel)
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("library_continue_card")) {
+        val compact = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.5f
+        val coverWidth = if (compact) 44.dp else 72.dp
+        Column(verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceSm)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceMd),
+                    modifier = modifier.weight(1f)
+                        .focusProperties { canFocus = true }
+                        .clickable(onClick = onOpen)
+                        .testTag("library_book_item_${book.book.id}")
+                        .clearAndSetSemantics {
+                            contentDescription = description
+                            stateDescription = state
+                            role = Role.Button
+                            onClick(label = openLabel) {
+                                onOpen()
+                                true
+                            }
                         }
-                    }
-            ) {
-                BookCoverImage(
-                    book = book.book,
-                    semantics = BookCoverSemantics.Decorative,
-                    modifier = Modifier
-                        .size(width = if (largeText) 40.dp else PaperInkDimens.CoverRowWidth, height = if (largeText) 60.dp else PaperInkDimens.CoverRowHeight)
-                        .clip(RoundedCornerShape(AppDimens.RadiusCover)),
-                    contentScale = ContentScale.Crop
-                )
-                Spacer(modifier = Modifier.width(PaperInkDimens.SpaceMd))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = book.book.title,
-                        style = PaperInkType.RowTitle.copy(
-                            lineBreak = androidx.compose.ui.text.style.LineBreak.Heading
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                ) {
+                    BookCoverImage(
+                        book = book.book,
+                        semantics = BookCoverSemantics.Decorative,
+                        modifier = Modifier.size(coverWidth, coverWidth * 1.5f)
+                            .clip(RoundedCornerShape(AppDimens.RadiusCover)),
+                        contentScale = ContentScale.Crop
                     )
-                    Text(
-                        text = book.book.displayAuthor,
-                        style = PaperInkType.Meta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val subtitle = chapter ?: librarySeriesLabel(book)
-                    if (!subtitle.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(PaperInkDimens.SpaceXs))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs)) {
                         Text(
-                            text = subtitle,
-                            style = PaperInkType.Label,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            text = book.book.title,
+                            style = if (compact) PaperInkType.RowTitle else PaperInkType.SectionTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (book.book.displayAuthor.isNotBlank()) {
+                            Text(
+                                text = book.book.displayAuthor,
+                                style = PaperInkType.Meta,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        (chapter ?: librarySeriesLabel(book))?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    book.knownPercent?.let { percent ->
-                        Text(
-                            text = stringResource(R.string.lib_progress_percent, percent),
-                            style = PaperInkType.Meta,
-                            color = MaterialTheme.colorScheme.onSurface,
+                }
+                if (!compact) {
+                    Spacer(Modifier.width(PaperInkDimens.SpaceSm))
+                    FilledIconButton(
+                        onClick = onPlay,
+                        modifier = Modifier.size(52.dp).testTag("library_continue_play"),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.onBackground,
+                            contentColor = MaterialTheme.colorScheme.background
                         )
+                    ) {
+                        Icon(PaperInkIcons.Play, playLabel, modifier = Modifier.size(24.dp))
                     }
                 }
             }
-            if (book.knownPercent != null) {
-                Spacer(modifier = Modifier.height(PaperInkDimens.SpaceSm))
+            book.knownPercent?.let { percent ->
                 LinearProgressIndicator(
                     progress = { book.percent },
                     modifier = Modifier.fillMaxWidth().height(PaperInkDimens.ShelfProgressLine),
@@ -1766,22 +1655,21 @@ internal fun LibraryContinueCard(
                     trackColor = MaterialTheme.colorScheme.outlineVariant,
                     drawStopIndicator = {}
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.lib_progress_percent, percent),
+                        style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurface)
+                    if (!compact && remainingLabel != null) {
+                        Text(remainingLabel, style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(PaperInkDimens.SpaceSm))
-            PaperInkResumeAction(
-                text = if (remaining != null) {
-                    stringResource(
-                        R.string.lib_listen_continue_remaining,
-                        stringResource(R.string.library_remaining, remaining),
-                    )
-                } else {
-                    stringResource(R.string.lib_listen_continue)
-                },
-                onClick = onPlay,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("library_continue_play"),
-            )
+            if (compact) {
+                com.slukhayka.audiobooks.ui.components.paperink.PaperInkResumeAction(
+                    text = playLabel,
+                    onClick = onPlay,
+                    modifier = Modifier.fillMaxWidth().testTag("library_continue_play")
+                )
+            }
         }
     }
 }
@@ -2328,8 +2216,8 @@ fun LibraryBookCard(
                             if (percent != null && LocalDensity.current.fontScale < 1.5f) {
                                 Text(
                                     text = stringResource(R.string.listen_progress_percent, percent),
-                                    style = PaperInkType.Micro,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = PaperInkType.Meta,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 6.dp),
                                 )
                             }
@@ -3930,88 +3818,6 @@ internal fun readingProgressMessageRes(
 private val ChromeMaxHeight: Dp = 280.dp
 
 /**
- * #1384 — the status strip, PINNED outside the scrolling chrome band.
- *
- * The row used to live inside `libraryChrome`, which sits in a 280 dp
- * `verticalScroll` band (#962). That made the five statuses slide up and down
- * with the rest of the chrome — a horizontal control that visibly moves
- * vertically when the listener scrolls the header, which reads as the row
- * drifting rather than the page scrolling.
- *
- * The row is now rendered by the screen AFTER the chrome band and BEFORE the
- * book list: it never moves vertically, while the horizontal scroll of the
- * chips themselves is unchanged (the half-visible chip at the edge stays the
- * scroll affordance #885/#1165 documented).
- */
-@Composable
-private fun libraryStatusStrip(
-    filter: LibraryFilter,
-    onFilterChange: (LibraryFilter) -> Unit,
-    scrollState: androidx.compose.foundation.ScrollState,
-    filterFocusRequester: FocusRequester,
-    onShowFilterSheet: () -> Unit
-) {
-    // Spec-28 #193 + design guide §6.3: the five one-tap statuses
-    // on ONE horizontally scrolled line — never wrapped onto a
-    // second row. The rare-filter launcher (Обрані / Локальні /
-    // Онлайн) rides the same line and keeps its accent + its own
-    // name while active, so a non-default filter stays visible.
-    //
-    // #1165 — the row itself reveals whichever chip carries the
-    // selection (the active status, or this launcher while a rare
-    // filter is active). The screen used to scroll the line here,
-    // and for every one-tap status that meant «back to the start»:
-    // the LAST chip — «Завантажені» when #1165 was filed, «На пристрої»
-    // since #1163 — stayed under the right window edge while selected: the
-    // #390 defect the #885 redesign brought back.
-    val isSheetFilterActive = filter in SHEET_FILTERS
-    LibraryStatusRow(
-        selected = filter,
-        onSelect = onFilterChange,
-        scrollState = scrollState,
-        trailing = {
-            FilterChip(
-                selected = isSheetFilterActive,
-                onClick = onShowFilterSheet,
-                label = {
-                    Text(
-                        if (isSheetFilterActive) {
-                            stringResource(filter.labelRes)
-                        } else {
-                            stringResource(R.string.lib_filter)
-                        }
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = PaperInkIcons.Filter,
-                        contentDescription = null,
-                        modifier = Modifier.size(FilterChipDefaults.IconSize)
-                    )
-                },
-                shape = CircleShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.onBackground,
-                    selectedLabelColor = MaterialTheme.colorScheme.background,
-                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f),
-                    labelColor = MaterialTheme.colorScheme.onSurface
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSheetFilterActive,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    selectedBorderColor = Color.Transparent
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .focusRequester(filterFocusRequester)
-                    .testTag("library_filter_button")
-            )
-        }
-    )
-}
-
-/**
  * #962 — the Library's CHROME: everything above the book list, and nothing
  * else.
  *
@@ -4033,8 +3839,6 @@ internal fun libraryChrome(
     query: String,
     onQueryChange: (String) -> Unit,
     filter: LibraryFilter,
-    onFilterChange: (LibraryFilter) -> Unit,
-    statusRowScrollState: androidx.compose.foundation.ScrollState,
     filterFocusRequester: FocusRequester,
     onShowFilterSheet: () -> Unit,
     onBooks: () -> Unit,
@@ -4048,25 +3852,9 @@ internal fun libraryChrome(
     /** Spec-51 (#691) — opens the public-name dialog; the dialog itself lives in the screen. */
     onRenamePseudonym: () -> Unit
 ) {
-    // #885 — the prototype («Нічна бібліотека») switches between
-    // «Книги / Полиці / Збережене» with a visible control at the top,
-    // instead of hiding two of the three behind the overflow menu.
-    // F30b — «Мій рік» no longer opens the screen: the audited chrome was
-    // ≈400 dp to the first row and the hero was 97 of it, reporting a count
-    // that does not lead anywhere. It now lives in «Статистика» (spec §5), so
-    // the books list starts one bar lower and the year is still two taps away.
     if (activeTab == 0) {
-        // F30b — tabs + the permanently visible search in ONE band (ADR-0033:
-        // no reveal toggle), so the books list starts ≤240 dp from the top.
-        LibraryTabsWithSearch(
-            booksSelected = true,
-            savedSelected = false,
-            onBooks = onBooks,
-            onShelves = onShelves,
-            onSaved = onSaved,
-            query = query,
-            onQueryChange = onQueryChange
-        )
+        // The header menu owns section navigation on Books. Search never collapses.
+        LibrarySearchAndFilters(query, onQueryChange, filter, filterFocusRequester, onShowFilterSheet)
     } else if (activeTab == 1) {
         // The saved section has no search of its own; its tabs stay exactly as
         // before and the books-tab band above is the only search.

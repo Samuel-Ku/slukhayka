@@ -984,6 +984,47 @@ fun BookDetailScreen(
             // Book Header Section
             item {
                 BookDetailIdentityHeader(
+                        playbackActions = {
+                            BookDetailPrimaryActions(
+                                workTitle = currentBook.title,
+                                playLabel = when (playState) {
+                                    BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
+                                    BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
+                                    BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
+                                    is BookPlayState.InProgress -> stringResource(R.string.lib_continue_label)
+                                },
+                                streamOnly = streamOnly,
+                                downloadAction = downloadAction,
+                                downloadProgress = currentBook.downloadProgress,
+                                onPlay = {
+                                    when (playState) {
+                                        BookPlayState.Playing -> viewModel.playerManager.pause()
+                                        BookPlayState.Finished -> viewModel.relistenBook(currentBook)
+                                        else -> viewModel.playAudiobook(currentBook)
+                                    }
+                                    if (playState !is BookPlayState.Playing) {
+                                        viewModel.setShowFullPlayer(true)
+                                    }
+                                },
+                                onDownload = onDownloadClick,
+                                onAddBookmark = { showAddBookmarkDialog = true },
+                                editionBook = currentBook,
+                                heroEditionId = currentBook.id,
+                                resumeChapterLabel = if (playState is BookPlayState.InProgress) {
+                                    val time = MainViewModel.formatTime(playState.resumePositionSeconds)
+                                    if (currentBook.totalChapters > 0) {
+                                        val chapter = stringResource(
+                                            R.string.listen_chapter_of,
+                                            (progress?.currentChapterIndex ?: 0) + 1,
+                                            currentBook.totalChapters,
+                                        )
+                                        "$chapter · $time"
+                                    } else {
+                                        stringResource(R.string.book_detail_play_resume, time)
+                                    }
+                                } else null,
+                            )
+                        },
                         book = currentBook,
                         presentation = detailPresentation,
                         genreFacets = genreFacets,
@@ -1093,54 +1134,13 @@ fun BookDetailScreen(
                     )
             }
 
-            // Решта сторінки лишається у власному відступі — hero вище
-            // навмисно full-bleed.
             item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = PaperInkDimens.SpacePage),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    BookDetailPrimaryActions(
-                        workTitle = currentBook.title,
-                        playLabel = when (playState) {
-                            BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
-                            BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
-                            BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
-                            is BookPlayState.InProgress -> stringResource(R.string.lib_continue_label)
-                        },
-                        streamOnly = streamOnly,
-                        downloadAction = downloadAction,
-                        downloadProgress = currentBook.downloadProgress,
-                        onPlay = {
-                            when (playState) {
-                                BookPlayState.Playing -> viewModel.playerManager.pause()
-                                BookPlayState.Finished -> viewModel.relistenBook(currentBook)
-                                else -> viewModel.playAudiobook(currentBook)
-                            }
-                            if (playState !is BookPlayState.Playing) {
-                                viewModel.setShowFullPlayer(true)
-                            }
-                        },
-                        onDownload = onDownloadClick,
-                        onAddBookmark = { showAddBookmarkDialog = true },
-                        editionBook = currentBook,
-                        heroEditionId = currentBook.id,
-                        resumeChapterLabel = if (playState is BookPlayState.InProgress) {
-                            val time = MainViewModel.formatTime(playState.resumePositionSeconds)
-                            if (currentBook.totalChapters > 0) {
-                                val chapter = stringResource(
-                                    R.string.listen_chapter_of,
-                                    (progress?.currentChapterIndex ?: 0) + 1,
-                                    currentBook.totalChapters,
-                                )
-                                "$chapter · $time"
-                            } else {
-                                stringResource(R.string.book_detail_play_resume, time)
-                            }
-                        } else null,
-                    )
                     // Spec-51 (#689) — «Додати до добірки» without leaving the page.
                     androidx.compose.material3.TextButton(
                         onClick = {

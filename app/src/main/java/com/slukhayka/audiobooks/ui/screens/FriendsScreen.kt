@@ -4,7 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.slukhayka.audiobooks.ui.components.paperink.HorizonAvatar
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.Icon
+import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -28,12 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,7 +55,6 @@ import com.slukhayka.audiobooks.data.social.BlockState
 import com.slukhayka.audiobooks.data.social.FriendsFeedPolicy
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkCoverFlat
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
-import com.slukhayka.audiobooks.ui.components.AppTabHeader
 import com.slukhayka.audiobooks.ui.components.EmptyStatePanel
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
 import com.slukhayka.audiobooks.ui.theme.AppDimens
@@ -167,33 +169,62 @@ fun FriendsScreen(
                 onBackClick = if (person != null) ({ selected = null }) else null,
                 showBrandMark = person == null,
             )
-            if (person == null) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = PaperInkDimens.SpacePage)) {
-                    listOf(R.string.social_feed, R.string.social_contacts, R.string.social_requests).forEachIndexed { index, label ->
-                        FilterChip(
-                            selected = tab == index,
-                            onClick = { selected = null; tab = index },
-                            label = { Text(stringResource(label)) },
-                            shape = CircleShape,
-                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-                                selectedLabelColor = MaterialTheme.colorScheme.surface,
-                                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f),
-                            ),
-                            modifier = Modifier.padding(end = 8.dp).height(48.dp).testTag("friends_tab_$index"),
-                        )
-                    }
-                }
-            }
             val posts = if (person == null) visiblePosts else visiblePosts.filter { it.authorPseudonym == person }
             val incoming = feed.incoming.filterNot(feed.blocks::hides).sorted()
             val outgoing = feed.outgoing.filterNot(feed.blocks::hides).sorted()
+            if (person == null) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
+                        .padding(horizontal = PaperInkDimens.SpacePage),
+                ) {
+                    listOf(R.string.social_feed, R.string.social_contacts, R.string.social_requests)
+                        .forEachIndexed { index, label ->
+                            val active = tab == index
+                            val count = when (index) {
+                                1 -> contacts.size
+                                2 -> incoming.size
+                                else -> 0
+                            }
+                            if (index != 0) Spacer(Modifier.width(PaperInkDimens.SpaceXl))
+                            Column(
+                                Modifier.testTag("friends_tab_$index")
+                                    .selectable(selected = active, role = Role.Tab) {
+                                        selected = null
+                                        tab = index
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        stringResource(label),
+                                        style = PaperInkType.BodyStrong,
+                                        color = if (active) MaterialTheme.colorScheme.onSurface
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (count > 0) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(count.toString(), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                if (active) {
+                                    Box(Modifier.width(28.dp).height(3.dp)
+                                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                                }
+                            }
+                        }
+                }
+            }
             val reserve = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
             when {
+                tab == 2 && incoming.isEmpty() && outgoing.isEmpty() -> Box(
+                    Modifier.weight(1f).fillMaxWidth().padding(reserve),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyStatePanel(title = stringResource(R.string.social_no_requests), body = "")
+                }
                 tab == 2 -> LazyColumn(Modifier.weight(1f), contentPadding = reserve) {
-                    if (incoming.isEmpty() && outgoing.isEmpty()) {
-                        item { Text(stringResource(R.string.social_no_requests), Modifier.padding(24.dp)) }
-                    }
                     if (incoming.isNotEmpty()) item { SocialLabel(R.string.social_incoming) }
                     items(incoming) { name ->
                         SocialName(name)
@@ -202,8 +233,12 @@ fun FriendsScreen(
                                 val label = stringResource(if (accept) R.string.social_accept else R.string.social_decline)
                                 TextButton(
                                     onClick = { onAnswer(name, accept) },
-                                    modifier = Modifier.semantics { contentDescription = "$label · $name" },
-                                ) { Text(label) }
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                        .semantics { contentDescription = "$label · $name" },
+                                ) {
+                                    Text(label, color = if (accept) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -212,7 +247,7 @@ fun FriendsScreen(
                 }
                 tab == 1 && person == null && contacts.isNotEmpty() -> LazyColumn(Modifier.weight(1f), contentPadding = reserve) {
                     items(contacts, key = { it }) { name ->
-                        SocialName(name, Modifier.clickable { selected = name })
+                        SocialName(name, onClick = { selected = name })
                     }
                 }
                 posts.isEmpty() || (tab == 1 && person == null) -> Box(
@@ -245,15 +280,23 @@ fun FriendsScreen(
 
 @Composable
 private fun SocialLabel(label: Int) {
-    Text(stringResource(label), Modifier.padding(PaperInkDimens.SpacePage), style = PaperInkType.SectionTitle)
+    Text(stringResource(label), Modifier.padding(PaperInkDimens.SpacePage).semantics { heading() }, style = PaperInkType.SectionTitle)
 }
 
 @Composable
-private fun SocialName(name: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        HorizonAvatar(name, Modifier.size(48.dp))
-        Text(name, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium)
+private fun SocialName(name: String, onClick: (() -> Unit)? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = PaperInkDimens.SpacePage, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HorizonAvatar(name, Modifier.size(44.dp))
+        Text(name, Modifier.weight(1f).padding(horizontal = 14.dp), style = PaperInkType.BodyStrong)
+        if (onClick != null) Icon(
+            PaperInkIcons.ChevronRight, null, modifier = Modifier.size(PaperInkIconSizes.Inline),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -278,9 +321,7 @@ private fun FriendsPostCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PaperInkDimens.SpacePage, vertical = 8.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(colorScheme.onSurface.copy(alpha = .055f))
+            .padding(horizontal = PaperInkDimens.SpacePage)
             .testTag("friends_post_${post.id}")
             .then(
                 if (openable) {
@@ -294,16 +335,21 @@ private fun FriendsPostCard(
                 }
             )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(vertical = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HorizonAvatar(post.authorPseudonym, Modifier.size(40.dp))
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = post.authorPseudonym,
-                    style = PaperInkType.RowTitle,
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.testTag("friends_post_author_${post.id}")
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = post.authorPseudonym,
+                        style = PaperInkType.BodyStrong,
+                        color = colorScheme.onSurface,
+                        modifier = Modifier.testTag("friends_post_author_${post.id}")
+                    )
+                    if (time.isNotBlank()) {
+                        Text(time, style = PaperInkType.Meta, color = colorScheme.onSurfaceVariant)
+                    }
+                }
             }
 
             if (post.text.isNotBlank()) {
@@ -321,8 +367,8 @@ private fun FriendsPostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(PaperInkDimens.RadiusMedium))
-                        .background(colorScheme.surfaceVariant)
-                        .padding(10.dp)
+                        .background(colorScheme.onSurface.copy(alpha = .06f))
+                        .padding(12.dp)
                         .testTag("friends_post_book_${post.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -337,23 +383,17 @@ private fun FriendsPostCard(
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = bookTitle,
-                        style = PaperInkType.RowTitle,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        style = PaperInkType.BodyStrong,
                         color = colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Icon(PaperInkIcons.ChevronRight, null, modifier = Modifier.size(PaperInkIconSizes.Inline))
                 }
             }
-
-            if (time.isNotBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = time,
-                    style = PaperInkType.Micro,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
         }
+        HorizontalDivider(color = colorScheme.onSurface.copy(alpha = .12f))
     }
 }
 

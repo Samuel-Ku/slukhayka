@@ -207,8 +207,8 @@ class PaperInkTokensTest {
         assertTrue(PaperInkType.SectionTitle.fontSize.value > PaperInkType.RowTitle.fontSize.value)
         assertTrue(PaperInkType.RowTitle.fontSize.value > PaperInkType.Label.fontSize.value)
         assertTrue(
-            "Player title follows the Onest interface family",
-            PaperInkType.BookTitlePlayer.fontFamily == PaperInkType.Ui,
+            "Player title follows the Literata book family",
+            PaperInkType.BookTitlePlayer.fontFamily == PaperInkType.Book,
         )
         assertTrue(
             "UI roles are Onest",

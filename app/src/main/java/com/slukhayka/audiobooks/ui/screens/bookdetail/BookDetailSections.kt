@@ -104,14 +104,7 @@ import com.slukhayka.audiobooks.ui.library.bookPlayState
 import com.slukhayka.audiobooks.ui.library.bookPositionAndTotal
 import com.slukhayka.audiobooks.ui.theme.*
 
-/**
- * ПРОТОТИП: hero-обкладинка (у стилі сторінки серіалу в HBO Max).
- *
- * Обкладинка займає верхню частину екрана на всю ширину, а назва, автор,
- * начитка й рейтинг лягають на неї знизу — поверх градієнта, що зливає
- * арт із фоном сторінки. Оригінальна версія була карткою 180×240 dp
- * по центру; тут її замінено на full-bleed.
- */
+/** Keep playback in the identity block, before secondary metadata on phones. */
 @Composable
 fun BookDetailIdentityHeader(
     book: AudiobookEntity,
@@ -138,6 +131,7 @@ fun BookDetailIdentityHeader(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
+    playbackActions: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -194,16 +188,21 @@ fun BookDetailIdentityHeader(
                 narratorBookmark = narratorBookmark,
                 genreFacets = genreFacets,
                 onGenreClick = onGenreClick,
+                playbackActions = if (compact) null else playbackActions,
             )
         }
         if (sideBySide) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpacePage),
-                verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
-            ) {
-                cover()
-                Column(Modifier.weight(1f)) { identity() }
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpacePage),
+                    verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
+                ) {
+                    cover()
+                    Column(Modifier.weight(1f)) { identity() }
+                }
+                // Do not constrain the three controls to the narrow accessible text column.
+                if (compact) playbackActions?.invoke()
             }
         } else {
             Column(
@@ -211,7 +210,7 @@ fun BookDetailIdentityHeader(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 cover()
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(PaperInkDimens.SpaceLg))
                 identity()
             }
         }
@@ -250,6 +249,7 @@ fun BookDetailCanonicalSummary(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
+    playbackActions: (@Composable () -> Unit)? = null,
 ) {
     val currentEditionState = stringResource(R.string.book_detail_current_edition)
     val titleFocusRequester = remember(entryFocusKey) { FocusRequester() }
@@ -382,6 +382,11 @@ fun BookDetailCanonicalSummary(
             }
         }
     }
+    playbackActions?.let { actions ->
+        Box(Modifier.fillMaxWidth().padding(vertical = PaperInkDimens.SpaceSm)) {
+            actions()
+        }
+    }
     // ADR-0023 (#348): the narration rating lives beside the narrator's name —
     // crowd average + this listener's stars, never in the book headline.
     Box(
@@ -407,6 +412,7 @@ fun BookDetailCanonicalSummary(
     Spacer(modifier = Modifier.height(AppDimens.SpaceSm))
     FlowRow(
         modifier = Modifier.testTag("book_detail_metadata_chips"),
+        itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(
             8.dp,
             if (startAligned) Alignment.Start else Alignment.CenterHorizontally,
@@ -419,16 +425,21 @@ fun BookDetailCanonicalSummary(
             com.slukhayka.audiobooks.ui.components.sourceGenreLabels(presentation.genre)
         }
         genres.forEach { genre ->
-            MetadataChip(
-                text = genre.label,
+            // The whole target stays at least 48 dp; the visual label hugs its text.
+            Box(
                 modifier = Modifier
                     .testTag("book_detail_genre_${genre.id}")
                     .then(if (onGenreClick != null) Modifier
-                        .heightIn(min = AppDimens.TouchTarget)
                         .clickable(role = Role.Button) { onGenreClick(genre.id) }
+                        .sizeIn(minWidth = AppDimens.TouchTarget, minHeight = AppDimens.TouchTarget)
                     else Modifier),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                MetadataChip(
+                    text = genre.label,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                )
+            }
         }
         val chaptersKnown = presentation.totalChapters > 0
         val durationKnown = presentation.totalDurationSeconds > 0L

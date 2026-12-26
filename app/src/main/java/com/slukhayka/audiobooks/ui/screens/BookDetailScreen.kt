@@ -80,6 +80,7 @@ import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
 import com.slukhayka.audiobooks.ui.bookPersonPath
 import com.slukhayka.audiobooks.ui.reviewWorkIdFor
 import com.slukhayka.audiobooks.ui.components.BookmarkDialog
+import com.slukhayka.audiobooks.ui.components.genreAccentColor
 import com.slukhayka.audiobooks.ui.components.BookCoverImage
 import com.slukhayka.audiobooks.ui.components.BookCoverSemantics
 import com.slukhayka.audiobooks.ui.components.AppSectionHeader
@@ -975,8 +976,7 @@ fun BookDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                // ПРОТОТИП: верхній паддінг знято — hero-обкладинка заходить
-                // під прозорий тулбар і починається від самого верху.
+                .horizonBackground(genreAccentColor(currentBook.genre) ?: MaterialTheme.colorScheme.primary)
                 .padding(bottom = padding.calculateBottomPadding())
                 .accessibilityPane(paneTitle)
                 .testTag("book_detail_screen"),

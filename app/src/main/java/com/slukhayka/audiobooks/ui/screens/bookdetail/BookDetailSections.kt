@@ -35,7 +35,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import com.slukhayka.audiobooks.ui.adaptive.rememberIsLandscapePhoneWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -137,68 +138,79 @@ fun BookDetailIdentityHeader(
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
 ) {
-    // Plan 2026-2027 / F31 — the compact paper hero: a 118×177 cover with the
-    // canonical summary BESIDE it. The full-bleed 72 % art with gradient
-    // scrims belongs to the old direction and is deliberately gone.
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("book_detail_cover")
             .padding(horizontal = PaperInkDimens.SpacePage)
-            // The transparent toolbar floats above the page; leave it its room.
             .padding(top = 64.dp, bottom = 8.dp),
-        horizontalAlignment = Alignment.Start
     ) {
-        // F31 — the prototype's compact hero: a 118×177 cover with the title
-        // and identity BESIDE it, not a centred 130×202 poster above them.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
+        // Keep the compact summary on short windows and at accessibility scales.
+        val compact = LocalDensity.current.fontScale >= 1.5f || rememberIsLandscapePhoneWindow()
+        val sideBySide = compact || maxWidth >= 560.dp
+        val coverWidth = when {
+            compact -> PaperInkDimens.CoverPageWidth
+            sideBySide -> (maxWidth * 0.36f).coerceAtMost(335.dp)
+            else -> (maxWidth * 0.49f).coerceAtMost(190.dp)
+        }
+        val cover: @Composable () -> Unit = {
             BookCoverImage(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
                 modifier = Modifier
-                    .width(PaperInkDimens.CoverPageWidth)
-                    .height(PaperInkDimens.CoverPageHeight)
+                    .width(coverWidth)
+                    .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(PaperInkDimens.RadiusMedium))
                     .testTag("book_detail_cover_art"),
                 contentScale = ContentScale.Crop,
-                // The summary beside it states the title and the author; the
-                // fallback ground stays, its duplicate identity does not.
                 typographicFallback = false,
             )
-            Spacer(modifier = Modifier.width(PaperInkDimens.SpacePage))
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.Start,
+        }
+        val identity: @Composable () -> Unit = {
+            BookDetailCanonicalSummary(
+                presentation = presentation,
+                startAligned = sideBySide,
+                entryFocusKey = book.id,
+                universeName = universeName,
+                narrationAverage = narrationAverage,
+                narrationVoteCount = narrationVoteCount,
+                ownNarrationRating = ownNarrationRating,
+                canRateNarration = canRateNarration,
+                narrationRateUnavailableReason = narrationRateUnavailableReason,
+                onRateNarration = onRateNarration,
+                onDeleteNarrationRating = onDeleteNarrationRating,
+                narrationRatingDeleteFocusRequester = narrationRatingDeleteFocusRequester,
+                onAuthorClick = onAuthorClick,
+                onNarratorClick = onNarratorClick,
+                onSeriesClick = onSeriesClick,
+                requestInitialFocus = requestInitialFocus,
+                onInitialFocusHandled = onInitialFocusHandled,
+                returnFocusOrigin = returnFocusOrigin,
+                onChildRouteOpened = onChildRouteOpened,
+                onReturnFocusRestored = onReturnFocusRestored,
+                authorBookmark = authorBookmark,
+                narratorBookmark = narratorBookmark,
+                genreFacets = genreFacets,
+                onGenreClick = onGenreClick,
+            )
+        }
+        if (sideBySide) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpacePage),
+                verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
             ) {
-                BookDetailCanonicalSummary(
-                    presentation = presentation,
-                    startAligned = true,
-            entryFocusKey = book.id,
-            universeName = universeName,
-            narrationAverage = narrationAverage,
-            narrationVoteCount = narrationVoteCount,
-            ownNarrationRating = ownNarrationRating,
-            canRateNarration = canRateNarration,
-            narrationRateUnavailableReason = narrationRateUnavailableReason,
-            onRateNarration = onRateNarration,
-            onDeleteNarrationRating = onDeleteNarrationRating,
-            narrationRatingDeleteFocusRequester = narrationRatingDeleteFocusRequester,
-            onAuthorClick = onAuthorClick,
-            onNarratorClick = onNarratorClick,
-            onSeriesClick = onSeriesClick,
-            requestInitialFocus = requestInitialFocus,
-            onInitialFocusHandled = onInitialFocusHandled,
-            returnFocusOrigin = returnFocusOrigin,
-            onChildRouteOpened = onChildRouteOpened,
-            onReturnFocusRestored = onReturnFocusRestored,
-                    authorBookmark = authorBookmark,
-                    narratorBookmark = narratorBookmark,
-                    genreFacets = genreFacets,
-                    onGenreClick = onGenreClick,
-                )
+                cover()
+                Column(Modifier.weight(1f)) { identity() }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                cover()
+                Spacer(Modifier.height(PaperInkDimens.SpacePage))
+                identity()
             }
         }
     }

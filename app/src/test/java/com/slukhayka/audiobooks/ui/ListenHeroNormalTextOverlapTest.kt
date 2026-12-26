@@ -80,6 +80,12 @@ class ListenHeroNormalTextOverlapTest {
     fun `the narrator keeps clear of the play disc at normal text size`() {
         showHeroAtDefaultTextSize()
 
+        val cover = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText(book.title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the title must fit in the column before the cover", title.right <= cover.left)
+        assertTrue("the artwork must share the title's vertical band", title.top < cover.bottom)
+
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val narrator = compose.onNodeWithTag("hero_narrator", useUnmergedTree = true)

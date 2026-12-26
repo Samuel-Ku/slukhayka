@@ -67,6 +67,7 @@ import com.slukhayka.audiobooks.ui.library.RemainingTimeUnits
 import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import com.slukhayka.audiobooks.ui.theme.*
+import com.slukhayka.audiobooks.ui.components.genreAccentColor
 
 @Composable
 internal fun ListenScreen(
@@ -104,6 +105,7 @@ internal fun ListenScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .horizonBackground()
                 .testTag("listen_screen")
         ) {
             ListenTabHeader(landscapePhone = landscapePhone, onOpenSettings = onOpenSettings)
@@ -126,6 +128,7 @@ internal fun ListenScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .horizonBackground(genreAccentColor(state.heroBook?.genre) ?: MaterialTheme.colorScheme.primary)
             .testTag("listen_screen"),
         // Міні-плеєр на цьому екрані сховано (є hero-картка «Продовжити
         // слухати»), тож резервувати під нього 120 dp нема сенсу. Нижній

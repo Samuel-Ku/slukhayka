@@ -519,6 +519,7 @@ fun LibraryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .horizonBackground()
                 .testTag("library_screen")
                 .accessibilityPane(stringResource(com.slukhayka.audiobooks.R.string.a11y_library_pane))
         ) {
@@ -1679,9 +1680,9 @@ internal fun LibraryContinueCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("library_continue_card"),
-        shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(PaperInkDimens.RadiusXl),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
     ) {
         val largeText = LocalDensity.current.fontScale >= 1.5f
         Column(modifier = Modifier.padding(PaperInkDimens.SpaceMd)) {
@@ -2216,7 +2217,7 @@ fun LibraryBookCard(
             // List rows and grid tiles are paper surfaces in the direction;
             // the legacy schemes keep their tonal container.
             containerColor = if (paperInk) {
-                MaterialTheme.colorScheme.background
+                Color.Transparent
             } else {
                 MaterialTheme.colorScheme.surfaceContainer
             }
@@ -2657,6 +2658,9 @@ fun ListeningStatsCard(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        ListeningWeekChart(today, summary.dailyMillis)
+        Spacer(modifier = Modifier.height(16.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2697,6 +2701,46 @@ fun ListeningStatsCard(
                 color = AppStatLibrary,
                 modifier = Modifier.weight(1f)
             )
+        }
+    }
+}
+
+@Composable
+private fun ListeningWeekChart(today: java.time.LocalDate, dailyMillis: List<Long>) {
+    val peak = (dailyMillis.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        dailyMillis.forEachIndexed { index, millis ->
+            val day = today.minusDays((dailyMillis.lastIndex - index).toLong()).dayOfWeek
+            val minutes = stringResource(R.string.lib_stats_today_value, millis / 60_000L)
+            val label = day.getDisplayName(java.time.format.TextStyle.FULL, locale)
+            Column(
+                modifier = Modifier.weight(1f).clearAndSetSemantics {
+                    contentDescription = "$label, $minutes"
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.width(12.dp)
+                        .height((84.dp * (millis.toFloat() / peak)).coerceAtLeast(3.dp))
+                        .background(
+                            if (millis > 0) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant,
+                            CircleShape,
+                        )
+                )
+                Text(
+                    text = day.getDisplayName(java.time.format.TextStyle.SHORT, locale),
+                    style = PaperInkType.Micro,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

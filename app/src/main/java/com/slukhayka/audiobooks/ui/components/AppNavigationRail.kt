@@ -18,20 +18,7 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
-/**
- * #900 — the wide-window navigation surface: the same working sections the
- * bottom bar carries (ADR-0049), as a leading rail instead of a bar.
- *
- * Same order, same names, same [SelectedTab] values — the rail is a different
- * SURFACE for the same navigation, never a second navigation (issue #900:
- * «на великих екранах не створюємо паралельних екранів — лише інша розкладка
- * тих самих»). The map is the four working sections ADR-0049 / #898 fixed —
- * Слухати · Огляд · Мої книги · Друзі. «Налаштування» stays behind the gear on
- * every root, so the rail has no fifth item the bar does not have.
- *
- * Test tags carry a `rail_` prefix so a test states WHICH surface it asserts;
- * the phone bar keeps its historical `tab_*` tags untouched.
- */
+/** ADR-0065: same three destinations as the phone dock, with rail-specific test tags. */
 @Composable
 fun AppNavigationRail(
     selectedTab: SelectedTab,

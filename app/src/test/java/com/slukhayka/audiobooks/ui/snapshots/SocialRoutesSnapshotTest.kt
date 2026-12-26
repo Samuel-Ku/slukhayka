@@ -141,7 +141,7 @@ class SocialRoutesSnapshotTest {
     @Test
     fun expandingRatingsPairsWorksWithOwnScores() {
         openProfile()
-        compose.onNodeWithText("Мої оцінки · 2").performScrollTo().performClick()
+        compose.onNodeWithText("Мої оцінки на пристрої · 2").performScrollTo().performClick()
         compose.onNodeWithText("Тіні забутих предків").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Місто").assertIsDisplayed()
         compose.onNodeWithText("★ 5").assertIsDisplayed()

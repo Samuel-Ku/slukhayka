@@ -301,7 +301,7 @@ fun BookDetailCanonicalSummary(
             val textMaxWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = presentation.author,
+                    text = stringResource(R.string.book_detail_author_label, presentation.author),
                     style = if (startAligned) MaterialTheme.typography.titleMedium else PaperInkType.SectionTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,

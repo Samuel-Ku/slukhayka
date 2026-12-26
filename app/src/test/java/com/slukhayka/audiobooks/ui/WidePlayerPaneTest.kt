@@ -34,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.performClick
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -304,6 +305,19 @@ class WidePlayerPaneTest {
      * nor fills its width — and the content it was opened from is still drawn
      * beside it.
      */
+    @Test
+    fun `a listener can expand the side player without changing the book`() {
+        val viewModel = composeRootWithAPausedBook()
+        compose.runOnIdle { viewModel.setShowFullPlayer(true) }
+        awaitTag("player_pane")
+        val id = compose.runOnIdle { viewModel.playerState.value.currentBook!!.id }
+        compose.onNodeWithTag("player_actions_button").performClick()
+        compose.onNodeWithTag("expand_player").performClick()
+        awaitGone("player_pane")
+        awaitTag("full_player_screen")
+        compose.runOnIdle { assertTrue(viewModel.playerState.value.currentBook?.id == id) }
+    }
+
     @Test
     fun `at 840 dp the open player takes the side pane and the content stays`() {
         val viewModel = composeRootWithAPausedBook()

@@ -491,6 +491,7 @@ fun PlayerScreen(
     // may turn the exception off in Settings; then the surface follows the app.
     alwaysInk: Boolean = true,
     onOpenBook: ((String) -> Unit)? = null,
+    onExpand: (() -> Unit)? = null,
 ) {
     val rawPlayerState by viewModel.playerState.collectAsState()
     // ADR-0008: module flows are read directly — no forwarding StateFlow on
@@ -726,6 +727,7 @@ fun PlayerScreen(
                     artworkAspect = (iw.toFloat() / ih).coerceIn(0.6f, 1.6f)
                 }
             },
+            onExpand = onExpand,
             onDismiss = onDismiss,
             onToggleFavorite = { scope.launch { libraryEntries.toggleFavorite(book.id, !book.isFavorite) } },
             onToggleDebug = { showDebugOverlay = !showDebugOverlay },
@@ -998,6 +1000,7 @@ fun PlayerScreenContent(
     alwaysInk: Boolean = true,
     /** #1474 — the temporary tap-series sum, or null when no series is open. */
     seekSumLabel: String? = null,
+    onExpand: (() -> Unit)? = null,
     wideQueue: @Composable () -> Unit = {},
 ) {
     PlayerInkSurface(alwaysInk = alwaysInk) {
@@ -1009,6 +1012,7 @@ fun PlayerScreenContent(
             artworkAccent = artworkAccent,
             artworkAspect = artworkAspect,
             onArtworkLoaded = onArtworkLoaded,
+            onExpand = onExpand,
             onDismiss = onDismiss,
             onToggleFavorite = onToggleFavorite,
             onToggleDebug = onToggleDebug,
@@ -1097,6 +1101,7 @@ private fun PlayerScreenContentBody(
     onSelectFallback: (com.slukhayka.audiobooks.data.editions.FallbackCandidate) -> Unit = {},
     /** #1474 — the temporary tap-series sum, or null when no series is open. */
     seekSumLabel: String? = null,
+    onExpand: (() -> Unit)? = null,
     wideQueue: @Composable () -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
@@ -1196,6 +1201,7 @@ private fun PlayerScreenContentBody(
                 bookTitle = book.title,
                 isFavorite = book.isFavorite,
                 isOffline = playerState.isOfflineMode,
+                onExpand = onExpand,
                 onDismiss = onDismiss,
                 onToggleFavorite = onToggleFavorite,
                 onToggleDebug = onToggleDebug
@@ -1836,6 +1842,7 @@ private fun PlayerTopBar(
     castUnavailableExplanation: String,
     isFavorite: Boolean,
     isOffline: Boolean,
+    onExpand: (() -> Unit)?,
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleDebug: () -> Unit
@@ -1893,6 +1900,16 @@ private fun PlayerTopBar(
                 )
             }
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                if (onExpand != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.player_expand)) },
+                        modifier = Modifier.testTag("expand_player"),
+                        onClick = {
+                            showMenu = false
+                            onExpand()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = {
                         Text(

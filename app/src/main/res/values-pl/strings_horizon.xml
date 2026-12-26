@@ -11,4 +11,5 @@
     <string name="social_decline">Odrzuć</string>
     <string name="profile_ratings">Moje oceny</string>
     <string name="profile_ratings_empty">Na tym urządzeniu nie ma jeszcze ocen.</string>
+    <string name="player_expand">Pełny ekran</string>
 </resources>

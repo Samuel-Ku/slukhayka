@@ -11,4 +11,5 @@
     <string name="social_decline">Відхилити</string>
     <string name="profile_ratings">Мої оцінки</string>
     <string name="profile_ratings_empty">На пристрої ще немає збережених оцінок.</string>
+    <string name="player_expand">На весь екран</string>
 </resources>

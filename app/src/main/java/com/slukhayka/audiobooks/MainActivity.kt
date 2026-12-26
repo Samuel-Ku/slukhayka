@@ -456,10 +456,9 @@ fun AudiobookApp(
     val top100BookListState = rememberLazyListState()
     val personBookListState = rememberLazyListState()
     val showFullPlayer by viewModel.showFullPlayer.collectAsState()
-    // Keep split viewing in short landscape windows. Give a tablet player
-    // the whole width for the cover, transport and continuation shelf.
-    val window = androidx.compose.ui.platform.LocalConfiguration.current
-    val playerPaneOpen = rememberShowsPlayerPane(showFullPlayer) && window.screenHeightDp < 640
+    // Start beside the current page. Expansion lasts for this player visit.
+    var playerExpanded by rememberSaveable(showFullPlayer) { mutableStateOf(false) }
+    val playerPaneOpen = rememberShowsPlayerPane(showFullPlayer) && !playerExpanded
     // The AnimatedVisibility further down is the MODAL, so it is visible only
     // where the player is not a pane. On a window with room the content beside
     // the player stays visible and reachable, and the Scaffold must not hide it
@@ -500,7 +499,7 @@ fun AudiobookApp(
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
     val miniPlayerVisible = !miniPlayerDismissed &&
-        (selectedTab != SelectedTab.LISTEN || selectedBookId != null)
+        selectedTab != SelectedTab.LISTEN && selectedBookId == null
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit
@@ -1127,6 +1126,7 @@ fun AudiobookApp(
         PlayerScreen(
             viewModel = viewModel,
             alwaysInk = playerAlwaysInk,
+            onExpand = if (playerPaneOpen) ({ playerExpanded = true }) else null,
             onOpenBook = { id ->
                 if (!shelfDetailOpen) shelfOriginId = selectedBookId
                 shelfDetailId = id

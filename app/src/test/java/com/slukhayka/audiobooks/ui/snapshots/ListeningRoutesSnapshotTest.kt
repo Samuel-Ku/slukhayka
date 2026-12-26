@@ -97,6 +97,13 @@ class ListeningRoutesSnapshotTest {
                 }
             }
         }
-        capture("route_search", hasText(books.first().title))
+        // The query, the library and the result rows arrive independently.
+        // Capture the complete local result, not a title during the first layout.
+        val expected = listOf("У вашій медіатеці (2)", "451° за Фаренгейтом", "Нейромант")
+        compose.waitUntil(15_000) {
+            expected.all { compose.onNodeWithText(it, useUnmergedTree = true).isDisplayed() }
+        }
+        compose.onNodeWithText("1984", useUnmergedTree = true).assertDoesNotExist()
+        capture("route_search", hasTestTag("search_library_header"))
     }
 }

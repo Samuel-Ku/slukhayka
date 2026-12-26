@@ -14,7 +14,9 @@ import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,17 @@ class CatalogOverviewPhoneSnapshotTest {
                     "file:///snapshot-scroll-$index.wav", language = "uk", durationSeconds = 10800)
             }
             catalog.refreshCuratedCollections()
+            if (!isCatalog) {
+                // Room publishes the count independently of the curated and genre shelves.
+                // Render the fixture only once both overlapping shelves have their book.
+                withTimeout(15_000) {
+                    catalog.discoveryCollections.first { shelves ->
+                        listOf("Класика", "Історична проза").all { name ->
+                            shelves.any { it.name == name && it.books.any { book -> book.catalogWorkId == written.work.id } }
+                        }
+                    }
+                }
+            }
             written.work.id
         }
         viewModel.setCatalogOverviewMode(isCatalog)

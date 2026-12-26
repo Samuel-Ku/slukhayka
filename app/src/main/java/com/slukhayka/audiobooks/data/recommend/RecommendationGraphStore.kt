@@ -3,6 +3,8 @@ package com.slukhayka.audiobooks.data.recommend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okio.ByteString.Companion.encodeUtf8
@@ -34,6 +36,12 @@ class RecommendationGraphStore(
 
     private val lock = Mutex()
     private var validator: String? = null
+
+    /** Publish the verified local copy immediately. A route or power change cancels a pending GET. */
+    internal suspend fun observe(conditions: Flow<Boolean>, publish: (PrecomputedRecommendationGraph?) -> Unit) {
+        publish(refresh(allowNetwork = false))
+        conditions.collectLatest { allowed -> publish(refresh(allowNetwork = allowed)) }
+    }
 
     suspend fun refresh(allowNetwork: Boolean = true): PrecomputedRecommendationGraph? = lock.withLock {
         val now = clock()
@@ -92,7 +100,7 @@ class RecommendationGraphStore(
             signature.length() !in 1..4096L) return null
         val body = legacy.readText()
         if (!verify(body, signature.readText())) return null
-        return PrecomputedRecommendationGraph.parse(body, now)
+        return PrecomputedRecommendationGraph.parse(body, now)?.also { validator = graphValidator(body) }
     }
 
     private fun replace(envelope: String) {

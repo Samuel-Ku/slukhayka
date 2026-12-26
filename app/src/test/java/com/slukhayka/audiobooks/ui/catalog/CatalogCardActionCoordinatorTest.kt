@@ -1,6 +1,10 @@
 package com.slukhayka.audiobooks.ui.catalog
 
 import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.data.recommend.DAY_MS
+import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Candidate
+import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation
+import com.slukhayka.audiobooks.data.recommend.RecommendationJournal
 import com.slukhayka.audiobooks.data.source.SourceSelectionCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -10,6 +14,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -167,6 +172,84 @@ class CatalogCardActionCoordinatorTest {
 
         assertEquals(listOf("play:saved-edition"), effects)
         assertTrue(coordinator.state.value is CatalogCardActionState.Completed)
+    }
+
+    @Test
+    fun `recommended Play keeps the Work choice for the fallback after the saved Edition fails`() = runTest {
+        val work = Candidate("книга|автор", "Книга")
+        val target = CatalogCardTarget("work-1", work.title, mergeKey = work.id, recommendationId = work.id)
+        var now = 100 * DAY_MS
+        val journal = RecommendationJournal({ null }, {}, { "listener" }, { true }, { now })
+        journal.store("shelf", listOf(Recommendation(work, .8, "")), "listener")
+        journal.shown(work.id)
+        val attempts = mutableListOf<Pair<String, String?>>()
+        lateinit var coordinator: CatalogCardActionCoordinator<String>
+        val gateway = object : CatalogCardActionGateway<String> {
+            override suspend fun savedBook(target: CatalogCardTarget) = "saved"
+            override suspend fun sourceCandidates(target: CatalogCardTarget) = listOf(directSource())
+            override suspend fun import(target: CatalogCardTarget, source: SourceEntity) = "backup"
+            override suspend fun open(book: String) = error("Play must not navigate")
+            override suspend fun play(book: String, source: SourceEntity?): Boolean {
+                val checking = coordinator.state.value as? CatalogCardActionState.Checking
+                val id = checking?.target?.recommendationId
+                attempts += book to id
+                journal.bind(id, work.id)
+                if (book == "saved") {
+                    journal.cancelChoice()
+                    return false
+                }
+                return true
+            }
+        }
+        coordinator = CatalogCardActionCoordinator(this, gateway, successfulProbe)
+        coordinator.start(target, CatalogCardAction.PLAY)
+        advanceUntilIdle()
+
+        assertEquals(listOf("saved" to work.id, "backup" to work.id), attempts)
+        assertEquals(CatalogCardActionState.Completed(target, CatalogCardAction.PLAY), coordinator.state.value)
+        assertTrue(journal.started(work.id, "backup"))
+        assertFalse(journal.started(work.id, "backup"))
+        journal.completed("backup")
+        now += 14 * DAY_MS
+        assertEquals(RecommendationJournal.Outcomes(1, 1, 0), journal.outcomes(emptySet()))
+    }
+
+    @Test
+    fun `opening another Edition keeps the recommended Work choice until a different Work opens`() = runTest {
+        val work = Candidate("книга|автор", "Книга")
+        val pick = CatalogCardTarget("work-1", work.title, mergeKey = work.id,
+            selectedEditionId = "edition-1", recommendationId = work.id)
+        val alternate = pick.copy(selectedEditionId = "edition-2", recommendationId = null)
+        val other = CatalogCardTarget("work-2", "Інша", mergeKey = "інша|автор", selectedEditionId = "edition-3")
+        val journal = RecommendationJournal({ null }, {}, { "listener" }, { true }, { 100 * DAY_MS })
+        journal.store("shelf", listOf(Recommendation(work, .8, "")), "listener")
+        journal.shown(work.id)
+        lateinit var coordinator: CatalogCardActionCoordinator<CatalogCardTarget>
+        val gateway = object : CatalogCardActionGateway<CatalogCardTarget> {
+            override suspend fun savedBook(target: CatalogCardTarget) = target
+            override suspend fun sourceCandidates(target: CatalogCardTarget) = error("Already saved")
+            override suspend fun import(target: CatalogCardTarget, source: SourceEntity) = error("Already saved")
+            override suspend fun open(book: CatalogCardTarget): Boolean {
+                val checking = coordinator.state.value as CatalogCardActionState.Checking
+                journal.bind(checking.target.recommendationId, book.mergeKey)
+                return true
+            }
+            override suspend fun play(book: CatalogCardTarget, source: SourceEntity?) = error("Open must not play")
+        }
+        coordinator = CatalogCardActionCoordinator(this, gateway, successfulProbe)
+        fun open(target: CatalogCardTarget) {
+            coordinator.start(target, CatalogCardAction.OPEN)
+            advanceUntilIdle()
+            assertEquals(CatalogCardActionState.Completed(target, CatalogCardAction.OPEN), coordinator.state.value)
+        }
+
+        open(pick)
+        open(alternate)
+        assertTrue(journal.started(work.id, "edition-2"))
+
+        open(pick)
+        open(other)
+        assertFalse(journal.started(work.id, "edition-2"))
     }
 
     @Test

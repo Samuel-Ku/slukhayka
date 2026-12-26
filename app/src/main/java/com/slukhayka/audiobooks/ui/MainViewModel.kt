@@ -20,6 +20,7 @@ import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.data.catalog.CatalogFetchResult
 import com.slukhayka.audiobooks.data.db.*
+import com.slukhayka.audiobooks.data.recommend.graphDownloadConditions
 import com.slukhayka.audiobooks.data.duration.ChapterDurationProbe
 import com.slukhayka.audiobooks.data.duration.DurationEnrichment
 import com.slukhayka.audiobooks.data.imports.ImportGrantStore
@@ -1250,7 +1251,7 @@ class MainViewModel @JvmOverloads constructor(
             override suspend fun open(book: AudiobookEntity): Boolean {
                 probeDurationsAfterImport(book.id)
                 selectBook(book.id)
-                bindRecommendationChoice()
+                bindRecommendationChoice(book)
                 return true
             }
 
@@ -1260,7 +1261,7 @@ class MainViewModel @JvmOverloads constructor(
             ): Boolean = preflightCatalogMedia(book, source)
 
             override suspend fun play(book: AudiobookEntity, source: SourceEntity?): Boolean {
-                bindRecommendationChoice()
+                bindRecommendationChoice(book)
                 val playing = try {
                     startCatalogPlaybackAndAwait(book, source)
                 } catch (failure: Exception) {
@@ -4294,21 +4295,11 @@ class MainViewModel @JvmOverloads constructor(
         if (lightRecommendations || !recommendationSettings.value.localPersonalizationEnabled ||
             com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_URL.isBlank() ||
             com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_PUBLIC_KEY.isBlank()) return
-        val graph = withContext(Dispatchers.IO) {
-            // The compressed size is unknown before the GET, so budget for the largest allowed package.
-            val app = getApplication<Application>()
-            val allowNetwork = runCatching {
-                val network = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching false
-                val caps = network.getNetworkCapabilities(network.activeNetwork) ?: return@runCatching false
-                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
-                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
-                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-                    app.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true &&
-                    app.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == false
-            }.getOrDefault(false)
-            recommendationGraphStore.refresh(allowNetwork)
+        withContext(Dispatchers.IO) {
+            recommendationGraphStore.observe(getApplication<Application>().graphDownloadConditions()) { graph ->
+                if (recommendationSettings.value.localPersonalizationEnabled) recommendationContentGraph.value = graph
+            }
         }
-        if (recommendationSettings.value.localPersonalizationEnabled) recommendationContentGraph.value = graph
     }
 
     // ADR-0041: recommendations are a discovery surface of the Mirror, so the
@@ -4577,11 +4568,10 @@ class MainViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), HomeCycleShelves())
 
-    private fun bindRecommendationChoice() {
+    private fun bindRecommendationChoice(book: AudiobookEntity) {
         val checking = catalogCardActionState.value as? CatalogCardActionState.Checking ?: return
-        val id = checking.target.recommendationId
-        if (id == null) App.instance.recommendationJournal.cancelChoice()
-        else App.instance.recommendationJournal.choose(id)
+        val work = book.mergeKey.ifBlank { book.workId.orEmpty().ifBlank { book.id } }
+        App.instance.recommendationJournal.bind(checking.target.recommendationId, work)
     }
 
     fun recommendationShown(id: String) = App.instance.recommendationJournal.shown(id)

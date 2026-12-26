@@ -189,16 +189,19 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
             checkActive()
             words.keys.forEach { counts[it] = counts.getOrDefault(it, 0) + 1 }
         }
-        inverseFrequency = counts.mapValues { (_, count) -> ln((corpus.size + 1.0) / (count + 1.0)) + 1.0 }
-        documents = corpus.mapValues { (_, words) ->
+        val frequencies = counts.mapValues { (_, count) -> ln((corpus.size + 1.0) / (count + 1.0)) + 1.0 }
+        val vectors = corpus.mapValues { (_, words) ->
             checkActive()
-            vector(words)
+            vector(words, frequencies)
         }
+        // Cancellation must leave the previous corpus and its signal weights together.
+        inverseFrequency = frequencies
+        documents = vectors
         indexedCandidates = candidates.toList()
     }
 
-    private fun vector(words: Map<String, Int>): Map<String, Double> {
-        val weighted = words.mapValues { (word, count) -> (1.0 + ln(count.toDouble())) * (inverseFrequency[word] ?: 1.0) }
+    private fun vector(words: Map<String, Int>, frequencies: Map<String, Double> = inverseFrequency): Map<String, Double> {
+        val weighted = words.mapValues { (word, count) -> (1.0 + ln(count.toDouble())) * (frequencies[word] ?: 1.0) }
         val norm = sqrt(weighted.values.sumOf { it * it })
         return if (norm == 0.0) emptyMap() else weighted.mapValues { it.value / norm }
     }

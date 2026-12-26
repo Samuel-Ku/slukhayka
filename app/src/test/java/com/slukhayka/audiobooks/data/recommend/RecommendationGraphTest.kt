@@ -1,5 +1,11 @@
 package com.slukhayka.audiobooks.data.recommend
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
@@ -13,6 +19,12 @@ class RecommendationGraphTest {
 
     private val signature = "test-signature"
     private val verify: (String, String) -> Boolean = { _, signed -> signed == signature }
+
+    private fun expectedTag(body: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return "W/\"$digest\""
+    }
 
     @Test fun `graph supplies semantic match without lexical overlap`() {
         val wire = javaClass.getResource("/recommend/content-graph.json")!!.readText()
@@ -82,13 +94,45 @@ class RecommendationGraphTest {
             assertNotNull(store().refresh(allowNetwork = false))
             assertEquals(1, tags.size)
             assertNotNull(store().refresh())
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-            assertEquals(listOf(null, "W/\"$digest\""), tags)
+            assertEquals(listOf(null, expectedTag(body)), tags)
             time += 2 * DAY_MS
             assertNull(store().refresh())
             assertEquals(3, tags.size)
             assertNull(tags.last())
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun `power loss cancels a stalled update and retains the offline graph without retrying`() = runTest {
+        val directory = Files.createTempDirectory("graph-charging").toFile()
+        try {
+            var time = now
+            val body = artifact().replace("87400000", (now + 3 * DAY_MS).toString())
+            var calls = 0
+            var cancelled = false
+            val store = RecommendationGraphStore(directory, "https://example.org/graph", verify,
+                { _, _, _ ->
+                    if (++calls == 1) SignedGraphEnvelope.encode(body, signature)
+                    else try { awaitCancellation() } finally { cancelled = true }
+                }) { time }
+            val cached = store.refresh()!!
+            time += DAY_MS
+            val allowed = MutableStateFlow(false)
+            val snapshots = mutableListOf<PrecomputedRecommendationGraph?>()
+            val observer = launch { store.observe(allowed) { snapshots.add(it) } }
+            advanceUntilIdle()
+            assertSame(cached, snapshots.last())
+            assertEquals(1, calls)
+            allowed.value = true
+            advanceUntilIdle()
+            assertEquals(2, calls)
+            allowed.value = false
+            advanceUntilIdle()
+            assertTrue(cancelled)
+            allowed.value = true
+            advanceUntilIdle()
+            assertEquals(2, calls)
+            assertTrue(snapshots.all { it === cached })
+            observer.cancelAndJoin()
         } finally { directory.deleteRecursively() }
     }
 
@@ -144,10 +188,16 @@ class RecommendationGraphTest {
     @Test fun `old detached cache remains readable during migration`() = kotlinx.coroutines.runBlocking {
         val directory = Files.createTempDirectory("recommend-legacy").toFile()
         try {
-            java.io.File(directory, "content-graph.json").writeText(artifact())
+            val body = artifact() + "\n"
+            java.io.File(directory, "content-graph.json").writeText(body)
             java.io.File(directory, "content-graph.json.sig").writeText(signature)
             val store = RecommendationGraphStore(directory, "", verify, { _, _, _ -> error("network") }) { now }
             assertNotNull(store.refresh())
+            val tags = mutableListOf<String?>()
+            val restarted = RecommendationGraphStore(directory, "https://example.org/graph.json", verify,
+                { _, _, tag -> tags.add(tag); null }) { now }
+            assertEquals(now, restarted.refresh()!!.generatedAt)
+            assertEquals(listOf(expectedTag(body)), tags)
         } finally { directory.deleteRecursively() }
     }
 

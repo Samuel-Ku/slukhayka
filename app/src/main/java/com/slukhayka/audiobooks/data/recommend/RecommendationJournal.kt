@@ -76,7 +76,8 @@ internal class RecommendationJournal(
         val state = state(clock()) ?: return null
         if (state.revision != revision || state.picks.isEmpty()) return null
         val wanted = state.picks.mapTo(hashSetOf()) { it.id }
-        val rows = candidates.asSequence().filter { it.id in wanted }.associateBy { it.id }
+        // Match the ranker's first occurrence, including when a later duplicate has a hidden author.
+        val rows = candidates.asSequence().filter { it.id in wanted }.distinctBy { it.id }.associateBy { it.id }
         return state.picks.map {
             Recommendation(rows[it.id] ?: return null, it.score, it.reason, it.similarity, it.exploration, it.source)
         }
@@ -105,6 +106,15 @@ internal class RecommendationJournal(
         val day = clock() / DAY_MS
         return state(clock())?.days.orEmpty().filter { day - it.firstSeen / DAY_MS in 1..3 }
             .flatMapTo(hashSetOf()) { it.seen }
+    }
+
+    /** Opening another edition of the same work preserves the original choice and its deadline. */
+    @Synchronized fun bind(recommendationId: String?, work: String) {
+        if (recommendationId != null && recommendationId == work) {
+            choose(work)
+        } else if (state(clock())?.choices?.any { it.started == null && it.id != work } == true) {
+            cancelChoice()
+        }
     }
 
     @Synchronized fun choose(id: String) {

@@ -26,6 +26,14 @@ class RecommendationJournalTest {
         assertNull(reopen().cached("day2", listOf(book, other)))
     }
 
+    @Test fun `a later duplicate with a hidden author cannot replace the ranked book on restart`() {
+        val catalog = listOf(book.copy(author = "Олена"), book.copy(author = "Іван"))
+        val ranked = LocalRecommendationRanker().rank(catalog, emptyList(), excludedAuthors = setOf("Іван"))
+        assertEquals("Олена", ranked.single().candidate.author)
+        journal.store("day1", ranked, account)
+        assertEquals(ranked, reopen().cached("day1", catalog))
+    }
+
     @Test fun `account switch opt out and corrupt disk never reveal a previous pick`() {
         journal.store("v", picks, account)
         account = "bob"

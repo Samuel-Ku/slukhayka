@@ -51,6 +51,26 @@ class LocalRecommendationRankerTest {
         assertEquals("seed", next.reasonTitle)
     }
 
+    @Test fun `cancelling a replacement corpus preserves scores for a seed outside the original catalog`() {
+        val original = listOf(book("море"), book("гори"))
+        val replacement = listOf(book("море"), book("море шторм"))
+        val signals = listOf(signal("море гори"))
+        var checkpoints = 0
+        LocalRecommendationRanker().rank(replacement, signals, checkActive = { checkpoints++ })
+        assertTrue(checkpoints > 0)
+        for (cancelAt in 1..checkpoints) {
+            val ranker = LocalRecommendationRanker()
+            val expected = ranker.rank(original, signals)
+            var step = 0
+            assertThrows(java.util.concurrent.CancellationException::class.java) {
+                ranker.rank(replacement, signals, checkActive = {
+                    if (++step == cancelAt) throw java.util.concurrent.CancellationException()
+                })
+            }
+            assertEquals("checkpoint $cancelAt", expected, ranker.rank(original, signals))
+        }
+    }
+
     @Test fun `a common first name alone is not a personal match`() {
         val result = LocalRecommendationRanker().rank(
             listOf(book("Кармелюк", author = "Михайло Старицький"),

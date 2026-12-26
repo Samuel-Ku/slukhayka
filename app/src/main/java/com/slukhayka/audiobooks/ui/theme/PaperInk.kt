@@ -246,9 +246,9 @@ object PaperInkType {
         fontFeatureSettings = "tnum",
     )
 
-    /** Empty-state line: quiet Literata instead of an icon placeholder. */
+    /** Use the same Onest family for both populated and empty screens. */
     val EmptyTitle = TextStyle(
-        fontFamily = Book,
+        fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 25.sp,

@@ -1,5 +1,8 @@
 package com.slukhayka.audiobooks.ui.components
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -190,13 +193,16 @@ fun EmptyStatePanel(
     body: String,
     modifier: Modifier = Modifier,
     stateDescription: String? = null,
+    showCoverArt: Boolean = false,
     action: (@Composable () -> Unit)? = null,
     quietAction: (@Composable () -> Unit)? = null
 ) {
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
+        val roomForArt = showCoverArt && constraints.hasBoundedHeight &&
+            maxHeight >= 430.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -210,6 +216,24 @@ fun EmptyStatePanel(
                 .testTag("empty_state_panel"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (roomForArt) {
+                Box(Modifier.height(152.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    for (position in listOf(-1, 1, 0)) {
+                        com.slukhayka.audiobooks.ui.components.paperink.HorizonCover(
+                            title = when (position) { -1 -> "sky"; 1 -> "forest"; else -> "sunset" },
+                            modifier = Modifier.width(84.dp).height(126.dp)
+                                .graphicsLayer {
+                                    translationX = (position * 59).dp.toPx()
+                                    rotationZ = position * 13f
+                                    translationY = if (position == 0) -7.dp.toPx() else 3.dp.toPx()
+                                }
+                                .shadow(10.dp, RoundedCornerShape(8.dp), clip = true)
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .20f), RoundedCornerShape(8.dp)),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
             // An empty state is transient: the title is a polite live-region,
             // exactly like [EmptyState] (v1.4 C4, ADR-0033).
             Text(
@@ -283,10 +307,10 @@ fun EmptyStatePrimaryAction(
         modifier = modifier
             .heightIn(min = PaperInkDimens.PrimaryButtonHeight)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
+        shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = MaterialTheme.colorScheme.surface,
         ),
     ) {
         if (icon != null) {
@@ -294,7 +318,7 @@ fun EmptyStatePrimaryAction(
                 imageVector = icon,
                 // Decorative: the label is the action's name.
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.size(PaperInkIconSizes.Inline),
             )
             Spacer(modifier = Modifier.width(PaperInkDimens.SpaceSm))
@@ -302,7 +326,7 @@ fun EmptyStatePrimaryAction(
         Text(
             text = text,
             style = PaperInkType.BodyStrong,
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = MaterialTheme.colorScheme.surface,
         )
     }
 }

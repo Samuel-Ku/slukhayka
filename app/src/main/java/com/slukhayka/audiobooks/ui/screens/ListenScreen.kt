@@ -852,6 +852,7 @@ fun ListenEmptyState(
     // import path demoted to a quiet text link.
     PaperInkThemedContent {
         EmptyStatePanel(
+            showCoverArt = true,
             title = stringResource(R.string.listen_empty_title),
             body = stringResource(R.string.listen_empty_body),
             modifier = modifier,

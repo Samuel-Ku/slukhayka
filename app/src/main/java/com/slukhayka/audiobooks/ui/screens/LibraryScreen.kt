@@ -1260,6 +1260,7 @@ fun LibraryEmptyState(
     // line, ONE primary action, the catalogue path demoted to a quiet link. The
     // legacy glyph is gone; the caller hands the panel the height it may own.
     EmptyStatePanel(
+        showCoverArt = true,
         title = stringResource(R.string.library_empty_title),
         body = stringResource(R.string.library_empty_body),
         modifier = modifier,

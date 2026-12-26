@@ -195,7 +195,9 @@ class Replay:
             mocks = (
                 (r, 'ROOT', self.state), (r, 'CONF', self.root), (r, 'REPO', self.repo),
                 (r, 'BOT_REPO', self.repo), (r, 'public_implementation_target',
-                 lambda db, task: self.target if task == TASK and not self.approval_changed else None),
+                 lambda db, task, *, blocked_decision=None, repair=False:
+                 self.target if task == TASK and not self.approval_changed
+                 and blocked_decision is None and not repair else None),
                 (r, 'public_implement_worktree', lambda *_: self.repo),
                 (impl, 'approved_packet', lambda *_: {}),
                 (impl, 'prepare_auto', lambda *args, **kwargs: self.prepared),

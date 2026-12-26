@@ -14,7 +14,9 @@ import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,17 @@ class CatalogOverviewPhoneSnapshotTest {
                     "file:///snapshot-scroll-$index.wav", language = "uk", durationSeconds = 10800)
             }
             catalog.refreshCuratedCollections()
+            if (!isCatalog) {
+                // Room publishes the count independently of the curated and genre shelves.
+                // Render the fixture only once both overlapping shelves have their book.
+                withTimeout(15_000) {
+                    catalog.discoveryCollections.first { shelves ->
+                        listOf("Класика", "Історична проза").all { name ->
+                            shelves.any { it.name == name && it.books.any { book -> book.catalogWorkId == written.work.id } }
+                        }
+                    }
+                }
+            }
             written.work.id
         }
         viewModel.setCatalogOverviewMode(isCatalog)
@@ -73,9 +86,14 @@ class CatalogOverviewPhoneSnapshotTest {
 
     @Test fun mixedCollectionsKeepCatalogEntryVisible() {
         content(false)
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
-        compose.onAllNodesWithText("Переглянути всі").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Переглянути всі").onFirst().assertIsDisplayed()
+        val search = compose.onNodeWithTag("home_search_surface").getUnclippedBoundsInRoot()
+        val modes = compose.onNodeWithTag("overview_mode_catalog").getUnclippedBoundsInRoot()
+        val routes = compose.onNodeWithTag("navigation_chip_Рейтинг").getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue("The chips must clear the search field", modes.top >= search.bottom + 8.dp)
+        org.junit.Assert.assertEquals("Mode and navigation share one rail", modes.top, routes.top)
         compose.onAllNodesWithText("Маруся Чурай").onFirst().assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_collections_phone.png")
     }

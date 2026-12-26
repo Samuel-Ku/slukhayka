@@ -2,19 +2,30 @@ package com.slukhayka.audiobooks.ui.components.paperink
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
-import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import androidx.compose.ui.unit.dp
+import com.slukhayka.audiobooks.AppBottomBar
+import com.slukhayka.audiobooks.player.PlayerState
+import com.slukhayka.audiobooks.testing.TestDataFactory
+import com.slukhayka.audiobooks.ui.SelectedTab
+import com.slukhayka.audiobooks.ui.components.MiniPlayerBar
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,12 +48,7 @@ class PaperInkNavigationLargeTextTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val items = listOf(
-        PaperInkNavItem("Слухати", PaperInkIcons.Headphones, "tab_listen"),
-        PaperInkNavItem("Огляд", PaperInkIcons.Compass, "tab_explore"),
-        PaperInkNavItem("Бібліотека", PaperInkIcons.Library, "tab_library"),
-        PaperInkNavItem("Друзі", PaperInkIcons.Friends, "tab_friends"),
-    )
+    private val tabTags = listOf("tab_listen", "tab_explore", "tab_library")
 
     @Test
     fun `labels follow two hundred percent text without ellipsis`() {
@@ -57,24 +63,39 @@ class PaperInkNavigationLargeTextTest {
     @Test
     fun `labels at normal text stay one line`() {
         showBar(fontScale = 1f)
-        items.forEach { item ->
-            val layout = labelLayout(item.testTag!!)
+        tabTags.forEach { tag ->
+            val layout = labelLayout(tag)
             assertEquals(1, layout.lineCount)
             assertEquals(false, layout.isLineEllipsized(0))
         }
     }
 
     private fun assertLabelsNotEllipsized(fontScale: Float) {
-        showBar(fontScale)
-        items.forEach { item ->
-            val layout = labelLayout(item.testTag!!)
+        showBar(fontScale, widthDp = 320)
+        val targets = tabTags + listOf("mini_player_summary", "mini_player_rewind", "mini_player_play_pause")
+        val bounds = targets.map { tag ->
+            compose.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode().boundsInRoot
+        }
+        bounds.forEachIndexed { index, rect ->
+            for (other in index + 1 until bounds.size) {
+                assertTrue("${targets[index]} overlaps ${targets[other]}", !rect.overlaps(bounds[other]))
+            }
+        }
+        tabTags.forEach { tag ->
+            val layout = labelLayout(tag)
+            assertEquals(fontScale, layout.layoutInput.density.fontScale, .001f)
             assertEquals(
-                "${item.label} at ${fontScale}x must allow two lines",
+                "$tag at ${fontScale}x must allow two lines",
                 2,
                 layout.layoutInput.maxLines,
             )
             assertEquals(
-                "${item.label} is ellipsized at ${fontScale}x: lines=${layout.lineCount} " +
+                "$tag is ellipsized at ${fontScale}x: lines=${layout.lineCount} " +
                     "width=${layout.size.width}",
                 false,
                 layout.isLineEllipsized(layout.lineCount - 1),
@@ -82,7 +103,8 @@ class PaperInkNavigationLargeTextTest {
         }
     }
 
-    private fun showBar(fontScale: Float) {
+    private fun showBar(fontScale: Float, widthDp: Int = 411) {
+        val player = PlayerState(currentBook = TestDataFactory.dataBooks().first())
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(
@@ -90,8 +112,17 @@ class PaperInkNavigationLargeTextTest {
             ) {
                 AudiobookTheme(darkTheme = false) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        Box(Modifier.fillMaxSize()) {
-                            PaperInkNavigationBar(items = items, selectedIndex = 0, onSelect = {})
+                        Box(Modifier.requiredWidth(widthDp.dp)) {
+                            ListeningDock(joined = true) {
+                                MiniPlayerBar(
+                                    playerState = player,
+                                    onPlayPauseClick = {},
+                                    onBarClick = {},
+                                    onCloseClick = {},
+                                    onRewind = {},
+                                )
+                                AppBottomBar(selectedTab = SelectedTab.LIBRARY, onSelect = {})
+                            }
                         }
                     }
                 }

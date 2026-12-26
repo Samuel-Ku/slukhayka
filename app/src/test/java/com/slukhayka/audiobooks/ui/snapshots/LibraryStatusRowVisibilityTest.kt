@@ -151,7 +151,7 @@ class LibraryStatusRowVisibilityTest {
 
         composeTestRule.runOnIdle { selected.value = LibraryFilter.DOWNLOADED }
         composeTestRule.waitForIdle()
-        assertChipInsideTheRow(LibraryFilter.DOWNLOADED, "library_status_downloaded")
+        assertChipInsideTheRow(LibraryFilter.DOWNLOADED, TRAILING_TAG)
     }
 
     // The visible delta as a picture (ADR-0017): the row the screen draws, with

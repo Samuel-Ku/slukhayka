@@ -343,9 +343,9 @@ fun SettingsRadioPill(
         // from the colours below; the STATE comes from the row above.
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+            color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clearAndSetSemantics { }
         ) {

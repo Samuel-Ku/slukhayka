@@ -74,7 +74,7 @@ class SettingsGearFromListenRootTest {
     }
 
     @Test
-    fun `the gear opens Settings from the Listen root and Back returns to Listen`() {
+    fun `the profile opens Settings from the Listen root and Back returns to Listen`() {
         val (viewModel, dispatcher) = composeRoot()
 
         awaitTag("listen_screen")
@@ -84,14 +84,17 @@ class SettingsGearFromListenRootTest {
             viewModel.selectedTab.value
         )
 
-        compose.onNodeWithTag("settings_gear").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("open_profile").performClick()
+        compose.onNodeWithTag("profile_settings").performScrollTo().performClick()
         awaitTag("settings_screen")
         assertEquals(
-            "the gear opens Settings from the Listen root",
+            "the profile opens Settings from the Listen root",
             SelectedTab.SETTINGS,
             viewModel.selectedTab.value
         )
 
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        awaitTag("profile_screen_heading")
         compose.runOnIdle { dispatcher.onBackPressed() }
         awaitTag("listen_screen")
         compose.onNodeWithTag("settings_screen").assertDoesNotExist()
@@ -104,32 +107,34 @@ class SettingsGearFromListenRootTest {
 
     /**
      * The same loop the device-only `SettingsNavigationTest` runs: from EACH
-     * root, the gear opens Settings and BACK lands on THAT root — never on the
-     * first one (`settingsReturnTab` starts at EXPLORE). All four roots are
+     * root, the profile opens Settings and BACK lands on THAT root — never on the
+     * first one (`settingsReturnTab` starts at EXPLORE). All three roots are
      * asserted here, so a fifth root added later without wiring fails loudly.
      */
     @Test
-    fun `every root opens Settings through its gear and Back returns to that same root`() {
+    fun `every root opens Settings through its profile and Back returns to that same root`() {
         val (viewModel, dispatcher) = composeRoot()
 
         val roots = listOf(
             SelectedTab.LISTEN to "listen_screen",
             SelectedTab.EXPLORE to "home_screen",
             SelectedTab.LIBRARY to "library_screen",
-            SelectedTab.FRIENDS to "friends_screen"
         )
-        assertEquals("the contract covers every root", 4, roots.size)
+        assertEquals("the contract covers every root", 3, roots.size)
 
         roots.forEach { (tab, rootTag) ->
             compose.runOnIdle { viewModel.selectTab(tab) }
             awaitTag(rootTag)
-            compose.onNodeWithTag("settings_gear").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("open_profile").performClick()
+            compose.onNodeWithTag("profile_settings").performScrollTo().performClick()
             awaitTag("settings_screen")
             assertEquals(
-                "the gear opens Settings from $tab",
+                "the profile opens Settings from $tab",
                 SelectedTab.SETTINGS,
                 viewModel.selectedTab.value
             )
+            compose.runOnIdle { dispatcher.onBackPressed() }
+            awaitTag("profile_screen_heading")
             compose.runOnIdle { dispatcher.onBackPressed() }
             awaitTag(rootTag)
             compose.onNodeWithTag("settings_screen").assertDoesNotExist()
@@ -143,11 +148,12 @@ class SettingsGearFromListenRootTest {
 
 
     @Test
-    fun `a fresh gear entry focuses the heading after a destination visit`() {
+    fun `a fresh profile settings entry focuses the heading after a destination visit`() {
         val (viewModel, dispatcher) = composeRoot()
 
         awaitTag("listen_screen")
-        compose.onNodeWithTag("settings_gear").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("open_profile").performClick()
+        compose.onNodeWithTag("profile_settings").performScrollTo().performClick()
         awaitTag("settings_screen")
         compose.onNodeWithTag("settings_ContentLanguages").performScrollTo().assertIsDisplayed().performClick()
         awaitTag("content_languages_screen")
@@ -157,9 +163,12 @@ class SettingsGearFromListenRootTest {
         // Returning from a destination still restores that row.
         compose.onNodeWithTag("settings_ContentLanguages").assertIsFocused()
         compose.runOnIdle { dispatcher.onBackPressed() }
+        awaitTag("profile_screen_heading")
+        compose.runOnIdle { dispatcher.onBackPressed() }
         awaitTag("listen_screen")
 
-        compose.onNodeWithTag("settings_gear").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("open_profile").performClick()
+        compose.onNodeWithTag("profile_settings").performScrollTo().performClick()
         awaitTag("settings_screen")
 
         compose.onNodeWithTag("settings_heading").assertIsFocused()

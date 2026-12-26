@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -315,6 +316,13 @@ class MainActivityAccessibilityTest {
             hasTestTag("library_book_item_$fixtureBookId"),
             timeoutMillis = NAV_TIMEOUT_MS
         )
+        // Recompose the full, populated library in both directions. An
+        // isolated switch cannot catch focus-owner slot changes in the route.
+        repeat(2) {
+            composeTestRule.onNodeWithTag("library_toggle_layout").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("library_book_item_$fixtureBookId").assertIsDisplayed()
+        }
         // #766 B — attach the tree to the failure: the report is the ONE
         // channel the harness already retrieves.
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
@@ -589,8 +597,8 @@ class MainActivityAccessibilityTest {
         // v1.8 (#865/#860) + #898: Settings is not a bottom-bar tab — the bar is
         // «Слухати / Огляд / Мої книги / Друзі» and every root header carries
         // the gear. The journey still looked for the removed `tab_settings` tag.
-        composeTestRule.onNodeWithTag("settings_gear")
-            .performClick()
+        composeTestRule.onNodeWithTag("open_profile").performClick()
+        composeTestRule.onNodeWithTag("profile_settings").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("settings_Profile")
             .performClick()
         composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {

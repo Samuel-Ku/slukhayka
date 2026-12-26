@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 
@@ -67,6 +68,7 @@ fun AppSectionHeader(
     level: SectionHeaderLevel = SectionHeaderLevel.SECTION,
     count: String? = null,
     subtitle: String? = null,
+    horizontalPadding: Dp = AppDimens.PageSides,
     action: (@Composable RowScope.() -> Unit)? = null
 ) {
     // #885 (wave 2) — each level gets ITS OWN style. Before this, GROUP and the
@@ -92,8 +94,8 @@ fun AppSectionHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                start = if (newDesign) com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpacePage else AppDimens.PageSides,
-                end = if (newDesign) com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpacePage else AppDimens.PageSides,
+                start = horizontalPadding,
+                end = horizontalPadding,
                 top = if (newDesign) com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpaceSection else AppDimens.SpaceLg,
                 bottom = AppDimens.SpaceSm,
             ),

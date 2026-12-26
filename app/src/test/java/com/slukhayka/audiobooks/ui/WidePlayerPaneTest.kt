@@ -16,7 +16,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isRoot
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -34,6 +36,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.performClick
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -137,6 +140,13 @@ class WidePlayerPaneTest {
             }.getOrDefault(false)
         }
     }
+
+    // A transient overlay can own a second root. Measure the window containing
+    // the control under test, keeping the uniqueness and inset assertions intact.
+    private fun windowContaining(tag: String) = compose.onNode(
+        isRoot() and hasAnyDescendant(hasTestTag(tag)),
+        useUnmergedTree = true
+    ).getUnclippedBoundsInRoot()
 
     private fun awaitGone(tag: String) {
         compose.waitUntil(20_000) {
@@ -305,6 +315,19 @@ class WidePlayerPaneTest {
      * beside it.
      */
     @Test
+    fun `a listener can expand the side player without changing the book`() {
+        val viewModel = composeRootWithAPausedBook()
+        compose.runOnIdle { viewModel.setShowFullPlayer(true) }
+        awaitTag("player_pane")
+        val id = compose.runOnIdle { viewModel.playerState.value.currentBook!!.id }
+        compose.onNodeWithTag("player_actions_button").performClick()
+        compose.onNodeWithTag("expand_player").performClick()
+        awaitGone("player_pane")
+        awaitTag("full_player_screen")
+        compose.runOnIdle { assertTrue(viewModel.playerState.value.currentBook?.id == id) }
+    }
+
+    @Test
     fun `at 840 dp the open player takes the side pane and the content stays`() {
         val viewModel = composeRootWithAPausedBook()
 
@@ -315,7 +338,7 @@ class WidePlayerPaneTest {
         compose.onNodeWithTag("navigation_rail", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("library_screen", useUnmergedTree = true).assertIsDisplayed()
 
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("player_pane")
         val player = compose.onNodeWithTag("full_player_screen", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val content = compose.onNodeWithTag("library_screen", useUnmergedTree = true)
@@ -365,7 +388,7 @@ class WidePlayerPaneTest {
 
         compose.onNodeWithTag("player_pane", useUnmergedTree = true).assertDoesNotExist()
 
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("full_player_screen")
         val player = compose.onNodeWithTag("full_player_screen", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
@@ -409,7 +432,7 @@ class WidePlayerPaneTest {
         awaitTag("player_pane")
 
         compose.onNodeWithTag("player_pane", useUnmergedTree = true).assertIsDisplayed()
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("player_pane")
 
         listOf(
             "player_play_pause_button",
@@ -546,7 +569,7 @@ class WidePlayerPaneTest {
         compose.onNodeWithTag("bottom_navigation_bar", useUnmergedTree = true)
             .assertExists()
 
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("mini_player_bar")
         val bar = compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
@@ -573,7 +596,7 @@ class WidePlayerPaneTest {
 
         awaitTag("mini_player_bar")
 
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("mini_player_bar")
         val navigationBarTop = window.bottom.value - 48f
         val content = compose.onNodeWithTag("library_screen", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
@@ -619,7 +642,7 @@ class WidePlayerPaneTest {
 
         awaitTag("mini_player_bar")
 
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("mini_player_bar")
         val navigationBarTop = window.bottom.value - 48f
         val bar = compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
@@ -649,7 +672,7 @@ class WidePlayerPaneTest {
 
         awaitTag("library_screen")
 
-        val window = compose.onRoot().getUnclippedBoundsInRoot()
+        val window = windowContaining("library_screen")
         val keyboardTop = window.bottom.value - 300f
         val content = compose.onNodeWithTag("library_screen", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()

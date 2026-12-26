@@ -80,18 +80,29 @@ class ListenHeroNormalTextOverlapTest {
     fun `the narrator keeps clear of the play disc at normal text size`() {
         showHeroAtDefaultTextSize()
 
+        val cover = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText(book.title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("artwork must leave a full line for the title", title.top >= cover.bottom)
+        assertTrue("the cover must occupy at least half the content width", cover.right - cover.left >= 160.dp)
+
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
+        assertTrue("cover must be centered", kotlin.math.abs(
+            (cover.left + cover.right - panel.left - panel.right).value
+        ) <= 2f)
+        assertTrue("title must use the leading margin", title.left <= panel.left + 1.dp)
         val narrator = compose.onNodeWithTag("hero_narrator", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val play = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
-        val label = compose.onNodeWithText("Прослухано 84%", useUnmergedTree = true)
+        val label = compose.onNodeWithText("84%", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val chapter = compose.onNodeWithTag("hero_chapter", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue("book progress stays above chapter details", label.bottom <= chapter.top)
+        assertTrue("book progress follows chapter details", chapter.right <= label.left)
+        assertTrue("the two values share a baseline", label.top < chapter.bottom && chapter.top < label.bottom)
         assertTrue("progress stays clear of play", label.bottom <= play.top)
         assertTrue(
             "the narrator must stay inside the card: narrator.right=${narrator.right} panel.right=${panel.right}",

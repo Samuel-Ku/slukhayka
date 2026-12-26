@@ -5,7 +5,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -317,6 +322,13 @@ fun HomeScreen(
 
     // Text-search mode: genre filtering has one home in the feed sheet.
     val inSearchMode = searchQuery.isNotBlank()
+    val openPeople: (com.slukhayka.audiobooks.ui.PeopleKind) -> Unit = { kind ->
+        if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
+            viewModel.openCatalogAuthorsIndex()
+        } else {
+            viewModel.openPeople(kind)
+        }
+    }
 
     // F5 — the rare «update available» action is a compact paper row emitted
     // below the curated shelves (never the first thing on the screen). The
@@ -339,8 +351,10 @@ fun HomeScreen(
         modalVisible = showRecommendationDisclosure || showWorkFeedFilters || discoveryCollection != null,
         modifier = Modifier.fillMaxSize()
     ) {
-        Column(Modifier.fillMaxSize()) {
-            Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().horizonBackground(
+            if (inSearchMode) MaterialTheme.colorScheme.primary else PaperInkPalette.CatalogGlow
+        )) {
+            Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
                 Column {
                     HomeHeader(
                         onOpenSettings = onOpenSettings,
@@ -348,7 +362,21 @@ fun HomeScreen(
                         onRefresh = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
                         onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) }
                     )
-                    if (!inSearchMode) CatalogOverviewModeBar(catalogMode, catalogCount, viewModel::setCatalogOverviewMode)
+                    if (!inSearchMode) {
+                        if (catalogMode) {
+                            CatalogOverviewModeBar(true, catalogCount, viewModel::setCatalogOverviewMode)
+                        } else {
+                            CatalogNavRow(
+                                onTop100Click = { viewModel.openTop100() },
+                                onPeopleClick = openPeople,
+                                onSeriesClick = { viewModel.openCatalogSeriesIndex() },
+                                onCollectionsClick = { viewModel.openCatalogCollectionsIndex() },
+                                leadingModes = {
+                                    CatalogOverviewModeBar(false, catalogCount, viewModel::setCatalogOverviewMode, inRail = true)
+                                },
+                            )
+                        }
+                    }
                 }
             }
             LazyColumn(
@@ -411,9 +439,9 @@ fun HomeScreen(
                             onLanguages = { showWorkFeedFilters = true }
                         )
                     }
-                    item(key = "catalog_count") {
+                    if (hasCatalogFilters || unknownCount > 0 || catalogCount == null) item(key = "catalog_count") {
                         Column(Modifier.padding(horizontal = PaperInkDimens.SpacePage, vertical = 8.dp)) {
-                            Text(stringResource(R.string.catalog1826_growing), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (catalogCount == null) Text(stringResource(R.string.catalog1826_growing), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (hasCatalogFilters) filteredCount?.let { Text(stringResource(R.string.catalog1826_result_count, it), style = PaperInkType.Meta, modifier = Modifier.testTag("catalog_result_count")) }
                             if (unknownCount > 0) {
                                 Text(stringResource(R.string.catalog1826_unknown_count, unknownCount), style = PaperInkType.Meta)
@@ -489,13 +517,8 @@ fun HomeScreen(
                     onRefreshCatalog = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
                     onGoToLibrary = { viewModel.selectTab(com.slukhayka.audiobooks.ui.SelectedTab.LIBRARY) },
                     onOpenTop100 = { viewModel.openTop100() },
-                    onOpenPeople = { kind ->
-                        if (kind.type == com.slukhayka.audiobooks.ui.PeopleKindType.AUTHORS) {
-                            viewModel.openCatalogAuthorsIndex()
-                        } else {
-                            viewModel.openPeople(kind)
-                        }
-                    },
+                    onOpenPeople = openPeople,
+                    navigationPinned = true,
                     onOpenSeriesIndex = { viewModel.openCatalogSeriesIndex() },
                     onOpenCollectionsIndex = { viewModel.openCatalogCollectionsIndex() },
                     onOpenSeries = { title, url -> viewModel.openSeries(title, url) },
@@ -905,30 +928,34 @@ fun HomeHeader(
     PaperInkThemedContent {
         Column(modifier = modifier.fillMaxWidth()) {
             PaperInkTabHeader(
-                title = stringResource(R.string.nav_explore),
-                onSettingsClick = onOpenSettings,
+                title = stringResource(if (searchQuery.isNotBlank()) R.string.lib_search_section_title else R.string.nav_explore),
+                onBackClick = if (searchQuery.isNotBlank()) ({ onSearchQueryChange("") }) else null,
+                compact = searchQuery.isNotBlank(),
+                onSettingsClick = if (searchQuery.isBlank()) onOpenSettings else null,
                 actions = {
-                    // F15/F34 class: this was the ONE header action below the
-                    // 48 dp floor (a bare 44 dp circle) while every other
-                    // root's action/gear is 48 dp. It stays quiet — no tonal
-                    // disc — but the target is the canonical TouchTarget.
-                    Box(
-                        modifier = Modifier
-                            .size(PaperInkDimens.TouchTarget)
-                            .clip(CircleShape)
-                            .clickable(onClick = onRefresh)
-                            .testTag("home_refresh")
-                            .semantics {
-                                contentDescription = refreshDescription
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = PaperInkIcons.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
+                    if (searchQuery.isBlank()) {
+                        // F15/F34 class: this was the ONE header action below the
+                        // 48 dp floor (a bare 44 dp circle) while every other
+                        // root's action/gear is 48 dp. It stays quiet — no tonal
+                        // disc — but the target is the canonical TouchTarget.
+                        Box(
+                            modifier = Modifier
+                                .size(PaperInkDimens.TouchTarget)
+                                .clip(CircleShape)
+                                .clickable(onClick = onRefresh)
+                                .testTag("home_refresh")
+                                .semantics {
+                                    contentDescription = refreshDescription
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = PaperInkIcons.Refresh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 },
             )
@@ -1114,28 +1141,18 @@ fun PeopleNewArrivalsRail(
     }
 }
 
-/**
- * Card of the on-device «Рекомендовано для вас» row (spec-19 Track A):
- * title + author, with the reason chip («схоже на X») underneath — the
- * engine explains every pick (Q3).
- */
+/** The first recommended shelf gives the title, author and reason their own column. */
 @Composable
 fun RecommendedBookCard(
     rec: com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
     onPreflight: () -> Unit = {},
     onFeedback: (String) -> Unit = {}
 ) {
-    // v1.4 C2/C4 (ADR-0033, #564): the recommendation rejoins the poster
-    // rhythm — the same canonical 120×168 PosterCard as every other shelf,
-    // its ⋮ menu as a cover overlay. The reason line renders through the
-    // canonical plain MetadataChip via PosterCard's dedicated `reason` slot
-    // (NOT `caption`, which stays a bare Text for the Listen shelf); the
-    // per-Source badge keeps its own phrasing (#486).
-    var menuExpanded by remember { mutableStateOf(false) }
-    var feedbackExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(rec.candidate.id) { onPreflight() }
     val reasonLine = if (rec.isExploration && rec.sourceLabel != null) {
         stringResource(R.string.home_recommendation_source_badge, rec.sourceLabel)
     } else if (rec.reasonTitle.isNotBlank()) {
@@ -1143,66 +1160,126 @@ fun RecommendedBookCard(
     } else {
         null
     }
-    com.slukhayka.audiobooks.ui.components.PosterCard(
-        title = rec.candidate.title,
-        coverUrl = rec.candidate.coverImageUrl,
-        genre = rec.candidate.genre,
-        author = rec.candidate.author.takeIf { it.isNotBlank() },
-        onClick = onClick,
-        reason = reasonLine,
-        preflightKey = rec.candidate.id,
-        onPreflight = onPreflight,
-        testTag = "recommended_${rec.candidate.id}",
-        actionHost = { CatalogCardStatus(rec.candidate.id, actionState, onOpenBrowser) },
-        overlay = {
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(AppDimens.TouchTarget)
-                    .testTag("recommendation_menu_${rec.candidate.id}")
-            ) {
-                Icon(
-                    PaperInkIcons.More,
-                    contentDescription = stringResource(
-                        R.string.a11y_recommendation_actions,
-                        rec.candidate.title
+    val book = rec.candidate
+    Column(modifier = modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .testTag("recommended_${book.id}")
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.a11y_open_work, book.title),
+                    onClick = onClick,
+                )
+        ) {
+            val stacked = maxWidth < 260.dp ||
+                androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+            val jacketWidth = (maxWidth * if (stacked) 0.6f else 0.39f).coerceAtMost(148.dp)
+            @Composable
+            fun Jacket() {
+                Box {
+                    CatalogCoverImage(
+                        coverImageUrl = book.coverImageUrl,
+                        title = book.title,
+                        genre = book.genre,
+                        semantics = BookCoverSemantics.Decorative,
+                        modifier = Modifier.width(jacketWidth).aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(PaperInkDimens.RadiusSmall)),
                     )
-                )
-            }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_not_recommend)) },
-                    onClick = {
-                        menuExpanded = false
-                        feedbackExpanded = true
+                    Box(Modifier.align(Alignment.BottomEnd)) {
+                        RecommendationMenu(rec, onFeedback)
                     }
-                )
+                }
             }
-            DropdownMenu(expanded = feedbackExpanded, onDismissRequest = { feedbackExpanded = false }) {
-                FeedbackMenuItem(
-                    stringResource(R.string.a11y_hide_recommended_work, rec.candidate.title)
-                ) {
-                    onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_WORK)
-                    feedbackExpanded = false
-                }
-                FeedbackMenuItem(
-                    stringResource(R.string.a11y_reduce_similar_recommendations, rec.candidate.title)
-                ) {
-                    onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.REDUCE_SIMILAR)
-                    feedbackExpanded = false
-                }
-                if (rec.candidate.author.isNotBlank()) {
-                    FeedbackMenuItem(
-                        stringResource(R.string.a11y_hide_recommended_author, rec.candidate.author)
-                    ) {
-                        onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_AUTHOR)
-                        feedbackExpanded = false
+            @Composable
+            fun Details() {
+                Column(verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs)) {
+                    Text(book.title, style = PaperInkType.SectionTitle, maxLines = 4,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                    if (book.author.isNotBlank()) {
+                        Text(book.author, style = PaperInkType.Body, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (reasonLine != null) {
+                        Spacer(Modifier.height(PaperInkDimens.SpaceSm))
+                        Text(reasonLine, style = PaperInkType.Meta, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
+            }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceMd)) {
+                    Jacket()
+                    Details()
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceLg)) {
+                    Jacket()
+                    Details()
                 }
             }
         }
-    )
+        CatalogCardStatus(book.id, actionState, onOpenBrowser)
+    }
+}
+
+@Composable
+private fun RecommendationMenu(
+    rec: com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation,
+    onFeedback: (String) -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    var feedbackExpanded by remember { mutableStateOf(false) }
+    IconButton(
+        onClick = { menuExpanded = true },
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        modifier = Modifier
+            .size(AppDimens.TouchTarget)
+            .testTag("recommendation_menu_${rec.candidate.id}")
+    ) {
+        Icon(
+            PaperInkIcons.More,
+            contentDescription = stringResource(
+                R.string.a11y_recommendation_actions,
+                rec.candidate.title
+            )
+        )
+    }
+    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.home_not_recommend)) },
+            onClick = {
+                menuExpanded = false
+                feedbackExpanded = true
+            }
+        )
+    }
+    DropdownMenu(expanded = feedbackExpanded, onDismissRequest = { feedbackExpanded = false }) {
+        FeedbackMenuItem(
+            stringResource(R.string.a11y_hide_recommended_work, rec.candidate.title)
+        ) {
+            onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_WORK)
+            feedbackExpanded = false
+        }
+        FeedbackMenuItem(
+            stringResource(R.string.a11y_reduce_similar_recommendations, rec.candidate.title)
+        ) {
+            onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.REDUCE_SIMILAR)
+            feedbackExpanded = false
+        }
+        if (rec.candidate.author.isNotBlank()) {
+            FeedbackMenuItem(
+                stringResource(R.string.a11y_hide_recommended_author, rec.candidate.author)
+            ) {
+                onFeedback(com.slukhayka.audiobooks.data.db.RecommendationPreferenceEntity.HIDE_AUTHOR)
+                feedbackExpanded = false
+            }
+        }
+    }
 }
 
 @Composable
@@ -1221,7 +1298,8 @@ fun CatalogNavRow(
     onTop100Click: () -> Unit,
     onPeopleClick: (com.slukhayka.audiobooks.ui.PeopleKind) -> Unit,
     onSeriesClick: () -> Unit,
-    onCollectionsClick: () -> Unit
+    onCollectionsClick: () -> Unit,
+    leadingModes: (@Composable () -> Unit)? = null,
 ) {
     // spec-46 T16 (#577): every chip label is chrome and comes from the
     // resources; the people chips carry a stable PeopleKindType, never the
@@ -1234,17 +1312,39 @@ fun CatalogNavRow(
     val showScrollHint by remember {
         derivedStateOf { chipsState.canScrollForward }
     }
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = PaperInkDimens.SpaceMd, bottom = PaperInkDimens.SpaceXs)
+            .then(if (showScrollHint) Modifier.testTag("home_chips_scroll_hint") else Modifier)
     ) {
+        val availableWidth = (maxWidth - PaperInkDimens.SpacePage * 2).coerceAtLeast(1.dp)
         LazyRow(
+            verticalAlignment = Alignment.CenterVertically,
             state = chipsState,
-            modifier = Modifier.testTag("home_chips_row"),
+            modifier = Modifier.testTag("home_chips_row").then(
+                if (!showScrollHint) Modifier else Modifier
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithCache {
+                        val mask = Brush.horizontalGradient(
+                            colors = listOf(Color.Black, Color.Transparent),
+                            startX = size.width - 24.dp.toPx(),
+                            endX = size.width,
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(mask, blendMode = BlendMode.DstIn)
+                        }
+                    }
+            ),
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (leadingModes != null) {
+                item(key = "overview_modes") {
+                    Box(Modifier.widthIn(max = availableWidth)) { leadingModes() }
+                }
+            }
             item {
                 NavigationChip(title = stringResource(R.string.catalog_nav_rating), onClick = onTop100Click)
             }
@@ -1292,24 +1392,6 @@ fun CatalogNavRow(
                 NavigationChip(
                     title = stringResource(R.string.collections_index_title),
                     onClick = onCollectionsClick
-                )
-            }
-        }
-        if (showScrollHint) {
-            Box(modifier = Modifier.matchParentSize().testTag("home_chips_scroll_hint")) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(32.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    MaterialTheme.colorScheme.background,
-                                )
-                            )
-                        )
                 )
             }
         }
@@ -1417,17 +1499,20 @@ fun WorkFeedFilters(
         if (includeUnknown && (selectedGenreIds.isNotEmpty() || selectedDurationBucketIds.isNotEmpty() || selectedCatalogLanguages.isNotEmpty())) add(stringResource(R.string.catalog1826_include_unknown))
         if (sharedLibraryOnly) add(stringResource(R.string.feed_origin_only_shared))
     }
-    BoxWithConstraints {
+    // Only the pinned toolbar needs a solid backdrop to keep moving book text out.
+    var pinned by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.onPlaced { pinned = it.positionInParent().y <= 0f }) {
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val compact = maxWidth < 400.dp * fontScale.coerceAtLeast(1f) || fontScale > 1.3f
         val sortLabel = stringResource(if (sortByTitle) R.string.feed_sort_title else R.string.catalog1826_recently_added)
         val filtersLabel = stringResource(R.string.feed_filters)
         Surface(
-            color = if (paperInk) {
-                MaterialTheme.colorScheme.background
-            } else {
-                MaterialTheme.colorScheme.surface
+            color = when {
+                !paperInk -> MaterialTheme.colorScheme.surface
+                pinned -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> Color.Transparent
             },
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = if (paperInk) 0.dp else 2.dp,
             modifier = Modifier.fillMaxWidth().testTag("work_feed_toolbar")
         ) {
@@ -1639,7 +1724,7 @@ fun WorkFeedFilterSheet(
                     // by scrolling. The genre list keeps its own inner scroll
                     // cap, so a long genre list cannot push the rest away.
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = AppDimens.PageSides)
                     .navigationBarsPadding()
             ) {
                 Text(

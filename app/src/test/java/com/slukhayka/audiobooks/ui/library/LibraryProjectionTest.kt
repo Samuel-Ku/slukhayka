@@ -188,6 +188,21 @@ class LibraryProjectionTest {
     // ── the entry form: list and grid are the same books ───────────────────
 
     @Test
+    fun `every library filter belongs to exactly one control`() {
+        assertEquals(listOf(LibraryFilter.ALL, LibraryFilter.NEW, LibraryFilter.LISTENING), STATUS_FILTERS)
+        assertEquals(LibraryFilter.entries.toSet(), (STATUS_FILTERS + SHEET_FILTERS).toSet())
+        assertEquals(LibraryFilter.entries.size, STATUS_FILTERS.size + SHEET_FILTERS.size)
+    }
+
+    @Test
+    fun `one book gets no repeated all heading in either layout`() {
+        for (grid in listOf(false, true)) {
+            val projection = project(listOf(row("a", "k1", title = "А")), gridMode = grid)
+            assertTrue(projection.entries("").single() is LibraryGridEntry.BookEntry)
+        }
+    }
+
+    @Test
     fun `list and grid draw the same Works in the same order`() {
         val rows = listOf(
             row("a", "k1", title = "А"),

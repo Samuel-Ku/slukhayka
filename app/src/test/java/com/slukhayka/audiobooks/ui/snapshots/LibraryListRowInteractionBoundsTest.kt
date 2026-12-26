@@ -136,7 +136,7 @@ class LibraryListRowInteractionBoundsTest {
      * F30a's other half: the cover is BACK. The paper row returns a 58×87
      * cover before the text column and keeps the row inside the direction's
      * 112 dp (a delta of one divider is not a defect). A title that starts at
-     * the old dense-row 20 dp would mean the cover slot is empty again.
+     * the page inset would mean the cover slot is empty again.
      */
     @Test
     fun the_row_returns_the_58_dp_cover_and_stays_within_120_dp() {
@@ -151,11 +151,11 @@ class LibraryListRowInteractionBoundsTest {
             "the list row is ${row.height} tall; the direction row is 112 dp",
             row.height.value >= 104f && row.height.value <= 120f
         )
-        // 20 dp page padding + the 58 dp cover + its 12 dp gap.
-        assertTrue(
-            "the title starts at ${title.left}, not after a cover — the 58 dp " +
-                "cover slot is missing",
-            title.left.value >= 20f + 58f + 12f - TOLERANCE.value
+        assertEquals(
+            "the title must follow one page inset, a 58 dp cover and its 12 dp gap",
+            16f + 58f + 12f,
+            (title.left - row.left).value,
+            TOLERANCE.value
         )
     }
 

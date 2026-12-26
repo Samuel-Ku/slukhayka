@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -90,6 +91,7 @@ class BookDetailAccessibilityTest {
                     onDownload = {},
                     onAddBookmark = {},
                     editionBook = selected,
+                    heroEditionId = book.id,
                     resumeChapterLabel = "Розділ 2 із 4",
                 )
             }
@@ -111,7 +113,11 @@ class BookDetailAccessibilityTest {
             .assertTextContains("English", substring = true)
             .assertTextContains("30:00", substring = true)
         composeTestRule.onNodeWithText("Продовжити з 05:00").performClick()
-        composeTestRule.runOnIdle { assertEquals("another-narration", played) }
+        composeTestRule.runOnIdle {
+            assertEquals("another-narration", played)
+            selected = book.copy().apply { language = "uk" }
+        }
+        composeTestRule.onNodeWithTag("book_detail_playback_edition").assertTextEquals("Українська")
     }
 
     @Test

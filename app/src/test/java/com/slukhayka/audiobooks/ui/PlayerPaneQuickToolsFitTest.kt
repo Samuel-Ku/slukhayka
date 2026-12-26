@@ -178,13 +178,13 @@ class PlayerPaneQuickToolsFitTest {
     }
 
     private fun assertQuickToolLabelsWhole() {
-        // The chip's own Text nodes, by tag — no dependency on the current
-        // locale's wording. Speed has a value AND a label; the other three
-        // show their label as the value.
+        // The bookmark beside the title is an icon, the dock has three labels.
+        val bookmark = composeTestRule.onNodeWithTag("add_bookmark_chip").getUnclippedBoundsInRoot()
+        assertTrue("bookmark needs a full touch target: $bookmark",
+            bookmark.right - bookmark.left >= 47.5.dp && bookmark.bottom - bookmark.top >= 47.5.dp)
         for (tag in listOf(
             "speed_chip_value",
             "sleep_timer_chip_value",
-            "add_bookmark_chip_value",
             "chapters_chip_value"
         )) {
             val layouts = mutableListOf<TextLayoutResult>()
@@ -356,7 +356,7 @@ class PlayerPaneQuickToolsFitTest {
     }
 
     @Test
-    fun `the full landscape window keeps one row of four tools`() {
+    fun `the full landscape window keeps one row of three tools`() {
         showPane(paneWidthDp = 905.dp)
         assertQuickToolLabelsWhole()
         val speed = composeTestRule.onNodeWithTag("speed_chip").getUnclippedBoundsInRoot()

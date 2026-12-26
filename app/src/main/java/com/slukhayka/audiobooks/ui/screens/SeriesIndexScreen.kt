@@ -2,7 +2,7 @@ package com.slukhayka.audiobooks.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.ui.MainViewModel
@@ -22,7 +22,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
-import com.slukhayka.audiobooks.ui.components.CycleCard
 import com.slukhayka.audiobooks.ui.components.EmptyState
 import com.slukhayka.audiobooks.ui.components.IndexScreenScaffold
 import com.slukhayka.audiobooks.ui.theme.*
@@ -71,7 +70,7 @@ fun SeriesIndexScreen(
 }
 
 /**
- * The «Серії» index body: a browsable two-column grid of [CycleCard]s
+ * The «Серії» index body: one text row per series
  * under a count line, or a no-series placeholder. Public and stateless (pure
  * `@Composable` inputs — no ViewModel) so the snapshot seam pins both the
  * populated grid and the empty state from fixture data.
@@ -114,31 +113,38 @@ fun SeriesIndexContent(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        // A single column keeps long names legible while preserving the saved grid position.
+        columns = GridCells.Fixed(1),
         state = gridState,
         modifier = modifier.testTag("series_index_screen"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = AppDimens.SpaceAboveMiniPlayer),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(
+            start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage,
+            top = 8.dp, bottom = AppDimens.SpaceAboveMiniPlayer,
+        ),
     ) {
-        // The count lives in the scaffold's subtitle (v1.4 E6, ADR-0033).
-        items(series, key = { it.key }) { s ->
-            // The card is a fixed-width poster (the same shape as the Огляд
-            // «Цикли» row); center it inside its grid cell.
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                // v1.4 C2 (ADR-0033): the canonical CycleCard.
-                CycleCard(
-                    title = s.title,
-                    coverUrl = s.coverImageUrl,
-                    subtitle = s.workCount?.let { stringResource(R.string.catalog1826_work_count, it) },
-                    onClick = { onSeriesClick(s) },
-                    modifier = if (s.key == restoreFocusSeriesUrl) {
-                        Modifier.focusRequester(returnFocusRequester)
-                    } else {
-                        Modifier
-                    },
-                    testTag = "catalog_series_${s.key.hashCode()}"
-                )
+        items(series, key = { it.key }) { entry ->
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("catalog_series_${entry.key.hashCode()}")
+                        .then(if (entry.key == restoreFocusSeriesUrl) Modifier.focusRequester(returnFocusRequester) else Modifier)
+                        .clickable(role = Role.Button) { onSeriesClick(entry) }
+                        .heightIn(min = 68.dp)
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, style = PaperInkType.Body)
+                        entry.workCount?.let {
+                            Text(stringResource(R.string.catalog1826_work_count, it),
+                                style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Icon(PaperInkIcons.ChevronRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
             }
         }
     }

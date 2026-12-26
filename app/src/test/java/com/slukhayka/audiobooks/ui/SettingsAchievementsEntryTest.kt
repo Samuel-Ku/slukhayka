@@ -90,8 +90,9 @@ class SettingsAchievementsEntryTest {
     fun `the achievements row opens the achievements pane from the real app root`() {
         val (viewModel, backDispatcher) = composeRoot()
 
-        awaitTag("settings_gear")
-        compose.onNodeWithTag("settings_gear").performClick()
+        awaitTag("open_profile")
+        compose.onNodeWithTag("open_profile").performClick()
+        compose.onNodeWithTag("profile_settings").performScrollTo().performClick()
         awaitTag("settings_screen")
 
         compose.onNodeWithTag("settings_Achievements").performScrollTo().performClick()

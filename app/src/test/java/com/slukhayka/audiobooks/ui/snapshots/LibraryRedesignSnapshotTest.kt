@@ -4,26 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -38,7 +28,7 @@ import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import com.slukhayka.audiobooks.ui.library.libraryGridEntries
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
 import com.slukhayka.audiobooks.ui.screens.LibraryHeaderActions
-import com.slukhayka.audiobooks.ui.screens.LibraryTabsWithSearch
+import com.slukhayka.audiobooks.ui.screens.LibrarySearchAndFilters
 import com.slukhayka.audiobooks.ui.screens.LibraryStatusRow
 import com.slukhayka.audiobooks.ui.screens.libraryGridColumns
 import com.slukhayka.audiobooks.ui.screens.libraryGridContent
@@ -154,7 +144,7 @@ private fun LibraryRedesignScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // The real header, including the «+ Додати» corner and the ⋮ menu.
             PaperInkTabHeader(
-                title = "Мої книги",
+                title = androidx.compose.ui.res.stringResource(com.slukhayka.audiobooks.R.string.nav_library),
                 subtitle = subtitle,
                 headingTestTag = "library_heading",
                 onSettingsClick = {},
@@ -170,55 +160,26 @@ private fun LibraryRedesignScreen(
                     )
                 }
             )
-            // F30b — tabs + the ADR-0033 permanently visible search share one
-            // band; the goldens restate that shipped arrangement.
-            LibraryTabsWithSearch(
-                booksSelected = true,
-                savedSelected = false,
-                onBooks = {},
-                onShelves = {},
-                onSaved = {},
+            LibrarySearchAndFilters(
                 query = "",
-                onQueryChange = {}
+                onQueryChange = {},
+                filter = selected,
+                filterFocusRequester = remember { FocusRequester() },
+                gridMode = gridMode,
+                onGridModeChange = {},
+                onShowFilterSheet = {}
             )
-            LibraryStatusRow(
-                selected = selected,
-                onSelect = {},
-                trailing = {
-                    FilterChip(
-                        selected = false,
-                        onClick = {},
-                        label = { Text("Фільтр") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.padding(0.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            labelColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        shape = RoundedCornerShape(AppDimens.RadiusPanel),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = false,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    )
-                }
-            )
+            androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 4.dp)) {
+                LibraryStatusRow(selected = selected, onSelect = {})
+            }
             LazyVerticalGrid(
                 // The SHIPPED column rule (#1205), not a copy of it: a golden
                 // must not be able to document a layout the app does not draw.
                 columns = libraryGridColumns(gridMode),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = AppDimens.PageSides,
-                    end = AppDimens.PageSides,
+                    start = if (gridMode) AppDimens.PageSides else 0.dp,
+                    end = if (gridMode) AppDimens.PageSides else 0.dp,
                     top = AppDimens.SpaceSm,
                     bottom = AppDimens.SpaceSection
                 ),

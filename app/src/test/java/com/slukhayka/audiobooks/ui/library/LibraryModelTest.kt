@@ -75,6 +75,29 @@ class LibraryModelTest {
         isCompleted = isCompleted
     )
 
+    @Test
+    fun `saved work stays eligible until any edition starts even with unknown duration`() {
+        val first = LibraryBook(book("first", "Книга", mergeKey = "shared"), null, 0, 0)
+        val second = LibraryBook(book("second", "Книга", mergeKey = "shared"), null, 0, 0)
+        assertTrue(listOf(first, second).excludedRecommendationIds().isEmpty())
+        val started = second.copy(progress = progress("second", position = 12))
+        assertEquals(setOf("second", "shared"), listOf(first, started).excludedRecommendationIds())
+    }
+
+    @Test
+    fun `personal work rating overrides completion while genre comes from the mirror`() {
+        val work = book("edition", "Intermezzo", mergeKey = "canonical").also { it.workId = "work" }
+        val completed = LibraryBook(work, progress("edition", isCompleted = true), 100, 100)
+        val facts = mapOf("canonical" to com.slukhayka.audiobooks.data.db.WorkFacts("canonical", "Новела"))
+        val behavior = completed.recommendationBehavior(facts, mapOf("edition" to 5, "work" to 1))
+        assertEquals("Новела", behavior.genre)
+        assertEquals("canonical", behavior.workId)
+        val signal = com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization
+            .signalsFor(listOf(behavior), 0).single()
+        assertEquals(-1.2, signal.weight, 0.0)
+        assertNull(completed.recommendationBehavior(facts, mapOf("edition" to 5)).rating)
+    }
+
     // --- buildLibraryBooks -------------------------------------------------
 
     @Test

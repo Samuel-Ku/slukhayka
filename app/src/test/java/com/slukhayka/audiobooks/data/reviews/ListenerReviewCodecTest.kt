@@ -25,6 +25,16 @@ class ListenerReviewCodecTest {
     )
 
     @Test
+    fun `personal rating requires the signed-in listener and canonical work document`() {
+        val data = ListenerReviewCodec.toMap(review)
+        val id = ListenerReviewCodec.documentId(review.workId, review.uid)
+        assertEquals(review.workId to 4, ListenerReviewCodec.ownRating(review.uid, id, data))
+        assertNull(ListenerReviewCodec.ownRating("other", id, data))
+        assertNull(ListenerReviewCodec.ownRating(review.uid, id + "_edition", data))
+        assertNull(ListenerReviewCodec.ownRating(review.uid, id, data + ("rating" to 0)))
+    }
+
+    @Test
     fun `a rich review round-trips through the codec`() {
         assertEquals(review, ListenerReviewCodec.fromMap(ListenerReviewCodec.toMap(review)))
     }

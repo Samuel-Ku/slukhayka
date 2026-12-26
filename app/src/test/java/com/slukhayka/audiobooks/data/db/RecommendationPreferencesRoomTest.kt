@@ -28,6 +28,36 @@ class RecommendationPreferencesRoomTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun `mirror facts expose live unique genres without requiring a personal import`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = db.audiobookDao()
+            dao.upsertWork(WorkEntity("mirror", "novella", "Камінний хрест", "Василь Стефаник"))
+            dao.upsertWork(WorkEntity("source-id", "", "Лісова пісня", "Леся Українка"))
+            dao.upsertWork(WorkEntity("unknown", "", "Без даних", ""))
+            dao.insertGenreFacets(listOf(
+                GenreFacetEntity("n", "Новела", "новела"),
+                GenreFacetEntity("d", "Драма", "драма")
+            ))
+            dao.insertWorkGenres(listOf(
+                WorkGenreEntity("mirror", "n", "a"),
+                WorkGenreEntity("mirror", "n", "b"),
+                WorkGenreEntity("source-id", "d", "a")
+            ))
+            val facts = dao.observeWorkFacts().first().associateBy { it.mergeKey }
+            assertEquals(setOf("novella", "source-id"), facts.keys)
+            assertEquals("Новела", facts.getValue("novella").genre)
+            assertEquals("Драма", facts.getValue("source-id").genre)
+            dao.deleteWorkGenresForSource("mirror", "a")
+            dao.deleteWorkGenresForSource("mirror", "b")
+            assertEquals("source-id", dao.observeWorkFacts().first().single().mergeKey)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `Room Robolectric partition contributes to merged coverage`() {
         assertEquals("room-robolectric", PartitionCoverageProbe.roomRobolectric())
     }

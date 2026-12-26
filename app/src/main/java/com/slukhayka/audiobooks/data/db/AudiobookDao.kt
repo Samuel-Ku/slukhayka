@@ -901,21 +901,31 @@ interface AudiobookDao {
     @Query("SELECT * FROM works w WHERE EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id) AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id) ORDER BY w.addedAt DESC,w.id ASC")
     fun observeCatalogWorks(): Flow<List<WorkEntity>>
 
-    /**
-     * #484 — the genre/description already known per Work, in ONE bulk read:
-     * the recommendation embedding text gains them without a per-candidate
-     * lookup. A Work without an owned entry simply has no facts row.
-     */
+    /** Mirror genres are available before import. Keep personal descriptions bounded. */
     @Query(
         """
-        SELECT w.mergeKey AS mergeKey,
-               MAX(a.genre) AS genre,
-               MAX(a.description) AS description
+        SELECT COALESCE(NULLIF(w.mergeKey, ''), w.id) AS mergeKey,
+               COALESCE(facets.genre, personal.genre) AS genre,
+               personal.description AS description
         FROM works w
-        JOIN library_entries le ON le.workId = w.id
-        JOIN audiobooks a ON a.id = le.id
-        WHERE w.mergeKey != '' AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)
-        GROUP BY w.mergeKey
+        LEFT JOIN (
+            SELECT workId, GROUP_CONCAT(displayName, ' · ') AS genre
+            FROM (
+                SELECT DISTINCT wg.workId, gf.displayName
+                FROM work_genres wg JOIN genre_facets gf ON gf.id = wg.genreId
+                WHERE TRIM(gf.displayName) != ''
+                ORDER BY wg.workId, gf.displayName
+            )
+            GROUP BY workId
+        ) facets ON facets.workId = w.id
+        LEFT JOIN (
+            SELECT le.workId, MAX(a.genre) AS genre,
+                   MAX(SUBSTR(a.description, 1, 1200)) AS description
+            FROM library_entries le JOIN audiobooks a ON a.id = le.id
+            WHERE le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)
+            GROUP BY le.workId
+        ) personal ON personal.workId = w.id
+        WHERE facets.workId IS NOT NULL OR personal.workId IS NOT NULL
         """
     )
     fun observeWorkFacts(): Flow<List<WorkFacts>>

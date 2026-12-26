@@ -9,6 +9,54 @@ class LocalRecommendationRankerTest {
     private fun signal(id: String, genre: String = "", author: String = id, weight: Double = 1.0) =
         RecommendationEngine.Signal(id, id, author, genre, weight = weight)
 
+    @Test fun `folk tales keep their original hide key without a fictitious author cap`() {
+        val catalog = (1..5).map { book("story-$it", "Казка", "Казка") }
+        val ranker = LocalRecommendationRanker()
+        assertEquals(5, ranker.rank(catalog, emptyList()).size)
+        assertTrue(ranker.rank(catalog, emptyList(), excludedAuthors = setOf("Казка")).isEmpty())
+    }
+
+    @Test fun `collection labels alone do not count as a genre in light mode`() {
+        val result = LocalRecommendationRanker(metadataOnly = true).rank(
+            listOf(book("novella", "Новела Програма ЗНО"), book("song", "Пісня Програма ЗНО")),
+            listOf(signal("seed", "Новела Програма ЗНО")))
+        assertEquals("novella", result.first().candidate.id)
+        assertEquals(0.0, result.last().semanticScore, 0.0)
+    }
+
+    @Test fun `low memory ranking avoids text vectors and preserves explicit vetoes`() {
+        val catalog = listOf(book("seed", "Новела", description = "експедиція"),
+            book("noise", description = "експедиція"), book("relevant", "Новела"), book("hidden", "Жахи"))
+        val result = LocalRecommendationRanker(metadataOnly = true).rank(catalog,
+            listOf(signal("seed", "Новела"), signal("bad", "Жахи", weight = -1.0)))
+        assertEquals(listOf("relevant", "noise"), result.map { it.candidate.id })
+        assertEquals(0.0, result.last().semanticScore, 0.0)
+    }
+
+    @Test fun `cancelled indexing stops before scoring and the next request can recover`() {
+        val ranker = LocalRecommendationRanker()
+        val catalog = (1..100).map { book("item-$it", "Новела") }
+        val signals = listOf(signal("seed", "Новела"))
+        var visits = 0
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            ranker.rank(catalog, signals, checkActive = {
+                if (++visits == 5) throw java.util.concurrent.CancellationException()
+            })
+        }
+        assertEquals(5, visits)
+        assertEquals(10, ranker.rank(catalog, signals).size)
+    }
+
+    @Test fun `a common first name alone is not a personal match`() {
+        val result = LocalRecommendationRanker().rank(
+            listOf(book("Кармелюк", author = "Михайло Старицький"),
+                book("Камінний хрест", "Новела", "Василь Стефаник")),
+            listOf(signal("Intermezzo", "Новела", "Михайло Коцюбинський")))
+        assertEquals("Камінний хрест", result.first().candidate.title)
+        assertEquals(0.0, result.last().semanticScore, 0.0)
+        assertEquals("", result.last().reasonTitle)
+    }
+
     @Test fun `separate interests beat unrelated source bestseller`() {
         val result = LocalRecommendationRanker().rank(
             listOf(book("history", "історія"), book("fantasy", "фентезі"), book("cook", "кулінарія")),

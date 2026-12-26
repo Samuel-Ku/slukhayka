@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -97,6 +98,7 @@ fun PosterCard(
     duration: String? = null,
     caption: String? = null,
     reason: String? = null,
+    reasonDescription: String? = null,
     progress: Float? = null,
     progressTestTag: String? = null,
     stateDescription: String? = null,
@@ -316,7 +318,12 @@ fun PosterCard(
             // plain MetadataChip, on its OWN slot: `caption` below stays a
             // bare Text so «Частина N» on the Listen shelf is untouched.
             reason?.let {
-                MetadataChip(text = it)
+                MetadataChip(
+                    text = it,
+                    modifier = if (reasonDescription != null && reasonDescription != it) {
+                        Modifier.clearAndSetSemantics { contentDescription = reasonDescription }
+                    } else Modifier,
+                )
                 Spacer(modifier = Modifier.height(2.dp))
             }
             caption?.let {

@@ -42,16 +42,6 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 
-/**
- * The header of the direction in its two families: a root tab (wordmark
- * eyebrow, 34/36 screen title, gear on the same line, 104 dp in portrait) and
- * a pushed screen (compact, 21 sp SectionTitle, a visible way back, 56 dp
- * floor).
- *
- * The gear keeps the SAME tag and accessible name as the legacy header
- * (`settings_gear`, «Налаштування»), so every root keeps working identically
- * while only this screen is migrated.
- */
 internal data class HeaderProfile(val name: String, val open: () -> Unit)
 internal val LocalHeaderProfile = androidx.compose.runtime.compositionLocalOf<HeaderProfile?> { null }
 

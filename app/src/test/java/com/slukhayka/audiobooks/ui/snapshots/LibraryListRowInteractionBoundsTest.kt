@@ -135,6 +135,24 @@ class LibraryListRowInteractionBoundsTest {
     }
 
     @Test
+    fun cover_and_text_fit_the_full_row_at_default_width() {
+        showTheRow()
+
+        val row = rowBounds()
+        val title = composeTestRule.onNodeWithTag(TITLE_TAG, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val author = composeTestRule.onNodeWithText(AUTHOR, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+
+        // Keep the 58 × 87 dp cover and its insets. A wrapped title may grow the row.
+        assertTrue("the row must reserve room for the cover", row.height >= 104.dp)
+        assertEquals(16f + 58f + 12f, (title.left - row.left).value, TOLERANCE.value)
+        assertEquals(title.left.value, author.left.value, TOLERANCE.value)
+        assertTrue("the author follows the title inside the row",
+            title.top >= row.top && author.top >= title.bottom && author.bottom <= row.bottom)
+    }
+
+    @Test
     @Config(qualifiers = "uk-rUA-w320dp-h800dp-420dpi", sdk = [36])
     fun long_title_wraps_above_author_and_source_at_320_dp() {
         showTheRow()

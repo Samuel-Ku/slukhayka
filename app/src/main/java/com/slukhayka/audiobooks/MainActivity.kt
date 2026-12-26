@@ -1721,10 +1721,8 @@ fun AudiobookApp(
                                 }
                                 com.slukhayka.audiobooks.ui.screens.ProfileRatings(
                                     reviews.filter { it.uid == uid }, titles,
+                                    onAchievements = viewModel::openAchievements,
                                 )
-                                androidx.compose.material3.TextButton(onClick = viewModel::openAchievements) {
-                                    androidx.compose.material3.Text(stringResource(R.string.achievements_title))
-                                }
                             },
                             onBackClick = {
                                 viewModel.closeProfileSettings()

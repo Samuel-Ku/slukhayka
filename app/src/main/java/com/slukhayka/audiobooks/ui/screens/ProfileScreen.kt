@@ -8,6 +8,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.identity.ListenerIdentity
 import com.slukhayka.audiobooks.data.identity.ListenerProfile
@@ -769,14 +771,36 @@ private fun RecoverySection(
 }
 
 @Composable
+private fun ProfileLink(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    expanded: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Chrome))
+        Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
+        Icon(if (expanded) PaperInkIcons.ChevronDown else PaperInkIcons.ChevronRight,
+            contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Inline))
+    }
+    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+}
+
+@Composable
 internal fun ProfileRatings(
     reviews: List<com.slukhayka.audiobooks.data.reviews.ListenerReview>,
     titles: Map<String, String>,
+    onAchievements: () -> Unit,
 ) {
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
-        Text(stringResource(R.string.profile_ratings) + " · " + reviews.size)
-    }
+    ProfileLink(PaperInkIcons.Medal, stringResource(R.string.achievements_title), onClick = onAchievements)
+    ProfileLink(PaperInkIcons.StarOutline, stringResource(R.string.profile_ratings) + " · " + reviews.size,
+        expanded = expanded) { expanded = !expanded }
+    Spacer(Modifier.height(16.dp))
     if (!expanded) return
     if (reviews.isEmpty()) {
         Text(stringResource(R.string.profile_ratings_empty), style = MaterialTheme.typography.bodyMedium)

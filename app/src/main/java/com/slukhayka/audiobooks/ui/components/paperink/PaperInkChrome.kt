@@ -60,7 +60,7 @@ internal fun ListeningDock(joined: Boolean, content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalJoinedDock provides true) {
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                .padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp)
                 .horizonPanel(RoundedCornerShape(32.dp)),
         ) { content() }
     }
@@ -101,8 +101,7 @@ fun PaperInkMiniPlayerBar(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(
-                horizontal = if (LocalJoinedDock.current) 12.dp else 8.dp,
-                vertical = if (LocalJoinedDock.current) 10.dp else 8.dp,
+                horizontal = 8.dp, vertical = 8.dp,
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -264,10 +263,10 @@ fun PaperInkNavigationBar(
     androidx.compose.foundation.layout.Column(
         modifier = modifier.fillMaxWidth().then(
             if (LocalJoinedDock.current) Modifier
-            else Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+            else Modifier.padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp)
                 .horizonPanel(RoundedCornerShape(if (perRow == items.size) 30.dp else 26.dp))
         )
-            .padding(5.dp).heightIn(min = 54.dp),
+            .padding(4.dp).heightIn(min = 56.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         items.withIndex().chunked(perRow).forEach { row ->
@@ -289,7 +288,7 @@ fun PaperInkNavigationBar(
                                 onClick = { onSelect(index) },
                             )
                             .then(if (item.testTag != null) Modifier.testTag(item.testTag) else Modifier)
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

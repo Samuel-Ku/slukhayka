@@ -318,8 +318,6 @@ class LibraryChromeHeightTest {
                                         .fillMaxWidth()
                                         .testTag("library_grid"),
                                     contentPadding = PaddingValues(
-                                        start = AppDimens.PageSides,
-                                        end = AppDimens.PageSides,
                                         top = 8.dp,
                                         bottom = AppDimens.SpaceSection
                                     ),

@@ -221,7 +221,8 @@ class PaperInkTokensTest {
 
     @Test
     fun `the measured component sizes match the prototype`() {
-        assertEquals(20.dp, PaperInkDimens.SpacePage)
+        assertEquals(16.dp, PaperInkDimens.SpacePage)
+        assertEquals(AppDimens.PageSides, PaperInkDimens.SpacePage)
         assertEquals(32.dp, PaperInkDimens.SpaceSection)
         assertEquals(48.dp, PaperInkDimens.TouchTarget)
         assertEquals(193.dp, PaperInkDimens.HeroHeight)

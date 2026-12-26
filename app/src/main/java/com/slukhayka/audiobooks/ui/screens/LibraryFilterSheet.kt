@@ -326,7 +326,7 @@ fun LibraryFilterSheetContent(
                 } else Modifier
             )
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = AppDimens.PageSides)
             .padding(bottom = 32.dp)
             .testTag("library_filter_sheet_content")
     ) {

@@ -1762,7 +1762,7 @@ private fun PlayerTopBar(
             // consumed status-bar inset is not added a second time here.
             .testTag("player_top_bar")
             .statusBarsPadding()
-            .padding(top = if (rememberIsLandscapePhoneWindow() || LocalDensity.current.fontScale > 1.3f) 0.dp else 10.dp)
+            .padding(top = if (rememberIsLandscapePhoneWindow() || LocalDensity.current.fontScale > 1.3f) 0.dp else 8.dp)
             // F7 — 48 dp header line: the controls inside are 48 dp targets,
             // so the line itself carries no air; the height belongs to the art.
             .heightIn(min = 48.dp)
@@ -2347,7 +2347,7 @@ private fun QuickTools(
     }
     val chaptersLabel = stringResource(R.string.a11y_player_tool_chapters)
     val chaptersVisualLabel = stringResource(R.string.player_tool_chapters_label)
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().horizonGlass().padding(vertical = if (roomy) 6.dp else 0.dp)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().horizonGlass().padding(vertical = if (roomy) 8.dp else 0.dp)) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
         val style = MaterialTheme.typography.labelMedium

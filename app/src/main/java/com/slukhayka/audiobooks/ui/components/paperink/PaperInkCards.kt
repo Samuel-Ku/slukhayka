@@ -278,7 +278,7 @@ fun PaperInkHeroCard(
                         modifier = if (eyebrowHeading) Modifier.semantics { heading() } else Modifier,
                     )
                 }
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(4.dp))
             }
             Text(
                 text = title,
@@ -293,7 +293,7 @@ fun PaperInkHeroCard(
                 modifier = if (!stacked && eyebrowHeading) Modifier.semantics { heading() } else Modifier,
             )
             if (author.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (stacked) 4.dp else 8.dp))
                 Text(
                     text = author,
                     style = if (stacked) PaperInkType.Meta else PaperInkType.Body,
@@ -313,12 +313,12 @@ fun PaperInkHeroCard(
                     modifier = Modifier.testTag("hero_narrator"),
                 )
             }
-            Spacer(Modifier.height(if (stacked) 6.dp else 20.dp))
+            Spacer(Modifier.height(if (stacked) 4.dp else 20.dp))
             if (!stacked && shortProgressLabel != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = chapterLabel,
@@ -344,7 +344,7 @@ fun PaperInkHeroCard(
                 PaperInkProgress(progress, height = 4.dp, color = colorScheme.primary)
             }
             if (remainingLabel.isNotBlank()) {
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(text = remainingLabel, style = PaperInkType.Meta, color = colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(if (stacked) 8.dp else 16.dp))

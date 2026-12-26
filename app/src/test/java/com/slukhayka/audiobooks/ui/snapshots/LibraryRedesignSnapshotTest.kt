@@ -178,8 +178,8 @@ private fun LibraryRedesignScreen(
                 columns = libraryGridColumns(gridMode),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = AppDimens.PageSides,
-                    end = AppDimens.PageSides,
+                    start = if (gridMode) AppDimens.PageSides else 0.dp,
+                    end = if (gridMode) AppDimens.PageSides else 0.dp,
                     top = AppDimens.SpaceSm,
                     bottom = AppDimens.SpaceSection
                 ),

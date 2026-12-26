@@ -170,11 +170,11 @@ internal fun BookDetailPrimaryActions(
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (editionBook != null || !resumeChapterLabel.isNullOrBlank()) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
@@ -244,7 +244,7 @@ internal fun BookDetailPrimaryActions(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BookDetailPlayButton(
@@ -260,7 +260,7 @@ internal fun BookDetailPrimaryActions(
                             actionDescription = downloadActionDescription,
                             state = downloadState,
                             onClick = onDownload,
-                            modifier = if (compactControls) Modifier.size(50.dp) else Modifier.weight(1f),
+                            modifier = if (compactControls) Modifier.size(48.dp) else Modifier.weight(1f),
                             iconOnly = compactControls,
                         )
                     }
@@ -268,7 +268,7 @@ internal fun BookDetailPrimaryActions(
                         actionDescription = bookmarkAction,
                         onClick = onAddBookmark,
                         showLabel = false,
-                        modifier = Modifier.size(50.dp),
+                        modifier = Modifier.size(48.dp),
                     )
                 }
             }

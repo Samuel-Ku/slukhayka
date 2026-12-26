@@ -357,7 +357,7 @@ object PaperInkDimens {
     val SpaceLg = 16.dp
     val SpaceXl = 20.dp
     val SpaceSection = 32.dp
-    val SpacePage = 20.dp
+    val SpacePage = AppDimens.PageSides
 
     // Shape scale (M3: 8 / 12 / 16 / 24 / 28 / full)
     val RadiusMicro = 8.dp

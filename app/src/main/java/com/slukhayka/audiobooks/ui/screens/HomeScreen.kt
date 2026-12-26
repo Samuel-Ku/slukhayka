@@ -1724,7 +1724,7 @@ fun WorkFeedFilterSheet(
                     // by scrolling. The genre list keeps its own inner scroll
                     // cap, so a long genre list cannot push the rest away.
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = AppDimens.PageSides)
                     .navigationBarsPadding()
             ) {
                 Text(

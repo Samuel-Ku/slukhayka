@@ -530,7 +530,7 @@ fun BookDetailDescription(presentation: BookDetailPresentation) {
             text = presentation.description,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp).testTag("book_detail_description")
+            modifier = Modifier.testTag("book_detail_description")
         )
     }
 }

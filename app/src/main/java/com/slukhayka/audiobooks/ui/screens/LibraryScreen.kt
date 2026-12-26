@@ -1750,6 +1750,7 @@ internal fun LazyGridScope.libraryGridContent(
     onPlayClick: (AudiobookEntity) -> Unit,
     onRecheck: (String) -> Unit
 ) {
+    val itemInset = if (gridMode) 0.dp else AppDimens.PageSides
     val loneTile = gridMode && entries.count { it is LibraryGridEntry.BookEntry } == 1
     val card: @Composable (LibraryBook, Boolean) -> Unit = { entry, asTile ->
         LibraryBookCard(
@@ -1782,18 +1783,20 @@ internal fun LazyGridScope.libraryGridContent(
         }
     ) { gridEntry ->
         when (gridEntry) {
-            is LibraryGridEntry.Continue -> LibraryContinueCard(
-                book = gridEntry.book,
-                // Same contract as a row: the book being returned to may live
-                // here, and requesting focus on an unattached requester throws.
-                modifier = if (gridEntry.book.book.id == restoreFocusBookId) {
-                    Modifier.focusRequester(bookReturnFocusRequester)
-                } else {
-                    Modifier
-                },
-                onOpen = { onBookClick(gridEntry.book.book.id) },
-                onPlay = { onPlayClick(gridEntry.book.book) }
-            )
+            is LibraryGridEntry.Continue -> Box(Modifier.padding(horizontal = itemInset)) {
+                LibraryContinueCard(
+                    book = gridEntry.book,
+                    // Same contract as a row: the book being returned to may live
+                    // here, and requesting focus on an unattached requester throws.
+                    modifier = if (gridEntry.book.book.id == restoreFocusBookId) {
+                        Modifier.focusRequester(bookReturnFocusRequester)
+                    } else {
+                        Modifier
+                    },
+                    onOpen = { onBookClick(gridEntry.book.book.id) },
+                    onPlay = { onPlayClick(gridEntry.book.book) }
+                )
+            }
 
             // #885 (wave 2) — the canonical GROUP header, not a bespoke twin:
             // its count is the header's own secondary line and the trailing
@@ -1801,6 +1804,7 @@ internal fun LazyGridScope.libraryGridContent(
             // wave 1 land in ONE place instead of five.
             is LibraryGridEntry.Section -> AppSectionHeader(
                 title = gridEntry.title,
+                horizontalPadding = itemInset,
                 level = SectionHeaderLevel.GROUP,
                 count = pluralStringResource(
                     R.plurals.book_count, gridEntry.count, gridEntry.count
@@ -1818,7 +1822,7 @@ internal fun LazyGridScope.libraryGridContent(
                 }
             )
 
-            is LibraryGridEntry.Shelf -> LibraryShelf(gridEntry.books) { card(it, true) }
+            is LibraryGridEntry.Shelf -> LibraryShelf(gridEntry.books, itemInset) { card(it, true) }
 
             is LibraryGridEntry.BookEntry -> {
                 if (loneTile) {
@@ -1902,12 +1906,13 @@ private fun libraryRemainingTotal(books: List<LibraryBook>): String {
 @Composable
 internal fun LibraryShelf(
     books: List<LibraryBook>,
+    horizontalPadding: Dp,
     tile: @Composable (LibraryBook) -> Unit
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AppDimens.SpaceMd),
-        contentPadding = PaddingValues(end = AppDimens.PageSides)
+        contentPadding = PaddingValues(horizontal = horizontalPadding)
     ) {
         items(books, key = { it.book.id }) { book ->
             Box(modifier = Modifier.width(124.dp)) { tile(book) }
@@ -2581,7 +2586,7 @@ fun ListeningStatsCard(
     val summary = ListeningStatsSummary.of(listeningStats, today)
     if (compact) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
         ) {
             Text(
                 text = listeningDuration(summary.weekMillis),

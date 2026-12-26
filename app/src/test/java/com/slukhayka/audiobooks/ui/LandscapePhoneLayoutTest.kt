@@ -331,22 +331,34 @@ class LandscapePhoneLayoutTest {
 
     @Test
     fun narrowPlayerShowsWholeSeekSumAndBothClocksAtDoubleTextSize() {
+        val seek = androidx.compose.runtime.mutableStateOf<String?>(null)
         composeTestRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                 AudiobookTheme(darkTheme = true) {
                     Box(Modifier.width(288.dp)) {
-                        ChapterClockRow("1:20:30", "−1:20:30", "+10:00")
+                        ChapterClockRow("1:20:30", "−1:20:30", seek.value)
                     }
                 }
             }
         }
+        val row = composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
+        val before = row.getUnclippedBoundsInRoot()
+        composeTestRule.runOnIdle { seek.value = "+10:00" }
+        assertEquals(before, row.getUnclippedBoundsInRoot())
         for (label in listOf("1:20:30", "−1:20:30", "+10:00")) {
             val layouts = mutableListOf<TextLayoutResult>()
-            composeTestRule.onNodeWithText(label, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue(label, !layouts.single().hasVisualOverflow && layouts.single().lineCount == 1)
+            val node = composeTestRule.onNodeWithText(label, useUnmergedTree = true)
+            node.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            val message = "$label layout=${layout.size} visible=$bounds"
+            assertEquals(message, 1, layout.lineCount)
+            assertTrue(message, !layout.multiParagraph.didExceedMaxLines && !layout.isLineEllipsized(0))
+            assertTrue(message, layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= bounds.width + 1f)
+            assertTrue(message, layout.getLineBottom(0) <= bounds.height + 1f)
         }
+        composeTestRule.runOnIdle { seek.value = null }
+        assertEquals(before, row.getUnclippedBoundsInRoot())
     }
 
     /**

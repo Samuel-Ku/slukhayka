@@ -2024,13 +2024,14 @@ internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: S
         Modifier.fillMaxWidth().testTag("chapter_progress_visual_row")
             .semantics { hideFromAccessibility() },
     ) {
-        val stacked = if (seekSumLabel == null) false else {
-            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-            fun widthOf(label: String) = measurer.measure(label, style = clock).size.width
-            val side = maxOf(widthOf(elapsed), widthOf(remaining))
-            val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-            2 * (side + gap) + widthOf(seekSumLabel) > constraints.maxWidth
-        }
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        fun measure(label: String) = measurer.measure(label, style = clock).size
+        val side = maxOf(measure(elapsed).width, measure(remaining).width)
+        val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+        // Keep the transport buttons still across repeated taps and the sum timeout.
+        val reserve = measure("−00:00")
+        val sumWidth = maxOf(reserve.width, seekSumLabel?.let { measure(it).width } ?: 0)
+        val stacked = 2 * (side + gap) + sumWidth > constraints.maxWidth
         val sum = @Composable {
             if (seekSumLabel != null) {
                 Text(
@@ -2048,7 +2049,12 @@ internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: S
                 if (!stacked) sum()
                 Text(remaining, style = clock, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
             }
-            if (stacked) sum()
+            if (stacked) {
+                Box(
+                    Modifier.heightIn(min = with(LocalDensity.current) { reserve.height.toDp() }),
+                    contentAlignment = Alignment.Center,
+                ) { sum() }
+            }
         }
     }
 }

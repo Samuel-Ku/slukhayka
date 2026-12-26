@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import com.slukhayka.audiobooks.ui.components.paperink.HorizonAvatar
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -174,7 +175,12 @@ fun FriendsScreen(
                             onClick = { selected = null; tab = index },
                             label = { Text(stringResource(label)) },
                             shape = CircleShape,
-                            modifier = Modifier.padding(end = 8.dp).testTag("friends_tab_$index"),
+                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                                selectedLabelColor = MaterialTheme.colorScheme.surface,
+                                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f),
+                            ),
+                            modifier = Modifier.padding(end = 8.dp).height(48.dp).testTag("friends_tab_$index"),
                         )
                     }
                 }
@@ -246,10 +252,7 @@ private fun SocialLabel(label: Int) {
 private fun SocialName(name: String, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
-            .clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        HorizonAvatar(name, Modifier.size(48.dp))
         Text(name, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium)
     }
 }
@@ -272,14 +275,12 @@ private fun FriendsPostCard(
     val sourceId = post.sourceId
     val openable = sourceId != null && bookTitle != null
     val colorScheme = MaterialTheme.colorScheme
-    val initial = post.authorPseudonym.trim().take(1).uppercase()
-
-    // A post is a FLAT block with a bottom rule, not an elevated card: a feed
-    // reads as one stream, not as a stack of separate objects.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PaperInkDimens.SpacePage)
+            .padding(horizontal = PaperInkDimens.SpacePage, vertical = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colorScheme.onSurface.copy(alpha = .055f))
             .testTag("friends_post_${post.id}")
             .then(
                 if (openable) {
@@ -293,22 +294,9 @@ private fun FriendsPostCard(
                 }
             )
     ) {
-        Column(modifier = Modifier.padding(vertical = 20.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // The pseudonym's avatar: 36 dp paper disc with the initial.
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = initial,
-                        style = PaperInkType.Meta,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
+                HorizonAvatar(post.authorPseudonym, Modifier.size(40.dp))
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = post.authorPseudonym,
@@ -366,7 +354,6 @@ private fun FriendsPostCard(
                 )
             }
         }
-        HorizontalDivider(color = colorScheme.outlineVariant)
     }
 }
 

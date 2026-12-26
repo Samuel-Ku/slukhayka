@@ -257,7 +257,7 @@ fun PaperInkNavigationBar(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .background(if (selected) colorScheme.primary.copy(alpha = .14f) else Color.Transparent)
+                            .background(if (selected) colorScheme.onSurface.copy(alpha = .105f) else Color.Transparent)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,

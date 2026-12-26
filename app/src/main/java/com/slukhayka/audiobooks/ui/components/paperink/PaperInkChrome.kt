@@ -1,6 +1,5 @@
 package com.slukhayka.audiobooks.ui.components.paperink
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import com.slukhayka.audiobooks.ui.theme.horizonPanel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -75,15 +74,23 @@ fun PaperInkMiniPlayerBar(
     titleTestTag: String? = null,
     summaryTestTag: String? = null,
     playTestTag: String? = null,
+    onRewind: (() -> Unit)? = null,
+    rewindDescription: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth().heightIn(min = PaperInkDimens.MiniPlayerHeight),
-        shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
-        color = colorScheme.surface,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        shadowElevation = 8.dp,
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier.fillMaxWidth().heightIn(min = PaperInkDimens.MiniPlayerHeight)
+            .horizonPanel(RoundedCornerShape(26.dp)),
     ) {
+        LinearProgressIndicator(
+            progress = { clampedProgress },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp)
+                .clearAndSetSemantics { }.testTag("mini_player_progress"),
+            color = colorScheme.tertiary,
+            trackColor = colorScheme.outlineVariant,
+            drawStopIndicator = {},
+        )
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -158,16 +165,24 @@ fun PaperInkMiniPlayerBar(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            // F14 — this is a BUTTON, not a selectable tab: `selectable(
-            // selected = false)` made TalkBack announce «не вибрано» for a play
-            // control. The progress is real state and now says so, too.
-            val clampedProgress = progress.coerceIn(0f, 1f)
+            if (onRewind != null) {
+                Box(
+                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onRewind)
+                        .testTag("mini_player_rewind"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PaperInkIcon(PaperInkIcons.Rew15, contentDescription = rewindDescription,
+                        size = 23.dp, tint = colorScheme.onSurface)
+                }
+            }
             val progressPercent = (clampedProgress * 100).toInt()
             val progressDescription = stringResource(R.string.listen_progress_percent, progressPercent)
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
+                    .background(colorScheme.onSurface)
                     .clickable(role = Role.Button, onClick = onPlayPauseClick)
                     .then(if (playTestTag != null) Modifier.testTag(playTestTag) else Modifier)
                     .semantics {
@@ -177,25 +192,13 @@ fun PaperInkMiniPlayerBar(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(
-                    progress = { clampedProgress },
-                    // F14 — 32 dp, not the whole 48 dp target: the ring is an
-                    // indicator around the glyph, not a second button. The
-                    // track moves off `surfaceVariant` (1.11:1 on paper) to
-                    // `outline` (LineStrong, 3.28:1) so «скільки прослухано»
-                    // is actually visible.
-                    modifier = Modifier.size(32.dp).testTag("mini_player_progress"),
-                    color = colorScheme.tertiary,
-                    trackColor = colorScheme.outline,
-                    strokeWidth = 3.dp,
-                )
                 PaperInkIcon(
                     imageVector = if (isPlaying) PaperInkIcons.Pause else PaperInkIcons.Play,
                     contentDescription = null,
                     // 21 dp is the prototype's `.mp-play svg`, measured — one dp
                     // above the inline token, inside the 48 dp target.
                     size = 21.dp,
-                    tint = colorScheme.onSurface,
+                    tint = colorScheme.surface,
                 )
             }
         }
@@ -237,7 +240,9 @@ fun PaperInkNavigationBar(
         items.size
     }
     androidx.compose.foundation.layout.Column(
-        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+            .horizonPanel(RoundedCornerShape(if (perRow == items.size) 40.dp else 28.dp))
+            .padding(5.dp).heightIn(min = 54.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         items.withIndex().chunked(perRow).forEach { row ->
@@ -251,6 +256,8 @@ fun PaperInkNavigationBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) colorScheme.primary.copy(alpha = .14f) else Color.Transparent)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,
@@ -264,25 +271,13 @@ fun PaperInkNavigationBar(
                         Box(
                             modifier = Modifier
                                 .width(50.dp)
-                                .height(30.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    // Unselected tabs carry no pill: a tonal
-                                    // box on the same ground would read as a
-                                    // shadow the direction does not use.
-                                    // Selected: the muted verdigris FILL, not a
-                                    // tonal container — the audit measured
-                                    // `primaryContainer` on paper at 1.09:1
-                                    // (1.49:1 in ink), so the state was
-                                    // invisible (WCAG 1.4.11 wants 3:1).
-                                    if (selected) colorScheme.primary else Color.Transparent,
-                                ),
+                                .height(24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = null,
-                                tint = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                                tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(23.dp),
                             )
                         }
@@ -293,7 +288,7 @@ fun PaperInkNavigationBar(
                         Text(
                             text = item.label,
                             style = PaperInkType.Micro,
-                            color = if (selected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                            color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             textAlign = TextAlign.Center,
                             modifier = if (item.testTag != null) {

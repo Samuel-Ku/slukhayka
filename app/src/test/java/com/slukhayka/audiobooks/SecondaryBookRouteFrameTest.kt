@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SecondaryBookRouteFrameTest {
+    @Test
+    fun shelfCoversExistingRoutesButLetsNewChildDestinationsOpen() {
+        assertTrue(shelfDetailOnTop("b", "b", "browser", "browser", true, true))
+        assertTrue(shelfDetailOnTop("b", "b", null, null, true, true))
+        assertFalse(shelfDetailOnTop("b", "b", null, "new-browser", false, false))
+        assertFalse(shelfDetailOnTop("b", "b", null, null, false, true))
+        assertFalse(shelfDetailOnTop("b", "other", null, null, false, false))
+        assertFalse(shelfDetailOnTop(null, null, null, null, false, false))
+    }
+
 
     @Test
     fun exitedParentCannotClaimAnUnrelatedBookDetail() {

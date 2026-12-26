@@ -45,6 +45,14 @@ class PaperInkTokensTest {
     }
 
     @Test
+    fun `the lightest artwork glow keeps secondary copy readable`() {
+        for ((scheme, night) in listOf(light to false, dark to true)) {
+            val brightest = horizonGlow(scheme.background, if (night) Color.White else Color.Black, night)
+            assertText("Horizon", "metadata over artwork", scheme.onSurfaceVariant, brightest)
+        }
+    }
+
+    @Test
     fun `every scheme text pair clears the 4_5 floor`() {
         listOf(light to "light", dark to "dark").forEach { (scheme, name) ->
             assertText(name, "onBackground/background", scheme.onBackground, scheme.background)
@@ -190,13 +198,13 @@ class PaperInkTokensTest {
 
     @Test
     fun `the type roles keep the intended relationships`() {
-        assertEquals(FontWeight.ExtraBold, PaperInkType.ScreenTitle.fontWeight)
+        assertEquals(FontWeight.SemiBold, PaperInkType.ScreenTitle.fontWeight)
         assertTrue(PaperInkType.ScreenTitle.fontSize.value > PaperInkType.SectionTitle.fontSize.value)
         assertTrue(PaperInkType.SectionTitle.fontSize.value > PaperInkType.RowTitle.fontSize.value)
         assertTrue(PaperInkType.RowTitle.fontSize.value > PaperInkType.Label.fontSize.value)
         assertTrue(
-            "Literata carries big book titles only",
-            PaperInkType.BookTitlePlayer.fontFamily == PaperInkType.Book,
+            "Player title follows the Onest interface family",
+            PaperInkType.BookTitlePlayer.fontFamily == PaperInkType.Ui,
         )
         assertTrue(
             "UI roles are Onest",
@@ -219,9 +227,8 @@ class PaperInkTokensTest {
         assertEquals(272.dp, PaperInkDimens.CoverPlayerWidth)
         assertEquals(408.dp, PaperInkDimens.CoverPlayerHeight)
         assertEquals(44.dp, PaperInkDimens.PlayerSeekHeight)
-        // F8 (аудит 2026-10-28): прототип дає play-кнопці 80×72 і глиф 28–30.
-        assertEquals(80.dp, PaperInkDimens.PlayerPlayButtonWidth)
-        assertEquals(72.dp, PaperInkDimens.PlayerPlayButton)
+        assertEquals(74.dp, PaperInkDimens.PlayerPlayButtonWidth)
+        assertEquals(74.dp, PaperInkDimens.PlayerPlayButton)
         assertEquals(30.dp, PaperInkDimens.PlayerPlayGlyph)
         assertEquals(30.dp, PaperInkDimens.PlayerTransportGlyph)
         assertEquals(8.dp, PaperInkDimens.RadiusMicro)

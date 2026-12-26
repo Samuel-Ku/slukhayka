@@ -80,7 +80,8 @@ fun MiniPlayerHost(
     onBarClick: () -> Unit,
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewedBookId: String? = null
+    viewedBookId: String? = null,
+    onRewind: (() -> Unit)? = null,
 ) {
     val state by playerState.collectAsState()
     MiniPlayerBar(
@@ -89,7 +90,8 @@ fun MiniPlayerHost(
         onBarClick = onBarClick,
         onCloseClick = onCloseClick,
         modifier = modifier,
-        viewedBookId = viewedBookId
+        viewedBookId = viewedBookId,
+        onRewind = onRewind,
     )
 }
 
@@ -103,7 +105,8 @@ fun MiniPlayerBar(
     // action as a custom action on the summary node.
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewedBookId: String? = null
+    viewedBookId: String? = null,
+    onRewind: (() -> Unit)? = null,
 ) {
     // The one gate (#1205), asked in the same words by the composition root
     // before it widens the leading column for this bar.
@@ -169,9 +172,11 @@ fun MiniPlayerBar(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             // The bar follows the window's scheme (chrome, not a night surface)
-            // and uses the floating 64 dp / ring-progress primitive.
+            // and uses the floating 64 dp / linear-progress primitive.
             PaperInkThemedContent {
                 PaperInkMiniPlayerBar(
+                    onRewind = onRewind,
+                    rewindDescription = stringResource(R.string.a11y_player_seek_back, book.title, chapterTitle),
                     title = book.title,
                     meta = meta,
                     progress = progress,

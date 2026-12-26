@@ -4,7 +4,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
@@ -16,38 +15,7 @@ import androidx.compose.ui.unit.dp
 // (surfaceContainerHigh), input fills / progress tracks
 // (surfaceContainerHighest) and chips / icon wells (surfaceContainerHigh).
 // Values step from the palette's surface → card.
-private val DarkColorScheme = darkColorScheme(
-    primary = AppAccentDark,
-    onPrimary = AppOnAccentDark,
-    primaryContainer = AppAccentContainerDark,
-    onPrimaryContainer = AppOnAccentContainerDark,
-    secondary = AppTextMutedDark,
-    onSecondary = AppOnAccentDark,
-    secondaryContainer = AppCardDark,
-    onSecondaryContainer = AppTextPrimaryDark,
-    tertiary = AppAccentDark,
-    background = AppBgDark,
-    onBackground = AppTextPrimaryDark,
-    surface = AppSurfaceDark,
-    onSurface = AppTextPrimaryDark,
-    surfaceVariant = AppCardDark,
-    onSurfaceVariant = AppTextMutedDark,
-    surfaceDim = AppBgDark,
-    surfaceBright = Color(0xFF2F3542),
-    surfaceContainerLowest = Color(0xFF0E1015),
-    surfaceContainerLow = Color(0xFF1C2029),
-    surfaceContainer = AppCardDark,
-    surfaceContainerHigh = Color(0xFF252A34),
-    surfaceContainerHighest = Color(0xFF2B313D),
-    inverseSurface = AppTextPrimaryDark,
-    inverseOnSurface = AppBgDark,
-    // inversePrimary sits ON inverseSurface (light in dark mode): a dark amber
-    // keeps WCAG contrast on the light inverse surface.
-    inversePrimary = AppAccentLight,
-    surfaceTint = AppAccentDark,
-    outline = AppBorderDark,
-    outlineVariant = AppBorderDark
-)
+private val DarkColorScheme = paperInkDarkScheme()
 
 private val LightColorScheme = lightColorScheme(
     primary = AppAccentLight,
@@ -105,8 +73,8 @@ fun AudiobookTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = Typography,
-        shapes = AppShapes,
+        typography = if (darkTheme) PaperInkType.typography else Typography,
+        shapes = if (darkTheme) PaperInkShapes else AppShapes,
         content = content
     )
 }

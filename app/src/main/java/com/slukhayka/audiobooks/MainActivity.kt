@@ -107,6 +107,17 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.systemBarAppearanceFor
 import com.slukhayka.audiobooks.ui.theme.systemBarsDarkTheme
 
+// Both rendering and system Back must honour the same overlay order.
+internal fun shelfDetailOnTop(
+    detailId: String?,
+    selectedId: String?,
+    underlyingBrowser: String?,
+    browser: String?,
+    underlyingChild: Boolean,
+    childOpen: Boolean,
+): Boolean = detailId != null && selectedId == detailId &&
+    (browser == null || browser == underlyingBrowser) && (!childOpen || underlyingChild)
+
 internal enum class SecondaryBookParent {
     SERIES,
     GENRE,
@@ -332,6 +343,7 @@ class MainActivity : FragmentActivity() {
             val appearance = remember { AppearancePreferencesStore(this) }
             val themeMode by appearance.themeMode.collectAsState()
             val density by appearance.density.collectAsState()
+            val glass by appearance.glass.collectAsState()
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 AppThemeMode.AUTO -> systemDark
@@ -339,7 +351,8 @@ class MainActivity : FragmentActivity() {
                 AppThemeMode.INK -> true
             }
             androidx.compose.runtime.CompositionLocalProvider(
-                com.slukhayka.audiobooks.ui.theme.LocalContentDensity provides density
+                com.slukhayka.audiobooks.ui.theme.LocalContentDensity provides density,
+                com.slukhayka.audiobooks.ui.theme.LocalHorizonGlass provides (glass && android.os.Build.VERSION.SDK_INT >= 31)
             ) {
                 AudiobookTheme(darkTheme = darkTheme) {
                     AudiobookApp(appearance = appearance)
@@ -380,6 +393,24 @@ fun AudiobookApp(
     val windowLayout = rememberWindowLayout()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val selectedBookId by viewModel.selectedBookId.collectAsState()
+    // A shelf tap opens details over the current route without changing the
+    // player session. System Back and the toolbar must restore the same route.
+    var shelfDetailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfOriginId by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfBrowser by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfOverChild by rememberSaveable { mutableStateOf(false) }
+    fun clearShelfRoute() {
+        shelfDetailId = null
+        shelfOriginId = null
+        shelfBrowser = null
+        shelfOverChild = false
+    }
+    fun returnToPlayer() {
+        val origin = shelfOriginId
+        clearShelfRoute()
+        if (selectedBookId != origin) viewModel.selectBook(origin)
+        viewModel.setShowFullPlayer(true)
+    }
     var libraryImportOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selectedTab) {
         if (selectedTab != SelectedTab.LIBRARY) libraryImportOpen = false
@@ -515,6 +546,10 @@ fun AudiobookApp(
         }
     }
     LaunchedEffect(selectedBookId) {
+        val shelfBook = shelfDetailId
+        if (selectedBookId == null || (shelfBook != null && selectedBookId != shelfBook &&
+                shelfBook !in collectionBookReturns && collectionMemberOrigin != shelfBook)
+        ) clearShelfRoute()
         val origin = collectionMemberOrigin
         if (origin != null && selectedBookId != null && selectedBookId != origin) {
             collectionBookReturns = collectionBookReturns + origin
@@ -523,7 +558,7 @@ fun AudiobookApp(
             bookDetailChildOrigin = null
             bookDetailChildEditionId = null
         }
-        lastDisplayedBook?.takeIf { it != selectedBookId && it !in collectionBookReturns }?.let {
+        lastDisplayedBook?.takeIf { it != selectedBookId && it !in collectionBookReturns && it != shelfOriginId }?.let {
             rootTabStateHolder.removeState("book_detail_$it")
         }
         lastDisplayedBook = selectedBookId
@@ -679,6 +714,10 @@ fun AudiobookApp(
     }
 
     val selectedWebSource by viewModel.selectedWebSource.collectAsState()
+    val shelfDetailOpen = shelfDetailOnTop(
+        shelfDetailId, selectedBookId, shelfBrowser, selectedWebSource?.sourceId,
+        shelfOverChild, bookDetailChildRouteOpen,
+    )
     val hiddenAutomaticRecovery = selectedWebSource?.let {
         it.automaticRecovery && !it.cloudflareChallenge
     } == true
@@ -810,6 +849,8 @@ fun AudiobookApp(
         if (showFullPlayer) {
             if (hiddenAutomaticRecovery) viewModel.closeWebSource()
             viewModel.setShowFullPlayer(false)
+        } else if (shelfDetailOpen) {
+            returnToPlayer()
         } else if (selectedWebSource != null) {
             viewModel.closeWebSource()
         } else if (bookDetailChildRouteOpen) {
@@ -1035,10 +1076,14 @@ fun AudiobookApp(
             personBookmarks = viewModel.personBookmarks,
             playerModalVisible = fullPlayerContentPresent || fullPlayerModalActive,
             onBackClick = {
-                bookDetailChildRouteOpen = false
-                bookDetailChildOrigin = null
-                bookDetailChildEditionId = null
-                if (!returnFromCollectionMember()) viewModel.selectBook(null)
+                if (shelfDetailOpen) {
+                    returnToPlayer()
+                } else {
+                    bookDetailChildRouteOpen = false
+                    bookDetailChildOrigin = null
+                    bookDetailChildEditionId = null
+                    if (!returnFromCollectionMember()) viewModel.selectBook(null)
+                }
             },
             returnFocusOrigin = bookDetailChildFocusOrigin
                 ?.takeIf { bookDetailChildEditionId == selectedBookId },
@@ -1053,6 +1098,7 @@ fun AudiobookApp(
                 recoveryFolderLauncher.launch(null)
             },
             onChildRouteOpened = { origin ->
+                shelfOverChild = false
                 bookDetailChildRouteOpen = true
                 bookDetailChildOrigin = origin.name
                 bookDetailChildEditionId = selectedBookId
@@ -1076,6 +1122,14 @@ fun AudiobookApp(
         PlayerScreen(
             viewModel = viewModel,
             alwaysInk = playerAlwaysInk,
+            onOpenBook = { id ->
+                if (!shelfDetailOpen) shelfOriginId = selectedBookId
+                shelfDetailId = id
+                shelfBrowser = selectedWebSource?.sourceId
+                shelfOverChild = bookDetailChildRouteOpen
+                if (selectedBookId != id) viewModel.selectBook(id)
+                viewModel.setShowFullPlayer(false)
+            },
             // ADR-0008 batch 4 (#159): the module comes in as a parameter from
             // the composition root.
             libraryEntries = viewModel.libraryEntries,
@@ -1108,6 +1162,7 @@ fun AudiobookApp(
                     )
                 }
             },
+            onRewind = { viewModel.playerManager.skipBackward(15) },
             onCloseClick = { viewModel.dismissMiniPlayer() },
             onBarClick = { viewModel.setShowFullPlayer(true) }
         )
@@ -1355,6 +1410,7 @@ fun AudiobookApp(
                             selectedTab = selectedTab,
                             bookDetailOpen = selectedBookId != null,
                             onSelect = { tab ->
+                                clearShelfRoute()
                                 secondaryBookRoute = SecondaryBookRouteFrame()
                                 bookDetailChildRouteOpen = false
                                 bookDetailChildOrigin = null
@@ -1371,6 +1427,7 @@ fun AudiobookApp(
                 selectedTab = selectedTab,
                 bookDetailOpen = selectedBookId != null,
                 onSelect = { tab ->
+                    clearShelfRoute()
                     secondaryBookRoute = SecondaryBookRouteFrame()
                     bookDetailChildRouteOpen = false
                     bookDetailChildOrigin = null
@@ -1406,6 +1463,8 @@ fun AudiobookApp(
                 // bookDetailContent).
                 val appContent: @Composable () -> Unit = {
                     when {
+                        shelfDetailOpen -> bookDetailContent()
+
                         // Spec-13 T3: a WebView-pattern source's browser surface
                         // (4read + sluhay). Fullscreen pushed destination; 4read
                         // remains available in release for session recovery.
@@ -1822,6 +1881,8 @@ fun AudiobookApp(
                                 returnDestination = settingsReturnDestination,
                                 themeMode = appearanceStore.themeMode.collectAsState().value,
                                 onThemeModeChange = appearanceStore::setThemeMode,
+                                glass = appearanceStore.glass.collectAsState().value,
+                                onGlassChange = appearanceStore::setGlass,
                                 playerAlwaysInk = playerAlwaysInk,
                                 onPlayerAlwaysInkChange = appearanceStore::setPlayerAlwaysInk,
                                 notificationSourceAppearance = notificationSourceAppearance,

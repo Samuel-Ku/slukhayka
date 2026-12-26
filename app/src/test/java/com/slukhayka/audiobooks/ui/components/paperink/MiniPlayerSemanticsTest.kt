@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -74,8 +75,8 @@ class MiniPlayerSemanticsTest {
                 "42%",
             )
         )
-        // The ring is an indicator around the glyph, not a second 48 dp button.
+        // The chapter line spans the bar. TalkBack gets progress on play itself.
         compose.onNodeWithTag("mini_player_progress")
-            .assertHeightIsAtLeast(32.dp)
+            .assertWidthIsAtLeast(96.dp)
     }
 }

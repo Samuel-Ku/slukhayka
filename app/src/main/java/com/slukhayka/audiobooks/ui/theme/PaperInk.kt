@@ -15,22 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slukhayka.audiobooks.R
 
-/**
- * The «Папір і голос» direction (2026-2027): paper and ink materials, one
- * saturated accent (the lamp) that means sound, and a serif that appears only
- * in big book titles.
- *
- * This file is the **token layer** of the direction. It is additive on purpose:
- * it does not replace [Typography], [AppDimens] or the schemes in [Theme.kt]
- * yet, so shipping it changes no pixel. The migration (primitives → screens)
- * switches to these tokens step by step and updates snapshots per screen.
- *
- * Sources of truth:
- *  - spec: `docs/specs/2026-10-26-ui-refresh-2027.md`
- *  - prototype: `docs/prototypes/2026-ui-refresh/` (412×915 dp, both themes)
- *
- * Contrast of every role pair below is pinned by `PaperInkTokensTest`.
- */
+/** Shared day and evening roles for Обрій. See docs/prototypes/paper-glass/horizon/DESIGN.md. */
 object PaperInkPalette {
 
     // ── Light theme: «Папір» ────────────────────────────────────────────────
@@ -58,23 +43,22 @@ object PaperInkPalette {
     val OnDangerSoft = Color(0xFF3D0F05)
 
     // ── Dark theme: «Чорнило» ───────────────────────────────────────────────
-    // A green-cast ink, not graphite: the old #111318 was the "streaming app"
-    // tell. Elevation is expressed by light, not by shadow.
-    val Night = Color(0xFF0E1411)
-    val NightSurface = Color(0xFF161D19)
-    val NightHigh = Color(0xFF1E2721)
-    val Chalk = Color(0xFFECE8DB)
-    val DustNight = Color(0xFFA4A89A)
-    val VerdigrisNight = Color(0xFF8FC9AD)
-    val OnVerdigrisNight = Color(0xFF0D241B)
-    val VerdigrisSoftNight = Color(0xFF24382F)
-    val OnVerdigrisSoftNight = Color(0xFFC9E8D8)
-    val LampNight = Color(0xFFEFC36C)
-    val LampSoftNight = Color(0xFF3A2E1A)
-    val OnLampSoftNight = Color(0xFFF7E3BC)
-    val LineNight = Color(0xFF2C3630)
-    val LineStrongNight = Color(0xFF6A756D)
-    val TrackNight = Color(0x29ECE8DB)     // chalk at 16 %
+    val CatalogGlow = Color(0xFF9CBFFF)
+    val Night = Color(0xFF100E0E)
+    val NightSurface = Color(0xFF211C1A)
+    val NightHigh = Color(0xFF302A28)
+    val Chalk = Color(0xFFFFFAF4)
+    val DustNight = Color(0xFFD2C8C2)
+    val VerdigrisNight = Color(0xFFFFB27B)
+    val OnVerdigrisNight = Color(0xFF28150C)
+    val VerdigrisSoftNight = Color(0xFF492A1D)
+    val OnVerdigrisSoftNight = Color(0xFFFFDCC3)
+    val LampNight = Color(0xFFFFBB89)
+    val LampSoftNight = Color(0xFF452719)
+    val OnLampSoftNight = Color(0xFFFFE4CE)
+    val LineNight = Color(0xFF423934)
+    val LineStrongNight = Color(0xFF91827A)
+    val TrackNight = Color(0x29FFFAF4)     // chalk at 16 %
     val DangerNight = Color(0xFFE5876B)
     val OnDangerNight = Color(0xFF2A0F08)
     val DangerSoftNight = Color(0xFF5C2A1E)
@@ -106,10 +90,10 @@ object PaperInkType {
         Font(R.font.literata_semibold, FontWeight.SemiBold),
     )
 
-    /** Root-tab title: «Слухати», «Медіатека». Onest ExtraBold, tight tracking. */
+    /** Root-tab title: «Слухати», «Медіатека». Onest SemiBold, tight tracking. */
     val ScreenTitle = TextStyle(
         fontFamily = Ui,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 34.sp,
         lineHeight = 36.sp,
         letterSpacing = (-1.1).sp,
@@ -118,33 +102,33 @@ object PaperInkType {
     /** Shelf / block heading: «Продовжити серію». */
     val SectionTitle = TextStyle(
         fontFamily = Ui,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 21.sp,
         lineHeight = 26.sp,
         letterSpacing = (-0.45).sp,
     )
 
-    /** The hero's book name: Literata 24/29. */
+    /** The hero's book name: Onest 24/29. */
     val BookTitleHero = TextStyle(
-        fontFamily = Book,
+        fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 29.sp,
         letterSpacing = (-0.25).sp,
     )
 
-    /** Book-detail name: Literata 25/31. */
+    /** Book-detail name: Onest 25/31. */
     val BookTitlePage = TextStyle(
-        fontFamily = Book,
+        fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
         fontSize = 25.sp,
         lineHeight = 31.sp,
         letterSpacing = (-0.3).sp,
     )
 
-    /** Player book name: Literata 28/32. */
+    /** Player book name: Onest 28/32. */
     val BookTitlePlayer = TextStyle(
-        fontFamily = Book,
+        fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 32.sp,
@@ -394,14 +378,14 @@ object PaperInkDimens {
 
     /**
      * The one root search row (CONTEXT.md «Search Field on Roots»): 52 dp tall
-     * with 16 dp corners. Both the «Огляд» and «Медіатека» roots compose
+     * with pill ends. Both the «Огляд» and «Медіатека» roots compose
      * `RootSearchField`, so these two values are the single source of the
      * pattern's form; the icon is
      * [com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes.Chrome] (22 dp).
      * Theme-independent: the un-migrated Медіатека root draws the same row.
      */
     val SearchFieldHeight = 52.dp
-    val SearchFieldRadius = RadiusMedium
+    val SearchFieldRadius = SearchFieldHeight / 2
 
     /**
      * Space the shared row spends before its editable area: 14 dp start inset
@@ -431,10 +415,8 @@ object PaperInkDimens {
     val NavigationBarHeight = 86.dp
     val PrimaryButtonHeight = 52.dp
     val PlayerTransportTarget = 52.dp
-    val PlayerPlayButton = 72.dp
-    // F8 (аудит 2026-10-28): прототип `.sl-play { width:80px; height:72px }` —
-    // кнопка ширша за високу, глиф 28–30 замість 40.
-    val PlayerPlayButtonWidth = 80.dp
+    val PlayerPlayButton = 74.dp
+    val PlayerPlayButtonWidth = PlayerPlayButton
     val PlayerPlayGlyph = 30.dp
     val PlayerTransportGlyph = 30.dp
     val PlayerSeekHeight = 44.dp
@@ -515,13 +497,13 @@ internal fun paperInkDarkScheme(): ColorScheme = darkColorScheme(
     onSurface = PaperInkPalette.Chalk,
     surfaceVariant = PaperInkPalette.NightHigh,
     onSurfaceVariant = PaperInkPalette.DustNight,
-    surfaceDim = Color(0xFF0A0F0D),
-    surfaceBright = Color(0xFF2A342E),
-    surfaceContainerLowest = Color(0xFF090D0B),
-    surfaceContainerLow = Color(0xFF121814),
+    surfaceDim = Color(0xFF0D0B0B),
+    surfaceBright = Color(0xFF3F3632),
+    surfaceContainerLowest = Color(0xFF0B0909),
+    surfaceContainerLow = Color(0xFF181514),
     surfaceContainer = PaperInkPalette.NightSurface,
     surfaceContainerHigh = PaperInkPalette.NightHigh,
-    surfaceContainerHighest = Color(0xFF26312A),
+    surfaceContainerHighest = Color(0xFF382F2C),
     inverseSurface = PaperInkPalette.Chalk,
     inverseOnSurface = PaperInkPalette.Night,
     inversePrimary = PaperInkPalette.Verdigris,

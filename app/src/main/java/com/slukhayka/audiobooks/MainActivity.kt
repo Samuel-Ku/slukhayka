@@ -741,6 +741,7 @@ fun AudiobookApp(
     val showcasePublishable by viewModel.showcasePublishable.collectAsState()
     val showcasePreview by viewModel.showcasePreview.collectAsState()
     val profileOpen by viewModel.profileOpen.collectAsState()
+    val profileState = if (profileOpen) androidx.compose.runtime.saveable.rememberSaveableStateHolder() else null
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val selectedTop100 by viewModel.selectedTop100.collectAsState()
     val selectedPeopleKind by viewModel.selectedPeopleKind.collectAsState()
@@ -1704,35 +1705,38 @@ fun AudiobookApp(
                         // spec-40 #275 (t1): the «Профіль» destination — the
                         // silent listener identity's visible surface, reached
                         // from Settings.
-                        profileOpen -> ProfileScreen(
-                            identity = viewModel.listenerIdentityModule,
-                            summary = {
-                                listeningSummary()
-                                val uid = listenerProfile?.uid.orEmpty()
-                                val reviews by androidx.compose.runtime.produceState(
-                                    initialValue = emptyList<com.slukhayka.audiobooks.data.reviews.ListenerReview>(),
-                                    key1 = uid,
-                                ) {
-                                    value = App.instance.listenerReviews?.cachedRatings(uid).orEmpty()
-                                }
-                                val books by viewModel.libraryEntries.allBooks.collectAsState(initial = emptyList())
-                                val titles = remember(books) {
-                                    books.associate { com.slukhayka.audiobooks.ui.reviewWorkIdFor(it.id, it.workId) to it.title }
-                                }
-                                com.slukhayka.audiobooks.ui.screens.ProfileRatings(
-                                    reviews.filter { it.uid == uid }, titles,
-                                    onAchievements = viewModel::openAchievements,
-                                )
-                            },
-                            onBackClick = {
-                                viewModel.closeProfileSettings()
-                            },
-                            hiddenAuthors = hiddenAuthors,
-                            onUnhideAuthor = { viewModel.unhideAuthor(it) },
-                            progressSyncSettings = viewModel.progressSyncSettingsModule,
-                            crashReporting = App.instance.crashReporting,
-                            onClearSourceSession = SourceWebViewSession::clear
-                        )
+                        profileState != null -> profileState.SaveableStateProvider("profile") {
+                            ProfileScreen(
+                                identity = viewModel.listenerIdentityModule,
+                                onNicknameSaved = { viewModel.attachListenerIdentity(viewModel.listenerIdentityModule) },
+                                summary = {
+                                    listeningSummary()
+                                    val uid = listenerProfile?.uid.orEmpty()
+                                    val reviews by androidx.compose.runtime.produceState(
+                                        initialValue = emptyList<com.slukhayka.audiobooks.data.reviews.ListenerReview>(),
+                                        key1 = uid,
+                                    ) {
+                                        value = App.instance.listenerReviews?.cachedRatings(uid).orEmpty()
+                                    }
+                                    val books by viewModel.libraryEntries.allBooks.collectAsState(initial = emptyList())
+                                    val titles = remember(books) {
+                                        books.associate { com.slukhayka.audiobooks.ui.reviewWorkIdFor(it.id, it.workId) to it.title }
+                                    }
+                                    com.slukhayka.audiobooks.ui.screens.ProfileRatings(
+                                        reviews.filter { it.uid == uid }, titles,
+                                        onAchievements = viewModel::openAchievements,
+                                    )
+                                },
+                                onBackClick = {
+                                    viewModel.closeProfileSettings()
+                                },
+                                hiddenAuthors = hiddenAuthors,
+                                onUnhideAuthor = { viewModel.unhideAuthor(it) },
+                                progressSyncSettings = viewModel.progressSyncSettingsModule,
+                                crashReporting = App.instance.crashReporting,
+                                onClearSourceSession = SourceWebViewSession::clear
+                            )
+                        }
 
                         // Genre (category) page ("Аудіокниги жанру:").
                         selectedGenre != null -> genreListContent()

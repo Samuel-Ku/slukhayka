@@ -149,6 +149,7 @@ internal fun SettingsScreen(
                 title = title,
                 // Settings is not a root: no gear, the system Back returns.
                 headingTestTag = "settings_heading",
+                showProfile = true,
                 returnFocusRequester = headingFocus,
                 onBackClick = onBackClick,
             )

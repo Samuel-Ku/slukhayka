@@ -1273,7 +1273,14 @@ private fun PlayerScreenContentBody(
                         onJumpToBookmark = onJumpToBookmark,
                         onShowAllBookmarks = onShowAllBookmarks,
                         chapterLabel = if (playerState.currentChapterIndex in playerState.chapters.indices) {
-                            stringResource(R.string.listen_chapter_of, playerState.currentChapterIndex + 1, playerState.chapters.size)
+                            val index = playerState.currentChapterIndex + 1
+                            val count = stringResource(R.string.listen_chapter_of, index, playerState.chapters.size)
+                            val fallback = stringResource(R.string.player_chapter_fallback, index)
+                            if (currentChapterTitle.isBlank() || currentChapterTitle == fallback || currentChapterTitle == count) {
+                                count
+                            } else {
+                                "$currentChapterTitle · $count"
+                            }
                         } else currentChapterTitle,
                         chapterPickerFocus = chapterPickerFocus,
                         onChapters = { openedFromPicker = true; onChapters() },

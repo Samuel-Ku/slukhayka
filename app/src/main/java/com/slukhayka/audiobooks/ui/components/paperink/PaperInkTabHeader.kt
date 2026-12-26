@@ -97,6 +97,7 @@ fun PaperInkTabHeader(
     // title line; a pushed compact screen names its honest count under it.
     showSubtitleInCompact: Boolean = false,
     brandAsTitle: Boolean = false,
+    showProfile: Boolean = onSettingsClick != null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val branded = !compact && showBrandMark
@@ -143,7 +144,7 @@ fun PaperInkTabHeader(
                     )
                 }
                 SettingsGear(onSettingsClick, colorScheme)
-                LocalHeaderProfile.current?.let { profile ->
+                if (showProfile) LocalHeaderProfile.current?.let { profile ->
                     val label = stringResource(R.string.profile_title)
                     Box(
                         Modifier.size(48.dp).clip(CircleShape)

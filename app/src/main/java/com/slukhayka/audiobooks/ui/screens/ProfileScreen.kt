@@ -100,6 +100,7 @@ fun ProfileScreen(
     crashReporting: CrashReporting? = null,
     /** Session cookies stay inside WebView; clearing one source never signs out of another. */
     summary: (@Composable () -> Unit)? = null,
+    onNicknameSaved: () -> Unit = {},
     onClearSourceSession: (String) -> Unit = {}
 ) {
     // The module is read directly (ADR-0008); suspend calls ride the
@@ -110,9 +111,8 @@ fun ProfileScreen(
         profile = identity.current() ?: identity.ensure()
     }
 
-    var nicknameDraft by remember(profile) {
-        mutableStateOf(profile?.nickname.orEmpty())
-    }
+    var editedNickname by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val nicknameDraft = editedNickname ?: profile?.nickname.orEmpty()
     var savedNotice by remember { mutableStateOf<String?>(null) }
     var restoreDialogVisible by remember { mutableStateOf(false) }
     var sourceSessionPendingClear by remember { mutableStateOf<SourceSessionOption?>(null) }
@@ -182,7 +182,7 @@ fun ProfileScreen(
             OutlinedTextField(
                 value = nicknameDraft,
                 onValueChange = {
-                    nicknameDraft = it
+                    editedNickname = it
                     savedNotice = null
                 },
                 label = { Text(stringResource(R.string.profile_nickname_label)) },
@@ -203,6 +203,8 @@ fun ProfileScreen(
                     scope.launch {
                         identity.setNickname(nicknameDraft)
                         profile = identity.current()
+                        editedNickname = null
+                        onNicknameSaved()
                         savedNotice = nicknameSavedMessage
                     }
                 },

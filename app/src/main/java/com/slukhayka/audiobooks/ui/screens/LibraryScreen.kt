@@ -1530,12 +1530,18 @@ internal fun LibraryTabsWithSearch(
                 style = if (LocalPaperInkDesign.current) PaperInkType.Body else MaterialTheme.typography.bodyMedium
             ).size.width.toDp() + PaperInkDimens.SearchFieldLeadingInset
         }.coerceAtLeast(140.dp)
-        val inline = maxWidth >= 400.dp && widestTab * 3 <= maxWidth - 32.dp - 4.dp - searchWidth
+        // The first label is already centred in a wide touch target. Spend
+        // part of its outer inset between the last tab and the search pill.
+        val startInset = PaperInkDimens.SpaceSm
+        val endInset = PaperInkDimens.SpaceLg
+        val searchGap = PaperInkDimens.SpaceMd
+        val tabsWidth = maxWidth - startInset - endInset - searchGap - searchWidth
+        val inline = maxWidth >= 400.dp && widestTab * 3 <= tabsWidth
         if (inline) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp),
+                    .padding(start = startInset, end = endInset),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LibrarySectionTabs(
@@ -1548,7 +1554,7 @@ internal fun LibraryTabsWithSearch(
                     horizontalPadding = 0.dp,
                     topPadding = 0.dp
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(searchGap))
                 LibrarySearchField(
                     query = query,
                     onQueryChange = onQueryChange,
@@ -1682,13 +1688,14 @@ internal fun LibraryContinueCard(
             .testTag("library_continue_card"),
         shape = RoundedCornerShape(PaperInkDimens.RadiusXl),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
     ) {
         val largeText = LocalDensity.current.fontScale >= 1.5f
         Column(modifier = Modifier.padding(PaperInkDimens.SpaceMd)) {
             Row(
                 // The caller may hand in the route-return focus requester: this
                 // row IS the book's card, so focus must be able to land here.
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = modifier
                     .fillMaxWidth()
                     .focusProperties { canFocus = true }
@@ -1732,7 +1739,7 @@ internal fun LibraryContinueCard(
                     )
                     val subtitle = chapter ?: librarySeriesLabel(book)
                     if (!subtitle.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(AppDimens.SpaceSm))
+                        Spacer(modifier = Modifier.height(PaperInkDimens.SpaceXs))
                         Text(
                             text = subtitle,
                             style = PaperInkType.Label,
@@ -1741,16 +1748,17 @@ internal fun LibraryContinueCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    book.knownPercent?.let { percent ->
+                        Text(
+                            text = stringResource(R.string.lib_progress_percent, percent),
+                            style = PaperInkType.Meta,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
-            book.knownPercent?.let { percent ->
+            if (book.knownPercent != null) {
                 Spacer(modifier = Modifier.height(PaperInkDimens.SpaceSm))
-                Text(
-                    text = stringResource(R.string.lib_progress_percent, percent),
-                    style = PaperInkType.BodyStrong,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(PaperInkDimens.SpaceXs))
                 LinearProgressIndicator(
                     progress = { book.percent },
                     modifier = Modifier.fillMaxWidth().height(PaperInkDimens.ShelfProgressLine),
@@ -4203,13 +4211,14 @@ internal fun LibrarySectionTabs(
 ) {
     val items = listOf(
         Triple(stringResource(R.string.lib_section_books), booksSelected, "library_tab_books" to onBooks),
-        Triple(stringResource(R.string.lib_section_shelves), false, "library_tab_shelves" to onShelves),
+        Triple(stringResource(R.string.lib_section_shelves), !booksSelected && !savedSelected, "library_tab_shelves" to onShelves),
         Triple(stringResource(R.string.lib_section_saved), savedSelected, "library_tab_saved" to onSaved),
     )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = horizontalPadding, end = horizontalPadding, top = topPadding),
+            .padding(start = horizontalPadding, end = horizontalPadding, top = topPadding)
+            .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEach { (label, selected, action) ->
@@ -4226,7 +4235,7 @@ internal fun LibrarySectionTabs(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag(action.first)
-                    .clickable(onClick = action.second)
+                    .selectable(selected = selected, role = Role.Tab, onClick = action.second)
             ) {
                 val paperInk = com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign.current
                 Text(

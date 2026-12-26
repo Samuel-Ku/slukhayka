@@ -40,6 +40,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -1183,8 +1185,8 @@ private fun PlayerScreenContentBody(
                 val glow = if (dark) lerp(Color.Black, tint, 0.88f) else lerp(Color.White, tint, 0.42f)
                 drawRect(Brush.radialGradient(
                     0f to glow,
-                    0.42f to lerp(background, glow, 0.64f),
-                    0.76f to lerp(background, glow, 0.16f),
+                    0.42f to lerp(background, glow, 0.78f),
+                    0.76f to lerp(background, glow, 0.24f),
                     1f to background,
                     center = Offset(size.width * if (size.width > size.height) 0.23f else 0.5f, size.height * 0.27f),
                     radius = maxOf(size.height * 0.52f, size.width * 0.55f),
@@ -1942,7 +1944,7 @@ private fun DualProgress(
     val chapterSliderColors = sliderColorsSlot[0] ?: SliderDefaults.colors(
         thumbColor = colorScheme.onBackground,
         activeTrackColor = colorScheme.tertiary,
-        inactiveTrackColor = colorScheme.outlineVariant
+        inactiveTrackColor = colorScheme.onBackground.copy(alpha = 0.42f)
     ).also { sliderColorsSlot[0] = it }
     Column(modifier = Modifier.fillMaxWidth()) {
         val bookCaption = if (hasBookDuration) {
@@ -2056,13 +2058,36 @@ private fun SilentlySeekChapter(
             )
         },
         track = { sliderState ->
-            SliderDefaults.Track(
-                sliderState = sliderState,
-                modifier = Modifier.height(PaperInkDimens.SeekTrack),
-                colors = colors,
-                enabled = hasDuration,
-                drawStopIndicator = {},
-            )
+            // Equal-height marks represent time, without inventing audio amplitudes.
+            // Slider retains its continuous value, drag handling and TalkBack actions.
+            if (hasDuration) {
+                Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+                    val count = (size.width / 6.dp.toPx()).toInt().coerceAtLeast(1)
+                    val step = size.width / count
+                    val stroke = minOf(3.dp.toPx(), step * 0.6f)
+                    val position = sliderState.value * size.width
+                    for (index in 0 until count) {
+                        val offset = (index + 0.5f) * step
+                        if (kotlin.math.abs(offset - position) < 5.dp.toPx()) continue
+                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - offset else offset
+                        drawLine(
+                            color = if (offset < position) colors.activeTrackColor else colors.inactiveTrackColor,
+                            start = Offset(x, stroke / 2),
+                            end = Offset(x, size.height - stroke / 2),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            } else {
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    modifier = Modifier.height(PaperInkDimens.SeekTrack),
+                    colors = colors,
+                    enabled = false,
+                    drawStopIndicator = {},
+                )
+            }
         },
     )
 }

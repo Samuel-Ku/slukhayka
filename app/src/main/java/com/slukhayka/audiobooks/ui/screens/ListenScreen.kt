@@ -67,7 +67,6 @@ import com.slukhayka.audiobooks.ui.library.RemainingTimeUnits
 import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import com.slukhayka.audiobooks.ui.theme.*
-import com.slukhayka.audiobooks.ui.components.genreAccentColor
 
 @Composable
 internal fun ListenScreen(
@@ -129,7 +128,7 @@ internal fun ListenScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .horizonBackground(genreAccentColor(state.heroBook?.genre) ?: MaterialTheme.colorScheme.primary)
+            .horizonBackground()
             .testTag("listen_screen"),
         // Міні-плеєр на цьому екрані сховано (є hero-картка «Продовжити
         // слухати»), тож резервувати під нього 120 dp нема сенсу. Нижній
@@ -694,17 +693,8 @@ fun ListenHeroCard(
     // «Слухати далі» on every hero in the app.
     val resumeDescription = stringResource(R.string.a11y_resume_work, book.title)
 
-    // F29 of the 2026-10-28 device audit — the hero is the app's MAIN card, and
-    // it drew a letter tile while the same Work had real art on the shelves,
-    // the book page and the player. The card now takes the artwork from the
-    // same sources (`coverDrawableRes` for local imports, the shared Coil route
-    // for remote covers) and keeps the paper letter only as the real fallback.
-    // The hero takes the SAME shared Coil route every other surface uses. A
-    // raw `painterResource(coverDrawableRes)` is NOT used here on purpose: a
-    // seeded drawable can fail to decode on device (verified: a bad JPG in the
-    // import fixture threw ResourceResolutionException and killed the app on
-    // launch), while Coil degrades to the placeholder instead. Drawable-backed
-    // imports keep the paper letter until the hero loader handles resource ids.
+    // Use the shelf's Coil path. A corrupt local drawable can crash
+    // painterResource (#997), so imports without a URL keep the fallback.
     val heroCover: (@Composable () -> Unit)? =
         if (!book.coverImageUrl.isNullOrBlank()) {
             {
@@ -721,9 +711,6 @@ fun ListenHeroCard(
             null
         }
 
-    // Plan 2026-2027, step 3: the hero is the first block migrated block by
-    // block. It carries its own «Папір і голос» theme until the whole tab
-    // switches at the root.
     PaperInkThemedContent {
         PaperInkHeroCard(
             title = book.title,
@@ -750,7 +737,7 @@ fun ListenHeroCard(
             progress = progressFraction.takeIf { hasDuration },
             onPlayClick = onResumeClick,
             modifier = Modifier
-                .padding(horizontal = ListenPageInset, vertical = 20.dp)
+                .padding(horizontal = ListenPageInset, vertical = PaperInkDimens.SpaceXl)
                 .testTag("listen_hero_panel"),
             progressLabel = listenedLabel,
             shortProgressLabel = percent?.let { stringResource(R.string.listen_progress_percent, it) },
@@ -835,7 +822,12 @@ internal fun ListenBlockHeading(
         title = title,
         subtitle = subtitle,
         modifier = Modifier
-            .padding(horizontal = ListenPageInset)
+            .padding(
+                start = ListenPageInset,
+                end = ListenPageInset,
+                top = PaperInkDimens.SpaceLg,
+                bottom = PaperInkDimens.SpaceMd,
+            )
             .testTag(testTag),
     )
 }

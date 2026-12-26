@@ -3,7 +3,7 @@ package com.slukhayka.audiobooks.ui.components
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
+import com.slukhayka.audiobooks.ui.theme.PaperInkPalette
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
+import com.slukhayka.audiobooks.ui.theme.horizonBackground
 
 /** #1235 — below this header width the title gets its own full-width line. */
 val NarrowIndexHeaderMaxWidth = 280.dp
@@ -72,6 +74,7 @@ fun IndexScreenScaffold(
     PaperInkThemedContent {
         Scaffold(
             modifier = Modifier
+                .horizonBackground(PaperInkPalette.CatalogGlow)
                 .testTag("secondary_screen_pane")
                 .accessibilityPane(title),
             topBar = {
@@ -102,7 +105,7 @@ fun IndexScreenScaffold(
                     )
                 }
             },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = Color.Transparent
         ) { padding ->
             content(padding)
         }

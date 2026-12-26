@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -208,6 +209,11 @@ internal fun DiscoveryCollectionBody(
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text(stringResource(R.string.collection1826_search_within)) },
+                shape = RoundedCornerShape(AppDimens.RadiusPill),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                ),
                 singleLine = true,
                 trailingIcon = if (query.isNotEmpty()) {
                     { IconButton(onClick = { query = "" }) {

@@ -1,6 +1,5 @@
 package com.slukhayka.audiobooks.ui.components.paperink
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,13 +25,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -50,7 +49,8 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
-import com.slukhayka.audiobooks.ui.theme.PaperInkShapes
+import androidx.compose.ui.res.stringResource
+import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 
 /** Labelled continuation action used by the library resume card. */
@@ -63,23 +63,24 @@ fun PaperInkResumeAction(
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = PaperInkDimens.PrimaryButtonHeight),
-        shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
+        shape = CircleShape,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.tertiary,
-            contentColor = MaterialTheme.colorScheme.onTertiary,
+            containerColor = MaterialTheme.colorScheme.onBackground,
+            contentColor = MaterialTheme.colorScheme.background,
         ),
     ) {
         Icon(
             imageVector = PaperInkIcons.Play,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onTertiary,
+            tint = MaterialTheme.colorScheme.background,
             modifier = Modifier.size(PaperInkIconSizes.Chrome),
         )
         Spacer(modifier = Modifier.width(PaperInkDimens.SpaceSm))
         Text(
             text = text,
             style = PaperInkType.Label,
-            color = MaterialTheme.colorScheme.onTertiary,
+            color = MaterialTheme.colorScheme.background,
         )
     }
 }
@@ -182,10 +183,8 @@ fun PaperInkProgress(
 }
 
 /**
- * «Продовжити» — the one card on the listening screen. A book lying on paper
- * with a warm lamp under it: cover 104×156, Literata title, exact remaining
- * time and a 52 dp play target. The height is a MINIMUM (193 dp): a long title
- * grows the card instead of being clipped.
+ * The listening hero shares its ground with the page. A large font moves
+ * the identity under a thumbnail to leave the full line available.
  *
  * [onClick] makes the whole card open the book; [playContentDescription] carries
  * the contextual "resume THIS book" name for a screen reader.
@@ -219,95 +218,76 @@ fun PaperInkHeroCard(
     cover: (@Composable () -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    Surface(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .then(
-                if (cardContentDescription != null) {
-                    Modifier.semantics {
-                        contentDescription = cardContentDescription
-                        if (progressDescription != null) stateDescription = progressDescription
+            .semantics {
+                if (cardContentDescription != null) contentDescription = cardContentDescription
+                if (progressDescription != null) stateDescription = progressDescription
+            },
+    ) {
+        val stacked = LocalDensity.current.fontScale >= 1.5f || maxWidth < 274.dp
+        val coverWidth = (maxWidth * 0.4f).coerceAtMost(264.dp)
+        val overline: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PaperInkIcon(PaperInkIcons.Wave, null, size = PaperInkIconSizes.Inline, tint = colorScheme.primary)
+                Text(
+                    text = eyebrow,
+                    style = PaperInkType.Label,
+                    color = colorScheme.primary,
+                    modifier = if (eyebrowHeading) Modifier.semantics { heading() } else Modifier,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (stacked) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HeroCoverSlot(cover, title, 40.dp)
+                        overline()
                     }
                 } else {
-                    Modifier
-                },
-            ),
-        shape = PaperInkShapes.extraLarge,
-        color = colorScheme.surface,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-    ) {
-        val largeText = LocalDensity.current.fontScale >= 1.5f
-        Box(modifier = Modifier.fillMaxWidth().heightIn(min = PaperInkDimens.HeroHeight)) {
-            if (!largeText) {
-                Box(modifier = Modifier.matchParentSize()) {
-                    Box(
-                        modifier = Modifier
-                            .size(240.dp)
-                            .offset(x = (-32).dp, y = (-48).dp)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(colorScheme.tertiary.copy(alpha = 0.20f), Color.Transparent),
-                                ),
-                            ),
-                    )
+                    overline()
                 }
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HeroCoverSlot(cover, title, compact = largeText)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = eyebrow,
-                            style = PaperInkType.Label,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = if (eyebrowHeading) Modifier.semantics { heading() } else Modifier,
-                        )
-                        if (!largeText) HeroBookDetails(title, author, narrator, titleMaxLines = 2)
-                    }
-                }
-                if (largeText) HeroBookDetails(title, author, narrator, titleMaxLines = 3)
+                HeroBookDetails(title, author, narrator, titleMaxLines = if (stacked) 3 else 2)
                 if (progressLabel != null) {
-                    Text(
-                        text = progressLabel,
-                        style = PaperInkType.BodyStrong,
-                        color = colorScheme.onSurface,
-                    )
+                    Text(text = progressLabel, style = PaperInkType.Label, color = colorScheme.onSurface)
                 }
-                if (progress != null) PaperInkProgress(progress)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = chapterLabel,
-                            style = PaperInkType.Timer,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("hero_chapter"),
-                        )
-                        if (remainingLabel.isNotBlank()) {
-                            Text(
-                                text = remainingLabel,
-                                style = PaperInkType.Micro,
-                                color = colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (!largeText) HeroPlayButton(onPlayClick, playContentDescription)
+                if (progress != null) PaperInkProgress(progress, color = colorScheme.primary)
+                Text(
+                    text = chapterLabel,
+                    style = PaperInkType.Meta,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("hero_chapter"),
+                )
+                if (remainingLabel.isNotBlank()) {
+                    Text(text = remainingLabel, style = PaperInkType.Micro, color = colorScheme.onSurfaceVariant)
                 }
-                if (largeText) {
-                    HeroPlayButton(
-                        onPlayClick,
-                        playContentDescription,
-                        modifier = Modifier.align(Alignment.End),
-                    )
-                }
+                PaperInkResumeAction(
+                    text = stringResource(R.string.lib_continue_label),
+                    onClick = onPlayClick,
+                    modifier = Modifier
+                        .testTag("hero_play")
+                        .semantics {
+                            if (playContentDescription != null) contentDescription = playContentDescription
+                        },
+                )
             }
+            if (!stacked) HeroCoverSlot(cover, title, coverWidth)
         }
     }
 }
@@ -344,12 +324,8 @@ private fun HeroBookDetails(title: String, author: String, narrator: String, tit
 
 /** F29/#1675 — the hero's cover slot, shared by both text-size layouts. */
 @Composable
-private fun HeroCoverSlot(cover: (@Composable () -> Unit)?, title: String, compact: Boolean) {
-    val size = if (compact) {
-        Modifier.size(40.dp, 60.dp)
-    } else {
-        Modifier.size(PaperInkDimens.CoverHeroWidth, PaperInkDimens.CoverHeroHeight)
-    }
+private fun HeroCoverSlot(cover: (@Composable () -> Unit)?, title: String, width: Dp) {
+    val size = Modifier.width(width).aspectRatio(2f / 3f)
     if (cover != null) {
         Box(
             modifier = size
@@ -363,38 +339,6 @@ private fun HeroCoverSlot(cover: (@Composable () -> Unit)?, title: String, compa
             title = title,
             modifier = size.testTag("hero_cover_placeholder").clearAndSetSemantics { },
             radius = PaperInkDimens.RadiusSmall,
-        )
-    }
-}
-
-/** #1675 — the hero's primary play action, shared by both layouts. */
-@Composable
-private fun HeroPlayButton(
-    onPlayClick: () -> Unit,
-    playContentDescription: String?,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(PaperInkDimens.PrimaryButtonHeight)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.tertiary)
-            .clickable(onClick = onPlayClick)
-            .then(
-                if (playContentDescription != null) {
-                    Modifier.semantics { contentDescription = playContentDescription }
-                } else {
-                    Modifier
-                },
-            )
-            .testTag("hero_play"),
-        contentAlignment = Alignment.Center,
-    ) {
-        PaperInkIcon(
-            imageVector = PaperInkIcons.Play,
-            contentDescription = null,
-            size = PaperInkIconSizes.Inline,
-            tint = MaterialTheme.colorScheme.onTertiary,
         )
     }
 }

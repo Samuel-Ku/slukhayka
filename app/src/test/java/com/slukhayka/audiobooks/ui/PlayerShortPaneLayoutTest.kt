@@ -116,7 +116,7 @@ class PlayerShortPaneLayoutTest {
                     bounds.left >= viewport.left && bounds.right <= viewport.right + 1.dp)
             node.assertIsDisplayed()
         }
-        listOf("1:00:00", " / 1:30:00").forEach { time ->
+        listOf("1:00:00", "−30:00").forEach { time ->
             val node = compose.onNodeWithText(time, useUnmergedTree = true)
             val bounds = node.getUnclippedBoundsInRoot()
             assertTrue("chapter time must fit inside the pane at fontScale=$fontScale: $bounds",

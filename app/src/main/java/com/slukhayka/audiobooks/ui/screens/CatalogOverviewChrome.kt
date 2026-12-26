@@ -3,7 +3,7 @@ package com.slukhayka.audiobooks.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 import androidx.compose.material3.*
@@ -29,7 +29,7 @@ fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelLarge
-    Surface(color = MaterialTheme.colorScheme.background) {
+    Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage)) {
             // Include chip padding and a small rounding allowance in the measured widths.
             fun captionWidth(caption: String) = with(density) {
@@ -44,6 +44,11 @@ fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean
                          modifier: Modifier, action: () -> Unit) {
                 FilterChip(
                     shape = RoundedCornerShape(AppDimens.RadiusPill),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLabelColor = MaterialTheme.colorScheme.surface,
+                    ),
                     selected = selected,
                     onClick = action,
                     label = { Text(caption, style = labelStyle, maxLines = 1, softWrap = false) },
@@ -78,7 +83,23 @@ fun CatalogBrowseMap(onGenres: () -> Unit, onAuthors: () -> Unit, onSeries: () -
         R.string.catalog1826_series to onSeries, R.string.catalog1826_languages to onLanguages)
     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(routes) { (label, action) ->
-            TextButton(onClick = action, modifier = Modifier.testTag("catalog_browse_${when (label) { R.string.catalog1826_authors -> "authors"; R.string.catalog1826_series -> "series"; R.string.catalog1826_languages -> "languages"; else -> "genres" }}"), contentPadding = PaddingValues(horizontal = 4.dp)) { Text(stringResource(label), maxLines = 1) }
+            val tag = when (label) {
+                R.string.catalog1826_authors -> "authors"
+                R.string.catalog1826_series -> "series"
+                R.string.catalog1826_languages -> "languages"
+                else -> "genres"
+            }
+            TextButton(
+                onClick = action,
+                modifier = Modifier.heightIn(min = PaperInkDimens.TouchTarget).testTag("catalog_browse_$tag"),
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Text(stringResource(label), maxLines = 1)
+            }
         }
     }
 }

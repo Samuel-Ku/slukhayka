@@ -88,7 +88,7 @@ fun SleepTimerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = PaperInkIcons.Timer,
+                    imageVector = PaperInkIcons.Moon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)
@@ -124,58 +124,59 @@ fun SleepTimerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
+            Spacer(modifier = Modifier.height(AppDimens.SpaceLg))
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-                    .testTag("sleep_timer_options")
+                modifier = Modifier.fillMaxWidth().selectableGroup().testTag("sleep_timer_options"),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.SpaceSm)
             ) {
-                options.forEach { (mins, label) ->
-                    val isSelected = currentTimerMinutes == mins
-
+                val presets = options.filter { it.first > 0 }
+                val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 2 else 3
+                val rows = presets.chunked(columns) + options.filter { it.first <= 0 }.map { listOf(it) }
+                rows.forEach { choices ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    onSelectTimer(mins)
-                                    onDismiss()
-                                }
-                            )
-                            .padding(horizontal = 4.dp, vertical = 14.dp)
-                            .testTag("sleep_timer_option_$mins"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppDimens.SpaceSm),
                     ) {
-                        Text(
-                            text = label,
-                            style = if (isSelected) {
-                                PaperInkType.RowTitle
-                            } else {
-                                PaperInkType.Body
-                            },
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.tertiary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                        choices.forEach { (mins, label) ->
+                            val isSelected = currentTimerMinutes == mins
+                            val palette = MaterialTheme.colorScheme
+                            val surface = if (isSelected) palette.primaryContainer else palette.surfaceContainerHigh
+                            val ink = if (isSelected) palette.onPrimaryContainer else palette.onSurface
+                            Row(
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(min = PaperInkDimens.TouchTarget)
+                                    .clip(RoundedCornerShape(PaperInkDimens.RadiusLarge))
+                                    .background(surface)
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            onSelectTimer(mins)
+                                            onDismiss()
+                                        }
+                                    )
+                                    .semantics { contentDescription = label }
+                                    .padding(horizontal = AppDimens.SpaceSm, vertical = AppDimens.SpaceSm)
+                                    .testTag("sleep_timer_option_$mins"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null,
+                                    modifier = Modifier.testTag("sleep_timer_radio_$mins")
+                                        .clearAndSetSemantics { hideFromAccessibility() },
+                                    colors = RadioButtonDefaults.colors(selectedColor = ink, unselectedColor = ink)
+                                )
+                                Spacer(Modifier.width(AppDimens.SpaceXs))
+                                Text(
+                                    text = if (mins > 0) stringResource(R.string.player_timer_minutes_value, mins) else label,
+                                    style = PaperInkType.Label,
+                                    color = ink,
+                                    modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() },
+                                )
                             }
-                        )
-
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null,
-                            modifier = Modifier
-                                .testTag("sleep_timer_radio_$mins")
-                                .clearAndSetSemantics { hideFromAccessibility() },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = MaterialTheme.colorScheme.tertiary
-                            )
-                        )
+                        }
                     }
                 }
             }

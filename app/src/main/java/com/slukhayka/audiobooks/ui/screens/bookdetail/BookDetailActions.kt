@@ -262,25 +262,10 @@ private fun BookDetailPlayButton(
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (paperInk) {
-                MaterialTheme.colorScheme.tertiary
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
-            contentColor = if (paperInk) {
-                MaterialTheme.colorScheme.onTertiary
-            } else {
-                MaterialTheme.colorScheme.onPrimary
-            },
+            containerColor = if (paperInk) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary,
+            contentColor = if (paperInk) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimary,
         ),
-        // #885 (wave 1) — «основна кнопка повністю заокруглена» (спека:99);
-        // прототип пише `border-radius:999px`. Це Головна дія сторінки, тож
-        // вона бере пігулку, а не радіус панелі.
-        shape = if (paperInk) {
-            RoundedCornerShape(PaperInkDimens.RadiusLarge)
-        } else {
-            RoundedCornerShape(AppDimens.RadiusPill)
-        },
+        shape = RoundedCornerShape(AppDimens.RadiusPill),
         // #382: дефолтні 24dp по горизонталі плюс іконка з'їдали ширину слова
         // «Продовжити»; паддінг однаковий з download-кнопкою, підлога ширини
         // тримає найдовший лейбл на вузьких панелях.
@@ -294,13 +279,11 @@ private fun BookDetailPlayButton(
         Icon(
             imageVector = PaperInkIcons.Play,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onTertiary,
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onTertiary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -320,7 +303,7 @@ private fun BookDetailDownloadButton(
     OutlinedButton(
         onClick = onClick,
         shape = if (paperInk) {
-            RoundedCornerShape(PaperInkDimens.RadiusLarge)
+            RoundedCornerShape(AppDimens.RadiusPill)
         } else {
             RoundedCornerShape(AppDimens.RadiusPanel)
         },
@@ -396,7 +379,7 @@ private fun BookDetailBookmarkButton(
     OutlinedButton(
         onClick = onClick,
         shape = if (paperInk) {
-            RoundedCornerShape(PaperInkDimens.RadiusLarge)
+            RoundedCornerShape(AppDimens.RadiusPill)
         } else {
             RoundedCornerShape(AppDimens.RadiusPanel)
         },

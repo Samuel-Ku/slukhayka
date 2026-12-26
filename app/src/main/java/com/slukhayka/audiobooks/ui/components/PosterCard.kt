@@ -66,7 +66,7 @@ internal val PosterProgressHairlineHeight = 3.dp
  */
 internal val PosterEdgeHighlightWidth = 3.dp
 internal val PosterDismissVisualSize = 18.dp
-private val CycleWidth = 132.dp
+internal val CycleWidth = 132.dp
 private val CycleHeight = 78.dp
 
 /**
@@ -132,6 +132,7 @@ fun PosterCard(
         paperInk -> 198.dp
         else -> PosterHeight
     }
+    val captionAlignment = if (paperInk) TextAlign.Start else TextAlign.Center
     Column(modifier = modifier.width(posterWidth)) {
         Column(
             modifier = Modifier
@@ -310,7 +311,7 @@ fun PosterCard(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (paperInk) 10.dp else 6.dp))
             // v1.4 C4 / #564 — the recommendation reason is the canonical
             // plain MetadataChip, on its OWN slot: `caption` below stays a
             // bare Text so «Частина N» on the Listen shelf is untouched.
@@ -325,7 +326,7 @@ fun PosterCard(
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
+                    textAlign = captionAlignment,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -346,7 +347,7 @@ fun PosterCard(
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = captionAlignment,
                 modifier = Modifier.fillMaxWidth()
             )
             // UI: рядок автора резервується ЗАВЖДИ (порожній, якщо автора
@@ -363,7 +364,7 @@ fun PosterCard(
                 minLines = 1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = captionAlignment,
                 modifier = Modifier.fillMaxWidth()
             )
             if (duration != null) {
@@ -376,7 +377,7 @@ fun PosterCard(
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    textAlign = TextAlign.Center,
+                    textAlign = captionAlignment,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -524,10 +525,10 @@ fun CycleCard(
         Text(
             text = title,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             modifier = Modifier.fillMaxWidth()
         )
         if (subtitle != null) {

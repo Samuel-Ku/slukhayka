@@ -8,6 +8,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.theme.PaperInkType
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,7 +40,15 @@ internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?) {
         AppSectionHeader(title = title)
     } else {
         AppSectionHeader(title = title, action = {
-            TextButton(onClick = onShowAll, modifier = Modifier.testTag("overview_see_all_$title")) { Text(stringResource(R.string.catalog1826_see_all), maxLines = 1, softWrap = false) }
+            val label = stringResource(R.string.catalog1826_see_all)
+            TextButton(
+                onClick = onShowAll,
+                modifier = Modifier.testTag("overview_see_all_$title").semantics { contentDescription = label },
+            ) {
+                val ink = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(stringResource(R.string.lib_filter_all), style = PaperInkType.Meta, color = ink)
+                Icon(PaperInkIcons.ChevronRight, contentDescription = null, tint = ink)
+            }
         })
     }
 }

@@ -73,9 +73,14 @@ class CatalogOverviewPhoneSnapshotTest {
 
     @Test fun mixedCollectionsKeepCatalogEntryVisible() {
         content(false)
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
-        compose.onAllNodesWithText("Переглянути всі").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Переглянути всі").onFirst().assertIsDisplayed()
+        val search = compose.onNodeWithTag("home_search_surface").getUnclippedBoundsInRoot()
+        val modes = compose.onNodeWithTag("overview_mode_catalog").getUnclippedBoundsInRoot()
+        val routes = compose.onNodeWithTag("navigation_chip_Рейтинг").getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue("The chips must clear the search field", modes.top >= search.bottom + 8.dp)
+        org.junit.Assert.assertEquals("Mode and navigation share one rail", modes.top, routes.top)
         compose.onAllNodesWithText("Маруся Чурай").onFirst().assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_collections_phone.png")
     }

@@ -20,7 +20,12 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 
 @Composable
-fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean) -> Unit) {
+fun CatalogOverviewModeBar(
+    catalog: Boolean,
+    workCount: Int?,
+    onSelect: (Boolean) -> Unit,
+    inRail: Boolean = false,
+) {
     val collectionsCaption = stringResource(R.string.catalog1826_collections)
     val catalogCaption = if (workCount == null) stringResource(R.string.catalog1826_all_books)
         else stringResource(R.string.catalog1826_all_books_count, workCount)
@@ -30,7 +35,9 @@ fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelLarge
     Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage)) {
+        BoxWithConstraints(
+            if (inRail) Modifier else Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage, vertical = 10.dp)
+        ) {
             // Include chip padding and a small rounding allowance in the measured widths.
             fun captionWidth(caption: String) = with(density) {
                 textMeasurer.measure(caption, style = labelStyle, maxLines = 1, softWrap = false).size.width.toDp()
@@ -49,6 +56,7 @@ fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean
                         selectedContainerColor = MaterialTheme.colorScheme.onSurface,
                         selectedLabelColor = MaterialTheme.colorScheme.surface,
                     ),
+                    border = null,
                     selected = selected,
                     onClick = action,
                     label = { Text(caption, style = labelStyle, maxLines = 1, softWrap = false) },
@@ -58,12 +66,11 @@ fun CatalogOverviewModeBar(catalog: Boolean, workCount: Int?, onSelect: (Boolean
                 )
             }
             if (useRow) {
-                val extra = (maxWidth - collectionsWidth - catalogWidth - 8.dp) / 2
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     modeChip(!catalog, collectionsCaption, collectionsCaption, "overview_mode_collections",
-                        Modifier.width(collectionsWidth + extra)) { onSelect(false) }
+                        Modifier.width(collectionsWidth)) { onSelect(false) }
                     modeChip(catalog, catalogCaption, catalogCaption, "overview_mode_catalog",
-                        Modifier.width(catalogWidth + extra)) { onSelect(true) }
+                        Modifier.width(catalogWidth)) { onSelect(true) }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

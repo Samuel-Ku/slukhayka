@@ -341,10 +341,8 @@ fun PosterCard(
                     MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                 },
                 color = MaterialTheme.colorScheme.onSurface,
-                // UI: minLines = 2 — назва завжди займає два рядки. Без цього
-                // картка з короткою назвою нижча за сусідню, ряд виходить
-                // «рваним», а відстані між поличками — різними.
-                minLines = 2,
+                // Keep the byline close to a short title, as on the Horizon shelf.
+                minLines = if (paperInk) 1 else 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = captionAlignment,
@@ -356,7 +354,7 @@ fun PosterCard(
             Text(
                 text = author.orEmpty(),
                 style = if (paperInk) {
-                    com.slukhayka.audiobooks.ui.theme.PaperInkType.Micro
+                    com.slukhayka.audiobooks.ui.theme.PaperInkType.Meta
                 } else {
                     MaterialTheme.typography.labelSmall
                 },

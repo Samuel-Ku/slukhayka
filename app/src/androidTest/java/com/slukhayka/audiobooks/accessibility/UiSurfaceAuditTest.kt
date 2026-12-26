@@ -226,12 +226,10 @@ class UiSurfaceAuditTest {
                         val context = rule.activity.createConfigurationContext(Configuration(rule.activity.resources.configuration).apply {
                             setLocale(Locale.forLanguageTag(locale))
                         })
-                        // #956: AppBottomBar renders exactly four destinations —
-                        // LISTEN / EXPLORE / LIBRARY / FRIENDS (MainActivity.kt).
-                        // «Налаштування» left the bar in #860, so expecting
-                        // nav_settings here made the audit unpassable by
-                        // construction and aborted the fontScale = 2f pass.
-                        val labels = listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library, R.string.nav_friends)
+                        // ADR-0065 moves Friends into the profile.
+                        rule.onNodeWithText(context.getString(R.string.nav_friends), useUnmergedTree = true)
+                            .assertDoesNotExist()
+                        val labels = listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library)
                         for (res in labels) {
                             val label = context.getString(res)
                             val layouts = mutableListOf<TextLayoutResult>()

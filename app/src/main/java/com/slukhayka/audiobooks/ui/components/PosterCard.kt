@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -66,7 +67,7 @@ internal val PosterProgressHairlineHeight = 3.dp
  */
 internal val PosterEdgeHighlightWidth = 3.dp
 internal val PosterDismissVisualSize = 18.dp
-private val CycleWidth = 132.dp
+internal val CycleWidth = 132.dp
 private val CycleHeight = 78.dp
 
 /**
@@ -97,6 +98,7 @@ fun PosterCard(
     duration: String? = null,
     caption: String? = null,
     reason: String? = null,
+    reasonDescription: String? = null,
     progress: Float? = null,
     progressTestTag: String? = null,
     stateDescription: String? = null,
@@ -132,6 +134,7 @@ fun PosterCard(
         paperInk -> 198.dp
         else -> PosterHeight
     }
+    val captionAlignment = if (paperInk) TextAlign.Start else TextAlign.Center
     Column(modifier = modifier.width(posterWidth)) {
         Column(
             modifier = Modifier
@@ -310,12 +313,16 @@ fun PosterCard(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (paperInk) 10.dp else 6.dp))
             // v1.4 C4 / #564 — the recommendation reason is the canonical
             // plain MetadataChip, on its OWN slot: `caption` below stays a
             // bare Text so «Частина N» on the Listen shelf is untouched.
             reason?.let {
-                MetadataChip(text = it)
+                MetadataChip(text = it,
+                    modifier = if (reasonDescription != null && reasonDescription != it) {
+                        Modifier.clearAndSetSemantics { contentDescription = reasonDescription }
+                    } else Modifier,
+                )
                 Spacer(modifier = Modifier.height(2.dp))
             }
             caption?.let {
@@ -325,7 +332,7 @@ fun PosterCard(
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
+                    textAlign = captionAlignment,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -333,20 +340,16 @@ fun PosterCard(
             Text(
                 text = title,
                 style = if (paperInk) {
-                    com.slukhayka.audiobooks.ui.theme.PaperInkType.Meta.copy(
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    com.slukhayka.audiobooks.ui.theme.PaperInkType.RowTitle
                 } else {
                     MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                 },
                 color = MaterialTheme.colorScheme.onSurface,
-                // UI: minLines = 2 — назва завжди займає два рядки. Без цього
-                // картка з короткою назвою нижча за сусідню, ряд виходить
-                // «рваним», а відстані між поличками — різними.
-                minLines = 2,
-                maxLines = 2,
+                // Keep the byline close to a short title, as on the Horizon shelf.
+                minLines = if (paperInk) 1 else 2,
+                maxLines = if (paperInk && !dense) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = captionAlignment,
                 modifier = Modifier.fillMaxWidth()
             )
             // UI: рядок автора резервується ЗАВЖДИ (порожній, якщо автора
@@ -355,15 +358,15 @@ fun PosterCard(
             Text(
                 text = author.orEmpty(),
                 style = if (paperInk) {
-                    com.slukhayka.audiobooks.ui.theme.PaperInkType.Micro
+                    com.slukhayka.audiobooks.ui.theme.PaperInkType.Meta
                 } else {
                     MaterialTheme.typography.labelSmall
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 minLines = 1,
-                maxLines = 1,
+                maxLines = if (paperInk && !dense) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = captionAlignment,
                 modifier = Modifier.fillMaxWidth()
             )
             if (duration != null) {
@@ -376,7 +379,7 @@ fun PosterCard(
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    textAlign = TextAlign.Center,
+                    textAlign = captionAlignment,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -524,10 +527,10 @@ fun CycleCard(
         Text(
             text = title,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             modifier = Modifier.fillMaxWidth()
         )
         if (subtitle != null) {

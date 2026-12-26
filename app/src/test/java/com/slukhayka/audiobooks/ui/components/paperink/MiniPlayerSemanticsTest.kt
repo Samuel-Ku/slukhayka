@@ -9,7 +9,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ class MiniPlayerSemanticsTest {
 
     @Test
     fun `the play control is a button that reports its progress`() {
+        var rewinds = 0
         compose.setContent {
             AudiobookTheme(darkTheme = false) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -48,6 +50,8 @@ class MiniPlayerSemanticsTest {
                             progress = 0.42f,
                             isPlaying = true,
                             onPlayPauseClick = {},
+                            onRewind = { rewinds++ },
+                            rewindDescription = "−15 с",
                             playContentDescription = "Пауза",
                             playTestTag = "mini_player_play",
                         )
@@ -57,6 +61,8 @@ class MiniPlayerSemanticsTest {
         }
         compose.waitForIdle()
 
+        compose.onNodeWithTag("mini_player_rewind").performClick()
+        compose.runOnIdle { assertEquals(1, rewinds) }
         val play = compose.onNodeWithTag("mini_player_play")
         // A button, not a tab: no `selected` state is announced.
         play.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -74,8 +80,8 @@ class MiniPlayerSemanticsTest {
                 "42%",
             )
         )
-        // The ring is an indicator around the glyph, not a second 48 dp button.
+        // The chapter line spans the bar. TalkBack gets progress on play itself.
         compose.onNodeWithTag("mini_player_progress")
-            .assertHeightIsAtLeast(32.dp)
+            .assertWidthIsAtLeast(96.dp)
     }
 }

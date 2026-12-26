@@ -105,8 +105,16 @@ class PlayerAccessibilityTest {
     )
 
     @Test
+    fun noMarkersBelowTheBookCaptionWithoutBookmarks() {
+        setPlayerContent(progressUi = progress.copy(bookmarkMarkers = emptyList()))
+        composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("book_progress_markers", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun bookRulerHasAVisibleWholeBookCaption() {
         setPlayerContent()
+        composeTestRule.onNodeWithText("−05:40", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(androidx.compose.ui.test.hasText("Книга · 46%"))
@@ -326,6 +334,11 @@ class PlayerAccessibilityTest {
                 triggerTag = "add_bookmark_chip",
                 headingTag = "bookmark_sheet_heading",
                 closeDescription = "Закрити додавання закладки"
+            ),
+            ToolExpectation(
+                triggerTag = "player_chapter_picker",
+                headingTag = "chapter_sheet_heading",
+                closeDescription = "Закрити вибір розділу"
             ),
             ToolExpectation(
                 triggerTag = "chapters_chip",

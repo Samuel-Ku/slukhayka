@@ -10,16 +10,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -157,11 +150,7 @@ class LibraryChromeHeightTest {
         )
     }
 
-    /**
-     * The smallest supported width must not squeeze either control below its
-     * floor: the field keeps ≥140 dp (a pill+query is unusable narrower) and
-     * the three tabs stay their own row instead of a 30 dp sliver each.
-     */
+    /** Search and the filter launcher must both fit a narrow phone. */
     @Test
     @Config(
         qualifiers = "uk-rUA-w320dp-h2000dp-normal-notlong-notround-any-420dpi-keyshidden-nonav",
@@ -177,26 +166,17 @@ class LibraryChromeHeightTest {
             search.width.value >= 140f
         )
         composeTestRule.onNodeWithTag("library_search").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_tab_books").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("library_tab_books").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("library_filter_button").assertIsDisplayed()
     }
 
-    /**
-     * 360 dp is BELOW the inline band's floor (three one-line tab labels + a
-     * 140 dp field need ≈400 dp), so the field falls back to its own 48 dp line
-     * instead of squeezing either control — and this test says the number that
-     * fallback costs rather than pretending the 411 dp measurement covers it.
-     *
-     * The ≤240 dp target is a property of the inline band the audit measured
-     * (Pixel 8, 411 dp). On the narrow fallback the first row lands ≈280 dp;
-     * this pins ≤300 so a regression cannot quietly turn the fallback into a
-     * second search row plus a second tab row.
-     */
+    /** A 360 dp phone has the same one-row search budget as a larger phone. */
     @Test
     @Config(
         qualifiers = "uk-rUA-w360dp-h2000dp-normal-notlong-notround-any-420dpi-keyshidden-nonav",
         sdk = [36]
     )
-    fun a_360_dp_window_keeps_the_search_visible_and_measures_its_fallback() {
+    fun a_360_dp_window_keeps_the_search_visible_and_reaches_the_first_book() {
         showLibrary()
 
         val search = composeTestRule.onNodeWithTag("library_search_zone")
@@ -206,15 +186,16 @@ class LibraryChromeHeightTest {
             search.width.value >= 140f
         )
         composeTestRule.onNodeWithTag("library_search").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_tab_books").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("library_tab_books").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("library_filter_button").assertIsDisplayed()
 
         val firstBook = composeTestRule
             .onNodeWithTag("library_book_item_${books.first().book.id}", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         assertTrue(
-            "the 360 dp fallback puts the first book at ${firstBook.top} dp — " +
-                "the documented fallback bound is ≤300 dp",
-            firstBook.top.value <= 300f
+            "the 360 dp layout puts the first book at ${firstBook.top} dp — " +
+                "the one-row search bound is ≤240 dp",
+            firstBook.top.value <= 240f
         )
     }
 
@@ -296,9 +277,9 @@ class LibraryChromeHeightTest {
                                         query = query,
                                         onQueryChange = {},
                                         filter = LibraryFilter.ALL,
-                                        onFilterChange = {},
-                                        statusRowScrollState = stripScroll,
                                         filterFocusRequester = filterFocus,
+                                        gridMode = false,
+                                        onGridModeChange = {},
                                         onShowFilterSheet = {},
                                         onBooks = {},
                                         onShelves = {},
@@ -320,32 +301,7 @@ class LibraryChromeHeightTest {
                                     LibraryStatusRow(
                                         selected = LibraryFilter.ALL,
                                         onSelect = {},
-                                        scrollState = stripScroll,
-                                        trailing = {
-                                            FilterChip(
-                                                selected = false,
-                                                onClick = {},
-                                                label = { Text(if (query.isNotBlank()) stringResource(R.string.lib_filter) else "Фільтр") },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Tune,
-                                                        contentDescription = null
-                                                    )
-                                                },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    labelColor = MaterialTheme.colorScheme.onSurface
-                                                ),
-                                                shape = RoundedCornerShape(AppDimens.RadiusPanel),
-                                                border = FilterChipDefaults.filterChipBorder(
-                                                    enabled = true,
-                                                    selected = false,
-                                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                                    selectedBorderColor = MaterialTheme.colorScheme.primary
-                                                ),
-                                                modifier = Modifier.heightIn(min = 48.dp)
-                                            )
-                                        }
+                                        scrollState = stripScroll
                                     )
                                 }
                                 if (query.isNotBlank()) {
@@ -362,8 +318,6 @@ class LibraryChromeHeightTest {
                                         .fillMaxWidth()
                                         .testTag("library_grid"),
                                     contentPadding = PaddingValues(
-                                        start = AppDimens.PageSides,
-                                        end = AppDimens.PageSides,
                                         top = 8.dp,
                                         bottom = AppDimens.SpaceSection
                                     ),

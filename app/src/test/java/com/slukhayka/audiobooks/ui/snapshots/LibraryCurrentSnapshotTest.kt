@@ -12,10 +12,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -121,12 +121,14 @@ private fun CurrentLibraryFixture(books: List<LibraryBook>) {
     val filterFocus = remember { FocusRequester() }
     val returnFocus = remember { FocusRequester() }
     val stripScroll = rememberScrollState()
+    val defaultGrid = LocalDensity.current.fontScale < 1.5f
+    var gridMode by remember { mutableStateOf(defaultGrid) }
     val projection = projectLibraryBooks(
         books = books,
         filter = filter,
         sort = LibrarySort.RECENTLY_LISTENED,
         query = query,
-        gridMode = false,
+        gridMode = gridMode,
         denseTitle = stringResource(R.string.lib_search_section_title),
     )
     Scaffold(
@@ -183,9 +185,9 @@ private fun CurrentLibraryFixture(books: List<LibraryBook>) {
                     query = query,
                     onQueryChange = { query = it },
                     filter = filter,
-                    onFilterChange = { filter = it },
-                    statusRowScrollState = stripScroll,
                     filterFocusRequester = filterFocus,
+                    gridMode = gridMode,
+                    onGridModeChange = { gridMode = it },
                     onShowFilterSheet = {},
                     onBooks = {},
                     onShelves = {},

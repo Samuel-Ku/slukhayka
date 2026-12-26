@@ -1,6 +1,5 @@
 package com.slukhayka.audiobooks.ui.components.paperink
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,16 +10,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import com.slukhayka.audiobooks.ui.theme.horizonPanel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -49,11 +49,26 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 
+internal val LocalJoinedDock = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+@Composable
+internal fun ListeningDock(joined: Boolean, content: @Composable () -> Unit) {
+    if (!joined) {
+        content()
+        return
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalJoinedDock provides true) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp)
+                .horizonPanel(RoundedCornerShape(32.dp)),
+        ) { content() }
+    }
+}
+
 /**
- * The floating mini player of the direction: at least 64 dp, 24 dp radius, one 48 dp
- * play target whose ring is the progress — no underline that reads as a random
- * rule. The screen decides whether it appears at all: on «Слухати» and on the
- * book page it would duplicate the main action, so those screens hide it.
+ * The chapter line sits below the book summary. Play reports the same progress
+ * to TalkBack. Listen and book details already have their own playback actions.
  */
 @Composable
 fun PaperInkMiniPlayerBar(
@@ -75,17 +90,19 @@ fun PaperInkMiniPlayerBar(
     titleTestTag: String? = null,
     summaryTestTag: String? = null,
     playTestTag: String? = null,
+    onRewind: (() -> Unit)? = null,
+    rewindDescription: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth().heightIn(min = PaperInkDimens.MiniPlayerHeight),
-        shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
-        color = colorScheme.surface,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        shadowElevation = 8.dp,
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier.fillMaxWidth().heightIn(min = PaperInkDimens.MiniPlayerHeight)
+            .then(if (LocalJoinedDock.current) Modifier else Modifier.horizonPanel(RoundedCornerShape(20.dp))),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(
+                horizontal = 8.dp, vertical = 8.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (cover != null) {
@@ -101,73 +118,92 @@ fun PaperInkMiniPlayerBar(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(PaperInkDimens.RadiusMicro))
-                    .then(if (onBarClick != null) Modifier.clickable(onClick = onBarClick) else Modifier)
-                    .then(if (summaryTestTag != null) Modifier.testTag(summaryTestTag) else Modifier)
-                    .then(
-                        if (summaryStateDescription != null || onCloseAction != null) {
-                            Modifier.semantics {
-                                if (summaryStateDescription != null) stateDescription = summaryStateDescription
-                                if (closeActionDescription != null && onCloseAction != null) {
-                                    customActions = listOf(
-                                        CustomAccessibilityAction(closeActionDescription) {
-                                            onCloseAction()
-                                            true
-                                        },
-                                    )
+            Box(Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth().heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(PaperInkDimens.RadiusMicro))
+                        .then(if (onBarClick != null) Modifier.clickable(onClick = onBarClick) else Modifier)
+                        .then(if (summaryTestTag != null) Modifier.testTag(summaryTestTag) else Modifier)
+                        .then(
+                            if (summaryStateDescription != null || onCloseAction != null) {
+                                Modifier.semantics {
+                                    if (summaryStateDescription != null) stateDescription = summaryStateDescription
+                                    if (closeActionDescription != null && onCloseAction != null) {
+                                        customActions = listOf(
+                                            CustomAccessibilityAction(closeActionDescription) {
+                                                onCloseAction()
+                                                true
+                                            },
+                                        )
+                                    }
                                 }
-                            }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(vertical = 4.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(top = 2.dp, bottom = 8.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = title,
+                            style = PaperInkType.MiniTitle,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier,
+                        )
+                        if (offline) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            // 16 dp is the audit's floor for a readable state
+                            // mark: the tray-with-check is a state beside the title,
+                            // not a target, and the offline state has its own a11y
+                            // string.
+                            PaperInkIcon(
+                                imageVector = PaperInkIcons.Downloaded,
+                                contentDescription = null,
+                                size = 16.dp,
+                                tint = colorScheme.primary,
+                            )
+                        }
+                    }
                     Text(
-                        text = title,
-                        style = PaperInkType.MiniTitle,
-                        color = colorScheme.onSurface,
+                        text = meta,
+                        style = PaperInkType.Micro,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier,
                     )
-                    if (offline) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        // 16 dp is the audit's floor for a readable state
-                        // mark: the tray-with-check is a state beside the title,
-                        // not a target, and the offline state has its own a11y
-                        // string.
-                        PaperInkIcon(
-                            imageVector = PaperInkIcons.Downloaded,
-                            contentDescription = null,
-                            size = 16.dp,
-                            tint = colorScheme.primary,
-                        )
-                    }
                 }
-                Text(
-                    text = meta,
-                    style = PaperInkType.Micro,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                LinearProgressIndicator(
+                    progress = { clampedProgress },
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
+                        .testTag("mini_player_progress").clearAndSetSemantics {},
+                    color = colorScheme.tertiary,
+                    trackColor = colorScheme.outlineVariant,
+                    drawStopIndicator = {},
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            // F14 — this is a BUTTON, not a selectable tab: `selectable(
-            // selected = false)` made TalkBack announce «не вибрано» for a play
-            // control. The progress is real state and now says so, too.
-            val clampedProgress = progress.coerceIn(0f, 1f)
+            if (onRewind != null) {
+                Box(
+                    modifier = Modifier.size(48.dp).clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onRewind)
+                        .testTag("mini_player_rewind"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PaperInkIcon(PaperInkIcons.Rew15, contentDescription = rewindDescription,
+                        size = com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes.Chrome, tint = colorScheme.onSurface)
+                }
+            }
             val progressPercent = (clampedProgress * 100).toInt()
             val progressDescription = stringResource(R.string.listen_progress_percent, progressPercent)
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
+                    .background(colorScheme.onSurface)
                     .clickable(role = Role.Button, onClick = onPlayPauseClick)
                     .then(if (playTestTag != null) Modifier.testTag(playTestTag) else Modifier)
                     .semantics {
@@ -177,25 +213,13 @@ fun PaperInkMiniPlayerBar(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(
-                    progress = { clampedProgress },
-                    // F14 — 32 dp, not the whole 48 dp target: the ring is an
-                    // indicator around the glyph, not a second button. The
-                    // track moves off `surfaceVariant` (1.11:1 on paper) to
-                    // `outline` (LineStrong, 3.28:1) so «скільки прослухано»
-                    // is actually visible.
-                    modifier = Modifier.size(32.dp).testTag("mini_player_progress"),
-                    color = colorScheme.tertiary,
-                    trackColor = colorScheme.outline,
-                    strokeWidth = 3.dp,
-                )
                 PaperInkIcon(
                     imageVector = if (isPlaying) PaperInkIcons.Pause else PaperInkIcons.Play,
                     contentDescription = null,
                     // 21 dp is the prototype's `.mp-play svg`, measured — one dp
                     // above the inline token, inside the 48 dp target.
                     size = 21.dp,
-                    tint = colorScheme.onSurface,
+                    tint = colorScheme.surface,
                 )
             }
         }
@@ -237,7 +261,12 @@ fun PaperInkNavigationBar(
         items.size
     }
     androidx.compose.foundation.layout.Column(
-        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
+        modifier = modifier.fillMaxWidth().then(
+            if (LocalJoinedDock.current) Modifier
+            else Modifier.padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp)
+                .horizonPanel(RoundedCornerShape(if (perRow == items.size) 30.dp else 26.dp))
+        )
+            .padding(4.dp).heightIn(min = 56.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         items.withIndex().chunked(perRow).forEach { row ->
@@ -251,38 +280,28 @@ fun PaperInkNavigationBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) colorScheme.primary.copy(alpha = .15f) else Color.Transparent)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,
                                 onClick = { onSelect(index) },
                             )
                             .then(if (item.testTag != null) Modifier.testTag(item.testTag) else Modifier)
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(50.dp)
-                                .height(30.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    // Unselected tabs carry no pill: a tonal
-                                    // box on the same ground would read as a
-                                    // shadow the direction does not use.
-                                    // Selected: the muted verdigris FILL, not a
-                                    // tonal container — the audit measured
-                                    // `primaryContainer` on paper at 1.09:1
-                                    // (1.49:1 in ink), so the state was
-                                    // invisible (WCAG 1.4.11 wants 3:1).
-                                    if (selected) colorScheme.primary else Color.Transparent,
-                                ),
+                                .height(24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = null,
-                                tint = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                                tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(23.dp),
                             )
                         }
@@ -292,8 +311,8 @@ fun PaperInkNavigationBar(
                         // (now from >1.3×) is what makes 200 % fit.
                         Text(
                             text = item.label,
-                            style = PaperInkType.Micro,
-                            color = if (selected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                            style = PaperInkType.Label,
+                            color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             textAlign = TextAlign.Center,
                             modifier = if (item.testTag != null) {

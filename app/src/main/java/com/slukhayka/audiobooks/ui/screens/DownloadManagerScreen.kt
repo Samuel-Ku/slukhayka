@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -259,6 +262,7 @@ private fun DownloadQueueList(
                 if (completedCount > 0) {
                     TextButton(
                         onClick = onRemoveCompleted,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("remove_completed_button")
@@ -287,6 +291,7 @@ private fun DownloadQueueList(
  * [DownloadQueueStatus.canCancel]), so no row offers a button that would do
  * nothing.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadQueueRow(
     item: DownloadQueueItem,
@@ -354,7 +359,7 @@ private fun DownloadQueueRow(
                     .testTag("download_queue_status_${item.bookId}")
             )
             if (item.status.canPause) {
-                TextButton(
+                FilledTonalButton(
                     onClick = onPause,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -364,7 +369,7 @@ private fun DownloadQueueRow(
                 }
             }
             if (item.status.canContinue) {
-                TextButton(
+                FilledTonalButton(
                     onClick = onContinue,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -376,15 +381,15 @@ private fun DownloadQueueRow(
         }
         // The two stopping actions live on their own line so neither is
         // crowded: «Скасувати» keeps the files, the delete asks first.
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.End
         ) {
             if (item.status.canCancel) {
                 val cancelDescription = stringResource(R.string.download_manager_cancel_description)
                 TextButton(
                     onClick = onCancel,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("download_cancel_${item.bookId}")
@@ -395,6 +400,7 @@ private fun DownloadQueueRow(
             }
             TextButton(
                 onClick = onRemove,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("download_remove_${item.bookId}")

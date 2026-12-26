@@ -26,9 +26,7 @@ import kotlin.math.roundToInt
  */
 
 /**
- * The library filters (spec-28 #193). The five one-tap statuses live in the
- * visible segmented row (Усі / Нові / Слухаю / Завершені / На пристрої); the
- * three rare filters (Обрані / Локальні / Онлайн) live in the filter sheet.
+ * The three quick filters fit the phone row. The filter sheet holds the rest.
  *
  * #1163 — the fourth status is «На пристрої» («On device»), not
  * «Завантажені»: it holds the books whose audio is readable on this device —
@@ -60,13 +58,13 @@ enum class LibraryFilter(@StringRes val labelRes: Int) {
 val STATUS_FILTERS: List<LibraryFilter> = listOf(
     LibraryFilter.ALL,
     LibraryFilter.NEW,
-    LibraryFilter.LISTENING,
-    LibraryFilter.COMPLETED,
-    LibraryFilter.DOWNLOADED
+    LibraryFilter.LISTENING
 )
 
-/** The rare filters hosted in the filter sheet (Обрані / Локальні / Онлайн). */
+/** Additional filters available from the button beside search. */
 val SHEET_FILTERS: List<LibraryFilter> = listOf(
+    LibraryFilter.COMPLETED,
+    LibraryFilter.DOWNLOADED,
     LibraryFilter.FAVORITE,
     LibraryFilter.LOCAL,
     LibraryFilter.ONLINE

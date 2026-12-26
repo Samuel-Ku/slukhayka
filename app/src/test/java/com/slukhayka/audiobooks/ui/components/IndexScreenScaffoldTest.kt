@@ -46,8 +46,7 @@ import org.robolectric.annotation.GraphicsMode
  * a «Папір і голос» root.
  *
  * The contract every index screen inherits from [IndexScreenScaffold]: the
- * paper/ink scheme of the app, the ONE compact pushed header (21 sp
- * SectionTitle, visible 48 dp back), the honest count riding the header as its
+ * paper/ink scheme of the app, an adaptive title with a visible 48 dp back button, the honest count riding the header as its
  * subtitle, a heading that takes entry focus, and the #1235 narrow-pane
  * geometry.
  */
@@ -73,7 +72,7 @@ class IndexScreenScaffoldTest {
     }
 
     @Test
-    fun `the compact paper header names the screen and carries the count as its subtitle`() {
+    fun `the paper header names the screen and carries the count as its subtitle`() {
         showScaffold(darkOuterTheme = false, subtitle = "4 серії", width = 411)
         compose.onNodeWithTag("secondary_screen_heading")
             .assertIsDisplayed()
@@ -88,11 +87,11 @@ class IndexScreenScaffoldTest {
     }
 
     @Test
-    fun `the title is the paper section step, not the legacy system title`() {
+    fun `the expanded index uses the screen title`() {
         val layout = layoutOf(title = "Серії", fontScale = 1f, width = 411)
-        assertEquals(PaperInkType.SectionTitle.fontSize, layout.layoutInput.style.fontSize)
-        assertEquals(PaperInkType.SectionTitle.fontFamily, layout.layoutInput.style.fontFamily)
-        assertEquals(PaperInkType.SectionTitle.fontWeight, layout.layoutInput.style.fontWeight)
+        assertEquals(PaperInkType.ScreenTitle.fontSize, layout.layoutInput.style.fontSize)
+        assertEquals(PaperInkType.ScreenTitle.fontFamily, layout.layoutInput.style.fontFamily)
+        assertEquals(PaperInkType.ScreenTitle.fontWeight, layout.layoutInput.style.fontWeight)
     }
 
     @Test
@@ -119,6 +118,9 @@ class IndexScreenScaffoldTest {
     @Test
     fun `a long title is not clipped at 320 dp at two hundred percent text`() {
         val layout = layoutOf(title = "Рейтинг медіатеки", fontScale = 2f, width = 320)
+        assertEquals(PaperInkType.SectionTitle.fontSize, layout.layoutInput.style.fontSize)
+        assertEquals(PaperInkType.SectionTitle.fontFamily, layout.layoutInput.style.fontFamily)
+        assertEquals(PaperInkType.SectionTitle.fontWeight, layout.layoutInput.style.fontWeight)
         assertEquals(3, layout.layoutInput.maxLines)
         assertTrue(
             "the header must grow to hold the title, lines=${layout.lineCount}",

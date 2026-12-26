@@ -137,7 +137,6 @@ class IconSizeTokenGuardTest {
             "ui/components/UpdateBanner.kt" to 2,
             "ui/components/paperink/PaperInkCards.kt" to 1,
             "ui/components/paperink/PaperInkChrome.kt" to 3,
-            "ui/components/paperink/PaperInkTabHeader.kt" to 1,
             "ui/screens/AchievementPinButton.kt" to 1,
             "ui/screens/BookDetailReviews.kt" to 5,
             "ui/screens/BookDetailScreen.kt" to 1,

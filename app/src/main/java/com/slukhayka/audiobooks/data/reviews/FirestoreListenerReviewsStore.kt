@@ -67,6 +67,17 @@ class FirestoreListenerReviewsStore(private val firestore: FirebaseFirestore) : 
         awaitClose { registration.remove() }
     }.conflate()
 
+    /** The profile reads only this listener's locally cached ratings. */
+    suspend fun cachedRatings(uid: String): List<ListenerReview> {
+        if (uid.isBlank()) return emptyList()
+        return firestore.collection(COLLECTION).whereEqualTo("uid", uid)
+            .get(com.google.firebase.firestore.Source.CACHE)
+            .awaitDocuments().orEmpty()
+            .mapNotNull(ListenerReviewCodec::fromMap)
+            .filter { it.uid == uid }
+            .sortedByDescending { it.editedAt ?: it.createdAt }
+    }
+
     override suspend fun queryWorkDocuments(workId: String): List<Map<String, Any>> =
         queryWorkDocumentsOrNull(workId).orEmpty()
 

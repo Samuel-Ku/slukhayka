@@ -91,7 +91,14 @@ class ListenUnknownDurationBarTest {
     }
 
     @Test
-    fun bookProgressNamesItsScopeFromTheBeginningToTheEnd() {
+    @Config(qualifiers = "uk-rUA-w390dp-h844dp")
+    fun bookProgressNamesItsScopeFromTheBeginningToTheEnd() = checkProgressLabels(compact = false)
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h480dp")
+    fun compactHeroNamesTheBookProgressOnItsOwnLine() = checkProgressLabels(compact = true)
+
+    private fun checkProgressLabels(compact: Boolean) {
         val position = mutableLongStateOf(0L)
         compose.setContent {
             theme { hero(book.copy(totalDurationSeconds = 10_000L), position.longValue) }
@@ -100,7 +107,8 @@ class ListenUnknownDurationBarTest {
         val card = compose.onNodeWithContentDescription("Відкрити книгу: ${book.title}")
         for ((seconds, expectedPercent) in listOf(0L to 0, 5299L to 52, 5300L to 53, 8400L to 84, 10_000L to 100)) {
             compose.runOnIdle { position.longValue = seconds }
-            compose.onNodeWithText("Прослухано $expectedPercent%").assertExists()
+            val label = if (compact) "Прослухано $expectedPercent%" else "$expectedPercent%"
+            compose.onNodeWithText(label).assertExists()
             card.assert(SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription,
                 "Прогрес книжки: Прослухано $expectedPercent%",

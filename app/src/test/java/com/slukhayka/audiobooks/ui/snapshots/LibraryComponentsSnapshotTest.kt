@@ -163,6 +163,21 @@ class LibraryComponentsSnapshotTest {
     }
 
     @Test
+    fun compactStatsShowVerifiedTimeWithoutTheLibraryCards() {
+        val today = com.slukhayka.audiobooks.data.db.ListeningStatEntity(
+            dateIso = statsToday.toString(), listenedSeconds = 0L, verifiedListenedMillis = 4_620_000L,
+        )
+        composeTestRule.setContent {
+            PaperInkTheme(darkTheme = true) {
+                ListeningStatsCard(listOf(today), totalBooks = 2, today = statsToday, compact = true)
+            }
+        }
+        composeTestRule.onNodeWithText("1 год 17 хв").assertExists()
+        composeTestRule.onNodeWithText("За останні 7 днів").assertExists()
+        composeTestRule.onNodeWithText("Сьогодні").assertDoesNotExist()
+    }
+
+    @Test
     fun stats_card_empty() {
         composeTestRule.setContent {
             PaperInkTheme(darkTheme = true) {
@@ -193,6 +208,7 @@ class LibraryComponentsSnapshotTest {
                 }
             }
         }
+        composeTestRule.onNodeWithText("30 хв").assertExists()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/library_stats_card_populated.png"
         )

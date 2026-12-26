@@ -71,19 +71,19 @@ class PublicCollectionsRailTest {
         composeTestRule.onNodeWithText("Магія").assertIsDisplayed()
         composeTestRule.onNodeWithText("4.5 · 2 оцінки").assertIsDisplayed()
 
-        // #1546 — the rail lives on the Огляд paper root: 20 dp page grid,
+        // #1546 — the rail lives on the Огляд paper root: 16 dp page grid,
         // not the legacy 16 dp one.
         val title = composeTestRule.onNodeWithText("Добірки слухачів")
             .getUnclippedBoundsInRoot()
         val firstCard = composeTestRule.onNodeWithTag("rail_collection_doc-1")
             .getUnclippedBoundsInRoot()
         assertTrue(
-            "the rail title starts at ${title.left}, expected 20 dp",
-            abs(title.left.value - 20f) <= 0.5f
+            "the rail title starts at ${title.left}, expected 16 dp",
+            abs(title.left.value - 16f) <= 0.5f
         )
         assertTrue(
-            "the first rail card starts at ${firstCard.left}, expected 20 dp",
-            abs(firstCard.left.value - 20f) <= 0.5f
+            "the first rail card starts at ${firstCard.left}, expected 16 dp",
+            abs(firstCard.left.value - 16f) <= 0.5f
         )
     }
 

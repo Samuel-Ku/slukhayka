@@ -7,8 +7,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import com.slukhayka.audiobooks.ui.screens.ChapterBottomSheet
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -97,6 +101,11 @@ class PlayerScreenSnapshotTest {
     @Test
     fun full_player_dark() {
         setPlayerContent()
+        val identity = composeTestRule.onNodeWithTag("player_context").fetchSemanticsNode().boundsInRoot
+        val bookmark = composeTestRule.onNodeWithTag("add_bookmark_chip").fetchSemanticsNode().boundsInRoot
+        assertTrue("bookmark belongs beside the book", bookmark.left >= identity.right &&
+            bookmark.center.y in identity.top..identity.bottom)
+        composeTestRule.onNodeWithTag("player_chapter_picker").assertIsDisplayed()
         // Spec-24 T7 (#168): the fixture narrator is a real name, so the
         // «Читає …» line renders — self-verifying on top of the image.
         composeTestRule.onNodeWithTag("player_context").assertContentDescriptionEquals(
@@ -182,7 +191,8 @@ class PlayerScreenSnapshotTest {
         composeTestRule.onNodeWithContentDescription(
             "Назад на 15 секунд. Нейромант, Розділ 2. Зустріч у Чіба-сіті"
         ).assertIsDisplayed().assertHeightIsAtLeast(24.dp)
-        composeTestRule.onNodeWithTag("player_play_pause_button").assertIsDisplayed().assertHeightIsAtLeast(24.dp).performClick()
+        composeTestRule.onNodeWithTag("player_play_pause_button").assertIsDisplayed()
+            .assertWidthIsEqualTo(74.dp).assertHeightIsEqualTo(74.dp).performClick()
         composeTestRule.onNodeWithContentDescription(
             "Вперед на 30 секунд. Нейромант, Розділ 2. Зустріч у Чіба-сіті"
         ).assertIsDisplayed().assertHeightIsAtLeast(24.dp)
@@ -225,6 +235,20 @@ class PlayerScreenSnapshotTest {
         setPlayerContent(bookmarks = emptyList())
 
         composeTestRule.onNodeWithTag("jump_to_last_bookmark").assertDoesNotExist()
+    }
+
+    @Test
+    fun chapterPickerAboveCurrentPlayer() {
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    PlayerContent()
+                    ChapterBottomSheet(chapters, state.currentChapterIndex, {}, {})
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("chapter_option_1").assertIsSelected()
+        composeTestRule.onNodeWithTag("chapter_sheet").captureRoboImage("src/test/snapshots/route_chapters.png")
     }
 
     private fun setPlayerContent(

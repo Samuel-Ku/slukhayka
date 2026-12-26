@@ -3,12 +3,13 @@ package com.slukhayka.audiobooks.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -27,7 +28,7 @@ import com.slukhayka.audiobooks.ui.library.LibraryFilter
 import com.slukhayka.audiobooks.ui.screens.LibraryResultsSummary
 import com.slukhayka.audiobooks.ui.screens.LibrarySearchField
 import com.slukhayka.audiobooks.ui.screens.LibraryContinueCard
-import com.slukhayka.audiobooks.ui.screens.LibraryTabsWithSearch
+import com.slukhayka.audiobooks.ui.screens.LibrarySearchAndFilters
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import org.junit.Assert.assertEquals
@@ -48,11 +49,13 @@ class LibraryUxTest {
 
     @Test
     fun ownLibrarySearchNamesItsScopeWithoutEllipsis() {
+        var opened = 0
+        var grid by mutableStateOf(true)
         compose.setContent {
             AudiobookTheme {
                 PaperInkThemedContent {
                     Box(Modifier.width(411.dp)) {
-                        LibraryTabsWithSearch(true, false, {}, {}, {}, "", {})
+                        LibrarySearchAndFilters("", {}, LibraryFilter.ALL, remember { FocusRequester() }, grid, { grid = it }) { opened++ }
                     }
                 }
             }
@@ -62,6 +65,18 @@ class LibraryUxTest {
             it(results)
         }
         assertFalse(results.single().isLineEllipsized(0))
+        compose.onNodeWithTag("library_tab_books").assertDoesNotExist()
+        val search = compose.onNodeWithTag("library_search_zone").getUnclippedBoundsInRoot()
+        val filter = compose.onNodeWithTag("library_filter_button").assertIsDisplayed()
+        val bounds = filter.getUnclippedBoundsInRoot()
+        assertTrue(search.right <= bounds.left && bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
+        val toggle = compose.onNodeWithTag("library_toggle_layout").assertIsDisplayed()
+        toggle.performClick()
+        compose.runOnIdle { assertFalse(grid) }
+        toggle.performClick()
+        compose.runOnIdle { assertTrue(grid) }
+        filter.performClick()
+        assertEquals(1, opened)
     }
 
     @Test

@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.slukhayka.audiobooks.ui.screens.LibraryTabsWithSearch
+import com.slukhayka.audiobooks.ui.screens.LibrarySectionTabs
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import org.junit.Assert.assertFalse
@@ -26,19 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * #1627 — F30b's inline band (three EQUAL tabs + the 140 dp search pill in one
- * row) must never ellipsize a tab label at 411 dp. The band is only allowed
- * when three times the WIDEST label fit; otherwise the search takes its own
- * line (the same fallback that already exists below 400 dp).
- *
- * The composition uses the SHIPPED theme (`PaperInkThemedContent`): Медіатека
- * renders under it in MainActivity, so `PaperInkType.Tab` — not the Material
- * title style — is what the listener actually sees.
- *
- * The label is a real Compose text node: `GetTextLayoutResult` exposes
- * `isLineEllipsized(0)`, so this pins the visual fact instead of a screenshot.
- */
+/** The Saved section keeps a full-width switcher at every scale. */
 abstract class LibraryTabsFitTestBase {
 
     @get:Rule
@@ -56,14 +44,13 @@ abstract class LibraryTabsFitTestBase {
                 AudiobookTheme(darkTheme = true) {
                     PaperInkThemedContent {
                         Box(modifier = Modifier.width(411.dp)) {
-                            LibraryTabsWithSearch(
-                                booksSelected = true,
-                                savedSelected = false,
+                            LibrarySectionTabs(
+                                booksSelected = false,
+                                savedSelected = true,
                                 onBooks = {},
                                 onShelves = {},
                                 onSaved = {},
-                                query = "",
-                                onQueryChange = {}
+                                tabLabelMaxLines = 2
                             )
                         }
                     }
@@ -96,11 +83,11 @@ abstract class LibraryTabsFitTestBase {
         .let { it.right - it.left }
 
     @Test
-    fun `411 dp keeps every tab whole at fontScale 1_0 and stays inline`() {
+    fun `411 dp keeps every tab whole at fontScale 1_0 across the row`() {
         assertNoEllipsis(fontScale = 1.0f)
         assertTrue(
-            "at the default fontScale the F30b band must stay inline (equal tabs ≈78 dp), got ${tabWidthDp()}",
-            tabWidthDp() < 100.dp
+            "the section tabs should each use a third of the available width, got ${tabWidthDp()}",
+            tabWidthDp() in 120.dp..130.dp
         )
     }
 
@@ -126,12 +113,12 @@ abstract class LibraryTabsFitTestBase {
 class LibraryTabsFitTest : LibraryTabsFitTestBase() {
     override val labels = listOf("Книги", "Полиці", "Збережене")
 
-    /** The QA case: at 1.15 «Збережене» cannot share the row, so fallback. */
+    /** A longer translation must keep its share of the row. */
     @Test
-    fun `uk at fontScale 1_15 takes the two-band fallback instead of squeezing`() {
+    fun `uk at fontScale 1_15 uses full width`() {
         assertNoEllipsis(fontScale = 1.15f)
         assertTrue(
-            "fallback must give the tabs the full width, got ${tabWidthDp()}",
+            "the switcher must give the tabs the full width, got ${tabWidthDp()}",
             tabWidthDp() > 120.dp
         )
     }

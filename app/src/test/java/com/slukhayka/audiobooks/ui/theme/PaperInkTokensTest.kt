@@ -45,6 +45,18 @@ class PaperInkTokensTest {
     }
 
     @Test
+    fun `the lightest artwork glow keeps secondary copy readable`() {
+        for ((scheme, night) in listOf(light to false, dark to true)) {
+            val brightest = horizonGlow(scheme.background, if (night) Color.White else Color.Black, night)
+            assertText("Horizon", "metadata over artwork", scheme.onSurfaceVariant, brightest)
+            for (accent in listOf(scheme.primary, PaperInkPalette.CatalogGlow)) {
+                assertText("Horizon", "metadata over page glow", scheme.onSurfaceVariant,
+                    horizonGlow(scheme.background, accent, night))
+            }
+        }
+    }
+
+    @Test
     fun `every scheme text pair clears the 4_5 floor`() {
         listOf(light to "light", dark to "dark").forEach { (scheme, name) ->
             assertText(name, "onBackground/background", scheme.onBackground, scheme.background)
@@ -190,12 +202,12 @@ class PaperInkTokensTest {
 
     @Test
     fun `the type roles keep the intended relationships`() {
-        assertEquals(FontWeight.ExtraBold, PaperInkType.ScreenTitle.fontWeight)
+        assertEquals(FontWeight.SemiBold, PaperInkType.ScreenTitle.fontWeight)
         assertTrue(PaperInkType.ScreenTitle.fontSize.value > PaperInkType.SectionTitle.fontSize.value)
         assertTrue(PaperInkType.SectionTitle.fontSize.value > PaperInkType.RowTitle.fontSize.value)
         assertTrue(PaperInkType.RowTitle.fontSize.value > PaperInkType.Label.fontSize.value)
         assertTrue(
-            "Literata carries big book titles only",
+            "Player title follows the Literata book family",
             PaperInkType.BookTitlePlayer.fontFamily == PaperInkType.Book,
         )
         assertTrue(
@@ -209,7 +221,8 @@ class PaperInkTokensTest {
 
     @Test
     fun `the measured component sizes match the prototype`() {
-        assertEquals(20.dp, PaperInkDimens.SpacePage)
+        assertEquals(16.dp, PaperInkDimens.SpacePage)
+        assertEquals(AppDimens.PageSides, PaperInkDimens.SpacePage)
         assertEquals(32.dp, PaperInkDimens.SpaceSection)
         assertEquals(48.dp, PaperInkDimens.TouchTarget)
         assertEquals(193.dp, PaperInkDimens.HeroHeight)
@@ -219,9 +232,8 @@ class PaperInkTokensTest {
         assertEquals(272.dp, PaperInkDimens.CoverPlayerWidth)
         assertEquals(408.dp, PaperInkDimens.CoverPlayerHeight)
         assertEquals(44.dp, PaperInkDimens.PlayerSeekHeight)
-        // F8 (аудит 2026-10-28): прототип дає play-кнопці 80×72 і глиф 28–30.
-        assertEquals(80.dp, PaperInkDimens.PlayerPlayButtonWidth)
-        assertEquals(72.dp, PaperInkDimens.PlayerPlayButton)
+        assertEquals(74.dp, PaperInkDimens.PlayerPlayButtonWidth)
+        assertEquals(74.dp, PaperInkDimens.PlayerPlayButton)
         assertEquals(30.dp, PaperInkDimens.PlayerPlayGlyph)
         assertEquals(30.dp, PaperInkDimens.PlayerTransportGlyph)
         assertEquals(8.dp, PaperInkDimens.RadiusMicro)

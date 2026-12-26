@@ -28,13 +28,13 @@ import org.junit.Test
 class LibraryGridPolicyTest {
 
     @Test
-    fun theShippedRuleIsTheAdaptiveOneWithTheCanonicalPosterAsItsMinimum() {
-        assertEquals(
-            "the grid choice must be adaptive at the canonical poster's width — " +
-                "that is the whole of the #1217 policy",
-            GridCells.Adaptive(minSize = PosterWidth),
-            libraryGridColumns(gridMode = true)
-        )
+    fun compactGridCapsAtTwoColumnsAndLargePanesAdaptAt600dp() {
+        assertEquals(1, columnCount(283.dp))
+        for (width in listOf(284, 415, 416, 420, 425, 430, 599)) {
+            assertEquals("compact pane at $width dp", 2, columnCount(width.dp))
+        }
+        assertEquals(4, columnCount(600.dp))
+        assertEquals(6, columnCount(840.dp))
         assertEquals(
             "the list choice is one column, whatever the width",
             GridCells.Fixed(1),

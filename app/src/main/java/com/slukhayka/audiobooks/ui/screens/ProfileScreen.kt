@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +26,6 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.identity.ListenerIdentity
 import com.slukhayka.audiobooks.data.identity.ListenerProfile
@@ -71,6 +72,9 @@ import com.slukhayka.audiobooks.data.source.sourceDisplayName
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
 import com.slukhayka.audiobooks.ui.components.accessibilityModalBackground
 import com.slukhayka.audiobooks.ui.theme.AppDimens
+import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
+import com.slukhayka.audiobooks.ui.theme.PaperInkType
+import com.slukhayka.audiobooks.ui.components.paperink.HorizonAvatar
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
@@ -96,6 +100,8 @@ fun ProfileScreen(
     progressSyncSettings: ProgressSyncSettingsStore? = null,
     crashReporting: CrashReporting? = null,
     /** Session cookies stay inside WebView; clearing one source never signs out of another. */
+    summary: (@Composable () -> Unit)? = null,
+    onNicknameSaved: () -> Unit = {},
     onClearSourceSession: (String) -> Unit = {}
 ) {
     // The module is read directly (ADR-0008); suspend calls ride the
@@ -106,9 +112,8 @@ fun ProfileScreen(
         profile = identity.current() ?: identity.ensure()
     }
 
-    var nicknameDraft by remember(profile) {
-        mutableStateOf(profile?.nickname.orEmpty())
-    }
+    var editedNickname by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val nicknameDraft = editedNickname ?: profile?.nickname.orEmpty()
     var savedNotice by remember { mutableStateOf<String?>(null) }
     var restoreDialogVisible by remember { mutableStateOf(false) }
     var sourceSessionPendingClear by remember { mutableStateOf<SourceSessionOption?>(null) }
@@ -125,7 +130,7 @@ fun ProfileScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .padding(PaperInkDimens.SpacePage)
                 .testTag("profile_screen")
         ) {
             if (profile == null) {
@@ -139,38 +144,37 @@ fun ProfileScreen(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = PaperInkIcons.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = stringResource(R.string.profile_intro),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            profile?.nickname?.takeIf { it.isNotBlank() }?.let { name ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = PaperInkDimens.SpaceXl),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HorizonAvatar(name, Modifier.size(68.dp))
+                    Spacer(Modifier.width(PaperInkDimens.SpaceLg))
+                    Text(name, Modifier.weight(1f), style = PaperInkType.BookTitlePage)
                 }
             }
 
+            // Listening activity, achievements and ratings stay together.
+            summary?.invoke()
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.profile_nickname_heading),
-                style = com.slukhayka.audiobooks.ui.theme.PaperInkType.Heading.Group,
+                style = PaperInkType.Heading.Section,
                 modifier = Modifier.semantics { heading() }
             )
             Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.profile_intro),
+                style = PaperInkType.Meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = nicknameDraft,
                 onValueChange = {
-                    nicknameDraft = it
+                    editedNickname = it
                     savedNotice = null
                 },
                 label = { Text(stringResource(R.string.profile_nickname_label)) },
@@ -191,6 +195,8 @@ fun ProfileScreen(
                     scope.launch {
                         identity.setNickname(nicknameDraft)
                         profile = identity.current()
+                        editedNickname = null
+                        onNicknameSaved()
                         savedNotice = nicknameSavedMessage
                     }
                 },
@@ -217,15 +223,50 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = stringResource(R.string.profile_sync_heading),
+                style = PaperInkType.Heading.Section,
+                modifier = Modifier.semantics { heading() }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().testTag("profile_sync_row")) {
+                if (progressSyncSettings != null) {
+                    val syncEnabled by progressSyncSettings.enabled.collectAsState()
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.profile_sync_title),
+                        description = stringResource(R.string.profile_sync_description),
+                        checked = syncEnabled,
+                        onCheckedChange = progressSyncSettings::setEnabled,
+                        testTag = "profile_sync_switch",
+                    )
+                } else {
+                    Text(stringResource(R.string.profile_sync_title), style = PaperInkType.Body)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.profile_sync_description),
+                        style = PaperInkType.Meta,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (crashReporting != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                CrashReportsSettingsRow(crashReporting)
+            }
 
             // spec-40 #281 (t7) — the reversible local mute: the device's own
             // hidden-reviewers list. Un-muting here restores the author's
             // reviews on THIS phone only; nothing ever leaves for a server.
             if (hiddenAuthors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(24.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = stringResource(R.string.profile_hidden_authors_heading),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = PaperInkType.Heading.Section,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -277,62 +318,9 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = stringResource(R.string.profile_sync_heading),
-                style = com.slukhayka.audiobooks.ui.theme.PaperInkType.Heading.Group,
-                modifier = Modifier.semantics { heading() }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("profile_sync_row"),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            ) {
-                if (progressSyncSettings != null) {
-                    val syncEnabled by progressSyncSettings.enabled.collectAsState()
-                    SettingsSwitchRow(
-                        title = stringResource(R.string.profile_sync_title),
-                        description = stringResource(R.string.profile_sync_description),
-                        checked = syncEnabled,
-                        onCheckedChange = progressSyncSettings::setEnabled,
-                        testTag = "profile_sync_switch",
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.profile_sync_title),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(R.string.profile_sync_description),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                    }
-                }
-            }
-
-            if (crashReporting != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                CrashReportsSettingsRow(crashReporting)
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.profile_source_sessions_heading),
-                style = com.slukhayka.audiobooks.ui.theme.PaperInkType.Heading.Group,
+                style = PaperInkType.Heading.Section,
                 modifier = Modifier.semantics { heading() }
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -343,16 +331,28 @@ fun ProfileScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             sourceSessionOptions.forEach { source ->
-                OutlinedButton(
-                    onClick = { sourceSessionPendingClear = source },
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
                         .testTag("profile_clear_${source.id}_session")
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { sourceSessionPendingClear = source }
+                        .heightIn(min = 56.dp)
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.profile_source_session_clear, source.displayName))
+                    Text(
+                        stringResource(R.string.profile_source_session_clear, source.displayName),
+                        modifier = Modifier.weight(1f).padding(end = PaperInkDimens.SpaceMd),
+                        style = PaperInkType.RowTitle,
+                    )
+                    Icon(
+                        PaperInkIcons.Trash,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(PaperInkIconSizes.Inline),
+                    )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f))
             }
         }
     }
@@ -530,7 +530,7 @@ private fun RecoverySection(
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.profile_recovery_heading),
-            style = com.slukhayka.audiobooks.ui.theme.PaperInkType.Heading.Group,
+            style = PaperInkType.Heading.Section,
             modifier = Modifier.semantics { heading() }
         )
         Text(
@@ -616,7 +616,7 @@ private fun RecoverySection(
 
         Text(
             text = stringResource(R.string.profile_restore_heading),
-            style = com.slukhayka.audiobooks.ui.theme.PaperInkType.Heading.Group,
+            style = PaperInkType.Heading.Section,
             modifier = Modifier.semantics { heading() }
         )
         Text(
@@ -755,5 +755,56 @@ private fun RecoverySection(
                 }
             }
         )
+    }
+}
+
+@Composable
+internal fun ProfileDestinations(onFriends: () -> Unit, onAchievements: () -> Unit, onSettings: () -> Unit) {
+    ProfileLink(PaperInkIcons.Friends, stringResource(R.string.nav_friends), tag = "profile_friends", onClick = onFriends)
+    ProfileLink(PaperInkIcons.Medal, stringResource(R.string.achievements_title), onClick = onAchievements)
+    ProfileLink(PaperInkIcons.Settings, stringResource(R.string.nav_settings), tag = "profile_settings", onClick = onSettings)
+}
+
+@Composable
+private fun ProfileLink(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    expanded: Boolean = false,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(PaperInkIconSizes.Chrome))
+        Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
+        Icon(if (expanded) PaperInkIcons.ChevronDown else PaperInkIcons.ChevronRight,
+            contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.Inline))
+    }
+    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+}
+
+@Composable
+internal fun ProfileRatings(
+    reviews: List<com.slukhayka.audiobooks.data.reviews.ListenerReview>,
+    titles: Map<String, String>,
+) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    ProfileLink(PaperInkIcons.StarOutline, stringResource(R.string.profile_ratings) + " · " + reviews.size,
+        expanded = expanded) { expanded = !expanded }
+    Spacer(Modifier.height(16.dp))
+    if (!expanded) return
+    if (reviews.isEmpty()) {
+        Text(stringResource(R.string.profile_ratings_empty), style = MaterialTheme.typography.bodyMedium)
+    }
+    reviews.forEach { review ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Text(titles[review.workId] ?: review.editionTag ?: stringResource(R.string.feedback_book_rating),
+                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("★ " + review.rating, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }

@@ -31,6 +31,13 @@ interface SocialDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFriendshipState(row: FriendshipStateEntity)
 
+    @Query("""
+        UPDATE friendship_states SET state = :answer, updatedAt = :now
+        WHERE pseudonym = :pseudonym AND state = :pending
+        AND NOT EXISTS (SELECT 1 FROM social_blocks WHERE pseudonym = :pseudonym)
+    """)
+    suspend fun answerIfPending(pseudonym: String, pending: String, answer: String, now: Long): Int
+
     @Query("DELETE FROM friendship_states WHERE pseudonym = :pseudonym")
     suspend fun deleteFriendshipState(pseudonym: String): Int
 

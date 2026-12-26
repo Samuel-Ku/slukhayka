@@ -1,5 +1,7 @@
 """Public CI checks fail-closed inputs without importing a Factory runtime."""
 import hashlib
+import importlib.util
+from types import SimpleNamespace
 import json
 from pathlib import Path
 import subprocess
@@ -25,6 +27,16 @@ class DispatcherEvalInputsTest(unittest.TestCase):
         self.assertEqual('BLOCK', receipt['decision'])
         self.assertEqual({}, receipt['scenarios'])
         return receipt['error']
+
+    def test_replay_refuses_private_model_scope(self):
+        spec = importlib.util.spec_from_file_location("dispatcher_eval", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        replay = object.__new__(module.Replay)
+        replay.runtime = SimpleNamespace(public_implement=SimpleNamespace(SCOPE="public"))
+        for scope in (None, "private"):
+            with self.subTest(scope=scope), self.assertRaisesRegex(ValueError, "wrong data scope"):
+                replay.model(*([None] * 10), data_scope=scope)
 
     def test_requires_an_approved_policy_hash(self):
         with tempfile.TemporaryDirectory() as temporary:

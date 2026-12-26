@@ -104,7 +104,8 @@ class Replay:
     def claim(self, prepared):
         self.trace.append('claim')
 
-    def model(self, db, role, route, brief, cwd, permission, add_dirs, task_id, action_id, stage):
+    def model(self, db, role, route, brief, cwd, permission, add_dirs, task_id, action_id, stage, *, data_scope=None):
+        require(data_scope == self.runtime.public_implement.SCOPE, 'model received the wrong data scope')
         require((role, brief, cwd, permission, add_dirs, task_id, action_id, stage) ==
                 (self.runtime.public_implement.ROLE, self.prepared.brief,
                  self.state / 'public-implement', 'read-only', [], TASK, self.action, 'implement'),

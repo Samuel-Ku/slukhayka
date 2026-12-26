@@ -94,7 +94,14 @@ class CatalogOverviewPhoneSnapshotTest {
         val routes = compose.onNodeWithTag("navigation_chip_Рейтинг").getUnclippedBoundsInRoot()
         org.junit.Assert.assertTrue("The chips must clear the search field", modes.top >= search.bottom + 8.dp)
         org.junit.Assert.assertEquals("Mode and navigation share one rail", modes.top, routes.top)
-        compose.onAllNodesWithText("Маруся Чурай").onFirst().assertIsDisplayed()
+        // The header can appear before the book row has been laid out.
+        val firstBook = compose.onAllNodesWithText("Маруся Чурай").onFirst()
+        try {
+            compose.waitUntil(15000) { firstBook.isDisplayed() }
+        } catch (e: Throwable) {
+            throw AssertionError(compose.onRoot().printToString(), e)
+        }
+        firstBook.assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_collections_phone.png")
     }
     @Test fun catalogKeepsSearchAndModeVisibleAfterScrollingBooks() {
@@ -132,9 +139,10 @@ class CatalogOverviewPhoneSnapshotTest {
         compose.onAllNodesWithTag("discovery_collection_list").assertCountEquals(0)
         val tag = "overview_see_all_Історична проза"
         // The second shelf header is a lazy item and may not exist until we scroll.
-        val cards = compose.onAllNodesWithTag("collection_book_${workId.hashCode()}")
-        compose.waitUntil(15000) { cards.fetchSemanticsNodes().isNotEmpty() }
-        cards.assertCountEquals(1)
+        val cardTag = "collection_book_${workId.hashCode()}"
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(cardTag))
+        compose.onAllNodesWithTag(cardTag).assertCountEquals(1)
         compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }

@@ -7,6 +7,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
@@ -182,7 +184,8 @@ class PlayerScreenSnapshotTest {
         composeTestRule.onNodeWithContentDescription(
             "Назад на 15 секунд. Нейромант, Розділ 2. Зустріч у Чіба-сіті"
         ).assertIsDisplayed().assertHeightIsAtLeast(24.dp)
-        composeTestRule.onNodeWithTag("player_play_pause_button").assertIsDisplayed().assertHeightIsAtLeast(24.dp).performClick()
+        composeTestRule.onNodeWithTag("player_play_pause_button").assertIsDisplayed()
+            .assertWidthIsEqualTo(74.dp).assertHeightIsEqualTo(74.dp).performClick()
         composeTestRule.onNodeWithContentDescription(
             "Вперед на 30 секунд. Нейромант, Розділ 2. Зустріч у Чіба-сіті"
         ).assertIsDisplayed().assertHeightIsAtLeast(24.dp)

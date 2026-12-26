@@ -107,6 +107,7 @@ class PlayerAccessibilityTest {
     @Test
     fun bookRulerHasAVisibleWholeBookCaption() {
         setPlayerContent()
+        composeTestRule.onNodeWithText("−05:40", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(androidx.compose.ui.test.hasText("Книга · 46%"))

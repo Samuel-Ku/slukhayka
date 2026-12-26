@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -84,7 +85,6 @@ internal fun ListenScreen(
     onDismissBook: (String) -> Unit,
     /** ADR-0049 / #860 — the gear opens Settings from THIS root. */
     onOpenSettings: () -> Unit = {},
-    weeklySummary: (@Composable () -> Unit)? = null,
 ) {
     val state = shelves.state.collectAsState().value
     LaunchedEffect(state.heroBook?.id) {
@@ -224,8 +224,7 @@ internal fun ListenScreen(
             }
         }
 
-        // A first listen can exhaust the local queue. Offer discovery before
-        // the weekly summary, while leaving any user-ordered shelves intact.
+        // A first listen can exhaust the local queue. Keep discovery within reach.
         if (state.displayBlocks.singleOrNull()?.id == ListenComposer.BlockId.HERO) {
             item(key = "find-next-book") {
                 TextButton(
@@ -248,10 +247,6 @@ internal fun ListenScreen(
                     Icon(PaperInkIcons.ArrowRight, null, modifier = Modifier.size(PaperInkIconSizes.Chrome))
                 }
             }
-        }
-
-        if (weeklySummary != null) {
-            item(key = "weekly-summary") { weeklySummary() }
         }
 
         // v1.4 E1 / UI: the ONE shelf-management door — always the LAST
@@ -718,6 +713,7 @@ fun ListenHeroCard(
 
     // Use the shelf's Coil path. A corrupt local drawable can crash
     // painterResource (#997), so imports without a URL keep the fallback.
+    var accent by remember(book.id, book.coverImageUrl) { mutableStateOf<Color?>(null) }
     val heroCover: (@Composable () -> Unit)? =
         if (!book.coverImageUrl.isNullOrBlank()) {
             {
@@ -725,7 +721,9 @@ fun ListenHeroCard(
                     book = book,
                     semantics = BookCoverSemantics.Decorative,
                     modifier = Modifier.fillMaxSize(),
-                    // The hero states title/author beside the art; a typographic
+                    contentScale = ContentScale.Fit,
+                    onImageLoaded = { accent = extractArtworkAccent(it) },
+                    // The hero states title/author below the art; a typographic
                     // fallback there would repeat them (and collide at 200 %).
                     typographicFallback = false,
                 )
@@ -760,7 +758,7 @@ fun ListenHeroCard(
             progress = progressFraction.takeIf { hasDuration },
             onPlayClick = onResumeClick,
             modifier = Modifier
-                .padding(horizontal = ListenPageInset, vertical = PaperInkDimens.SpaceXl)
+                .padding(horizontal = ListenPageInset, vertical = PaperInkDimens.SpaceMd)
                 .testTag("listen_hero_panel"),
             progressLabel = listenedLabel,
             shortProgressLabel = percent?.let { stringResource(R.string.listen_progress_percent, it) },
@@ -770,6 +768,7 @@ fun ListenHeroCard(
             cardContentDescription = stringResource(R.string.a11y_open_work, book.title),
             eyebrow = stringResource(R.string.listen_hero_overline),
             eyebrowHeading = true,
+            artworkAccent = accent,
             cover = heroCover
         )
     }

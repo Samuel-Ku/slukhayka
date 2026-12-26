@@ -138,6 +138,7 @@ fun FriendsScreen(
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     playerOpen: Boolean = false,
+    onBack: (() -> Unit)? = null,
     onAnswer: ((String, Boolean) -> Unit)? = null,
 ) {
     // The audience/block/friendship rule is applied HERE, at the moment of
@@ -165,9 +166,9 @@ fun FriendsScreen(
             PaperInkTabHeader(
                 title = person ?: stringResource(R.string.nav_friends),
                 headingTestTag = "friends_heading",
-                onSettingsClick = onOpenSettings,
-                onBackClick = if (person != null) ({ selected = null }) else null,
-                showBrandMark = person == null,
+                onSettingsClick = if (onBack == null) onOpenSettings else null,
+                onBackClick = if (person != null) ({ selected = null }) else onBack,
+                showBrandMark = person == null && onBack == null,
             )
             val posts = if (person == null) visiblePosts else visiblePosts.filter { it.authorPseudonym == person }
             val incoming = feed.incoming.filterNot(feed.blocks::hides).sorted()
@@ -262,8 +263,8 @@ fun FriendsScreen(
                         )
                     } else {
                         EmptyStatePanel(
-                            title = stringResource(R.string.friends_empty_no_posts_title),
-                            body = stringResource(R.string.friends_empty_no_posts_body),
+                            title = stringResource(if (person == null) R.string.friends_empty_no_posts_title else R.string.friend_empty_title),
+                            body = stringResource(if (person == null) R.string.friends_empty_no_posts_body else R.string.friend_empty_body),
                             modifier = Modifier.testTag("friends_empty_no_posts")
                         )
                     }

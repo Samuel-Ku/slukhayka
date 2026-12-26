@@ -29,6 +29,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.DateRange
@@ -137,8 +140,8 @@ import com.slukhayka.audiobooks.data.ingest.sharedSubmissionUrlOf
 
 /**
  * Wayfinder #39 — Медіатека as one unified library. Local files and 4read
- * books live side by side; the segmented status row (Усі / Нові / Слухаю /
- * Завершені / На пристрої, spec-28 #193, #1163) plus a filter sheet (Обрані /
+ * books live side by side; the segmented status row (Усі / Нові / Слухаю)
+ * plus a filter sheet (Завершені / На пристрої / Обрані /
  * Локальні / Онлайн, six sort modes, grid/list toggle) and client-side
  * search sit above a single book card that always shows author,
  * series+volume, progress, remaining time, download status and a small
@@ -322,7 +325,15 @@ fun LibraryScreen(
     // [LibrarySearchField]).
     // The list/grid choice is a VIEW of the same set: it must not reset the
     // filters or the sorting, and it must survive the same way they do.
-    var gridMode by rememberSaveable { mutableStateOf(false) }
+    var preferredGrid by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val shelfDensity = LocalDensity.current
+    val minimumShelf = with(shelfDensity) {
+        (PosterWidth * 2 + AppDimens.PageSides * 2 + AppDimens.SpaceMd).roundToPx()
+    }
+    var paneWidth by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    // A user-selected grid still gets the explicit single-column explanation
+    // in LibraryBookGrid. Only the automatic layout switches to a list.
+    val gridMode = preferredGrid ?: (paneWidth >= minimumShelf && shelfDensity.fontScale < 1.5f)
     // UI (v1.5 review): the ⋮ section menu replaced the four sub-tabs.
     var sectionMenuOpen by remember { mutableStateOf(false) }
     // #870 — the manual-add sheet: a format is not an Edition, and the policy
@@ -517,6 +528,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .horizonBackground()
+                .onSizeChanged { paneWidth = it.width }
                 .testTag("library_screen")
                 .accessibilityPane(stringResource(com.slukhayka.audiobooks.R.string.a11y_library_pane))
         ) {
@@ -595,6 +607,8 @@ fun LibraryScreen(
                     filter = filter,
                     filterFocusRequester = filterFocusRequester,
                     onShowFilterSheet = { showFilterSheet = true },
+                    gridMode = gridMode,
+                    onGridModeChange = { preferredGrid = it },
                     onBooks = { activeTab = 0 },
                     onShelves = { viewModel.openCollectionsIndex() },
                     onSaved = { activeTab = 1 },
@@ -623,12 +637,8 @@ fun LibraryScreen(
                 chromeContent()
             }
 
-            // #1384 — the status strip is PINNED here, between the chrome band
-            // and the book list, so the five statuses never slide up and down
-            // with the header. Its own horizontal scroll is untouched (#885 /
-            // #1165 keep the edge chip as the scroll affordance), and the
-            // vertical padding gives it room to breathe from the band above and
-            // the list below.
+            // Pin the three shortcuts. The filter sheet beside search owns
+            // the remaining statuses, including completed and on-device books.
             if (activeTab == 0) {
                 // F30b — 36 dp chips + 4 dp breathing above/below = a 44 dp
                 // strip instead of 52; the chips keep their 48 dp touch zone
@@ -985,7 +995,7 @@ fun LibraryScreen(
                 gridMode = gridMode,
                 onFilterChange = { filter = it },
                 onSortChange = { sort = it },
-                onGridModeChange = { gridMode = it },
+                onGridModeChange = { preferredGrid = it },
                 onDismiss = { showFilterSheet = false }
             )
         }
@@ -1463,16 +1473,28 @@ internal fun LibrarySearchAndFilters(
     onQueryChange: (String) -> Unit,
     filter: LibraryFilter,
     filterFocusRequester: FocusRequester,
+    gridMode: Boolean,
+    onGridModeChange: (Boolean) -> Unit,
     onShowFilterSheet: () -> Unit,
 ) {
     val filtered = filter in SHEET_FILTERS
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage)) {
         // The narrow two-pane library needs the full width for the field.
-        val stack = maxWidth < 196.dp
+        val stack = maxWidth < 260.dp || (LocalDensity.current.fontScale >= 1.5f && maxWidth < 360.dp)
         val search: @Composable (Modifier) -> Unit = { modifier ->
             LibrarySearchField(query, onQueryChange, modifier)
         }
         val filters: @Composable () -> Unit = {
+            IconButton(
+                onClick = { onGridModeChange(!gridMode) },
+                modifier = Modifier.size(48.dp).testTag("library_toggle_layout")
+            ) {
+                Icon(
+                    imageVector = if (gridMode) Icons.Default.ViewList else Icons.Default.GridView,
+                    contentDescription = stringResource(if (gridMode) R.string.lib_view_list else R.string.lib_view_grid),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
             FilledTonalIconButton(
                 onClick = onShowFilterSheet,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -1491,7 +1513,7 @@ internal fun LibrarySearchAndFilters(
         if (stack) {
             Column(horizontalAlignment = Alignment.End) {
                 search(Modifier.fillMaxWidth())
-                filters()
+                Row { filters() }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1728,10 +1750,12 @@ internal fun LazyGridScope.libraryGridContent(
     onPlayClick: (AudiobookEntity) -> Unit,
     onRecheck: (String) -> Unit
 ) {
+    val loneTile = gridMode && entries.count { it is LibraryGridEntry.BookEntry } == 1
     val card: @Composable (LibraryBook, Boolean) -> Unit = { entry, asTile ->
         LibraryBookCard(
             book = entry,
             grid = asTile,
+            loneTile = loneTile,
             awaitingPlayback = entry.book.id in awaitingSubmissionBookIds,
             watchingSource = entry.book.id in watchingSubmissionBookIds,
             deferredPublication = entry.book.id in deferredPublicationBookIds,
@@ -1754,7 +1778,7 @@ internal fun LazyGridScope.libraryGridContent(
         items = entries,
         key = { it.key },
         span = { entry ->
-            if (entry is LibraryGridEntry.BookEntry) GridItemSpan(1) else GridItemSpan(maxLineSpan)
+            if (entry is LibraryGridEntry.BookEntry && !loneTile) GridItemSpan(1) else GridItemSpan(maxLineSpan)
         }
     ) { gridEntry ->
         when (gridEntry) {
@@ -1797,14 +1821,13 @@ internal fun LazyGridScope.libraryGridContent(
             is LibraryGridEntry.Shelf -> LibraryShelf(gridEntry.books) { card(it, true) }
 
             is LibraryGridEntry.BookEntry -> {
-                // F30a — the Книги tab's list form is the canonical cover row
-                // (BookRow: 58×87 cover, 112 dp row) in BOTH shapes. The shipped
-                // tab is the list (`denseTab`), so the timeline dense row that
-                // used to draw it is gone: a library list without covers was the
-                // audit's F30. `card(…, gridMode)` is the one renderer call the
-                // screen and the snapshots share, so the list and the tile can
-                // no longer be built from different branches.
-                card(gridEntry.book, gridMode)
+                if (loneTile) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = 186.dp)) { card(gridEntry.book, gridMode) }
+                    }
+                } else {
+                    card(gridEntry.book, gridMode)
+                }
             }
         }
     }
@@ -2060,6 +2083,7 @@ fun LibraryBookCard(
     /** spec-52 US28 (#1174) — the stored «Покинуто» mark of this book. */
     abandoned: Boolean = false,
     /** Spec-53 T3 — badge tap: open the book and start playing it. */
+    loneTile: Boolean = false,
     onListenNow: (() -> Unit)? = null
 ) {
     // #1174 — the mark is shown (and spoken) only while it is LIVE: a finished
@@ -2144,7 +2168,7 @@ fun LibraryBookCard(
                         }
                     }
             ) {
-                LibraryBookGridContent(book, availability, recheck, downloadCount, showAbandoned)
+                LibraryBookGridContent(book, availability, recheck, downloadCount, showAbandoned, loneTile)
             }
         } else {
             // F30a — the list form is ONE canonical row that owns its whole
@@ -2401,11 +2425,12 @@ private fun LibraryBookGridContent(
     onRecheck: (() -> Unit)? = null,
     downloadCount: com.slukhayka.audiobooks.data.db.BookDownloadCount? = null,
     /** spec-52 US28 (#1174) — the live «Покинуто» mark of this book. */
-    abandoned: Boolean = false
+    abandoned: Boolean = false,
+    loneTile: Boolean = false
 ) {
     val paperInk = com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign.current
     Column {
-        Box {
+        Box(Modifier.clip(RoundedCornerShape(10.dp))) {
             BookCoverImage(
                 book = book.book,
                 semantics = BookCoverSemantics.Decorative,
@@ -2437,16 +2462,16 @@ private fun LibraryBookGridContent(
         // shelf or a grid row has one height instead of a ragged staircase.
         // A tile shorter than its neighbour looked like a bug, not like a book
         // with less metadata. What varies now is only the text inside a slot.
-        Column(modifier = Modifier.padding(if (paperInk) 12.dp else 10.dp)) {
+        Column(modifier = if (paperInk) Modifier.padding(horizontal = 3.dp, vertical = 10.dp) else Modifier.padding(10.dp)) {
             Text(
                 text = book.book.title,
                 style = if (paperInk) {
-                    PaperInkType.Meta.copy(fontWeight = FontWeight.SemiBold)
+                    PaperInkType.BodyStrong.copy(fontFamily = PaperInkType.Book)
                 } else {
                     MaterialTheme.typography.titleSmall
                 },
                 color = MaterialTheme.colorScheme.onSurface,
-                minLines = 2,
+                minLines = if (loneTile) 1 else 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2458,8 +2483,9 @@ private fun LibraryBookGridContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = librarySeriesLabel(book).orEmpty(),
+            val series = librarySeriesLabel(book)
+            if (!loneTile || !series.isNullOrBlank()) Text(
+                text = series.orEmpty(),
                 style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -3838,6 +3864,8 @@ internal fun libraryChrome(
     onQueryChange: (String) -> Unit,
     filter: LibraryFilter,
     filterFocusRequester: FocusRequester,
+    gridMode: Boolean,
+    onGridModeChange: (Boolean) -> Unit,
     onShowFilterSheet: () -> Unit,
     onBooks: () -> Unit,
     onShelves: () -> Unit,
@@ -3852,7 +3880,9 @@ internal fun libraryChrome(
 ) {
     if (activeTab == 0) {
         // The header menu owns section navigation on Books. Search never collapses.
-        LibrarySearchAndFilters(query, onQueryChange, filter, filterFocusRequester, onShowFilterSheet)
+        LibrarySearchAndFilters(
+            query, onQueryChange, filter, filterFocusRequester, gridMode, onGridModeChange, onShowFilterSheet
+        )
     } else if (activeTab == 1) {
         // The saved section has no search of its own; its tabs stay exactly as
         // before and the books-tab band above is the only search.

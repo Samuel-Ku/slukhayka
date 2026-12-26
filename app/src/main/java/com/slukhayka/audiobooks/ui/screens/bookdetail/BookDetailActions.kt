@@ -118,6 +118,7 @@ internal fun bookDetailDownloadAction(
  * visible and semantic controls are the same in both layouts;
  * nothing is hidden behind a TalkBack-only branch.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookDetailPrimaryActions(
     workTitle: String,
@@ -168,34 +169,42 @@ internal fun BookDetailPrimaryActions(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        editionBook?.let { edition ->
-            val shownInHero = edition.id == heroEditionId
-            val facts = buildList {
-                if (!shownInHero && edition.displayNarrator.isNotBlank()) {
-                    add(stringResource(R.string.book_detail_narrator_label, edition.displayNarrator))
+        if (editionBook != null || !resumeChapterLabel.isNullOrBlank()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                editionBook?.let { edition ->
+                    val shownInHero = edition.id == heroEditionId
+                    val facts = buildList {
+                        if (!shownInHero && edition.displayNarrator.isNotBlank()) {
+                            add(stringResource(R.string.book_detail_narrator_label, edition.displayNarrator))
+                        }
+                        if (edition.language.isNotBlank()) add(contentLanguageLabel(edition.language))
+                        if (!shownInHero && edition.totalDurationSeconds > 0L) add(MainViewModel.formatTime(edition.totalDurationSeconds))
+                    }
+                    if (facts.isNotEmpty()) {
+                        Text(
+                            text = facts.joinToString(" · "),
+                            textAlign = TextAlign.Start,
+                            style = PaperInkType.Meta,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("book_detail_playback_edition"),
+                        )
+                    }
                 }
-                if (edition.language.isNotBlank()) add(contentLanguageLabel(edition.language))
-                if (!shownInHero && edition.totalDurationSeconds > 0L) add(MainViewModel.formatTime(edition.totalDurationSeconds))
+                if (!resumeChapterLabel.isNullOrBlank()) {
+                    Text(
+                        text = resumeChapterLabel,
+                        style = PaperInkType.Label,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
-            if (facts.isNotEmpty()) {
-                Text(
-                    text = facts.joinToString(" · "),
-                    textAlign = TextAlign.Center,
-                    style = PaperInkType.Meta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("book_detail_playback_edition"),
-                )
-            }
-        }
-        if (!resumeChapterLabel.isNullOrBlank()) {
-            Text(
-                text = resumeChapterLabel,
-                style = PaperInkType.Label,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
         }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // #382: довгий лейбл сам по собі привід складати дії вертикально —
@@ -234,7 +243,7 @@ internal fun BookDetailPrimaryActions(
                 }
             } else {
                 Row(
-                    modifier = if (compactControls) Modifier.widthIn(max = 300.dp) else Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

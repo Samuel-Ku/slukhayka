@@ -2,7 +2,6 @@ package com.slukhayka.audiobooks.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
 import com.slukhayka.audiobooks.ui.theme.LocalHorizonGlass
 import com.slukhayka.audiobooks.ui.theme.LocalPaperInkDarkTheme
@@ -1180,14 +1179,21 @@ private fun PlayerScreenContentBody(
             .background(background)
             .drawBehind {
                 if (tint == background) return@drawBehind
-                val glow = if (dark) lerp(Color.Black, tint, 0.88f) else lerp(Color.White, tint, 0.42f)
+                // Two soft light sources keep the title and transport on a quiet background.
+                val glow = lerp(background, tint, if (dark) 0.92f else 0.32f)
+                val wideArt = size.width > size.height
                 drawRect(Brush.radialGradient(
                     0f to glow,
-                    0.42f to lerp(background, glow, 0.78f),
-                    0.76f to lerp(background, glow, 0.24f),
+                    0.38f to lerp(background, glow, 0.84f),
+                    0.78f to lerp(background, glow, 0.18f),
                     1f to background,
-                    center = Offset(size.width * if (size.width > size.height) 0.23f else 0.5f, size.height * 0.27f),
-                    radius = maxOf(size.height * 0.52f, size.width * 0.55f),
+                    center = Offset(size.width * if (wideArt) 0.23f else 0.5f, size.height * if (wideArt) .44f else .31f),
+                    radius = maxOf(size.height * 0.385f, size.width * 0.41f),
+                ))
+                drawRect(Brush.radialGradient(
+                    colors = listOf(tint.copy(alpha = if (dark) .36f else .12f), tint.copy(alpha = 0f)),
+                    center = Offset(size.width * if (wideArt) 0.38f else 0.72f, size.height * 0.36f),
+                    radius = size.minDimension * .42f,
                 ))
             }
     ) {
@@ -1595,7 +1601,7 @@ private fun ColumnScope.PlayerArtworkPane(
             .coerceAtMost(PaperInkDimens.CoverPlayerWidth)
             .coerceAtMost(maxWidth)
         val coverHeight = (coverWidth / coverAspect).coerceAtMost((maxHeight - 24.dp).coerceAtLeast(0.dp))
-        val shape = RoundedCornerShape(6.dp)
+        val shape = RoundedCornerShape(14.dp)
         Surface(
             shape = shape,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
@@ -1613,7 +1619,7 @@ private fun ColumnScope.PlayerArtworkPane(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 onImageLoaded = onArtworkLoaded,
                 typographicFallback = true,
             )
@@ -1648,7 +1654,7 @@ private fun PlayerIdentity(
             Text(
                 text = book.title,
                 style = if (compact) MaterialTheme.typography.titleSmall else PaperInkType.BookTitlePlayer.copy(
-                    fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp,
+                    fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-0.7).sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = if (compact) 1 else if (largeFont) 3 else 2,
@@ -1681,7 +1687,7 @@ private fun PlayerIdentity(
             onClick = onBookmark,
             modifier = Modifier.size(48.dp).focusRequester(bookmarkFocus).focusable().testTag("add_bookmark_chip"),
         ) {
-            Icon(PaperInkIcons.Bookmark, stringResource(R.string.a11y_player_tool_bookmark), Modifier.size(28.dp))
+            Icon(PaperInkIcons.BookmarkAdd, stringResource(R.string.a11y_player_tool_bookmark), Modifier.size(28.dp))
         }
     }
 }
@@ -2213,13 +2219,9 @@ private fun TransportControls(
             testTag = "player_rewind_button",
         )
         val buttonSize = if (wide) 84.dp else PaperInkDimens.PlayerPlayButton
-        val radius by animateDpAsState(
-            targetValue = buttonSize * if (isPlaying) 0.36f else 0.5f,
-            label = "player transport",
-        )
         FilledIconButton(
             onClick = onPlayPause,
-            shape = RoundedCornerShape(radius),
+            shape = CircleShape,
             modifier = Modifier
                 .size(buttonSize)
                 .semantics {
@@ -2228,7 +2230,7 @@ private fun TransportControls(
                 }
                 .testTag("player_play_pause_button"),
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (LocalPaperInkDarkTheme.current) Color.White else MaterialTheme.colorScheme.primary,
+                containerColor = if (LocalPaperInkDarkTheme.current) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary,
                 contentColor = if (LocalPaperInkDarkTheme.current) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimary,
             )
         ) {
@@ -2297,14 +2299,14 @@ private fun TransportIcon(
 private fun Modifier.horizonGlass(): Modifier {
     val scheme = MaterialTheme.colorScheme
     val edge = scheme.onSurface
-    val shape = RoundedCornerShape(PaperInkDimens.RadiusXl)
+    val shape = RoundedCornerShape(50)
     val film = if (LocalHorizonGlass.current) {
         background(Brush.linearGradient(listOf(edge.copy(alpha = 0.14f), edge.copy(alpha = 0.055f))), shape)
     } else {
         background(scheme.surfaceContainerHigh, shape)
     }
     return film.border(1.dp, Brush.linearGradient(listOf(
-        edge.copy(alpha = 0.42f), edge.copy(alpha = 0.08f), edge.copy(alpha = 0.24f),
+        edge.copy(alpha = 0.32f), edge.copy(alpha = 0.055f), edge.copy(alpha = 0.18f),
     )), shape)
 }
 
@@ -2790,7 +2792,7 @@ internal fun ChapterBottomSheet(
 }
 
 /** Average a small software bitmap; the tint is decorative and always low-alpha. */
-private fun extractArtworkAccent(drawable: Drawable): Color? = runCatching {
+internal fun extractArtworkAccent(drawable: Drawable): Color? = runCatching {
     val bitmap = drawable.toBitmap(width = 24, height = 24, config = Bitmap.Config.ARGB_8888)
     var red = 0L
     var green = 0L

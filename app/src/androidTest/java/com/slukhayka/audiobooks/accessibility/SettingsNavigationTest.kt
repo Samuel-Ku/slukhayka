@@ -275,23 +275,23 @@ class SettingsNavigationTest {
         // more: the real entry is the gear every root header carries
         // (AppSettingsGear, tag "settings_gear"), and BACK returns to the root
         // the gear was tapped on (MainActivity.kt BackHandler +
-        // settingsReturnTab). All FOUR roots are wired — LISTEN joined them in
+        // settingsReturnTab). All three roots are wired — LISTEN joined them in
         // #958, which gave its ListenScreen call the same onOpenSettings the
         // other three already carried, so its gear is no longer inert.
         val roots = listOf(
             SelectedTab.LISTEN to "listen_screen",
             SelectedTab.EXPLORE to "home_screen",
             SelectedTab.LIBRARY to "library_screen",
-            SelectedTab.FRIENDS to "friends_screen"
         )
         for ((tab, rootTag) in roots) {
             rule.runOnUiThread { viewModel.selectTab(tab) }
             waitFor(rootTag)
-            rule.onNodeWithTag("settings_gear").performClick()
+            rule.onNodeWithTag("open_profile").performClick()
+            rule.onNodeWithTag("profile_settings").performScrollTo().performClick()
             waitFor("settings_screen")
             // The bar keeps its four real destinations — and Settings, having
             // left it in #860, must not be back as a fifth tab.
-            listOf("tab_listen", "tab_explore", "tab_library", "tab_friends").forEach { tag ->
+            listOf("tab_listen", "tab_explore", "tab_library").forEach { tag ->
                 rule.onNodeWithTag(tag).assertIsDisplayed()
                     .assertHeightIsAtLeast(androidx.compose.ui.unit.Dp(48f))
             }
@@ -301,14 +301,17 @@ class SettingsNavigationTest {
                 rule.onNodeWithTag("settings_screen").assertIsDisplayed()
             }
             systemBack()
+            waitFor("profile_screen_heading")
+            systemBack()
             waitFor(rootTag)
             rule.onNodeWithTag(rootTag).assertIsDisplayed()
             rule.onNodeWithTag("settings_screen").assertDoesNotExist()
         }
 
-        // The loop left us on the FRIENDS root; open Settings once more through
+        // The loop left us on the LIBRARY root; open Settings once more through
         // its gear for the destination contract below.
-        rule.onNodeWithTag("settings_gear").performClick()
+        rule.onNodeWithTag("open_profile").performClick()
+        rule.onNodeWithTag("profile_settings").performScrollTo().performClick()
         waitFor("settings_screen")
         // ADR-0037 — the SEVENTH destination, «Аудіо джерел» (#959). It sits
         // between NetworkPrivacy and Recommendations in SettingsScreen's own
@@ -353,7 +356,8 @@ class SettingsNavigationTest {
         rule.onNodeWithTag("tab_library").performClick()
         waitFor("library_screen")
         rule.onNodeWithTag("library_overflow_button").assertDoesNotExist()
-        rule.onNodeWithTag("settings_gear").performClick()
+        rule.onNodeWithTag("open_profile").performClick()
+        rule.onNodeWithTag("profile_settings").performScrollTo().performClick()
         waitFor("settings_screen")
         rule.onNodeWithTag("profile_screen_heading").assertDoesNotExist()
         // A secondary root route must not survive a bar switch either.
@@ -365,7 +369,8 @@ class SettingsNavigationTest {
         rule.onNodeWithTag("tab_library").performClick()
         waitFor("library_screen")
         rule.onNodeWithTag("series_index_screen").assertDoesNotExist()
-        rule.onNodeWithTag("settings_gear").performClick()
+        rule.onNodeWithTag("open_profile").performClick()
+        rule.onNodeWithTag("profile_settings").performScrollTo().performClick()
         waitFor("settings_screen")
         rule.onNodeWithTag("series_index_screen").assertDoesNotExist()
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let { screenshot ->

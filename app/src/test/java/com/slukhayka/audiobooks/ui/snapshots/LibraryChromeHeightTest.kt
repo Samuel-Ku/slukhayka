@@ -278,6 +278,8 @@ class LibraryChromeHeightTest {
                                         onQueryChange = {},
                                         filter = LibraryFilter.ALL,
                                         filterFocusRequester = filterFocus,
+                                        gridMode = false,
+                                        onGridModeChange = {},
                                         onShowFilterSheet = {},
                                         onBooks = {},
                                         onShelves = {},

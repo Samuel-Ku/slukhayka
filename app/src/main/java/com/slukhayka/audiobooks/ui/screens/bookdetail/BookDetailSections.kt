@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -131,6 +132,8 @@ fun BookDetailIdentityHeader(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
+    artworkAccent: Color? = null,
+    onArtworkLoaded: ((android.graphics.drawable.Drawable) -> Unit)? = null,
     playbackActions: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(
@@ -146,26 +149,50 @@ fun BookDetailIdentityHeader(
         val coverWidth = when {
             compact -> PaperInkDimens.CoverPageWidth
             sideBySide -> (maxWidth * 0.36f).coerceAtMost(335.dp)
-            else -> (maxWidth * 0.49f).coerceAtMost(190.dp)
+            else -> (maxWidth * 0.55f).coerceAtMost(204.dp)
         }
+        var aspect by remember(book.id, book.coverImageUrl) { mutableStateOf(2f / 3f) }
         val cover: @Composable () -> Unit = {
+            val shape = RoundedCornerShape(12.dp)
+            val glow = if (LocalHorizonGlass.current && !compact) artworkAccent else null
+            val intensity = if (LocalPaperInkDarkTheme.current) .74f else .24f
             BookCoverImage(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
                 modifier = Modifier
                     .width(coverWidth)
-                    .aspectRatio(2f / 3f)
-                    .shadow(18.dp, RoundedCornerShape(8.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .16f), RoundedCornerShape(8.dp))
+                    .aspectRatio(aspect)
+                    .drawBehind {
+                        if (glow != null) {
+                            val radius = size.maxDimension * .83f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to glow.copy(alpha = intensity),
+                                    .42f to glow.copy(alpha = intensity * .72f),
+                                    1f to glow.copy(alpha = 0f),
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                            )
+                        }
+                    }
+                    .shadow(18.dp, shape)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), shape)
                     .testTag("book_detail_cover_art"),
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
+                onImageLoaded = { image ->
+                    if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
+                        aspect = (image.intrinsicWidth.toFloat() / image.intrinsicHeight).coerceIn(.6f, 1.6f)
+                    }
+                    onArtworkLoaded?.invoke(image)
+                },
                 typographicFallback = false,
             )
         }
         val identity: @Composable () -> Unit = {
             BookDetailCanonicalSummary(
                 presentation = presentation,
-                startAligned = sideBySide,
+                startAligned = true,
                 entryFocusKey = book.id,
                 universeName = universeName,
                 narrationAverage = narrationAverage,
@@ -211,7 +238,7 @@ fun BookDetailIdentityHeader(
             ) {
                 cover()
                 Spacer(Modifier.height(PaperInkDimens.SpaceLg))
-                identity()
+                Column(Modifier.fillMaxWidth()) { identity() }
             }
         }
     }
@@ -281,7 +308,9 @@ fun BookDetailCanonicalSummary(
         // (`literata_semibold.ttf`), so `FontWeight.Bold` only asked the
         // renderer to fake a second one. A book title stays the serif's own
         // weight, never a synthetic one.
-        style = MaterialTheme.typography.headlineMedium,
+        style = if (startAligned && LocalDensity.current.fontScale < 1.5f) {
+            PaperInkType.BookTitlePlayer.copy(fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-.7).sp)
+        } else MaterialTheme.typography.headlineMedium,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = if (startAligned) 3 else 2,
         overflow = TextOverflow.Ellipsis,
@@ -302,11 +331,11 @@ fun BookDetailCanonicalSummary(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.book_detail_author_label, presentation.author),
-                    style = if (startAligned) MaterialTheme.typography.titleMedium else PaperInkType.SectionTitle,
+                    style = if (startAligned) PaperInkType.Body else PaperInkType.SectionTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier
-                        .widthIn(max = textMaxWidth)
+                        .then(if (startAligned) Modifier.width(textMaxWidth) else Modifier.widthIn(max = textMaxWidth))
                         .focusRequester(authorFocusRequester)
                         .focusProperties { canFocus = true }
                         // #766 B — ORDER MATTERS: with heightIn applied BEFORE
@@ -354,7 +383,7 @@ fun BookDetailCanonicalSummary(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier
-                        .widthIn(max = textMaxWidth)
+                        .then(if (startAligned) Modifier.width(textMaxWidth) else Modifier.widthIn(max = textMaxWidth))
                         .focusRequester(narratorFocusRequester)
                         .focusProperties { canFocus = true }
                         // #766 B — ORDER MATTERS: with heightIn applied BEFORE
@@ -410,6 +439,27 @@ fun BookDetailCanonicalSummary(
         )
     }
     Spacer(modifier = Modifier.height(AppDimens.SpaceSm))
+    val chaptersKnown = presentation.totalChapters > 0
+    val durationKnown = presentation.totalDurationSeconds > 0L
+    if (chaptersKnown || durationKnown) {
+        val chaptersLabel = pluralStringResource(
+            R.plurals.chapter_count,
+            presentation.totalChapters,
+            presentation.totalChapters
+        )
+        // F31 — `chapter_count` already carries the number («%1$d
+        // розділів»); prefixing the count again produced «15 15 розділів».
+        Text(
+            text = when {
+                chaptersKnown && durationKnown ->
+                    "$chaptersLabel • ${MainViewModel.formatTime(presentation.totalDurationSeconds)}"
+                chaptersKnown -> chaptersLabel
+                else -> MainViewModel.formatTime(presentation.totalDurationSeconds)
+            },
+            style = PaperInkType.Meta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     FlowRow(
         modifier = Modifier.testTag("book_detail_metadata_chips"),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -435,31 +485,13 @@ fun BookDetailCanonicalSummary(
                     else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
-                MetadataChip(
+                Text(
                     text = genre.label,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    style = PaperInkType.Meta,
+                    color = if (onGenreClick != null) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        val chaptersKnown = presentation.totalChapters > 0
-        val durationKnown = presentation.totalDurationSeconds > 0L
-        if (chaptersKnown || durationKnown) {
-            val chaptersLabel = pluralStringResource(
-                R.plurals.chapter_count,
-                presentation.totalChapters,
-                presentation.totalChapters
-            )
-            // F31 — `chapter_count` already carries the number («%1$d
-            // розділів»); prefixing the count again produced «15 15 розділів».
-            MetadataChip(
-                text = when {
-                    chaptersKnown && durationKnown ->
-                        "$chaptersLabel • ${MainViewModel.formatTime(presentation.totalDurationSeconds)}"
-                    chaptersKnown -> chaptersLabel
-                    else -> MainViewModel.formatTime(presentation.totalDurationSeconds)
-                },
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            )
         }
     }
     universeName?.takeIf(String::isNotBlank)?.let { name ->

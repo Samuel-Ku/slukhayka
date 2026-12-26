@@ -26,16 +26,16 @@ object PaperInkPalette {
 
 
     // ── Light theme: «Папір» ────────────────────────────────────────────────
-    // Warm, slightly grey paper; never pure white, never cream-with-terracotta.
-    val Paper = Color(0xFFF1EEE4)          // screen ground
+    // Warm ivory ground with a dark copper accent.
+    val Paper = Color(0xFFF6F1E7)          // screen ground
     val Page = Color(0xFFFAF8F1)           // cards, fields, hero
     val Ink = Color(0xFF1B1E18)            // primary text
     val Dust = Color(0xFF5D6156)           // secondary text
     val Dust2 = Color(0xFF5F6457)          // micro text: sources, days, counters
-    val Verdigris = Color(0xFF2E5C4B)      // actions — deliberately muted
+    val Verdigris = Color(0xFF8A3922)      // actions — deliberately muted
     val OnVerdigris = Color(0xFFF7F4E9)
-    val VerdigrisSoft = Color(0xFFDCE8DE)
-    val OnVerdigrisSoft = Color(0xFF1C3529)
+    val VerdigrisSoft = Color(0xFFF9E2D6)
+    val OnVerdigrisSoft = Color(0xFF452013)
     val Lamp = Color(0xFFA96A12)           // sound + progress (graphics, 3:1 on track)
     val LampLight = Color(0xFFD89A2E)      // the glow only, never text or lines
     val LampInk = Color(0xFF7A4E00)        // amber as text on paper
@@ -55,8 +55,8 @@ object PaperInkPalette {
     val AvatarHighlight = Color(0xFFFFD6A9)
     val AvatarShade = Color(0xFFDC8256)
     val Night = Color(0xFF100E0E)
-    val NightSurface = Color(0xFF211C1A)
-    val NightHigh = Color(0xFF302A28)
+    val NightSurface = Color(0xFF1D1B1B)
+    val NightHigh = Color(0xFF2C2929)
     val Chalk = Color(0xFFFFFAF4)
     val DustNight = Color(0xFFD2C8C2)
     val VerdigrisNight = Color(0xFFFFB27B)

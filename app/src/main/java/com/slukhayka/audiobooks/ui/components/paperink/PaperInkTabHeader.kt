@@ -97,7 +97,7 @@ fun PaperInkTabHeader(
             .fillMaxWidth()
             .heightIn(min = if (compact || brandAsTitle) 56.dp else 104.dp)
             .padding(
-                horizontal = PaperInkDimens.SpacePage,
+                horizontal = if (narrow) 10.dp else PaperInkDimens.SpacePage,
                 vertical = if (compact) 4.dp else 8.dp,
             )
             .testTag("tab_header_root"),
@@ -133,18 +133,8 @@ fun PaperInkTabHeader(
                         ),
                     )
                 }
-                SettingsGear(onSettingsClick, colorScheme)
-                if (showProfile) LocalHeaderProfile.current?.let { profile ->
-                    val label = stringResource(R.string.profile_title)
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = profile.open)
-                            .testTag("open_profile").semantics { contentDescription = label },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        HorizonAvatar(profile.name, Modifier.size(40.dp))
-                    }
-                }
+                if (showProfile && LocalHeaderProfile.current != null) ProfileButton()
+                else SettingsGear(onSettingsClick, colorScheme)
             }
             if (brandAsTitle && actions == null) return@Column
             Spacer(Modifier.size(4.dp))
@@ -169,7 +159,10 @@ fun PaperInkTabHeader(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 if (actions != null) actions()
-                if (!branded) SettingsGear(onSettingsClick, colorScheme)
+                if (!branded) {
+                    if (showProfile && onBackClick == null && LocalHeaderProfile.current != null) ProfileButton()
+                    else SettingsGear(onSettingsClick, colorScheme)
+                }
             }
             HeaderTitle(
                 title = title,
@@ -210,7 +203,10 @@ fun PaperInkTabHeader(
                     )
                 }
                 if (actions != null) actions()
-                if (!branded) SettingsGear(onSettingsClick, colorScheme)
+                if (!branded) {
+                    if (showProfile && onBackClick == null && LocalHeaderProfile.current != null) ProfileButton()
+                    else SettingsGear(onSettingsClick, colorScheme)
+                }
             }
         }
         // The subtitle sits UNDER the title line, not inside the title's
@@ -335,6 +331,21 @@ internal fun HorizonAvatar(name: String, modifier: Modifier) {
         } else {
             Text(trimmed.substring(0, trimmed.offsetByCodePoints(0, 1)).uppercase(),
                 style = MaterialTheme.typography.titleLarge, maxLines = 1, color = ink)
+        }
+    }
+}
+
+@Composable
+private fun ProfileButton() {
+    LocalHeaderProfile.current?.let { profile ->
+        val label = stringResource(R.string.profile_title)
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClick = profile.open)
+                .testTag("open_profile").semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            HorizonAvatar(profile.name, Modifier.size(40.dp))
         }
     }
 }

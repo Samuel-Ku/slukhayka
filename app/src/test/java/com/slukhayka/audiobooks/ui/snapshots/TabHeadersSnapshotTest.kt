@@ -63,19 +63,12 @@ class TabHeadersSnapshotTest {
         val brandMark: Boolean = false
     )
 
-    // The four roots, in bottom-bar order. Titles match nav_* exactly.
+    // Three root headers followed by the Friends destination in Profile.
     private val fixtures = listOf(
-        // #885 (wave 3) — EVERY root sets `brandMark`, because the prototype
-        // gates its wordmark on `isRoot` (line 1318), not on Огляд. Before
-        // this only the Огляд fixture set it, so the Listen, Library and
-        // Friends headers had NO golden covering their wordmark: a change could
-        // land on three roots and move only the Explore images. The gap was
-        // found by noticing exactly that while shipping the wordmark, and it is
-        // closed here rather than left as a note.
         TabHeaderFixture("listen", "Слухати", "listen_heading", brandMark = true),
-        TabHeaderFixture("explore", "Огляд", "explore_heading", brandMark = true),
-        TabHeaderFixture("library", "Мої книги", "library_heading", subtitle = "12 книг", brandMark = true),
-        TabHeaderFixture("friends", "Друзі", "friends_heading", brandMark = true)
+        TabHeaderFixture("explore", "Відкривати", "explore_heading", brandMark = true),
+        TabHeaderFixture("library", "Бібліотека", "library_heading", subtitle = "12 книг", brandMark = true),
+        TabHeaderFixture("friends", "Друзі", "friends_heading", brandMark = false)
     )
 
     /**
@@ -123,11 +116,11 @@ class TabHeadersSnapshotTest {
     /** Every root the bottom bar has — the contract's own scope. */
     @Test
     fun the_contract_covers_every_root() {
-        assertEquals("one fixture per bottom-bar root", 4, fixtures.size)
+        assertEquals("one fixture per bottom-bar root", 3, fixtures.count { it.brandMark })
         assertEquals(
             "roots in bottom-bar order",
-            listOf("listen", "explore", "library", "friends"),
-            fixtures.map { it.root }
+            listOf("listen", "explore", "library"),
+            fixtures.filter { it.brandMark }.map { it.root }
         )
     }
 

@@ -58,31 +58,7 @@ class BookDetailCoverLayoutTest {
                 }
             }
         }
-        // #1022 — what this test can actually prove, and what it cannot.
-        //
-        // The hero draws the cover at FULL WIDTH, pinned to the top, then lays
-        // two scrims over it: a 140dp top gradient (black 55% -> transparent)
-        // for toolbar readability, and a 360dp bottom gradient fading into the
-        // page background under the title block. Both are deliberate — see
-        // BookDetailSections.kt.
-        //
-        // Measured on an API 35 emulator with a 400x600 fixture, the node is
-        // 1080x1727 px and a sampled column reads: y=0 r=0.45 (the source's top
-        // band, darkened by the top scrim), y=100 b=0.60, y=1000 b=0.75 (still
-        // the cover), y=1500 = page background (the bottom scrim).
-        //
-        // That kills the old assertion "BOTH edge bands survive": the top band
-        // is scrimmed below any strict red threshold, and the bottom band sits
-        // under an opaque gradient BY DESIGN. It is not *cropped* either — for
-        // every realistic ratio the cover is shorter than the hero (2:3 =>
-        // 616dp < 642dp), so `height(maxOf(natural, hero))` forces the hero
-        // height and Crop shows the whole image while shaving ~8dp off each
-        // SIDE.
-        //
-        // What the design does guarantee, and what this test now pins:
-        //   1. the cover's top edge is visible near the top of the hero;
-        //   2. the cover spans the full width (never letterboxed);
-        //   3. a square cover stays square (the `waitUntil` centre probe).
+        // Inspect the artwork itself. The hero also includes left-aligned text below the image.
         for ((width, height) in listOf(400 to 600, 400 to 400)) {
             val file = File(rule.activity.cacheDir, "cover-layout-$width-$height.png")
             try {
@@ -90,9 +66,7 @@ class BookDetailCoverLayoutTest {
                 val canvas = Canvas(bitmap)
                 canvas.drawColor(if (width == height) AndroidColor.GREEN else AndroidColor.BLUE)
                 val paint = Paint().apply { color = AndroidColor.RED }
-                // Markers on the top AND bottom edges of the SOURCE. The bottom
-                // one may end up under the scrim; the top one is what the
-                // top-pinned layout promises to keep.
+                // Both edge markers must survive the fitted image.
                 canvas.drawRect(0f, 0f, width.toFloat(), 24f, paint)
                 canvas.drawRect(0f, (height - 24).toFloat(), width.toFloat(), height.toFloat(), paint)
                 file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -101,30 +75,25 @@ class BookDetailCoverLayoutTest {
                 rule.waitForIdle()
                 // Distinct centers prevent the previous image satisfying the next load.
                 rule.waitUntil(10_000) {
-                    val pixels = rule.onNodeWithTag("book_detail_cover").captureToImage().toPixelMap()
+                    val pixels = rule.onNodeWithTag("book_detail_cover_art").captureToImage().toPixelMap()
                     val center = pixels[pixels.width / 2, pixels.height / 2]
                     if (width == height) center.green > 0.9f && center.blue < 0.1f
                     else center.blue > 0.9f && center.green < 0.1f
                 }
-                val image = rule.onNodeWithTag("book_detail_cover").captureToImage()
+                val image = rule.onNodeWithTag("book_detail_cover_art").captureToImage()
                 val pixels = image.toPixelMap()
                 val x = pixels.width / 2
-                // (1) The source's top edge is visible inside the top slice of
-                // the hero. The top scrim darkens it, so "reddish" means red
-                // clearly dominating the other channels, not red > 0.8.
-                val topSlice = (0 until pixels.height / 4).filter { y ->
-                    val c = pixels[x, y]
-                    c.red > 0.30f && c.red > c.blue * 1.4f && c.red > c.green * 1.4f
-                }
                 assertTrue(
-                    "the cover's top edge must be visible near the top of the hero for $width x $height",
-                    topSlice.isNotEmpty()
+                    "artwork keeps its original aspect ratio",
+                    kotlin.math.abs(pixels.height - pixels.width * height.toFloat() / width) <= 2f
                 )
-                // (2) Full width: the body colour reaches both side edges, so the
-                // cover is never letterboxed inside the hero.
+                for (y in listOf(pixels.height / 50, pixels.height - 1 - pixels.height / 50)) {
+                    val edge = pixels[x, y]
+                    assertTrue("source edge at $y stays visible", edge.red > .8f && edge.blue < .2f && edge.green < .2f)
+                }
                 val midY = pixels.height / 3
-                val left = pixels[1, midY]
-                val right = pixels[pixels.width - 2, midY]
+                val left = pixels[pixels.width / 50, midY]
+                val right = pixels[pixels.width - 1 - pixels.width / 50, midY]
                 val bodyLeft = if (width == height) left.green > 0.6f else left.blue > 0.6f
                 val bodyRight = if (width == height) right.green > 0.6f else right.blue > 0.6f
                 assertTrue("the cover must span the full width (left edge) for $width x $height", bodyLeft)

@@ -249,7 +249,7 @@
     <string name="manual_add_format_paper">Papierowa</string>
     <string name="manual_add_menu">Dodaj książkę ręcznie</string>
     <string name="my_collections_title">Moje kolekcje</string>
-    <string name="nav_library">Moje książki</string>
+    <string name="nav_library">Biblioteka</string>
     <string name="offline_partial_badge">Offline (%1$d/%2$d)</string>
     <string name="offline_partial_badge_compact">%1$d/%2$d</string>
     <string name="people_index_backfill">Lista się uzupełnia…</string>
@@ -798,7 +798,6 @@
     <string name="listen_elapsed_seconds">%1$d s</string>
     <string name="listen_book_progress">Postęp książki: %1$s</string>
     <string name="listen_empty_title">Od czego zaczynamy?</string>
-    <string name="listen_hero_overline">Kontynuuj słuchanie</string>
     <string name="listen_manage_shelves">Zarządzaj półkami</string>
     <string name="listen_progress_percent">%1$d%%</string>
     <string name="listen_remaining_h">Pozostało %1$d godz</string>
@@ -853,4 +852,5 @@
     <string name="lib_import_save">Zapisz</string>
     <string name="lib_import_title_label">Tytuł</string>
     <string name="listen_progress_percent_remaining">%1$d%% · %2$s</string>
+    <string name="listen_hero_overline">Kontynuuj słuchanie</string>
 </resources>

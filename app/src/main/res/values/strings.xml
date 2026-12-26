@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">Слухайка</string>
     <string name="nav_listen">Слухати</string>
-    <string name="nav_explore">Огляд</string>
-    <string name="nav_library">Мої книги</string>
+    <string name="nav_explore">Відкривати</string>
+    <string name="nav_library">Бібліотека</string>
     <!-- #898 / ADR-0049 — the fourth root section: the friends feed. -->
     <string name="nav_friends">Друзі</string>
     <string name="pane_player">Програвач</string>
@@ -240,7 +240,6 @@
     <string name="timer_remaining_countdown">Залишилось: %1$d:%2$02d</string>
 
     <!-- v1.4 (ADR-0033): Слухати hero chrome. -->
-    <string name="listen_hero_overline">Продовжити слухати</string>
 
     <!-- #1478 — shelf titles and reasons come from resources, not ListenComposer code. -->
     <string name="listen_shelf_hero">Продовжити слухати</string>
@@ -1058,4 +1057,5 @@
     <string name="discovery_duration_five_ten">5–10 год</string>
     <string name="discovery_duration_ten_twenty">10–20 год</string>
     <string name="discovery_duration_over_twenty">Від 20 год</string>
+    <string name="listen_hero_overline">Продовжити слухати</string>
 </resources>

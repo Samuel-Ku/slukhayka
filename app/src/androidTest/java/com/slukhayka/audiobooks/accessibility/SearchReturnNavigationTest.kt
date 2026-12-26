@@ -54,12 +54,11 @@ class SearchReturnNavigationTest {
             rule.runOnUiThread { vm.updateSearchQuery("Absolute") }
             rule.onNodeWithTag("home_search_input")
                 .assertIsDisplayed().assertTextContains("Absolute")
-            // #982 / #860 — «Налаштування» лишили нижній бар в #860 (ADR-0049):
-            // вхід — шестерня AppSettingsGear у шапці кореня («settings_gear»),
-            // а не видалений тег `tab_settings`. Старий тег не існує в жодному
-            // лезі CI, тож клік по ньому не виходив з «Огляду» взагалі — і
-            // повернення до пошуку (#549) не відтворювалося.
-            rule.onNodeWithTag("settings_gear").performClick()
+            // Active search replaces the avatar with search actions. Leave
+            // through the dock, then open the profile from Library.
+            rule.onNodeWithTag("tab_library").performClick()
+            rule.onNodeWithTag("open_profile").performClick()
+            rule.onNodeWithTag("profile_settings").performScrollTo().performClick()
             rule.onNodeWithTag("settings_screen").assertIsDisplayed()
             rule.onNodeWithTag("tab_explore").performClick()
             rule.onNodeWithTag("home_search_input")

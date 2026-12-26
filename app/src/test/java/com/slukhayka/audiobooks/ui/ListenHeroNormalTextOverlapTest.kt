@@ -83,11 +83,15 @@ class ListenHeroNormalTextOverlapTest {
         val cover = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val title = compose.onNodeWithText(book.title, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("the title must fit in the column before the cover", title.right <= cover.left)
-        assertTrue("the artwork must share the title's vertical band", title.top < cover.bottom)
+        assertTrue("artwork must leave a full line for the title", title.top >= cover.bottom)
+        assertTrue("the cover must occupy at least half the content width", cover.right - cover.left >= 160.dp)
 
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
+        assertTrue("cover must be centered", kotlin.math.abs(
+            (cover.left + cover.right - panel.left - panel.right).value
+        ) <= 2f)
+        assertTrue("title must use the leading margin", title.left <= panel.left + 1.dp)
         val narrator = compose.onNodeWithTag("hero_narrator", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val play = compose.onNodeWithTag("hero_play", useUnmergedTree = true)

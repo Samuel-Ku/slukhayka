@@ -21,8 +21,8 @@ val LocalHorizonGlass = staticCompositionLocalOf { Build.VERSION.SDK_INT >= 31 }
 internal fun horizonGlow(base: Color, accent: Color, night: Boolean): Color {
     if (!night) return lerp(base, accent, .065f)
     val hue = when (accent) {
-        PaperInkPalette.CatalogGlow -> Color(0xFF233952)
-        PaperInkPalette.VerdigrisNight -> Color(0xFF593327)
+        PaperInkPalette.CatalogGlow -> Color(0xFF253243)
+        PaperInkPalette.VerdigrisNight -> Color(0xFF3B2C29)
         else -> lerp(base, accent, .27f)
     }
     return hue
@@ -41,11 +41,11 @@ fun Modifier.horizonBackground(accent: Color = MaterialTheme.colorScheme.primary
             0f to glow,
             .48f to lerp(ground, glow, .63f),
             1f to ground,
-            center = Offset(size.width * .78f, depth * .1f),
-            radius = depth * .94f,
+            center = Offset(size.width * .92f, depth * .04f),
+            radius = depth * .86f,
         )
         val rim = Brush.verticalGradient(
-            listOf(if (night && accent == PaperInkPalette.VerdigrisNight) Color(0x441A1014)
+            listOf(if (night && accent == PaperInkPalette.VerdigrisNight) Color(0x331A1014)
                 else ground.copy(alpha = .46f), Color.Transparent),
             endY = depth * .33f,
         )
@@ -65,6 +65,17 @@ internal fun Modifier.horizonPanel(shape: RoundedCornerShape): Modifier {
     val clipped = clip(shape)
     if (!glass) return clipped.background(film).border(1.dp, colors.outlineVariant, shape)
     return clipped
-        .background(Brush.linearGradient(listOf(lerp(film, edge, .035f), lerp(film, colors.background, .32f).copy(alpha = .95f))))
-        .border(1.dp, Brush.linearGradient(listOf(edge.copy(alpha = .23f), edge.copy(alpha = .055f), edge.copy(alpha = .12f))), shape)
+        .background(Brush.verticalGradient(listOf(
+            lerp(film, edge, .045f).copy(alpha = .94f),
+            lerp(film, colors.background, .36f).copy(alpha = .92f),
+        )))
+        .background(Brush.linearGradient(listOf(
+            colors.primary.copy(alpha = .075f), Color.Transparent, colors.primary.copy(alpha = .025f),
+        )))
+        .border(1.dp, Brush.linearGradient(
+            0f to edge.copy(alpha = .32f),
+            .34f to edge.copy(alpha = .08f),
+            .76f to edge.copy(alpha = .055f),
+            1f to edge.copy(alpha = .19f),
+        ), shape)
 }

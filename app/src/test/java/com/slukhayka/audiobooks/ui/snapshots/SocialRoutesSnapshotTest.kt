@@ -118,15 +118,16 @@ class SocialRoutesSnapshotTest {
                         identity = identity,
                         onBackClick = {},
                         summary = {
+                            com.slukhayka.audiobooks.ui.screens.ProfileDestinations({}, {}, {})
                             ListeningStatsCard(week, totalBooks = titles.size, today = today, compact = true)
-                            ProfileRatings(reviews, titles, onAchievements = {})
+                            ProfileRatings(reviews, titles)
                         },
                     )
                 }
             }
         }
         compose.onNodeWithTag("profile_loading").assertDoesNotExist()
-        compose.onNodeWithText("Мої оцінки · 2").assertIsDisplayed()
+        compose.onNodeWithText("Друзі").assertIsDisplayed()
     }
 
     @Test
@@ -140,7 +141,7 @@ class SocialRoutesSnapshotTest {
     @Test
     fun expandingRatingsPairsWorksWithOwnScores() {
         openProfile()
-        compose.onNodeWithText("Мої оцінки · 2").performClick()
+        compose.onNodeWithText("Мої оцінки · 2").performScrollTo().performClick()
         compose.onNodeWithText("Тіні забутих предків").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Місто").assertIsDisplayed()
         compose.onNodeWithText("★ 5").assertIsDisplayed()

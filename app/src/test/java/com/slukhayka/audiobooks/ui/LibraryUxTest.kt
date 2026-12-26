@@ -50,11 +50,12 @@ class LibraryUxTest {
     @Test
     fun ownLibrarySearchNamesItsScopeWithoutEllipsis() {
         var opened = 0
+        var grid by mutableStateOf(true)
         compose.setContent {
             AudiobookTheme {
                 PaperInkThemedContent {
                     Box(Modifier.width(411.dp)) {
-                        LibrarySearchAndFilters("", {}, LibraryFilter.ALL, remember { FocusRequester() }) { opened++ }
+                        LibrarySearchAndFilters("", {}, LibraryFilter.ALL, remember { FocusRequester() }, grid, { grid = it }) { opened++ }
                     }
                 }
             }
@@ -69,6 +70,11 @@ class LibraryUxTest {
         val filter = compose.onNodeWithTag("library_filter_button").assertIsDisplayed()
         val bounds = filter.getUnclippedBoundsInRoot()
         assertTrue(search.right <= bounds.left && bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
+        val toggle = compose.onNodeWithTag("library_toggle_layout").assertIsDisplayed()
+        toggle.performClick()
+        compose.runOnIdle { assertFalse(grid) }
+        toggle.performClick()
+        compose.runOnIdle { assertTrue(grid) }
         filter.performClick()
         assertEquals(1, opened)
     }

@@ -73,16 +73,6 @@ fun AppNavigationRail(
             modifier = Modifier.testTag("rail_tab_library")
         )
 
-        // #898 / ADR-0049 — the fourth working section, on the rail exactly as
-        // on the bar: the same destination, the same name, the same callback.
-        NavigationRailItem(
-            selected = selectedTab == SelectedTab.FRIENDS && !bookDetailOpen,
-            onClick = { onSelect(SelectedTab.FRIENDS) },
-            icon = { PaperInkIcon(PaperInkIcons.Friends, contentDescription = null, size = PaperInkIconSizes.Navigation) },
-            label = { Text(stringResource(R.string.nav_friends)) },
-            colors = railItemColors(),
-            modifier = Modifier.testTag("rail_tab_friends")
-        )
     }
 }
 

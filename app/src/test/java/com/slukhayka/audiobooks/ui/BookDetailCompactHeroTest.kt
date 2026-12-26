@@ -104,7 +104,10 @@ class BookDetailCompactHeroTest {
         val page = compose.onNodeWithTag("book_detail_cover").fetchSemanticsNode().boundsInRoot
         assertEquals("cover ratio", cover.width * 1.5f, cover.height, 1f)
         assertEquals("cover centre", page.center.x, cover.center.x, 1f)
-        assertEquals("title centre", page.center.x, title.center.x, 1f)
+        val author = compose.onNodeWithTag("book_detail_author_link", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals("title and author share the leading edge", author.left, title.left, 1f)
+        assertTrue("title begins before artwork", title.left < cover.left)
         assertTrue("cover should occupy nearly half the phone width", cover.width >= page.width * 0.4f)
         assertTrue("title should clear the artwork", title.top > cover.bottom)
     }
@@ -151,7 +154,7 @@ class BookDetailCompactHeroTest {
     }
 
     @Test
-    fun `the rating follows the centred identity on phones`() {
+    fun `the rating follows the editorial identity on phones`() {
         showHero(narrationAverage = 4.6, narrationVoteCount = 12, canRateNarration = true, width = 411)
         val row = compose.onNodeWithTag("narration_rating_row").fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithTag("book_detail_title", useUnmergedTree = true)

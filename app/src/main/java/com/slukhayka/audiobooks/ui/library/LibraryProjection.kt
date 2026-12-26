@@ -119,7 +119,7 @@ class LibraryProjection internal constructor(
         // item only at draw time would shift every availability key onto the
         // wrong Work. Search already has a compact status/count summary above
         // the grid, so its first entry is the first matching book in both views.
-        return if (searchActive || (!shape.browsing && !shape.gridMode && !summarisesRemaining)) {
+        return if (searchActive || (!shape.browsing && !summarisesRemaining)) {
             entries.filterNot { it is LibraryGridEntry.Section }
         } else {
             entries

@@ -121,12 +121,14 @@ private fun CurrentLibraryFixture(books: List<LibraryBook>) {
     val filterFocus = remember { FocusRequester() }
     val returnFocus = remember { FocusRequester() }
     val stripScroll = rememberScrollState()
+    val defaultGrid = LocalDensity.current.fontScale < 1.5f
+    var gridMode by remember { mutableStateOf(defaultGrid) }
     val projection = projectLibraryBooks(
         books = books,
         filter = filter,
         sort = LibrarySort.RECENTLY_LISTENED,
         query = query,
-        gridMode = false,
+        gridMode = gridMode,
         denseTitle = stringResource(R.string.lib_search_section_title),
     )
     Scaffold(
@@ -184,6 +186,8 @@ private fun CurrentLibraryFixture(books: List<LibraryBook>) {
                     onQueryChange = { query = it },
                     filter = filter,
                     filterFocusRequester = filterFocus,
+                    gridMode = gridMode,
+                    onGridModeChange = { gridMode = it },
                     onShowFilterSheet = {},
                     onBooks = {},
                     onShelves = {},

@@ -422,7 +422,9 @@ fun AudiobookApp(
     var settingsReturnTab by rememberSaveable { mutableStateOf(SelectedTab.EXPLORE) }
     // #1812 — a gear is a FRESH entry: clear the row to restore, so the
     // one-shot return focus cannot steal the heading from the next visit.
+    var settingsViaProfile by rememberSaveable { mutableStateOf(false) }
     val openSettings: (SelectedTab) -> Unit = { tab ->
+        settingsViaProfile = false
         settingsReturnTab = tab
         settingsReturnDestination = null
         viewModel.selectTab(SelectedTab.SETTINGS)
@@ -741,7 +743,7 @@ fun AudiobookApp(
     val showcasePublishable by viewModel.showcasePublishable.collectAsState()
     val showcasePreview by viewModel.showcasePreview.collectAsState()
     val profileOpen by viewModel.profileOpen.collectAsState()
-    val profileState = if (profileOpen) androidx.compose.runtime.saveable.rememberSaveableStateHolder() else null
+    val profileState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val selectedTop100 by viewModel.selectedTop100.collectAsState()
     val selectedPeopleKind by viewModel.selectedPeopleKind.collectAsState()
@@ -828,11 +830,25 @@ fun AudiobookApp(
         }
     }
 
+    var profileOrigin by rememberSaveable { mutableStateOf(SelectedTab.LISTEN) }
+    val returnToProfile: () -> Unit = {
+        viewModel.selectTab(profileOrigin)
+        viewModel.openProfileSettings()
+    }
+    val leaveSettings: () -> Unit = {
+        if (settingsViaProfile) {
+            settingsViaProfile = false
+            returnToProfile()
+        } else viewModel.selectTab(settingsReturnTab)
+    }
+    BackHandler(enabled = selectedTab == SelectedTab.FRIENDS && selectedBookId == null) {
+        returnToProfile()
+    }
     // #860 — from Settings, BACK returns to the root the gear was tapped on.
     // It is enabled only while Settings is the visible root, so it never
     // competes with the detail/player handler below.
     BackHandler(enabled = selectedTab == SelectedTab.SETTINGS && selectedBookId == null) {
-        viewModel.selectTab(settingsReturnTab)
+        leaveSettings()
     }
 
     // Handle system back press
@@ -1380,7 +1396,9 @@ fun AudiobookApp(
                 // bar, so the Scaffold itself must hand the content the
                 // navigation-bar inset.
                 if (windowLayout == WindowLayout.COMPACT || bottomMiniPlayer) {
-                    Column {
+                    com.slukhayka.audiobooks.ui.components.paperink.ListeningDock(
+                        joined = windowLayout == WindowLayout.COMPACT && bottomMiniPlayer,
+                    ) {
                         // #1205 — the phone's slot for the bar. A window with
                         // room draws the same [miniPlayerContent] in its leading
                         // column instead (see AdaptiveNavigationLayout below),
@@ -1407,8 +1425,7 @@ fun AudiobookApp(
                             }
                         }
 
-                        // Four primary destinations, including the settings
-                        // home (#547). #900 — on a wide window the rail leads
+                        // On a wide window the rail leads
                         // instead, so this slot draws nothing (see
                         // AdaptiveNavigationLayout).
                         AppBottomBarSlot(
@@ -1705,11 +1722,30 @@ fun AudiobookApp(
                         // spec-40 #275 (t1): the «Профіль» destination — the
                         // silent listener identity's visible surface, reached
                         // from Settings.
-                        profileState != null -> profileState.SaveableStateProvider("profile") {
+                        profileOpen -> profileState.SaveableStateProvider("profile") {
                             ProfileScreen(
                                 identity = viewModel.listenerIdentityModule,
                                 onNicknameSaved = { viewModel.attachListenerIdentity(viewModel.listenerIdentityModule) },
                                 summary = {
+                                    com.slukhayka.audiobooks.ui.screens.ProfileDestinations(
+                                        onFriends = {
+                                            profileOrigin = when (selectedTab) {
+                                                SelectedTab.SETTINGS -> settingsReturnTab
+                                                SelectedTab.FRIENDS -> profileOrigin
+                                                else -> selectedTab
+                                            }
+                                            viewModel.selectTab(SelectedTab.FRIENDS)
+                                        },
+                                        onAchievements = viewModel::openAchievements,
+                                        onSettings = {
+                                            if (selectedTab == SelectedTab.SETTINGS) viewModel.closeProfileSettings()
+                                            else {
+                                                profileOrigin = selectedTab
+                                                openSettings(selectedTab)
+                                                settingsViaProfile = true
+                                            }
+                                        },
+                                    )
                                     listeningSummary()
                                     val uid = listenerProfile?.uid.orEmpty()
                                     val reviews by androidx.compose.runtime.produceState(
@@ -1724,7 +1760,6 @@ fun AudiobookApp(
                                     }
                                     com.slukhayka.audiobooks.ui.screens.ProfileRatings(
                                         reviews.filter { it.uid == uid }, titles,
-                                        onAchievements = viewModel::openAchievements,
                                     )
                                 },
                                 onBackClick = {
@@ -1826,7 +1861,6 @@ fun AudiobookApp(
                                 // button fell through to ListenScreen's
                                 // `onOpenSettings = {}` default and did nothing.
                                 onOpenSettings = { openSettings(SelectedTab.LISTEN) },
-                                weeklySummary = listeningSummary,
                                 shelves = viewModel.listenShelves,
                                 onHeroChanged = viewModel::loadNextInSeries,
                                 onBookClick = { id -> viewModel.selectBook(id) },
@@ -1911,7 +1945,8 @@ fun AudiobookApp(
                                 onOpenBook = { id -> viewModel.selectBook(id) },
                                 // ADR-0049 — the gear sits in the SAME place on
                                 // every root.
-                                onOpenSettings = { openSettings(SelectedTab.FRIENDS) }
+                                onOpenSettings = { openSettings(SelectedTab.FRIENDS) },
+                                onBack = returnToProfile,
                             )
                             SelectedTab.SETTINGS -> SettingsScreen(
                                 returnDestination = settingsReturnDestination,
@@ -1933,7 +1968,7 @@ fun AudiobookApp(
                                 },
                                 density = appearanceStore.density.collectAsState().value,
                                 onDensityChange = appearanceStore::setDensity,
-                                onBackClick = { viewModel.selectTab(settingsReturnTab) },
+                                onBackClick = leaveSettings,
                                 onOpen = { destination ->
                                     settingsReturnDestination = destination
                                     when (destination) {
@@ -2091,7 +2126,6 @@ fun AppBottomBar(
         SelectedTab.LISTEN,
         SelectedTab.EXPLORE,
         SelectedTab.LIBRARY,
-        SelectedTab.FRIENDS,
     )
     // A full-screen book page is not one of the root destinations; nothing is
     // selected there, exactly as the old bar behaved.
@@ -2112,15 +2146,11 @@ fun AppBottomBar(
             icon = PaperInkIcons.Library,
             testTag = "tab_library",
         ),
-        PaperInkNavItem(
-            label = stringResource(R.string.nav_friends),
-            icon = PaperInkIcons.Friends,
-            testTag = "tab_friends",
-        ),
     )
     Box(
         modifier = Modifier
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .then(if (com.slukhayka.audiobooks.ui.components.paperink.LocalJoinedDock.current) Modifier
+                else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
             .testTag("bottom_navigation_bar")
     ) {
         // The bar follows whichever scheme the window shows (it is chrome, not

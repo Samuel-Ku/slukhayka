@@ -759,14 +759,23 @@ private fun RecoverySection(
 }
 
 @Composable
+internal fun ProfileDestinations(onFriends: () -> Unit, onAchievements: () -> Unit, onSettings: () -> Unit) {
+    ProfileLink(PaperInkIcons.Friends, stringResource(R.string.nav_friends), tag = "profile_friends", onClick = onFriends)
+    ProfileLink(PaperInkIcons.Medal, stringResource(R.string.achievements_title), onClick = onAchievements)
+    ProfileLink(PaperInkIcons.Settings, stringResource(R.string.nav_settings), tag = "profile_settings", onClick = onSettings)
+}
+
+@Composable
 private fun ProfileLink(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     expanded: Boolean = false,
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag))
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -782,10 +791,8 @@ private fun ProfileLink(
 internal fun ProfileRatings(
     reviews: List<com.slukhayka.audiobooks.data.reviews.ListenerReview>,
     titles: Map<String, String>,
-    onAchievements: () -> Unit,
 ) {
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    ProfileLink(PaperInkIcons.Medal, stringResource(R.string.achievements_title), onClick = onAchievements)
     ProfileLink(PaperInkIcons.StarOutline, stringResource(R.string.profile_ratings) + " · " + reviews.size,
         expanded = expanded) { expanded = !expanded }
     Spacer(Modifier.height(16.dp))

@@ -1,12 +1,12 @@
-# Обрій на Android · 32 стани
+# Ноктюрн на Android · 32 стани
 
 Назви ведуть до початкових [макетів](DESIGN.md#маршрути). У правій колонці наведено нативні кадри Roborazzi на тестових даних. Для вкладених станів знято відповідну панель або компонент. Знімки не доводять роботу звуку, переходів на пристрої чи зовнішніх сервісів.
 
 | № | Стан макета | Де шукати в Android | Що видно на PNG або чого бракує |
 | --- | --- | --- | --- |
 | 1 | [Слухати](index.html#listen) | `ListenScreen` | [route_listen.png](../../../../app/src/test/snapshots/route_listen.png) · Поточна книжка і наступна полиця |
-| 2 | [Огляд](index.html#explore) | `HomeScreen` | [catalog_overview_all_phone.png](../../../../app/src/test/snapshots/catalog_overview_all_phone.png) · Усі книжки. Окремо перевірено добірки й прокручування |
-| 3 | [Мої книги](index.html#library) | `LibraryScreen` | [library_redesign_browsing.png](../../../../app/src/test/snapshots/library_redesign_browsing.png) · Список, пошук і фільтри. Полиці та збережене доступні через меню |
+| 2 | [Відкривати](index.html#explore) | `HomeScreen` | [catalog_overview_all_phone.png](../../../../app/src/test/snapshots/catalog_overview_all_phone.png) · Усі книжки. Окремо перевірено добірки й прокручування |
+| 3 | [Бібліотека](index.html#library) | `LibraryScreen` | [library_redesign_grid.png](../../../../app/src/test/snapshots/library_redesign_grid.png) · Сітка, перемикач списку, пошук і фільтри. Полиці та збережене доступні через меню |
 | 4 | [Друзі](index.html#friends) | `FriendsScreen` | [friends_feed_empty.png](../../../../app/src/test/snapshots/friends_feed_empty.png) · Порожня стрічка. Додаткові стани наведено нижче |
 | 5 | [Сторінка книжки](index.html#book/art1) | `BookDetailScreen` | [route_book.png](../../../../app/src/test/snapshots/route_book.png) · Книжка з медіатеки, кнопки слухання та список розділів |
 | 6 | [Плеєр](index.html#player) | `PlayerScreen` | [player_redesign_dark.png](../../../../app/src/test/snapshots/player_redesign_dark.png) · Портретний плеєр. Шкала показує час у розділі |
@@ -24,10 +24,10 @@
 | 18 | [Книжки автора](index.html#person/%D0%9C%D0%B8%D1%85%D0%B0%D0%B9%D0%BB%D0%BE%20%D0%9A%D0%BE%D1%86%D1%8E%D0%B1%D0%B8%D0%BD%D1%81%D1%8C%D0%BA%D0%B8%D0%B9) | `PersonBooksScreen` | [discovery_author_books.png](../../../../app/src/test/snapshots/discovery_author_books.png) · Твори вибраного автора |
 | 19 | [Сторінка друга](index.html#friend/0) | Контакти → вибір людини у `FriendsScreen` | [friend_detail.png](../../../../app/src/test/snapshots/friend_detail.png) · Порожня сторінка контакту без вигаданих публікацій |
 | 20 | [Профіль](index.html#profile) | Аватар на головних вкладках → `ProfileScreen` | [profile_overview.png](../../../../app/src/test/snapshots/profile_overview.png) · Профіль слухача з тижневою статистикою |
-| 21 | [Статистика](index.html#stats) | `ListeningStatsCard` у профілі, медіатеці й на «Слухати» | [library_stats_card_populated.png](../../../../app/src/test/snapshots/library_stats_card_populated.png) · Блок у медіатеці. Скорочений варіант видно у профілі |
+| 21 | [Статистика](index.html#stats) | `ListeningStatsCard` у профілі й медіатеці | [library_stats_card_populated.png](../../../../app/src/test/snapshots/library_stats_card_populated.png) · Блок у медіатеці. Скорочений варіант видно у профілі |
 | 22 | [Досягнення](index.html#achievements) | `AchievementsScreen` | [achievements_with_showcase.png](../../../../app/src/test/snapshots/achievements_with_showcase.png) · Вітрина й отримані відзнаки |
 | 23 | [Мої оцінки](index.html#rating) | `ProfileRatings` у профілі | [profile_ratings.png](../../../../app/src/test/snapshots/profile_ratings.png) · Розгорнуті оцінки в профілі |
-| 24 | [Налаштування](index.html#settings) | Шестерня на головних вкладках → `SettingsScreen` | [settings_screen_dark.png](../../../../app/src/test/snapshots/settings_screen_dark.png) · Темна тема. Є окремий кадр світлої теми |
+| 24 | [Налаштування](index.html#settings) | Аватар → Профіль → Налаштування → `SettingsScreen` | [settings_screen_dark.png](../../../../app/src/test/snapshots/settings_screen_dark.png) · Темна тема. Є окремий кадр світлої теми |
 | 25 | [Мова застосунку](index.html#language) | `AppLocaleScreen` | [settings_app_locale.png](../../../../app/src/test/snapshots/settings_app_locale.png) · Системна мова й явний вибір мови |
 | 26 | [Мови книжок](index.html#content) | `ContentLanguageScreen` | [settings_content_languages.png](../../../../app/src/test/snapshots/settings_content_languages.png) · Вибрано українську й польську |
 | 27 | [Рекомендації](index.html#recommend) | `RecommendationSettingsScreen` | [settings_recommendations.png](../../../../app/src/test/snapshots/settings_recommendations.png) · Окремі перемикачі для локальних і спільних рекомендацій |

@@ -80,7 +80,8 @@ import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
 import com.slukhayka.audiobooks.ui.bookPersonPath
 import com.slukhayka.audiobooks.ui.reviewWorkIdFor
 import com.slukhayka.audiobooks.ui.components.BookmarkDialog
-import com.slukhayka.audiobooks.ui.components.genreAccentColor
+import com.slukhayka.audiobooks.ui.components.paperink.horizonCoverAccent
+import androidx.compose.ui.graphics.Color
 import com.slukhayka.audiobooks.ui.components.BookCoverImage
 import com.slukhayka.audiobooks.ui.components.BookCoverSemantics
 import com.slukhayka.audiobooks.ui.components.AppSectionHeader
@@ -681,9 +682,10 @@ fun BookDetailScreen(
         }
     }
 
+    var artworkAccent by remember(currentBook.id, currentBook.coverImageUrl) { mutableStateOf<Color?>(null) }
     PaperInkThemedContent {
     Scaffold(
-        modifier = Modifier.horizonBackground(genreAccentColor(currentBook.genre) ?: MaterialTheme.colorScheme.primary).accessibilityModalBackground(
+        modifier = Modifier.horizonBackground(artworkAccent ?: horizonCoverAccent(currentBook.title)).accessibilityModalBackground(
             modalVisible = showAddToCollection || showAddBookmarkDialog || showDeleteSheet || showDeleteDialog ||
                 showReviewForm || bookmarkToDelete != null || reviewToDelete != null ||
                 showNarrationRatingDeleteConfirm || chapterOrderSnapshot != null || showMetadataDialog
@@ -985,6 +987,8 @@ fun BookDetailScreen(
             // Book Header Section
             item {
                 BookDetailIdentityHeader(
+                        artworkAccent = artworkAccent ?: horizonCoverAccent(currentBook.title),
+                        onArtworkLoaded = { artworkAccent = extractArtworkAccent(it) },
                         playbackActions = {
                             BookDetailPrimaryActions(
                                 workTitle = currentBook.title,
@@ -1140,7 +1144,7 @@ fun BookDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = PaperInkDimens.SpacePage),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.Start
                 ) {
                     // Spec-51 (#689) — «Додати до добірки» without leaving the page.
                     androidx.compose.material3.TextButton(

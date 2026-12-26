@@ -144,7 +144,7 @@ private fun LibraryRedesignScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // The real header, including the «+ Додати» corner and the ⋮ menu.
             PaperInkTabHeader(
-                title = "Мої книги",
+                title = androidx.compose.ui.res.stringResource(com.slukhayka.audiobooks.R.string.nav_library),
                 subtitle = subtitle,
                 headingTestTag = "library_heading",
                 onSettingsClick = {},
@@ -165,6 +165,8 @@ private fun LibraryRedesignScreen(
                 onQueryChange = {},
                 filter = selected,
                 filterFocusRequester = remember { FocusRequester() },
+                gridMode = gridMode,
+                onGridModeChange = {},
                 onShowFilterSheet = {}
             )
             androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 4.dp)) {

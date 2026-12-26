@@ -112,9 +112,14 @@ class RecommendationQualityRegressionTest {
             }
             val positive = RecommendationEngine.Signal("positive", "Positive", author = candidate.author,
                 series = candidate.series, genre = candidate.genres.joinToString(" "), weight = 1.5)
-            val expectedPositive = (.5 * .95 + candidate.affinity(candidate)) * 1.5
+            val positiveText = candidate.genres.size / (1.0 + candidate.genres.size)
+            val positiveContent = if (candidate.genres.isEmpty()) .5 * .95 else positiveText
+            val expectedPositive = (.5 * positiveContent + candidate.affinity(candidate)) * 1.5
             val expectedNegative = negatives.maxOf { (signal, f) ->
-                (.5 * graph.similarity("target", signal.id) + candidate.affinity(f)) * -signal.weight
+                // Each title contributes one unique word. In this one-book corpus all IDFs equal one.
+                val common = candidate.genres.intersect(f.genres).size
+                val cosine = common / kotlin.math.sqrt((1.0 + candidate.genres.size) * (1.0 + f.genres.size))
+                (.5 * maxOf(cosine, graph.similarity("target", signal.id)) + candidate.affinity(f)) * -signal.weight
             }
             val actual = ranker.rank(listOf(RecommendationEngine.Candidate("target", "Target",
                 author = candidate.author, series = candidate.series, genre = candidate.genres.joinToString(" "))),
@@ -160,7 +165,7 @@ class RecommendationQualityRegressionTest {
             excludedAuthors = setOf("Hidden")).map { it.candidate.author })
     }
 
-    @Test fun `covered missing edge remains authoritative despite matching text`() {
+    @Test fun `missing graph edge preserves strong text matches and dislikes`() {
         val graph = PrecomputedRecommendationGraph.parse(graphText()
             .replace("[[[1,0.9]],[[0,0.9]]]", "[[],[]]"), now)!!
         val candidates = listOf("covered-a", "covered-b").map {
@@ -169,8 +174,25 @@ class RecommendationQualityRegressionTest {
         val result = LocalRecommendationRanker().rank(candidates,
             listOf(RecommendationEngine.Signal("covered-a", "археолог руїни", weight = 1.0)),
             nowEpochMs = now, contentGraph = graph).single()
-        assertEquals(0.0, result.semanticScore, 0.0)
-        assertTrue(result.reasonTitle.isEmpty())
+        assertTrue(result.semanticScore > 0.0)
+        assertEquals("археолог руїни", result.reasonTitle)
+        val veto = LocalRecommendationRanker().rank(candidates,
+            listOf(RecommendationEngine.Signal("covered-a", "археолог руїни", weight = -1.0)),
+            nowEpochMs = now, contentGraph = graph)
+        assertTrue(veto.isEmpty())
+    }
+
+    @Test fun `a graph neighbour fills a text gap without displacing an exact text match`() {
+        val graph = PrecomputedRecommendationGraph.parse(graphText(), now)!!
+        val seed = RecommendationEngine.Signal("covered-a", "давня експедиція", weight = 1.0)
+        val candidates = listOf(
+            RecommendationEngine.Candidate("covered-b", "руїни"),
+            RecommendationEngine.Candidate("local", "давня експедиція")
+        )
+        val rows = LocalRecommendationRanker().rank(candidates, listOf(seed), nowEpochMs = now, contentGraph = graph)
+        assertEquals(listOf("local", "covered-b"), rows.map { it.candidate.id })
+        assertTrue(rows.all { it.reasonTitle == seed.title && it.semanticScore > 0.0 })
+        assertEquals(.225, rows.last().semanticScore, 1e-9)
     }
 
     @Test fun `text only dislike still vetoes uncovered works with a partial graph`() {

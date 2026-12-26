@@ -182,7 +182,7 @@ internal fun shelfRevision(
         for (shift in 24 downTo 0 step 8) digest.update((bytes.size ushr shift).toByte())
         digest.update(bytes)
     }
-    field("shelf-3/$day/$light/$graph")
+    field("shelf-4/$day/$light/$graph")
     field(candidates.size.toString())
     for (book in candidates) {
         field(book.id)

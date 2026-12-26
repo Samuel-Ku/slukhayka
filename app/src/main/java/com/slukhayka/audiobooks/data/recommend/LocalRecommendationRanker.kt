@@ -64,8 +64,8 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         val positive = ordered.filter { it.weight > 0 }.take(64)
         val negative = ordered.filter { it.weight < 0 }
         val active = positive + negative
-        val needsText = !metadataOnly && active.isNotEmpty() && (graph == null || active.any { !graph.containsWork(it.id) } ||
-            catalog.any { !graph.containsWork(it.id) })
+        // A sparse graph lists only the closest neighbours. Missing pairs can still match locally.
+        val needsText = !metadataOnly && active.isNotEmpty()
         if (needsText) index(catalog, checkActive) else {
             documents = emptyMap()
             inverseFrequency = emptyMap()
@@ -84,10 +84,11 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         } else emptyMap()
         val signalFeatures = active.associate { it.id to metadata(it.author, it.series, it.genre) }
         fun similarity(candidate: RecommendationEngine.Candidate, signal: RecommendationEngine.Signal): Double {
-            val lexical = if (graph != null && graph.containsWork(candidate.id) && graph.containsWork(signal.id)) {
-                graph.similarity(candidate.id, signal.id)
-            } else sparseRecommendationDot(documents[candidate.id].orEmpty(), signalVectors[signal.id].orEmpty())
-            return (.5 * lexical + features.getValue(candidate.id).affinity(signalFeatures.getValue(signal.id)))
+            val text = sparseRecommendationDot(documents[candidate.id].orEmpty(), signalVectors[signal.id].orEmpty())
+            // The public model only fills gaps. At half weight it can contribute at most
+            // as much as an exact author match. A known dislike retains its full veto.
+            val content = if (text > 0) text else .5 * (graph?.similarity(candidate.id, signal.id) ?: 0.0)
+            return (.5 * content + features.getValue(candidate.id).affinity(signalFeatures.getValue(signal.id)))
                 .coerceIn(0.0, 1.0)
         }
         if (negative.isEmpty()) clearNegativeCache() else if (negative != negativeSignals ||
@@ -115,7 +116,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
                     }
                 }
                 val aversion = negativeIndex?.aversion(candidate.id, features.getValue(candidate.id),
-                    documents[candidate.id].orEmpty(), graph?.containsWork(candidate.id) == true, affinity) ?: 0.0
+                    documents[candidate.id].orEmpty(), affinity) ?: 0.0
                 // A source's top must not override a listener's explicit dislike.
                 if (aversion > 0 && aversion >= affinity) return@mapNotNull null
                 val popularity = (popularityByWorkId[candidate.id] ?: 0.0).coerceIn(0.0, 1.0)

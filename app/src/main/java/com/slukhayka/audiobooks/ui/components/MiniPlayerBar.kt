@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -112,14 +113,10 @@ fun MiniPlayerBar(
     // before it widens the leading column for this bar.
     if (!miniPlayerHasBook(playerState)) return
     val book = checkNotNull(playerState.currentBook)
-    val chapterTitle = if (
-        playerState.chapters.isNotEmpty() &&
-        playerState.currentChapterIndex in playerState.chapters.indices
-    ) {
-        playerState.chapters[playerState.currentChapterIndex].title
-    } else {
-        stringResource(R.string.a11y_chapter_number, playerState.currentChapterIndex + 1)
-    }
+    val chapterTitle = playerChapterTitle(
+        playerState.chapters.getOrNull(playerState.currentChapterIndex)?.title,
+        playerState.currentChapterIndex,
+    )
     val playbackState = stringResource(
         if (playerState.isPlaying) R.string.a11y_playing else R.string.a11y_paused
     )
@@ -211,3 +208,17 @@ fun MiniPlayerBar(
         }
     }
 }
+
+// Only replace an entire filename-like label. A real title may start with a track number.
+private val trackIdentifier = Regex(
+    """track[ _-]*[0-9]+(?:[ _-]+[0-9]+)*(?:\.(?:mp3|m4[ab]|aac|ogg|flac|wav|opus))?""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun readableChapterTitle(raw: String?): String? =
+    raw?.trim()?.takeUnless { it.isEmpty() || trackIdentifier.matches(it) }
+
+@Composable
+internal fun playerChapterTitle(raw: String?, index: Int): String =
+    remember(raw) { readableChapterTitle(raw) }
+        ?: stringResource(R.string.player_chapter_fallback, index.coerceAtLeast(0) + 1)

@@ -2034,12 +2034,15 @@ internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: S
         val stacked = 2 * (side + gap) + sumWidth > constraints.maxWidth
         val sum = @Composable {
             if (seekSumLabel != null) {
+                val slot = if (stacked) Modifier.fillMaxWidth() else {
+                    Modifier.width(with(LocalDensity.current) { (sumWidth + 2 * gap).toDp() })
+                }
                 Text(
                     seekSumLabel,
                     style = clock,
                     color = MaterialTheme.colorScheme.tertiary,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp).testTag("player_seek_sum"),
+                    modifier = slot.testTag("player_seek_sum"),
                 )
             }
         }

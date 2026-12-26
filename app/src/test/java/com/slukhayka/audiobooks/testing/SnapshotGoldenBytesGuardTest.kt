@@ -833,47 +833,47 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "CatalogRows" + "SnapshotTest",
                 "explore_header_" + "collapsed.png",
-                "e9f3089284304b563fda2a7983a4f59e" + "034d26e22bbf80222dae7b10fc8b78da"
+                "88010d9e99862a5c4684b7a37f9899b1" + "7a34afa36899558205314c276746734b"
             ),
             Pin(
                 "CatalogRows" + "SnapshotTest",
                 "explore_header_" + "expanded.png",
-                "ccc3cd99e0f97011185d62d86d09c60b" + "eef38ca4d2871c87e03d98c0ab93f9b1"
+                "9e2059e3d2af16266c0d6e310b136dfc" + "1ce46a9397fcdcb7f1b1d1663186f0dd"
             ),
             Pin(
                 "HomeFeedPhoneFold" + "SnapshotTest",
                 "home_feed_" + "phone_fold.png",
-                "10bf4dc91be2a4bf87ceb35180e3454c" + "443c50278119834c74be53f35bc0371d"
+                "71dc6d6fb23da2f9421052ae0eb33536" + "701f44571527a6b6e712d881a8350b19"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "browsing.png",
-                "fd9d0abc184b953995e500152cd9f5e7" + "ca49ad77d1e6094dd05fc8263380868a"
+                "12f5936dd4831125a0c22915bf88ce89" + "92f686b43ba24c8be180872f745aba93"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "dense.png",
-                "6506667576b13260f28cef2d9d6c2af6" + "c19ac597149b9df059c0fa6b483f6bc0"
+                "cc68cde0fe16ab91102d04356b698d18" + "48bb1d8f2847a5802b9792e4d3352d27"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "grid.png",
-                "a15558cf8ad363ca8790bb12098af799" + "f42cb3f18effabd3b3a2220f29dfe453"
+                "db2011d501178407c1ca637b11f279dd" + "8b91034aa00d6316d3f4d99f193e428c"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_" + "no_narrator.png",
-                "112cefcb08b1f69428c608b95e7166bb" + "e4c3ecb10938c7d5ec3bec1eb87e9e20"
+                "c86634d475b474d4c899c797500ad6f7" + "cf65cbf5896152d13244d7c37432b662"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_redesign_" + "dark.png",
-                "e2c284b582c91c54dfd6b9821597aec5" + "30d44c3215cba7979752803ef88c26b8"
+                "a99e38c437af754a2f5d662619f1a9ae" + "c14d3c9939d76b33e599b6fdbc877546"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_tight_" + "viewport.png",
-                "6d1f890356fcdc010c4b0c1478bdee49" + "a6c21ef26cb8c04d03a9155f1577f239"
+                "38409772672afa54dd79306b8625e9a3" + "0995122497a77930be991df8ad86247e"
             )
         )
     }

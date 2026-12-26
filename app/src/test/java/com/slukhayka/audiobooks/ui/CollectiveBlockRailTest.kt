@@ -77,7 +77,7 @@ class CollectiveBlockRailTest {
 
     /** #1546 — the rail follows the Огляд paper grid and keeps the 2:3 card. */
     @Test
-    fun `the paper rail sits on the 20 dp grid with the 132 dp shelf card`() {
+    fun `the paper rail sits on the 16 dp grid with the 132 dp shelf card`() {
         compose.setContent {
             PaperInkTheme(darkTheme = true) {
                 CollectiveBlockRail(block = block(), onCardClick = {})
@@ -88,8 +88,8 @@ class CollectiveBlockRailTest {
             "collective_card_soundbooks_${"https://sound-books.net/kobzar".hashCode()}"
         ).getUnclippedBoundsInRoot()
         assertTrue(
-            "the first card starts at ${card.left}, expected 20 dp",
-            abs(card.left.value - 20f) <= 0.5f
+            "the first card starts at ${card.left}, expected 16 dp",
+            abs(card.left.value - 16f) <= 0.5f
         )
         assertTrue(
             "the paper shelf card is ${card.width} wide, expected 132 dp",

@@ -301,6 +301,8 @@ fun EmptyStatePrimaryAction(
     icon: ImageVector? = null,
     testTag: String? = null,
 ) {
+    val ink = com.slukhayka.audiobooks.ui.theme.isPaperInkInkTheme()
+    val content = if (ink) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onPrimary
     Button(
         onClick = onClick,
         modifier = modifier
@@ -308,8 +310,8 @@ fun EmptyStatePrimaryAction(
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         shape = RoundedCornerShape(PaperInkDimens.RadiusLarge),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.onSurface,
-            contentColor = MaterialTheme.colorScheme.surface,
+            containerColor = if (ink) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+            contentColor = content,
         ),
     ) {
         if (icon != null) {
@@ -317,7 +319,7 @@ fun EmptyStatePrimaryAction(
                 imageVector = icon,
                 // Decorative: the label is the action's name.
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.surface,
+                tint = content,
                 modifier = Modifier.size(PaperInkIconSizes.Inline),
             )
             Spacer(modifier = Modifier.width(PaperInkDimens.SpaceSm))
@@ -325,7 +327,7 @@ fun EmptyStatePrimaryAction(
         Text(
             text = text,
             style = PaperInkType.BodyStrong,
-            color = MaterialTheme.colorScheme.surface,
+            color = content,
         )
     }
 }

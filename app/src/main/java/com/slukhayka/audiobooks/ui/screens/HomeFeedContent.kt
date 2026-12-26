@@ -133,7 +133,7 @@ fun LazyListScope.homeFeedContent(
     onOpenCatalogBrowser: () -> Unit = {},
     onPreflightGlobalSearchResult: (GlobalSearchResult) -> Unit = {},
     onPreflightCatalogBook: (CatalogBook) -> Unit = {},
-    onPreflightRecommendedBook: (String) -> Unit = {},
+    onRecommendationShown: (String) -> Unit = {},
     onPreflightWorkFeedRow: (WorkFeedRow) -> Unit = {},
     onOpenGlobalSearchResult: (GlobalSearchResult) -> Unit = { result -> onBookClick(result.key) },
     onOpenCatalogBook: (CatalogBook) -> Unit = { onBookClick(it.id) },
@@ -398,7 +398,7 @@ fun LazyListScope.homeFeedContent(
                         onClick = { onOpenRecommendedBook(rec.candidate.id) },
                         actionState = catalogCardActionState,
                         onOpenBrowser = onOpenCatalogBrowser,
-                        onPreflight = { onPreflightRecommendedBook(rec.candidate.id) },
+                        onShown = { onRecommendationShown(rec.candidate.id) },
                         onFeedback = { kind -> onRecommendationFeedback(rec, kind) }
                     )
                 }

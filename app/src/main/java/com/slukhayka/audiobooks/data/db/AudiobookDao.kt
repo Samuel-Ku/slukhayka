@@ -920,7 +920,7 @@ interface AudiobookDao {
         """
         SELECT COALESCE(NULLIF(w.mergeKey, ''), w.id) AS mergeKey,
                COALESCE(facets.genre, personal.genre) AS genre,
-               personal.description AS description
+               COALESCE(NULLIF(TRIM(personal.description), ''), public.description) AS description
         FROM works w
         LEFT JOIN (
             SELECT workId, GROUP_CONCAT(displayName, ' · ') AS genre
@@ -934,15 +934,19 @@ interface AudiobookDao {
         ) facets ON facets.workId = w.id
         LEFT JOIN (
             SELECT le.workId, MAX(a.genre) AS genre,
-                   MAX(SUBSTR(a.description, 1, 1200)) AS description
+                   MAX(CASE WHEN :withDescriptions THEN SUBSTR(a.description, 1, 1200) END) AS description
             FROM library_entries le JOIN audiobooks a ON a.id = le.id
             WHERE le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)
             GROUP BY le.workId
         ) personal ON personal.workId = w.id
-        WHERE facets.workId IS NOT NULL OR personal.workId IS NOT NULL
+        LEFT JOIN (
+            SELECT workId, MAX(SUBSTR(catalogDescription, 1, 1200)) AS description
+            FROM work_sources WHERE :withDescriptions AND catalogDescription IS NOT NULL GROUP BY workId
+        ) public ON public.workId = w.id
+        WHERE facets.workId IS NOT NULL OR personal.workId IS NOT NULL OR public.description IS NOT NULL
         """
     )
-    fun observeWorkFacts(): Flow<List<WorkFacts>>
+    fun observeWorkFacts(withDescriptions: Boolean = true): Flow<List<WorkFacts>>
 
     @Query("SELECT COUNT(*) FROM works")
     suspend fun countWorks(): Int

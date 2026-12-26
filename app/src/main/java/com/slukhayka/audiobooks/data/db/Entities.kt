@@ -617,7 +617,8 @@ data class WorkSourceEntity(
     val streamOnly: Boolean = false,
     val coverImageUrl: String? = null,
     val durationSeconds: Long? = null,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val catalogDescription: String? = null
 )
 
 /**

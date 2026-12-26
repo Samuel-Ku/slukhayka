@@ -24,6 +24,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -274,7 +278,7 @@ fun HomeScreen(
         // #522 — one bounded cursor delta of the collective catalogue: cards
         // other installs verified land in the local mirror, no source request.
         launch { App.instance.collectiveDeltaSync.syncOnce() }
-        viewModel.refreshRecommendationGraph()
+        launch { viewModel.refreshRecommendationGraph() }
         // #523 — collective blocks: instant from the persisted snapshot, then
         // one leased stale-while-revalidate pass per source.
         launch { viewModel.refreshCollectiveBlocks() }
@@ -514,7 +518,7 @@ fun HomeScreen(
                     onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
                     onPreflightGlobalSearchResult = viewModel::preflightGlobalSearchResult,
                     onPreflightCatalogBook = viewModel::preflightCatalogBook,
-                    onPreflightRecommendedBook = viewModel::preflightRecommendedBook,
+                    onRecommendationShown = viewModel::recommendationShown,
                     onPreflightWorkFeedRow = viewModel::preflightWorkFeedRow,
                     onBookClick = onBookClick,
                     onSetFeedGenreFilters = { viewModel.setFeedGenreFilters(it) },
@@ -559,7 +563,8 @@ fun HomeScreen(
                             }
                         }
                     },
-                    showRecommendationConsent = recommendationSettings.shouldOfferSharedLearning(System.currentTimeMillis()),
+                    showRecommendationConsent = com.slukhayka.audiobooks.data.recommend.PrivateRecommendationLearning.PRODUCTION_UPLOAD_ENABLED &&
+                        recommendationSettings.shouldOfferSharedLearning(System.currentTimeMillis()),
                     onOpenRecommendationConsent = { showRecommendationDisclosure = true },
                     onDeclineRecommendationConsent = viewModel.recommendationPersonalization::declineSharedLearning,
                     recommendationDisclosureTriggerModifier = Modifier
@@ -1125,7 +1130,7 @@ fun RecommendedBookCard(
     onClick: () -> Unit,
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
-    onPreflight: () -> Unit = {},
+    onShown: () -> Unit = {},
     onFeedback: (String) -> Unit = {}
 ) {
     // v1.4 C2/C4 (ADR-0033, #564): the recommendation rejoins the poster
@@ -1134,6 +1139,15 @@ fun RecommendedBookCard(
     // canonical plain MetadataChip via PosterCard's dedicated `reason` slot
     // (NOT `caption`, which stays a bare Text for the Listen shelf); the
     // per-Source badge keeps its own phrasing (#486).
+    var visible by remember(rec.candidate.id) { mutableStateOf(false) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val shown by rememberUpdatedState(onShown)
+    if (visible && lifecycle == androidx.lifecycle.Lifecycle.State.RESUMED) {
+        LaunchedEffect(rec.candidate.id) {
+            kotlinx.coroutines.delay(1000)
+            shown()
+        }
+    }
     var menuExpanded by remember { mutableStateOf(false) }
     var feedbackExpanded by remember { mutableStateOf(false) }
     val reasonLine = if (rec.isExploration && rec.sourceLabel != null) {
@@ -1150,8 +1164,11 @@ fun RecommendedBookCard(
         author = rec.candidate.author.takeIf { it.isNotBlank() },
         onClick = onClick,
         reason = reasonLine,
-        preflightKey = rec.candidate.id,
-        onPreflight = onPreflight,
+        modifier = Modifier.onGloballyPositioned { coordinates ->
+            val bounds = coordinates.boundsInWindow()
+            val area = coordinates.size.width.toFloat() * coordinates.size.height
+            visible = area > 0 && bounds.width * bounds.height >= area / 2
+        },
         testTag = "recommended_${rec.candidate.id}",
         actionHost = { CatalogCardStatus(rec.candidate.id, actionState, onOpenBrowser) },
         overlay = {

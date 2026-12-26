@@ -1276,7 +1276,7 @@ class FakeAudiobookDao(
             }.distinct()
         }
 
-    override fun observeWorkFacts(): Flow<List<com.slukhayka.audiobooks.data.db.WorkFacts>> =
+    override fun observeWorkFacts(withDescriptions: Boolean): Flow<List<com.slukhayka.audiobooks.data.db.WorkFacts>> =
         kotlinx.coroutines.flow.flowOf(emptyList())
 
     /** ADR-0041 — the discovery pool: only Works with at least one claim. */

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
 /**
@@ -39,17 +40,19 @@ import kotlinx.coroutines.flow.onStart
  */
 class FirestoreListenerReviewsStore(private val firestore: FirebaseFirestore) : ListenerReviewsStore {
 
+    internal fun currentListenerId() = FirebaseAuth.getInstance(firestore.app).currentUser?.uid
+
     /** Never sign in or fetch reviews for ranking. Discard the previous account on every switch. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun cachedOwnRatings(): Flow<Map<String, Int>> = callbackFlow {
+    fun cachedOwnRatings(): Flow<Pair<String?, Map<String, Int>>> = callbackFlow {
         val auth = FirebaseAuth.getInstance(firestore.app)
         val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
     }.distinctUntilChanged().flatMapLatest { uid ->
-        if (uid == null) flowOf(emptyMap())
-        else cachedRatingsFor(uid).onStart { emit(emptyMap()) }
-    }.catch { emit(emptyMap()) }.distinctUntilChanged()
+        if (uid == null) flowOf(null to emptyMap<String, Int>())
+        else cachedRatingsFor(uid).map { uid to it }.onStart { emit(uid to emptyMap()) }
+    }.catch { emit(null to emptyMap()) }.distinctUntilChanged()
 
     private fun cachedRatingsFor(uid: String): Flow<Map<String, Int>> = callbackFlow {
         val options = SnapshotListenOptions.Builder().setSource(ListenSource.CACHE).build()

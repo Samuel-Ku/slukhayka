@@ -47,6 +47,10 @@ def validate(graph: Path) -> bytes:
     payload = json.loads(content)
     if not isinstance(payload, dict) or payload.get("schemaVersion") != 1:
         raise ValueError("graph is not schemaVersion 1")
+    public_fields = {"schemaVersion", "model", "revision", "catalogSha256", "generatedAt",
+                     "expiresAt", "workKeys", "neighbors"}
+    if set(payload) != public_fields or payload["model"] != "minishlab/potion-multilingual-128M":
+        raise ValueError("only a public content graph may be staged")
     keys, rows = payload.get("workKeys"), payload.get("neighbors")
     if not isinstance(keys, list) or not isinstance(rows, list) or len(keys) != len(rows):
         raise ValueError("graph workKeys/neighbors mismatch")

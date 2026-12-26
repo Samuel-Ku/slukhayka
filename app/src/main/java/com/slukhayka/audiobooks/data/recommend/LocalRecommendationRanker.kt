@@ -51,6 +51,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         nowEpochMs: Long = System.currentTimeMillis(),
         topN: Int = 10,
         contentGraph: PrecomputedRecommendationGraph? = null,
+        recentlyShown: Set<String> = emptySet(),
         checkActive: () -> Unit = {}
     ): List<RecommendationEngine.Recommendation> {
         if (topN <= 0) return emptyList()
@@ -98,6 +99,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
             negativeIndex = NegativeRecommendationIndex(negative, signalFeatures, features, graph, signalVectors)
         }
         val day = nowEpochMs / 86_400_000L
+        val interest = mutableMapOf<String, String>()
         val scored = catalog.asSequence()
             .filter { it.id !in excludedWorkIds && (hidden.isEmpty() || key(it.author) !in hidden) }
             .filter { it.id !in knownSignalIds }
@@ -117,7 +119,9 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
                 // A source's top must not override a listener's explicit dislike.
                 if (aversion > 0 && aversion >= affinity) return@mapNotNull null
                 val popularity = (popularityByWorkId[candidate.id] ?: 0.0).coerceIn(0.0, 1.0)
-                val score = affinity - aversion + .1 * popularity
+                if (affinity > 0) interest[candidate.id] = best!!.id
+                val novelty = if (candidate.id in recentlyShown) .90 else 1.0
+                val score = (affinity - aversion + .1 * popularity) * novelty
                 RecommendationEngine.Recommendation(candidate, score,
                     reasonTitle = if (affinity > 0) best?.title.orEmpty() else "",
                     semanticScore = affinity - aversion,
@@ -142,6 +146,14 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
             return true
         }
         val personalSlots = (topN - minOf(2, topN / 3)).coerceAtLeast(0)
+        // Give each matching interest its strongest eligible representative,
+        // then fill the remaining places by relevance.
+        val represented = mutableSetOf<String>()
+        for (item in personal) {
+            if (selected.size >= personalSlots) break
+            val seed = interest.getValue(item.candidate.id)
+            if (seed !in represented && add(item, false)) represented += seed
+        }
         for (item in personal) {
             if (selected.size >= personalSlots) break
             add(item, false)
@@ -153,6 +165,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         val discovery = scored.asSequence().filter { it.candidate.id !in ids }
             .map { Discovery(it, rotationKey(it.candidate.id, day)) }
             .sortedWith(compareByDescending<Discovery> { it.recommendation.semanticScore > 0.0 }
+                .thenBy { it.recommendation.candidate.id in recentlyShown }
                 .thenByDescending { if (it.recommendation.semanticScore > 0.0) 0.0 else it.recommendation.score }
                 .thenBy { it.order }.thenBy { it.recommendation.candidate.id })
         for (entry in discovery) {

@@ -163,6 +163,7 @@ class LibriVoxAdapter(
                 author = creator,
                 url = "https://archive.org/details/$identifier",
                 coverImageUrl = LibriVoxCover.forIdentifier(identifier),
+                description = decodeEntities(stripTags(string(raw, "description").take(8000))).trim(),
                 language = languageTag.orEmpty(),
                 sourceId = sourceId,
                 // The archive search response carries no real duration.
@@ -199,6 +200,7 @@ class LibriVoxAdapter(
                 author = author,
                 url = "https://archive.org/details/$archiveIdentifier",
                 coverImageUrl = LibriVoxCover.forIdentifier(archiveIdentifier),
+                description = decodeEntities(stripTags(string(raw, "description").take(8000))).trim(),
                 language = languageTag.orEmpty(),
                 totalDurationSeconds = durationSeconds,
                 sourceId = sourceId

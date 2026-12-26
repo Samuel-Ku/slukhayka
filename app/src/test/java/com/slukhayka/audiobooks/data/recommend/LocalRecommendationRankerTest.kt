@@ -165,4 +165,23 @@ class LocalRecommendationRankerTest {
         assertEquals(10, result.size)
         assertTrue(result.take(8).all { it.candidate.genre == "історія" })
     }
+
+    @Test fun `a large historical collection cannot crowd out the listeners fairy tales`() {
+        val history = (1..20).map { book("history-$it", "історія") }
+        val picks = LocalRecommendationRanker().rank(history + book("story", "казка"),
+            listOf(signal("war", "історія", weight = 1.5), signal("folk", "казка", weight = .9)))
+        assertEquals(listOf("war", "folk"), picks.take(2).map { it.reasonTitle })
+    }
+
+    @Test fun `seen books yield to fresh matches but a small shelf stays useful`() {
+        val books = (1..30).map { book("novel-$it", "роман") }
+        val likes = listOf(signal("seed", "роман"))
+        val ranker = LocalRecommendationRanker()
+        val seen = ranker.rank(books, likes).map { it.candidate.id }.toSet()
+        val next = ranker.rank(books, likes, recentlyShown = seen)
+        assertEquals(10, next.size)
+        assertTrue(next.none { it.candidate.id in seen })
+        val small = ranker.rank(books.take(2), likes, recentlyShown = seen)
+        assertEquals(setOf("novel-1", "novel-2"), small.map { it.candidate.id }.toSet())
+    }
 }

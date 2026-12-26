@@ -61,6 +61,14 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(len(delivered), result["bytes"])
         self.assertEqual(1, envelope["formatVersion"])
 
+    def test_private_graph_cannot_replace_the_public_snapshot(self):
+        delivery.deliver(self.graph, self.key, self.public, self.output)
+        before = (self.output / "graph.json").read_bytes()
+        self.graph.write_bytes(graph_bytes(consentGeneration=2, signalVersion=1))
+        with self.assertRaises(ValueError):
+            delivery.deliver(self.graph, self.key, self.public, self.output)
+        self.assertEqual(before, (self.output / "graph.json").read_bytes())
+
     def test_failed_atomic_replace_preserves_the_previous_complete_envelope(self):
         delivery.deliver(self.graph, self.key, self.public, self.output)
         old = (self.output / "graph.json").read_bytes()

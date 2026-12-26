@@ -69,6 +69,28 @@ class RecommendationPreferencesRoomTest {
     }
 
     @Test
+    fun `a catalog description is usable before import and vanishes with its source`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = db.audiobookDao()
+            dao.upsertWork(WorkEntity("w", "shared", "Експедиція", "Автор"))
+            val source = WorkSourceEntity("s", "w", "sluhayua", "https://example.org",
+                catalogDescription = "Розкопки у пустелі")
+            dao.upsertWorkSource(source)
+            suspend fun blurb() = dao.observeWorkFacts().first().singleOrNull()?.description
+            assertEquals("Розкопки у пустелі", blurb())
+            assertTrue(dao.observeWorkFacts(withDescriptions = false).first().isEmpty())
+            dao.upsertWorkSource(source.copy(catalogDescription = "Космічна подорож"))
+            assertEquals("Космічна подорож", blurb())
+            dao.deleteWorkSourcesForWork("w")
+            assertEquals(null, blurb())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `a second source restores a recommendation and deleting the work removes it`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java)
             .allowMainThreadQueries().build()

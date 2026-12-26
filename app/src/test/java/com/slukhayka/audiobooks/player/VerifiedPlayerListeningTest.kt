@@ -178,9 +178,10 @@ class VerifiedPlayerListeningTest {
         org.robolectric.Shadows.shadowOf(context.contentResolver)
             .registerInputStream(uri, byteArrayOf(1, 2, 3).inputStream())
         assertEquals(1, context.contentResolver.openInputStream(uri)!!.use { it.read() })
+        val direct = java.util.concurrent.Executor { it.run() }
         val database = androidx.room.Room.inMemoryDatabaseBuilder(context,
             com.slukhayka.audiobooks.data.db.AudiobookDatabase::class.java)
-            .allowMainThreadQueries().build()
+            .allowMainThreadQueries().setQueryExecutor(direct).setTransactionExecutor(direct).build()
         val book = TestDataFactory.dataBooks().first().copy(totalChapters = 1)
         val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }.take(1)
         val dao = database.audiobookDao()
@@ -214,7 +215,7 @@ class VerifiedPlayerListeningTest {
             factory.current.simulateReady(chapters.single().durationSeconds * 1000L)
             factory.current.notifyIsPlayingChanged(true); runCurrent()
             assertEquals(listOf(true, false), starts)
-        } finally { manager.release(); database.close(); Dispatchers.resetMain() }
+        } finally { manager.release(); runCurrent(); database.close(); Dispatchers.resetMain() }
     }
 
     @Test fun `Cast finish uses confirmed receiver duration when chapter metadata is unknown`() = runTest {

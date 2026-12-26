@@ -25,8 +25,17 @@ internal fun LibraryBook.recommendationBehavior(
 }
 
 /** A save alone is not a start. One started edition excludes the entire Work. */
-internal fun List<LibraryBook>.excludedRecommendationIds(): MutableSet<String> {
-    val excluded = mutableSetOf<String>()
+internal fun List<LibraryBook>.excludedRecommendationIds(
+    refusedOnly: Set<String> = emptySet()
+): MutableSet<String> {
+    val excluded = refusedOnly.toMutableSet()
+    // A readable edition survives refusal of its online source. A start on
+    // any edition still wins, regardless of iteration order.
+    if (excluded.isNotEmpty()) for (entry in this) {
+        if (entry.hasReadableLocalCopy) {
+            excluded.remove(entry.book.mergeKey.ifBlank { entry.book.workId.orEmpty().ifBlank { entry.book.id } })
+        }
+    }
     for (entry in this) {
         if (entry.isNew && !entry.isCompleted) continue
         excluded.add(entry.book.id)

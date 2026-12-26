@@ -69,6 +69,31 @@ class RecommendationPreferencesRoomTest {
     }
 
     @Test
+    fun `a second source restores a recommendation and deleting the work removes it`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = db.audiobookDao()
+            dao.upsertWork(WorkEntity("w", "shared", "Чорна рада", "Пантелеймон Куліш"))
+            dao.upsertWork(WorkEntity("single", "", "Новела", "Автор"))
+            dao.upsertWorkSource(WorkSourceEntity("a", "w", "blocked", "https://a.example"))
+            dao.upsertWorkSource(WorkSourceEntity("b", "single", "unknown", "https://b.example"))
+            suspend fun visible(): List<String> {
+                val blocked = dao.observeRefusedOnlyWorkKeys(listOf("blocked")).first()
+                return dao.observeCatalogWorks().first().map { it.mergeKey.ifBlank { it.id } }
+                    .filterNot { it in blocked }.sorted()
+            }
+            assertEquals(listOf("single"), visible())
+            dao.upsertWorkSource(WorkSourceEntity("c", "w", "other", "https://c.example"))
+            assertEquals(listOf("shared", "single"), visible())
+            dao.insertTombstone(TombstoneEntity("w"))
+            assertEquals(listOf("single"), visible())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `Room Robolectric partition contributes to merged coverage`() {
         assertEquals("room-robolectric", PartitionCoverageProbe.roomRobolectric())
     }

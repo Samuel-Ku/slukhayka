@@ -901,6 +901,20 @@ interface AudiobookDao {
     @Query("SELECT * FROM works w WHERE EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id) AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id) ORDER BY w.addedAt DESC,w.id ASC")
     fun observeCatalogWorks(): Flow<List<WorkEntity>>
 
+    /** Only explicit refusals count. An unrecognised carrier remains a possible alternative. */
+    @Query(
+        """
+        SELECT DISTINCT COALESCE(NULLIF(w.mergeKey, ''), w.id)
+        FROM work_sources blocked JOIN works w ON w.id = blocked.workId
+        WHERE blocked.sourceId IN (:refused)
+          AND NOT EXISTS (
+              SELECT 1 FROM work_sources other
+              WHERE other.workId = w.id AND other.sourceId NOT IN (:refused)
+          )
+        """
+    )
+    fun observeRefusedOnlyWorkKeys(refused: List<String>): Flow<List<String>>
+
     /** Mirror genres are available before import. Keep personal descriptions bounded. */
     @Query(
         """

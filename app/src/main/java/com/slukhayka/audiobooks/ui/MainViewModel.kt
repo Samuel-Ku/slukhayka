@@ -4294,7 +4294,7 @@ class MainViewModel @JvmOverloads constructor(
     // pool is the CLAIMED Works only — a Work whose every Source was removed
     // can never be opened and must not be offered (the ghost behind the
     // 2026-09-15 «Рекомендовано для вас» report).
-    private val recommendationWorks = sourceCatalog.discoverableWorks
+    private val recommendationWorks = App.instance.audiobookDao.observeCatalogWorks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
 
@@ -4318,6 +4318,7 @@ class MainViewModel @JvmOverloads constructor(
                             isFavorite = lb.book.isFavorite,
                             started = !lb.isNew,
                             completed = lb.isCompleted,
+                            hasReadableLocalCopy = lb.hasReadableLocalCopy,
                             progressTier = when {
                                 lb.percent >= .7f -> 2
                                 lb.percent >= .3f -> 1
@@ -4329,6 +4330,14 @@ class MainViewModel @JvmOverloads constructor(
             }
             .distinctUntilChanged { old, new -> old.second == new.second }
             .map { it.first }
+
+    private val refusedOnlyWorkKeys = App.instance.sourceAudioRefusal.refusedSources
+        .flatMapLatest { refused ->
+            if (refused.isEmpty()) flowOf(emptyList())
+            else App.instance.audiobookDao.observeRefusedOnlyWorkKeys(refused.toList())
+        }
+        .map { it.toSet() }
+        .distinctUntilChanged()
 
     private val recommendationFacts = App.instance.audiobookDao.observeWorkFacts()
         .map { facts -> facts.associateBy { it.mergeKey } }
@@ -4349,15 +4358,16 @@ class MainViewModel @JvmOverloads constructor(
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun rankedBooks(ratings: Map<String, Int>) = combine(
-        recommendationLibrarySignals,
+        combine(recommendationLibrarySignals, refusedOnlyWorkKeys) { books, blocked -> books to blocked },
         recommendationWorks,
         recommendationPersonalization.preferences,
         recommendationFacts,
         recommendationContentGraph
-    ) { library, works, preferences, facts, graph ->
-        Triple(library, works, facts) to (preferences to graph)
+    ) { libraryAndRefusals, works, preferences, facts, graph ->
+        Triple(libraryAndRefusals, works, facts) to (preferences to graph)
     }.debounce(1_000L).mapLatest { (catalog, controls) ->
-        val (library, works, facts) = catalog
+        val (libraryAndRefusals, works, facts) = catalog
+        val (library, refusedOnly) = libraryAndRefusals
         val (preferences, graph) = controls
         val candidates = com.slukhayka.audiobooks.data.recommend.recommendationCandidates(works, facts)
         val reducedWorkIds = preferences
@@ -4380,7 +4390,7 @@ class MainViewModel @JvmOverloads constructor(
             library.map { it.recommendationBehavior(facts, ratings) },
             System.currentTimeMillis()
         ) + feedbackSignals
-        val knownIds = library.excludedRecommendationIds().apply {
+        val knownIds = library.excludedRecommendationIds(refusedOnly).apply {
             addAll(preferences.filter {
                 it.kind == RecommendationPreferenceEntity.HIDE_WORK ||
                     it.kind == RecommendationPreferenceEntity.REDUCE_SIMILAR

@@ -94,6 +94,22 @@ class LibraryModelTest {
     }
 
     @Test
+    fun `a verified local edition survives a source refusal until another edition starts`() {
+        val saved = LibraryBook(book("first", "Книга", isDownloaded = true, mergeKey = "shared"), null, 0, 0)
+        val local = saved.copy(hasReadableLocalCopy = true)
+        val started = LibraryBook(book("second", "Книга", mergeKey = "shared"), progress("second", position = 12), 0, 0)
+        fun visible(vararg editions: LibraryBook) = LocalRecommendationRanker().rank(
+            listOf(Candidate("shared", "Книга"), Candidate("other", "Інша книга")), emptyList(),
+            excludedWorkIds = editions.toList().excludedRecommendationIds(setOf("shared"))
+        ).map { it.candidate.id }.sorted()
+
+        assertEquals(listOf("other"), visible(saved))
+        assertEquals(listOf("other", "shared"), visible(local))
+        assertEquals(listOf("other"), visible(started, local))
+        assertEquals(listOf("other"), visible(local, started))
+    }
+
+    @Test
     fun `only a rating for the work can suppress similar suggestions after completion`() {
         val work = book("edition", "Intermezzo", mergeKey = "canonical").also { it.workId = "work" }
         val completed = LibraryBook(work, progress("edition", isCompleted = true), 100, 100)

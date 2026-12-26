@@ -77,7 +77,10 @@ class CrashCollectTest(unittest.TestCase):
         self.assertEqual("FOREGROUND_SERVICE", group.details["importance"])
 
     def test_reads_every_official_page_or_fails_closed_on_bad_token(self):
+        issue_id = "a" * 32
         responses = [
+            {"name": "projects/project/apps/app/reports/topIssues",
+             "groups": [{"issue": {"id": issue_id, "state": "OPEN"}}]},
             {"events": [{"one": 1}], "nextPageToken": "page-two"},
             {"events": [{"two": 2}]},
         ]
@@ -87,10 +90,12 @@ class CrashCollectTest(unittest.TestCase):
             def __exit__(self, *args): return None
 
         def open_page(request, timeout):
+            if "/events?" in request.full_url:
+                self.assertIn("filter.issue.id=" + issue_id, request.full_url)
             return Response(json.dumps(responses.pop(0)).encode())
 
         with patch("scripts.crash_collect.urllib.request.urlopen", open_page):
-            events = CrashlyticsV1AlphaReader("project", "app", "token").open_events()
+            events = list(CrashlyticsV1AlphaReader("project", "app", "token").open_events())
 
         self.assertEqual([{"one": 1}, {"two": 2}], events)
 

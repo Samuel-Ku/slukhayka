@@ -19,7 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import com.slukhayka.audiobooks.ui.theme.horizonPanel
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
@@ -118,7 +118,7 @@ fun PaperInkTabHeader(
                 PaperInkIcon(
                     imageVector = PaperInkIcons.Wave,
                     contentDescription = null,
-                    size = 15.dp,
+                    size = 20.dp,
                     tint = colorScheme.tertiary,
                 )
                 Text(
@@ -258,7 +258,7 @@ private fun PushedBackControl(
     Box(
         modifier = Modifier
             .size(PaperInkDimens.TouchTarget)
-            .clip(CircleShape)
+            .horizonPanel(CircleShape)
             .clickable(onClick = onBackClick)
             .testTag(testTag)
             .semantics { contentDescription = description },
@@ -283,7 +283,7 @@ private fun SettingsGear(
         Box(
             modifier = Modifier
                 .size(PaperInkDimens.TouchTarget)
-                .clip(CircleShape)
+                .horizonPanel(CircleShape)
                 .clickable(onClick = onSettingsClick)
                 .testTag("settings_gear")
                 .semantics { contentDescription = settingsDescription },

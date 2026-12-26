@@ -2,9 +2,11 @@
     <string name="settings_glass">Przezroczystość</string>
     <string name="settings_glass_desc">Poświata w tle i półprzezroczyste panele</string>
     <string name="social_feed">Aktualności</string>
-    <string name="social_contacts">Znajomi</string>
+    <string name="social_contacts">Kontakty</string>
     <string name="social_requests">Zaproszenia</string>
     <string name="social_no_requests">Brak zaproszeń</string>
     <string name="social_incoming">Otrzymane</string>
     <string name="social_sent">Wysłane</string>
+    <string name="social_accept">Przyjmij</string>
+    <string name="social_decline">Odrzuć</string>
 </resources>

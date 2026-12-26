@@ -1,5 +1,8 @@
 package com.slukhayka.audiobooks.ui.components
 
+import com.slukhayka.audiobooks.ui.theme.horizonPanel
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -39,9 +42,9 @@ fun AppNavigationRail(
     NavigationRail(
         // MD3: the rail is a tonal container (surfaceContainer), the same step
         // above the screen surface the bottom bar uses.
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.primary,
-        modifier = modifier.testTag("navigation_rail")
+        modifier = modifier.horizonPanel(RoundedCornerShape(32.dp)).testTag("navigation_rail")
     ) {
         NavigationRailItem(
             selected = selectedTab == SelectedTab.LISTEN && !bookDetailOpen,

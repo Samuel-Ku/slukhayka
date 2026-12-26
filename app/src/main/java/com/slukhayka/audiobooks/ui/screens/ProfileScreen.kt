@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Row
@@ -138,6 +143,19 @@ fun ProfileScreen(
                         }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
+            }
+            profile?.nickname?.takeIf { it.isNotBlank() }?.let { name ->
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).size(80.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(name.take(1).uppercase(), style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Text(name, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp),
+                    style = MaterialTheme.typography.titleLarge)
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),

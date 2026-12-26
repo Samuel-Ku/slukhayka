@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.slukhayka.audiobooks.data.social.FriendshipState
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1867,9 +1868,19 @@ fun AudiobookApp(
                                 feed = FriendsFeedState(
                                     friendsNow = socialSnapshot.friendsNow,
                                     posts = emptyList(),
-                                    blocks = socialSnapshot.blocks
+                                    blocks = socialSnapshot.blocks,
+                                    incoming = socialSnapshot.incomingRequests,
+                                    outgoing = socialSnapshot.outgoingRequests,
                                 ),
                                 viewerPseudonym = listenerProfile?.nickname.orEmpty(),
+                                onAnswer = { name, accepted ->
+                                    rootScope.launch {
+                                        val store = App.instance.socialStore
+                                        if (name in store.read().incomingRequests) {
+                                            store.setState(name, if (accepted) FriendshipState.ACCEPTED else FriendshipState.DECLINED)
+                                        }
+                                    }
+                                },
                                 // A post's `sourceId` points at a Work/review; the
                                 // book page opens by that same id.
                                 onOpenBook = { id -> viewModel.selectBook(id) },

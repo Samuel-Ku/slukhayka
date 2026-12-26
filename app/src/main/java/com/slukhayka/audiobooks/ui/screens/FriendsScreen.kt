@@ -1,5 +1,16 @@
 package com.slukhayka.audiobooks.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.slukhayka.audiobooks.ui.theme.horizonBackground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -88,11 +99,13 @@ data class FriendsFeedState(
     val posts: List<FriendsFeedRow> = emptyList(),
     val blocks: BlockState = BlockState(),
     /** `sourceId` → the book's title. An unresolved id renders no book line. */
-    val bookTitles: Map<String, String> = emptyMap()
+    val bookTitles: Map<String, String> = emptyMap(),
+    val incoming: Set<String> = emptySet(),
+    val outgoing: Set<String> = emptySet(),
 )
 
 /**
- * #898 — the root «Друзі» section: the friends feed, and nothing else yet.
+ * #898 — the root «Друзі» section: feed, local contacts and requests.
  *
  * First-version scope (the owner's decision on #898): posts whose audience is
  * **Друзі**. Reactions and comments are a *new social layer* (§7), not a current
@@ -119,7 +132,8 @@ fun FriendsScreen(
     viewerPseudonym: String,
     onOpenBook: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAnswer: ((String, Boolean) -> Unit)? = null,
 ) {
     // The audience/block/friendship rule is applied HERE, at the moment of
     // display — so the empty state below describes what the listener can
@@ -134,35 +148,65 @@ fun FriendsScreen(
     )
 
     PaperInkThemedContent {
-        if (visiblePosts.isEmpty()) {
-            // #1766 — the empty feed is a PAGE, not a one-item scroll. The header
-            // and the empty state share a Column, so the panel centres in the
-            // height BELOW the header (half a header under the window's geometric
-            // centre) instead of a viewport-sized lazy item that starts under the
-            // header and therefore ends one whole header past the bottom. The
-            // same shape the Медіатека and «Досягнення» empty states use.
-            Column(
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag("friends_screen")
-                    .accessibilityPane(stringResource(R.string.a11y_friends_pane))
-            ) {
-                FriendsTabHeader(onOpenSettings = onOpenSettings)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        // The non-empty feed reserves this space below its last
-                        // row; the empty page keeps the same reserve so the
-                        // panel does not move when a first post arrives.
-                        .padding(bottom = AppDimens.SpaceAboveMiniPlayer),
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var selected by rememberSaveable { mutableStateOf<String?>(null) }
+        val contacts = feed.friendsNow.filterNot(feed.blocks::hides).sorted()
+        val person = selected?.takeIf { it in contacts && tab == 1 }
+        BackHandler(enabled = person != null) { selected = null }
+        Column(
+            modifier.fillMaxSize().horizonBackground().testTag("friends_screen")
+                .accessibilityPane(stringResource(R.string.a11y_friends_pane))
+        ) {
+            PaperInkTabHeader(
+                title = person ?: stringResource(R.string.nav_friends),
+                headingTestTag = "friends_heading",
+                onSettingsClick = onOpenSettings,
+                onBackClick = if (person != null) ({ selected = null }) else null,
+                showBrandMark = person == null,
+            )
+            if (person == null) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = PaperInkDimens.SpacePage)) {
+                    listOf(R.string.social_feed, R.string.social_contacts, R.string.social_requests).forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = tab == index,
+                            onClick = { selected = null; tab = index },
+                            label = { Text(stringResource(label)) },
+                            shape = CircleShape,
+                            modifier = Modifier.padding(end = 8.dp).testTag("friends_tab_$index"),
+                        )
+                    }
+                }
+            }
+            val posts = if (person == null) visiblePosts else visiblePosts.filter { it.authorPseudonym == person }
+            val incoming = feed.incoming.filterNot(feed.blocks::hides).sorted()
+            val outgoing = feed.outgoing.filterNot(feed.blocks::hides).sorted()
+            val reserve = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
+            when {
+                tab == 2 -> LazyColumn(Modifier.weight(1f), contentPadding = reserve) {
+                    if (incoming.isEmpty() && outgoing.isEmpty()) {
+                        item { Text(stringResource(R.string.social_no_requests), Modifier.padding(24.dp)) }
+                    }
+                    if (incoming.isNotEmpty()) item { SocialLabel(R.string.social_incoming) }
+                    items(incoming) { name ->
+                        SocialName(name)
+                        if (onAnswer != null) Row(Modifier.padding(horizontal = PaperInkDimens.SpacePage)) {
+                            TextButton(onClick = { onAnswer(name, true) }) { Text(stringResource(R.string.social_accept)) }
+                            TextButton(onClick = { onAnswer(name, false) }) { Text(stringResource(R.string.social_decline)) }
+                        }
+                    }
+                    if (outgoing.isNotEmpty()) item { SocialLabel(R.string.social_sent) }
+                    items(outgoing) { SocialName(it) }
+                }
+                tab == 1 && person == null && contacts.isNotEmpty() -> LazyColumn(Modifier.weight(1f), contentPadding = reserve) {
+                    items(contacts, key = { it }) { name ->
+                        SocialName(name, Modifier.clickable { selected = name })
+                    }
+                }
+                posts.isEmpty() || (tab == 1 && person == null) -> Box(
+                    Modifier.weight(1f).fillMaxWidth().padding(reserve),
                     contentAlignment = Alignment.Center
                 ) {
-                    // §6.4 — no friends is a different fact from no posts, and
-                    // the two states must not be merged into one vague "nothing
-                    // here". F17 — no placeholder glyph either: the absence is
-                    // stated in type, on a screen that has no friends to show.
-                    if (feed.friendsNow.isEmpty()) {
+                    if (contacts.isEmpty()) {
                         EmptyStatePanel(
                             title = stringResource(R.string.friends_empty_no_friends_title),
                             body = stringResource(R.string.friends_empty_no_friends_body),
@@ -176,45 +220,31 @@ fun FriendsScreen(
                         )
                     }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag("friends_screen")
-                    .accessibilityPane(stringResource(R.string.a11y_friends_pane)),
-                contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
-            ) {
-                // Visible content wins over any empty state: if the listener can
-                // actually see a post (their own, or a public one), the feed is
-                // not empty and must not claim to be.
-                item { FriendsTabHeader(onOpenSettings = onOpenSettings) }
-                items(visiblePosts, key = { it.id }) { post ->
-                    FriendsPostCard(
-                        post = post,
-                        bookTitle = post.sourceId?.let { feed.bookTitles[it] },
-                        onOpenBook = onOpenBook
-                    )
+                else -> LazyColumn(Modifier.weight(1f), contentPadding = reserve) {
+                    items(posts, key = { it.id }) { post ->
+                        FriendsPostCard(post, post.sourceId?.let { feed.bookTitles[it] }, onOpenBook)
+                    }
                 }
             }
         }
     }
 }
 
-/**
- * #1766 — the root header, in ONE place: the empty page and the ordinary feed
- * render the same composable with the same parameters, so their titles, test
- * tags and gear cannot drift while their anchoring differs.
- */
 @Composable
-private fun FriendsTabHeader(onOpenSettings: () -> Unit) {
-    PaperInkTabHeader(
-        // The root's name is the ONE resource the bottom bar also uses
-        // (spec-54 T06 / #873): a literal here could drift from the tab.
-        title = stringResource(R.string.nav_friends),
-        headingTestTag = "friends_heading",
-        onSettingsClick = onOpenSettings,
-    )
+private fun SocialLabel(label: Int) {
+    Text(stringResource(label), Modifier.padding(PaperInkDimens.SpacePage), style = PaperInkType.SectionTitle)
+}
+
+@Composable
+private fun SocialName(name: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+            .clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text(name, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 /**

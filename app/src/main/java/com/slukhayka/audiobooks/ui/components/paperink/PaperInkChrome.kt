@@ -86,7 +86,7 @@ fun PaperInkMiniPlayerBar(
         LinearProgressIndicator(
             progress = { clampedProgress },
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp)
-                .clearAndSetSemantics { }.testTag("mini_player_progress"),
+                .testTag("mini_player_progress").clearAndSetSemantics {},
             color = colorScheme.tertiary,
             trackColor = colorScheme.outlineVariant,
             drawStopIndicator = {},

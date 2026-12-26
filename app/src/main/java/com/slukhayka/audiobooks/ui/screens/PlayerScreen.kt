@@ -1264,6 +1264,7 @@ private fun PlayerScreenContentBody(
                         chapterDurationMs = playerState.durationMs,
                         onSeek = onSeek,
                         onBookSeek = onBookSeek,
+                        seekSumLabel = seekSumLabel,
                         bookmarkTarget = lastBookmarkTarget,
                         bookmarkFocusRequester = bookmarksFocusRequester,
                         onJumpToBookmark = onJumpToBookmark,
@@ -1291,7 +1292,6 @@ private fun PlayerScreenContentBody(
                         // Issue #381: під час резолюції стріму кнопка не має
                         // промовляти застаріле «Призупинено».
                         isBuffering = playerState.isBuffering,
-                        seekSumLabel = seekSumLabel,
                         onPreviousChapter = onPreviousChapter,
                         onBack = onBack,
                         onPlayPause = onPlayPause,
@@ -1536,7 +1536,10 @@ private fun PlayerScreenContentBody(
                                 }
                             )
                         }
-                        if (!compactPane) primaryControls()
+                        if (!compactPane) {
+                            Spacer(Modifier.height(AppDimens.SpaceLg))
+                            primaryControls()
+                        }
 
                         playerTools()
                         if (roomy) Spacer(Modifier.height(20.dp))
@@ -1661,7 +1664,8 @@ private fun PlayerIdentity(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Start
             )
-            if (!compact) {
+            if (!compact && book.displayAuthor.isNotBlank()) {
+                Spacer(Modifier.height(AppDimens.SpaceSm))
                 Text(
                     text = book.displayAuthor,
                     style = PaperInkType.Body,
@@ -1669,18 +1673,16 @@ private fun PlayerIdentity(
                     maxLines = if (largeFont) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                // Spec-20 T2: narrator renders only when real — the fabricated
-                // "4read Voice Narrator" placeholder is scrubbed away. The
-                // real narrator lands once the book page fetch back-fills it.
-                if (playerNarrator.isNotBlank()) {
-                    Text(
-                        text = stringResource(R.string.player_narrated_by, playerNarrator),
-                        style = PaperInkType.Meta,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (largeFont) 2 else 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            }
+            if (!compact && playerNarrator.isNotBlank()) {
+                Spacer(Modifier.height(if (book.displayAuthor.isBlank()) AppDimens.SpaceSm else AppDimens.SpaceXs))
+                Text(
+                    text = stringResource(R.string.player_narrated_by, playerNarrator),
+                    style = PaperInkType.Meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (largeFont) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         IconButton(
@@ -1853,6 +1855,7 @@ private fun DualProgress(
     // Kept in the signature for the wide-pane contract and callers; the book
     // line is READ-ONLY in the reference design (one seek: the chapter).
     @Suppress("UNUSED_PARAMETER") onBookSeek: (Float) -> Unit,
+    seekSumLabel: String?,
     bookmarkTarget: BookmarkEntity? = null,
     bookmarkFocusRequester: FocusRequester,
     onJumpToBookmark: (BookmarkEntity) -> Unit = {},
@@ -2004,18 +2007,32 @@ private fun DualProgress(
             colors = chapterSliderColors,
             hasDuration = hasChapterDuration,
         )
-        Row(
-            Modifier.fillMaxWidth().testTag("chapter_progress_visual_row")
-                .semantics { hideFromAccessibility() },
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val clock = PaperInkType.Meta.copy(fontFeatureSettings = "tnum")
-            Text(MainViewModel.formatTime(shownChapterPositionSeconds), style = clock)
-            if (hasChapterDuration) {
+            Row(
+                Modifier.fillMaxWidth().testTag("chapter_progress_visual_row")
+                    .semantics { hideFromAccessibility() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(MainViewModel.formatTime(shownChapterPositionSeconds), style = clock, modifier = Modifier.weight(1f))
+                Spacer(Modifier.fillMaxWidth(.25f))
                 val remaining = (chapterDurationSeconds - shownChapterPositionSeconds).coerceAtLeast(0L)
-                Text("−" + MainViewModel.formatTime(remaining), style = clock)
-            } else {
-                Text(unknownDuration, style = clock)
+                Text(
+                    if (hasChapterDuration) "−" + MainViewModel.formatTime(remaining) else unknownDuration,
+                    style = clock,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (seekSumLabel != null) {
+                Text(
+                    seekSumLabel,
+                    style = clock,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(.25f).testTag("player_seek_sum"),
+                )
             }
         }
     }
@@ -2159,8 +2176,6 @@ private fun TransportControls(
     currentChapterTitle: String,
     isPlaying: Boolean,
     isBuffering: Boolean,
-    /** #1474 — the temporary tap-series sum, or null when no series is open. */
-    seekSumLabel: String?,
     onPreviousChapter: () -> Unit,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
@@ -2193,16 +2208,11 @@ private fun TransportControls(
         bookTitle,
         currentChapterTitle
     )
-    // #1474 — the sum floats OVER the transport row, it must not add height:
-    // the landscape column is fixed and the undo row can already fill it
-    // (a zero-height QuickTools row is exactly the #962 defect class this
-    // screen's layout test fences).
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         TransportIcon(
             PaperInkIcons.SkipBack,
             previousDescription,
@@ -2253,20 +2263,6 @@ private fun TransportControls(
             onNextChapter,
             testTag = "player_next_button"
         )
-        }
-        // Temporary and closest to the action: it is not a second clock and
-        // never argues with the «Return to …» rewind-undo row.
-        if (seekSumLabel != null) {
-            Text(
-                text = seekSumLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-28).dp)
-                    .testTag("player_seek_sum")
-            )
-        }
     }
 }
 

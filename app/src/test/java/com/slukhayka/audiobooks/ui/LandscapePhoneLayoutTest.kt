@@ -349,6 +349,13 @@ class LandscapePhoneLayoutTest {
             (sum.right.value - sum.left.value) > 0f &&
                 (sum.bottom.value - sum.top.value) > 0f
         )
+        val clock = composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue("tap sum must fit in the chapter clock row", sum.top >= clock.top && sum.bottom <= clock.bottom)
+        assertTrue(
+            "tap sum must be centered between the clocks",
+            kotlin.math.abs((sum.left.value + sum.right.value) - (clock.left.value + clock.right.value)) < 2f
+        )
     }
 
     /**

@@ -206,7 +206,7 @@ private fun GroupLabel(titleRes: Int) {
         style = PaperInkType.SectionTitle,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-            .padding(top = 20.dp, bottom = 8.dp)
+            .padding(top = 24.dp, bottom = 12.dp)
             .testTag("settings_group_$titleRes")
             .semantics { heading() }
     )
@@ -296,7 +296,7 @@ private fun DensityChoiceRow(
     Text(
         stringResource(R.string.settings_density),
         style = PaperInkType.RowTitle,
-        modifier = Modifier.padding(top = 16.dp).testTag("settings_density"),
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).testTag("settings_density"),
     )
     Text(
         stringResource(R.string.settings_density_desc),
@@ -337,7 +337,7 @@ private fun PlayerInkRow(
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs)) {
             Text(
                 text = stringResource(R.string.settings_player_always_ink),
                 style = PaperInkType.RowTitle,
@@ -460,6 +460,7 @@ private fun ServiceNotificationRow(
             .fillMaxWidth()
             .testTag(rowTag)
             .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs),
     ) {
         Text(
             text = title,
@@ -486,6 +487,7 @@ private fun SystemNotificationsDisabledNotice(onOpenSettings: () -> Unit) {
             .fillMaxWidth()
             .testTag("settings_notifications_disabled_notice")
             .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs),
     ) {
         Text(
             text = stringResource(R.string.settings_notifications_disabled_title),
@@ -533,7 +535,7 @@ private fun SettingsRow(
             tint = MaterialTheme.colorScheme.primary,
         )
         Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceXs)) {
             val nickname = if (destination == SettingsDestination.Profile) {
                 com.slukhayka.audiobooks.ui.components.paperink.LocalHeaderProfile.current?.name?.takeIf { it.isNotBlank() }
             } else null

@@ -161,7 +161,8 @@ fun BookRow(
     val displayGenre = genre?.let(::compactGenreLabel)?.takeIf(String::isNotBlank)
     val compact = LocalBookRowCompact.current
     val horizontalPadding = if (compact) AppDimens.SpaceSm else AppDimens.PageSides
-    val titleMaxLines = if (compact) 2 else 1
+    val hasProgressInColumn = progress != null && footnoteInColumn
+    val titleMaxLines = if (compact || hasProgressInColumn) 2 else 1
     // The title keeps a per-row tag when the caller already named the row, so a
     // test can read the text column's own bounds instead of the merged row's.
     val titleTag = testTag?.let { "${it}_title" }
@@ -336,6 +337,7 @@ fun BookRow(
                         }
                     }
                     if (!author.isNullOrBlank()) {
+                        if (hasProgressInColumn) Spacer(Modifier.height(4.dp))
                         Text(
                             text = author,
                             style = if (paperInk) {
@@ -385,7 +387,7 @@ fun BookRow(
                         LinearProgressIndicator(
                             progress = { progress.coerceIn(0f, 1f) },
                             modifier = Modifier
-                                .padding(top = AppDimens.SpaceXs)
+                                .padding(top = if (hasProgressInColumn) 8.dp else AppDimens.SpaceXs)
                                 .fillMaxWidth()
                                 .height(PosterProgressHairlineHeight)
                                 .clip(RoundedCornerShape(AppDimens.RadiusProgress))

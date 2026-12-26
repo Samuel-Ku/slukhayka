@@ -369,7 +369,6 @@ fun LibraryScreen(
         4 -> R.string.lib_section_year
         else -> R.string.lib_statistics
     }
-    val librarySubtitle = librarySizeLabel(libraryBooks)
     // #1284 — whether this is "the whole library" vs "narrowed down" is no
     // longer a screen variable: the projection owns both rules it used to name
     // (the entry form and whether the dense header summarises), so they cannot
@@ -548,7 +547,7 @@ fun LibraryScreen(
                 // spec-54 T06 (#873) — the root's name is the ONE resource the
                 // bottom bar also uses; a hardcoded literal could drift from it.
                 title = if (activeTab == 0) stringResource(R.string.nav_library) else sectionTitle,
-                subtitle = if (activeTab == 0) librarySubtitle else null,
+                subtitle = if (activeTab == 0 && query.isBlank()) librarySizeLabel(libraryBooks) else null,
                 // #885 (wave 3) — wordmark on every root, per the prototype.
                 showBrandMark = activeTab == 0,
                 headingTestTag = "library_heading",
@@ -641,20 +640,11 @@ fun LibraryScreen(
             // Pin the three shortcuts. The filter sheet beside search owns
             // the remaining statuses, including completed and on-device books.
             if (activeTab == 0) {
-                // F30b — 36 dp chips + 4 dp breathing above/below = a 44 dp
-                // strip instead of 52; the chips keep their 48 dp touch zone
-                // (`AppDimens.MinTouchTarget` in LibraryStatusRow).
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                ) {
-                    LibraryStatusRow(
-                        selected = filter,
-                        onSelect = { filter = it },
-                        scrollState = statusRowScrollState
-                    )
-                }
+                LibraryStatusRow(
+                    selected = filter,
+                    onSelect = { filter = it },
+                    scrollState = statusRowScrollState
+                )
             }
 
             when (activeTab) {
@@ -1512,7 +1502,7 @@ internal fun LibrarySearchAndFilters(
             }
         }
         if (stack) {
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 search(Modifier.fillMaxWidth())
                 Row { filters() }
             }
@@ -1551,7 +1541,7 @@ internal fun LibraryResultsSummary(
     onResetFilter: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage).padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val countLabel = pluralStringResource(R.plurals.lib_result_books, count, count)
@@ -2232,15 +2222,6 @@ fun LibraryBookCard(
                             )
                         },
                         trailing = {
-                            val percent = book.knownPercent
-                            if (percent != null && LocalDensity.current.fontScale < 1.5f) {
-                                Text(
-                                    text = stringResource(R.string.listen_progress_percent, percent),
-                                    style = PaperInkType.Meta,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 6.dp),
-                                )
-                            }
                             Icon(
                                 PaperInkIcons.ChevronRight,
                                 contentDescription = null,
@@ -2256,10 +2237,6 @@ fun LibraryBookCard(
                                 LibraryAbandonedBadge(book.book.id)
                                 Spacer(modifier = Modifier.width(AppDimens.SpaceXs))
                             }
-                            // C4: the canonical provenance chip — the local
-                            // SourceBadge was a pixel-duplicate of
-                            // MetadataChip(source=…).
-                            librarySourceName(book)?.let { MetadataChip(source = it) }
                             if (awaitingPlayback && onListenNow != null) {
                                 Spacer(modifier = Modifier.width(AppDimens.SpaceXs))
                                 Text(
@@ -2335,6 +2312,16 @@ fun LibraryBookCard(
                             // long title.
                         },
                         footnote = {
+                            Text(
+                                text = stringResource(
+                                    R.string.library_remaining,
+                                    formatRemainingTime(book.remainingSeconds, stringRemainingTimeUnits())
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
                             availabilityLabel(availability)?.let { label ->
                                 // ADR-0042 §1 — the honest availability state of a
                                 // problem Work, under the progress hairline; a
@@ -2345,22 +2332,12 @@ fun LibraryBookCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     bookId = book.book.id,
                                     onRecheck = recheck,
-                                    modifier = Modifier.padding(bottom = AppDimens.SpaceXs)
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
-                            // Always rendered, so every row is the same height: an
-                            // unknown duration shows the honest «—» instead of a
-                            // missing line.
-                            Text(
-                                text = stringResource(
-                                    R.string.library_remaining,
-                                    formatRemainingTime(book.remainingSeconds, stringRemainingTimeUnits())
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier.padding(bottom = AppDimens.SpaceXs)
-                            )
+                            librarySourceName(book)?.let { source ->
+                                MetadataChip(source = source, modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
                     )
             }
@@ -2471,10 +2448,11 @@ private fun LibraryBookGridContent(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 // An empty string still occupies its line — that is the point.
                 text = book.book.displayAuthor,
-                style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.bodySmall,
+                style = if (paperInk) PaperInkType.Meta else MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2487,7 +2465,7 @@ private fun LibraryBookGridContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             // #1187 — an unknown book length must not be drawn as a bar. At
             // `percent == 0f` an empty track reads exactly like "nothing
             // listened", while the same tile's a11y description says the

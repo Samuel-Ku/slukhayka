@@ -134,7 +134,9 @@ class CatalogOverviewPhoneSnapshotTest {
         compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("collection_book_${workId.hashCode()}").assertCountEquals(1)
         compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(tag))
-        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        // A whole shelf can be composed while its last row is still below the viewport.
+        compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertTextContains("1 книга").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("discovery_collection_list").assertIsDisplayed()
         compose.onNodeWithTag("discovery_collection_book_$workId").assertIsDisplayed().assertTextContains("Маруся Чурай")

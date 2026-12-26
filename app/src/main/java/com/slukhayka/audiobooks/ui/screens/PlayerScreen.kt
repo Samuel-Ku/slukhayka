@@ -2007,33 +2007,48 @@ private fun DualProgress(
             colors = chapterSliderColors,
             hasDuration = hasChapterDuration,
         )
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val clock = PaperInkType.Meta.copy(fontFeatureSettings = "tnum")
-            Row(
-                Modifier.fillMaxWidth().testTag("chapter_progress_visual_row")
-                    .semantics { hideFromAccessibility() },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(MainViewModel.formatTime(shownChapterPositionSeconds), style = clock, modifier = Modifier.weight(1f))
-                Spacer(Modifier.fillMaxWidth(.25f))
-                val remaining = (chapterDurationSeconds - shownChapterPositionSeconds).coerceAtLeast(0L)
-                Text(
-                    if (hasChapterDuration) "−" + MainViewModel.formatTime(remaining) else unknownDuration,
-                    style = clock,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+        val remaining = (chapterDurationSeconds - shownChapterPositionSeconds).coerceAtLeast(0L)
+        ChapterClockRow(
+            elapsed = MainViewModel.formatTime(shownChapterPositionSeconds),
+            remaining = if (hasChapterDuration) "−" + MainViewModel.formatTime(remaining) else unknownDuration,
+            seekSumLabel = seekSumLabel,
+        )
+    }
+}
+
+@Composable
+internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: String?) {
+    val clock = PaperInkType.Meta.copy(fontFeatureSettings = "tnum")
+    // The slider describes both clocks and a separate announcement reads each seek.
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().testTag("chapter_progress_visual_row")
+            .semantics { hideFromAccessibility() },
+    ) {
+        val stacked = if (seekSumLabel == null) false else {
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            fun widthOf(label: String) = measurer.measure(label, style = clock).size.width
+            val side = maxOf(widthOf(elapsed), widthOf(remaining))
+            val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+            2 * (side + gap) + widthOf(seekSumLabel) > constraints.maxWidth
+        }
+        val sum = @Composable {
             if (seekSumLabel != null) {
                 Text(
                     seekSumLabel,
                     style = clock,
                     color = MaterialTheme.colorScheme.tertiary,
-                    maxLines = 1,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(.25f).testTag("player_seek_sum"),
+                    modifier = Modifier.padding(horizontal = 4.dp).testTag("player_seek_sum"),
                 )
             }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(elapsed, style = clock, modifier = Modifier.weight(1f))
+                if (!stacked) sum()
+                Text(remaining, style = clock, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            }
+            if (stacked) sum()
         }
     }
 }

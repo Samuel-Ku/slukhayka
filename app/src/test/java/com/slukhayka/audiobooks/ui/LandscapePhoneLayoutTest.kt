@@ -3,6 +3,14 @@ package com.slukhayka.audiobooks.ui
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import com.slukhayka.audiobooks.ui.screens.ChapterClockRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -319,6 +327,26 @@ class LandscapePhoneLayoutTest {
                     bounds.bottom.value <= landscapeHeightDp.value + 1f
                 )
             }
+    }
+
+    @Test
+    fun narrowPlayerShowsWholeSeekSumAndBothClocksAtDoubleTextSize() {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                AudiobookTheme(darkTheme = true) {
+                    Box(Modifier.width(288.dp)) {
+                        ChapterClockRow("1:20:30", "−1:20:30", "+10:00")
+                    }
+                }
+            }
+        }
+        for (label in listOf("1:20:30", "−1:20:30", "+10:00")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            composeTestRule.onNodeWithText(label, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue(label, !layouts.single().hasVisualOverflow && layouts.single().lineCount == 1)
+        }
     }
 
     /**

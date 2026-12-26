@@ -42,14 +42,14 @@ class FactoryReserveReviewTest(unittest.TestCase):
             }))
             self.receipts += ["--calibration", str(path)]
 
-    def invoke(self, pr=10, *, model="flint", receipts=None, now=NOW, cost=0):
+    def invoke(self, pr=10, *, model="flint", receipts=None, now=NOW, cost=0, context=60000):
         head = str(pr % 10) * 40
 
         def request(url, *, limit=2_000_000, headers=None, payload=None):
             self.sent.append((url, headers, payload))
             if url.endswith("/models"):
                 return json.dumps({"data": [{
-                    "id": MODELS[model], "context_length": 60000,
+                    "id": MODELS[model], "context_length": context,
                     "supported_parameters": ["tools"],
                     "pricing": {"prompt": "0", "completion": "0", "request": "0"},
                 }]}).encode()
@@ -98,6 +98,15 @@ class FactoryReserveReviewTest(unittest.TestCase):
         self.assertEqual({"prompt": 0, "completion": 0}, payload["provider"]["max_price"])
         self.assertFalse(payload["provider"]["allow_fallbacks"])
         self.assertEqual(1, self.invoke()[0])
+        self.assertEqual(1, len(self.model_calls()))
+
+    def test_insufficient_model_context_does_not_consume_a_review_attempt(self):
+        code, stdout, error = self.invoke(context=4096)
+        self.assertEqual(1, code)
+        self.assertEqual("", stdout)
+        self.assertIn("context cannot fit", error)
+        self.assertEqual([], self.model_calls())
+        self.assertEqual(0, self.invoke()[0])
         self.assertEqual(1, len(self.model_calls()))
 
     def test_nonzero_provider_cost_never_produces_a_completed_receipt(self):

@@ -42,7 +42,7 @@ class FactoryReserveReviewTest(unittest.TestCase):
             }))
             self.receipts += ["--calibration", str(path)]
 
-    def invoke(self, pr=10, *, model="flint", receipts=None, now=NOW):
+    def invoke(self, pr=10, *, model="flint", receipts=None, now=NOW, cost=0):
         head = str(pr % 10) * 40
 
         def request(url, *, limit=2_000_000, headers=None, payload=None):
@@ -65,7 +65,7 @@ class FactoryReserveReviewTest(unittest.TestCase):
                 if self.failure:
                     raise self.failure
                 return json.dumps({
-                    "model": MODELS[model], "usage": {"cost": 0},
+                    "model": MODELS[model], "usage": {"cost": cost},
                     "choices": [{"finish_reason": "stop", "message": {"content": "public review"}}],
                 }).encode()
             raise AssertionError(f"unrecognized URL {url}")
@@ -98,6 +98,17 @@ class FactoryReserveReviewTest(unittest.TestCase):
         self.assertEqual({"prompt": 0, "completion": 0}, payload["provider"]["max_price"])
         self.assertFalse(payload["provider"]["allow_fallbacks"])
         self.assertEqual(1, self.invoke()[0])
+        self.assertEqual(1, len(self.model_calls()))
+
+    def test_nonzero_provider_cost_never_produces_a_completed_receipt(self):
+        code, stdout, error = self.invoke(cost=0.01)
+        self.assertEqual(1, code)
+        self.assertEqual("", stdout)
+        self.assertIn("no complete zero-cost verdict", error)
+        self.assertEqual(1, len(self.model_calls()))
+        code, _, error = self.invoke()
+        self.assertEqual(1, code)
+        self.assertIn("already been attempted", error)
         self.assertEqual(1, len(self.model_calls()))
 
     def test_refuses_stale_or_mismatched_calibration_before_network(self):

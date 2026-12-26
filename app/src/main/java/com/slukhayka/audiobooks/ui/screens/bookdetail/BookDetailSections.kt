@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -160,7 +161,8 @@ fun BookDetailIdentityHeader(
                 modifier = Modifier
                     .width(coverWidth)
                     .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(PaperInkDimens.RadiusMedium))
+                    .shadow(18.dp, RoundedCornerShape(8.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .16f), RoundedCornerShape(8.dp))
                     .testTag("book_detail_cover_art"),
                 contentScale = ContentScale.Crop,
                 typographicFallback = false,
@@ -209,7 +211,7 @@ fun BookDetailIdentityHeader(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 cover()
-                Spacer(Modifier.height(PaperInkDimens.SpacePage))
+                Spacer(Modifier.height(24.dp))
                 identity()
             }
         }
@@ -299,9 +301,9 @@ fun BookDetailCanonicalSummary(
             val textMaxWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = stringResource(R.string.book_detail_author_label, presentation.author),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = presentation.author,
+                    style = if (startAligned) MaterialTheme.typography.titleMedium else PaperInkType.SectionTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier
                         .widthIn(max = textMaxWidth)

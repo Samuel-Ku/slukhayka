@@ -165,7 +165,11 @@ internal fun BookDetailPrimaryActions(
     val playAction = stringResource(R.string.book_detail_play_action, playLabel, workTitle)
     val bookmarkAction = stringResource(R.string.book_detail_add_bookmark, workTitle)
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         editionBook?.let { edition ->
             val facts = buildList {
                 if (edition.displayNarrator.isNotBlank()) {
@@ -177,6 +181,7 @@ internal fun BookDetailPrimaryActions(
             if (facts.isNotEmpty()) {
                 Text(
                     text = facts.joinToString(" · "),
+                    textAlign = TextAlign.Center,
                     style = PaperInkType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("book_detail_playback_edition"),
@@ -190,13 +195,16 @@ internal fun BookDetailPrimaryActions(
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // #382: довгий лейбл сам по собі привід складати дії вертикально —
             // у рядку «Продовжити з HH:MM:SS» слову бракує місця навіть із
             // обтягнутим contentPadding. Короткі («Слухати», «Пауза») далі живуть
             // в одному рядку.
             val playLabelIsLong = playLabel.length > PLAY_LABEL_ROW_LIMIT
-            val stackActions = fontScale >= 1.5f || playLabelIsLong || maxWidth < 340.dp
+            val compactControls = LocalPaperInkDesign.current && fontScale < 1.25f &&
+                (downloadAction == BookDetailDownloadAction.Start || downloadAction == BookDetailDownloadAction.Remove)
+            val minimumRow = if (compactControls) 274.dp else 340.dp
+            val stackActions = fontScale >= 1.5f || playLabelIsLong || maxWidth < minimumRow
             if (stackActions) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BookDetailPlayButton(
@@ -223,7 +231,11 @@ internal fun BookDetailPrimaryActions(
                     )
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = if (compactControls) Modifier.widthIn(max = 300.dp) else Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     BookDetailPlayButton(
                         label = playLabel,
                         actionDescription = playAction,
@@ -237,13 +249,15 @@ internal fun BookDetailPrimaryActions(
                             actionDescription = downloadActionDescription,
                             state = downloadState,
                             onClick = onDownload,
-                            modifier = Modifier.weight(1f)
+                            modifier = if (compactControls) Modifier.size(50.dp) else Modifier.weight(1f),
+                            iconOnly = compactControls,
                         )
                     }
                     BookDetailBookmarkButton(
                         actionDescription = bookmarkAction,
                         onClick = onAddBookmark,
-                        showLabel = false
+                        showLabel = false,
+                        modifier = Modifier.size(50.dp),
                     )
                 }
             }
@@ -297,7 +311,8 @@ private fun BookDetailDownloadButton(
     actionDescription: String,
     state: String,
     onClick: () -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    iconOnly: Boolean = false
 ) {
     val paperInk = LocalPaperInkDesign.current
     OutlinedButton(
@@ -313,6 +328,7 @@ private fun BookDetailDownloadButton(
             else MaterialTheme.colorScheme.outlineVariant
         ),
         colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .065f),
             contentColor = if (action == BookDetailDownloadAction.Remove) MaterialTheme.colorScheme.secondary
             else MaterialTheme.colorScheme.onSurface
         ),
@@ -326,7 +342,13 @@ private fun BookDetailDownloadButton(
                 stateDescription = state
             }
     ) {
-        if (action == BookDetailDownloadAction.Cancel) {
+        if (iconOnly) {
+            Icon(
+                imageVector = if (action == BookDetailDownloadAction.Remove) PaperInkIcons.Downloaded else PaperInkIcons.Download,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+        } else if (action == BookDetailDownloadAction.Cancel) {
             CircularProgressIndicator(
                 progress = { downloadProgress.coerceIn(0.05f, 0.95f) },
                 modifier = Modifier.size(18.dp),
@@ -384,6 +406,8 @@ private fun BookDetailBookmarkButton(
             RoundedCornerShape(AppDimens.RadiusPanel)
         },
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .065f)),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier = modifier
             .heightIn(min = 50.dp)
             .testTag("bookmark_button")

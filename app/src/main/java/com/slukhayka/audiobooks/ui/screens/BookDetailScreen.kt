@@ -1105,14 +1105,11 @@ fun BookDetailScreen(
                 ) {
                     BookDetailPrimaryActions(
                         workTitle = currentBook.title,
-                        playLabel = when (val state = playState) {
+                        playLabel = when (playState) {
                             BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
                             BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
                             BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
-                            is BookPlayState.InProgress -> stringResource(
-                                R.string.book_detail_play_resume,
-                                MainViewModel.formatTime(state.resumePositionSeconds),
-                            )
+                            is BookPlayState.InProgress -> stringResource(R.string.lib_continue_label)
                         },
                         streamOnly = streamOnly,
                         downloadAction = downloadAction,
@@ -1130,12 +1127,18 @@ fun BookDetailScreen(
                         onDownload = onDownloadClick,
                         onAddBookmark = { showAddBookmarkDialog = true },
                         editionBook = currentBook,
-                        resumeChapterLabel = if (playState is BookPlayState.InProgress && currentBook.totalChapters > 0) {
-                            stringResource(
-                                R.string.listen_chapter_of,
-                                (progress?.currentChapterIndex ?: 0) + 1,
-                                currentBook.totalChapters,
-                            )
+                        resumeChapterLabel = if (playState is BookPlayState.InProgress) {
+                            val time = MainViewModel.formatTime(playState.resumePositionSeconds)
+                            if (currentBook.totalChapters > 0) {
+                                val chapter = stringResource(
+                                    R.string.listen_chapter_of,
+                                    (progress?.currentChapterIndex ?: 0) + 1,
+                                    currentBook.totalChapters,
+                                )
+                                "$chapter · $time"
+                            } else {
+                                stringResource(R.string.book_detail_play_resume, time)
+                            }
                         } else null,
                     )
                     // Spec-51 (#689) — «Додати до добірки» without leaving the page.

@@ -201,6 +201,7 @@ fun PaperInkHeroCard(
     modifier: Modifier = Modifier,
     eyebrow: String = "Продовжити",
     progressLabel: String? = null,
+    shortProgressLabel: String? = null,
     progressDescription: String? = null,
     onClick: (() -> Unit)? = null,
     playContentDescription: String? = null,
@@ -264,16 +265,32 @@ fun PaperInkHeroCard(
                     overline()
                 }
                 HeroBookDetails(title, author, narrator, titleMaxLines = if (stacked) 3 else 2)
-                if (progressLabel != null) {
-                    Text(text = progressLabel, style = PaperInkType.Label, color = colorScheme.onSurface)
+                if (!stacked && shortProgressLabel != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = chapterLabel,
+                            style = PaperInkType.Micro,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).testTag("hero_chapter"),
+                        )
+                        Text(shortProgressLabel, style = PaperInkType.Micro, color = colorScheme.onSurface)
+                    }
+                } else {
+                    if (progressLabel != null) {
+                        Text(text = progressLabel, style = PaperInkType.Label, color = colorScheme.onSurface)
+                    }
+                    Text(
+                        text = chapterLabel,
+                        style = PaperInkType.Meta,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("hero_chapter"),
+                    )
                 }
-                if (progress != null) PaperInkProgress(progress, color = colorScheme.primary)
-                Text(
-                    text = chapterLabel,
-                    style = PaperInkType.Meta,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("hero_chapter"),
-                )
+                if (progress != null) PaperInkProgress(progress, height = 4.dp, color = colorScheme.primary)
                 if (remainingLabel.isNotBlank()) {
                     Text(text = remainingLabel, style = PaperInkType.Micro, color = colorScheme.onSurfaceVariant)
                 }
@@ -296,7 +313,7 @@ fun PaperInkHeroCard(
 private fun HeroBookDetails(title: String, author: String, narrator: String, titleMaxLines: Int) {
     Text(
         text = title,
-        style = PaperInkType.BookTitleHero.copy(lineBreak = LineBreak.Heading),
+        style = PaperInkType.BookTitlePlayer.copy(lineBreak = LineBreak.Heading),
         maxLines = titleMaxLines,
         overflow = TextOverflow.Ellipsis,
         color = MaterialTheme.colorScheme.onSurface,
@@ -326,21 +343,13 @@ private fun HeroBookDetails(title: String, author: String, narrator: String, tit
 @Composable
 private fun HeroCoverSlot(cover: (@Composable () -> Unit)?, title: String, width: Dp) {
     val size = Modifier.width(width).aspectRatio(2f / 3f)
-    if (cover != null) {
-        Box(
-            modifier = size
-                .clip(RoundedCornerShape(PaperInkDimens.RadiusSmall))
-                .testTag("hero_cover_art"),
-        ) {
-            cover()
-        }
-    } else {
-        PaperInkCover(
-            title = title,
-            modifier = size.testTag("hero_cover_placeholder").clearAndSetSemantics { },
-            radius = PaperInkDimens.RadiusSmall,
-        )
-    }
+    PaperInkCover(
+        title = title,
+        modifier = size.testTag(if (cover == null) "hero_cover_placeholder" else "hero_cover_art")
+            .clearAndSetSemantics { },
+        radius = 7.dp,
+        content = cover,
+    )
 }
 
 /**
@@ -407,7 +416,7 @@ fun PaperInkPosterCard(
                     .fillMaxSize()
                     .testTag(if (cover != null) "shelf_cover_art" else "shelf_cover_placeholder")
                     .clearAndSetSemantics { },
-                radius = PaperInkDimens.RadiusMedium,
+                radius = 7.dp,
                 content = cover,
             )
             if (nowPlaying) {

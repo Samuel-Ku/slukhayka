@@ -2315,6 +2315,23 @@ fun LibraryBookCard(
                                     .padding(3.dp)
                             )
                         },
+                        trailing = {
+                            val percent = book.knownPercent
+                            if (percent != null && LocalDensity.current.fontScale < 1.5f) {
+                                Text(
+                                    text = stringResource(R.string.listen_progress_percent, percent),
+                                    style = PaperInkType.Micro,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
+                            Icon(
+                                PaperInkIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
                         footnoteInColumn = true,
                         badges = {
                             // spec-52 US28 (#1174) — the state badge leads: it
@@ -3937,20 +3954,21 @@ private fun libraryStatusStrip(
                         modifier = Modifier.size(FilterChipDefaults.IconSize)
                     )
                 },
+                shape = CircleShape,
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    selectedContainerColor = MaterialTheme.colorScheme.onBackground,
+                    selectedLabelColor = MaterialTheme.colorScheme.background,
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f),
                     labelColor = MaterialTheme.colorScheme.onSurface
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = isSheetFilterActive,
                     borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    selectedBorderColor = MaterialTheme.colorScheme.primary
+                    selectedBorderColor = Color.Transparent
                 ),
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .focusRequester(filterFocusRequester)
                     .testTag("library_filter_button")
             )

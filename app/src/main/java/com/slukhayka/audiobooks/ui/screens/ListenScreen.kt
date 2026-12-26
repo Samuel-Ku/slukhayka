@@ -276,6 +276,7 @@ private fun ListenTabHeader(
     PaperInkTabHeader(
         title = stringResource(R.string.nav_listen),
         headingTestTag = "listen_heading",
+        brandAsTitle = true,
         compact = landscapePhone,
         onSettingsClick = onOpenSettings,
     )
@@ -676,8 +677,8 @@ fun ListenHeroCard(
         0f
     }
 
-    val listenedLabel = if (hasDuration) {
-        val percent = (positionSec.coerceAtMost(totalSec) * 100.0 / totalSec).toInt()
+    val percent = if (hasDuration) (positionSec.coerceAtMost(totalSec) * 100.0 / totalSec).toInt() else null
+    val listenedLabel = if (percent != null) {
         stringResource(R.string.lib_progress_percent, percent)
     } else {
         val elapsed = if (positionSec < 60) {
@@ -749,9 +750,10 @@ fun ListenHeroCard(
             progress = progressFraction.takeIf { hasDuration },
             onPlayClick = onResumeClick,
             modifier = Modifier
-                .padding(horizontal = ListenPageInset, vertical = 10.dp)
+                .padding(horizontal = ListenPageInset, vertical = 20.dp)
                 .testTag("listen_hero_panel"),
             progressLabel = listenedLabel,
+            shortProgressLabel = percent?.let { stringResource(R.string.listen_progress_percent, it) },
             progressDescription = stringResource(R.string.listen_book_progress, listenedLabel),
             onClick = onBookClick,
             playContentDescription = resumeDescription,

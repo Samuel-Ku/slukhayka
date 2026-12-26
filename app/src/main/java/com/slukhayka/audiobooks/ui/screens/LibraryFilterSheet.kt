@@ -83,9 +83,9 @@ import kotlin.math.roundToInt
 /** The accent-highlighted chip style shared by every filter chip in the row and sheet. */
 private val FilterChipAccentColors
     @Composable get() = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.primary,
-        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        selectedContainerColor = MaterialTheme.colorScheme.onBackground,
+        selectedLabelColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f),
         labelColor = MaterialTheme.colorScheme.onSurface
     )
 
@@ -240,11 +240,11 @@ fun LibraryStatusRow(
                     FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant
+                        borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)
                     )
                 },
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("library_status_${f.name.lowercase()}")
                     .onGloballyPositioned { geometry.recordStatus(f, it) }
             )
@@ -371,7 +371,7 @@ fun LibraryFilterSheetContent(
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = filter == f,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .18f),
                         selectedBorderColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier
@@ -467,7 +467,7 @@ private fun ViewModeChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .18f),
             selectedBorderColor = MaterialTheme.colorScheme.primary
         ),
         modifier = Modifier

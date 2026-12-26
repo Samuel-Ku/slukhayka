@@ -93,11 +93,12 @@ class ListenHeroNormalTextOverlapTest {
         val play = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
-        val label = compose.onNodeWithText("Прослухано 84%", useUnmergedTree = true)
+        val label = compose.onNodeWithText("84%", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val chapter = compose.onNodeWithTag("hero_chapter", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue("book progress stays above chapter details", label.bottom <= chapter.top)
+        assertTrue("book progress follows chapter details", chapter.right <= label.left)
+        assertTrue("the two values share a baseline", label.top < chapter.bottom && chapter.top < label.bottom)
         assertTrue("progress stays clear of play", label.bottom <= play.top)
         assertTrue(
             "the narrator must stay inside the card: narrator.right=${narrator.right} panel.right=${panel.right}",

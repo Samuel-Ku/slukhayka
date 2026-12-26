@@ -100,7 +100,7 @@ class ListenUnknownDurationBarTest {
         val card = compose.onNodeWithContentDescription("Відкрити книгу: ${book.title}")
         for ((seconds, expectedPercent) in listOf(0L to 0, 5299L to 52, 5300L to 53, 8400L to 84, 10_000L to 100)) {
             compose.runOnIdle { position.longValue = seconds }
-            compose.onNodeWithText("Прослухано $expectedPercent%").assertExists()
+            compose.onNodeWithText("$expectedPercent%").assertExists()
             card.assert(SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription,
                 "Прогрес книжки: Прослухано $expectedPercent%",

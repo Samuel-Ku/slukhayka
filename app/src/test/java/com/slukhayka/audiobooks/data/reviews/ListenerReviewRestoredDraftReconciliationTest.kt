@@ -13,13 +13,14 @@ import org.junit.Test
 /** Private unrun tracer. A retryable unconfirmed draft is not an SDK error verdict. */
 class ListenerReviewRestoredDraftReconciliationTest {
     private class SnapshotStore(var snapshot: ReviewQuerySnapshot) : ListenerReviewsStore {
+        var writeReceipt: ReviewWriteReceipt? = null
         override suspend fun queryWorkSnapshot(workId: String): ReviewQuerySnapshot = snapshot
         override suspend fun queryWorkDocuments(workId: String): List<Map<String, Any>> =
             snapshot.documents.map { it.data }
         override suspend fun queryWorksDocuments(workIds: List<String>): List<Map<String, Any>> =
             snapshot.documents.map { it.data }
         override suspend fun enqueueDocument(documentId: String, document: Map<String, Any>): ReviewWriteReceipt =
-            error("This restored-only read tracer must not enqueue writes")
+            writeReceipt ?: error("This restored-only read tracer must not enqueue writes")
         override suspend fun removeDocument(documentId: String): Boolean =
             error("This restored-only read tracer must not delete documents")
     }
@@ -74,8 +75,56 @@ class ListenerReviewRestoredDraftReconciliationTest {
             assertFalse(lifecycle.state.value.readFailed)
             assertEquals(ReviewReadProvenance.SERVER, lifecycle.state.value.readProvenance)
             assertEquals(emptyList<ReviewSaveEvent>(), events)
+
+            // An unrelated confirmed payload must not discard the exact retryable draft.
+            store.snapshot = ReviewQuerySnapshot(
+                listOf(ReviewDocumentSnapshot(ListenerReviewCodec.toMap(oldOwn.copy(rating = 1)), false)),
+                ReviewReadProvenance.SERVER,
+            )
+            lifecycle.refresh("work")
+            assertEquals(mapOf("work_owner" to draftOwn), lifecycle.state.value.failedSave)
+
+            // A delayed exact server confirmation reconciles an SDK-restored retryable draft.
+            store.snapshot = ReviewQuerySnapshot(
+                listOf(ReviewDocumentSnapshot(ListenerReviewCodec.toMap(draftOwn), false)),
+                ReviewReadProvenance.SERVER,
+            )
+            lifecycle.refresh("work")
+            assertEquals(listOf(draftOwn), lifecycle.state.value.confirmed)
+            assertTrue(lifecycle.state.value.failedSave.isEmpty())
+            assertFalse(lifecycle.state.value.hasFailedMutation)
         } finally {
             collecting.cancelAndJoin()
         }
     }
+
+    @Test
+    fun `server reconciliation preserves a different draft and an exact genuinely failed live submission`() = runBlocking {
+        val draft = ListenerReview("work", "owner", "Owner", 5, body = "draft", createdAt = 10L)
+        fun snapshot(review: ListenerReview, pending: Boolean = false) = ReviewQuerySnapshot(
+            listOf(ReviewDocumentSnapshot(ListenerReviewCodec.toMap(review), pending)),
+            ReviewReadProvenance.SERVER,
+        )
+        val store = SnapshotStore(snapshot(draft, pending = true))
+        val lifecycle = ListenerReviewLifecycle(store, now = { 40L })
+        lifecycle.open("work", "owner")
+        lifecycle.refresh("work")
+        store.snapshot = snapshot(draft.copy(rating = 2))
+        lifecycle.refresh("work")
+        assertEquals(mapOf("work_owner" to draft), lifecycle.state.value.failedSave)
+
+        store.writeReceipt = ReviewWriteReceipt.Queued { ReviewRemoteResult.FAILED }
+        assertEquals(ReviewSaveResult.FAILED, lifecycle.save("work", "owner", "Owner", 1, "newer", null, draft))
+        val liveFailed = lifecycle.state.value.failedSave.getValue("work_owner")
+        store.snapshot = snapshot(draft)
+        lifecycle.refresh("work")
+        assertEquals(mapOf("work_owner" to liveFailed), lifecycle.state.value.failedSave)
+
+        store.snapshot = snapshot(liveFailed)
+        lifecycle.refresh("work")
+        assertEquals(listOf(liveFailed), lifecycle.state.value.confirmed)
+        assertEquals(mapOf("work_owner" to liveFailed), lifecycle.state.value.failedSave)
+        assertTrue(lifecycle.state.value.hasFailedMutation)
+    }
+
 }

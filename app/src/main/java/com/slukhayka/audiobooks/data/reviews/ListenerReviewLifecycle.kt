@@ -46,6 +46,8 @@ data class ListenerReviewState(
     val failedSave: Map<String, ListenerReview> = emptyMap(),
     /** Pending ids restored from SDK CACHE or SERVER without a live submission in this epoch. */
     internal val sdkRestoredPending: Set<String> = emptySet(),
+    /** Retryable drafts restored from SDK, distinguished from failed live submissions. */
+    internal val sdkRestoredRetryable: Set<String> = emptySet(),
     /** Document ids whose last FAILED mutation was a delete. */
     val failedDelete: Set<String> = emptySet(),
     /**
@@ -162,6 +164,7 @@ class ListenerReviewLifecycle(
                         uid = uid,
                         pending = emptyMap(),
                         sdkRestoredPending = emptySet(),
+                        sdkRestoredRetryable = emptySet(),
                         deleting = emptySet(),
                         failedSave = emptyMap(),
                         failedDelete = emptySet(),
@@ -235,11 +238,18 @@ class ListenerReviewLifecycle(
                         } else {
                             emptySet()
                         }
+                        val reconciledRetryable = if (result.provenance == ReviewReadProvenance.SERVER) {
+                            confirmed.filter { review ->
+                                val id = documentIdOf(review)
+                                id in current.sdkRestoredRetryable && current.failedSave[id] == review
+                            }.mapTo(mutableSetOf(), ::documentIdOf)
+                        } else emptySet()
                         current.copy(
                             confirmed = (confirmed + retained).sortedByDescending { it.createdAt },
                             pending = pending,
                             sdkRestoredPending = (current.sdkRestoredPending + newlyRestored).intersect(pending.keys),
-                            failedSave = current.failedSave + unconfirmed,
+                            failedSave = (current.failedSave - reconciledRetryable) + unconfirmed,
+                            sdkRestoredRetryable = (current.sdkRestoredRetryable - reconciledRetryable) + unconfirmed.keys,
                             readFailed = false,
                             readProvenance = result.provenance,
                         )
@@ -394,6 +404,7 @@ class ListenerReviewLifecycle(
             it.copy(
                 pending = it.pending + (documentId to review),
                 sdkRestoredPending = it.sdkRestoredPending - documentId,
+                sdkRestoredRetryable = it.sdkRestoredRetryable - documentId,
                 deleting = it.deleting - documentId,
                 failedSave = it.failedSave - documentId,
                 failedDelete = it.failedDelete - documentId
@@ -458,6 +469,7 @@ class ListenerReviewLifecycle(
                             current.copy(
                                 pending = current.pending - documentId,
                                 sdkRestoredPending = current.sdkRestoredPending - documentId,
+                                sdkRestoredRetryable = current.sdkRestoredRetryable - documentId,
                                 // #1226 — the replacement review is now the truth; a
                                 // stale read may no longer resurrect the deleted one.
                                 deletedDocuments = current.deletedDocuments - documentId,
@@ -483,6 +495,7 @@ class ListenerReviewLifecycle(
                     current.copy(
                         pending = current.pending - documentId,
                         sdkRestoredPending = current.sdkRestoredPending - documentId,
+                        sdkRestoredRetryable = current.sdkRestoredRetryable - documentId,
                         failedSave = current.failedSave + (documentId to review)
                     )
                 }
@@ -510,6 +523,7 @@ class ListenerReviewLifecycle(
                 },
                 pending = it.pending - documentId,
                 sdkRestoredPending = it.sdkRestoredPending - documentId,
+                sdkRestoredRetryable = it.sdkRestoredRetryable - documentId,
                 deleting = it.deleting + documentId,
                 failedSave = it.failedSave - documentId,
                 failedDelete = it.failedDelete - documentId

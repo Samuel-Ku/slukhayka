@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3efe7; color: #17283e; font: 1rem/1.5 Onest, system-ui, sans-serif; }
+main { max-width: 57rem; margin: auto; padding: 24px clamp(14px, 4vw, 36px) 28px; }
+h1 { margin: 4px 0; font-size: clamp(1.75rem, 5vw, 2.45rem); line-height: 1.15; letter-spacing: -.045em; }
+p { margin: 4px 0; color: #4c5d73; }
+header { margin-bottom: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 12px; }
+article { min-width: 0; padding: 12px; background: #fcf9f4; border: 1px solid #d7d1c9; border-radius: 20px; }
+article header { margin-bottom: 8px; }
+h2 { font-size: 1.12rem; margin: 0; }
+article p { font-size: .835rem; }
+iframe { display: block; width: 100%; height: 282px; border: 0; border-radius: 14px; background: #111e37; }
+a { color: #284c7c; font-weight: 650; text-underline-offset: .17em; }
+a:focus-visible, iframe:focus-visible { outline: 2px solid #1b65a3; outline-offset: 3px; }
+.open { display: inline-flex; min-height: 40px; align-items: center; font-size: .85rem; }
+footer { margin-top: 12px; font-size: .8rem; }
+@media (max-width: 380px) { iframe { height: 320px; } }
+
+.control-samples iframe { height: 352px; }
+@media (max-width: 380px) { .control-samples iframe { height: 382px; } }

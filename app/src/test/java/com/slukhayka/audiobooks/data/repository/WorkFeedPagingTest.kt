@@ -1073,25 +1073,56 @@ class WorkFeedPagingTest {
         }
         val duplicate = catalog.writeWorkEdition("soundbooks", expectedPlayable.first(), "Автор фентезі", "Голос",
             "https://soundbooks.example/shared-fantasy", language = "uk", genreTexts = listOf("Фентезі"))
-        catalog.writeWorkEdition("sluhayua", "Detective", "Автор детективу", "Голос",
+        val detective = catalog.writeWorkEdition("sluhayua", "Detective", "Автор детективу", "Голос",
             "https://sluhayua.example/detective", language = "uk", genreTexts = listOf("Детектив"))
+        val polish = catalog.writeWorkEdition("soundbooks", "Fantasy unavailable", "Автор фентезі", "Polski głos",
+            "https://soundbooks.example/fantasy-polish", language = "pl", genreTexts = listOf("Fantasy"))
+        for ((written, language) in listOf(detective to "uk", polish to "pl")) {
+            val edition = catalog.collectionEditionMetadata(listOf(written.work.id))
+                .single { it.language == language }
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(
+                work = WorkFacetDelta(written.work.id),
+                editions = listOf(EditionFacetDelta(
+                    editionId = edition.editionId, workId = written.work.id, language = edition.language,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 9_000L,
+                    availabilityTtlSeconds = 60L, updatedAt = System.currentTimeMillis() + 1
+                ))
+            )))
+        }
 
         val wholeGenre = WorkFacetFilter(genreIds = setOf("fantasy"), catalogLanguages = setOf("uk"))
         val playable = wholeGenre.copy(playableNow = true)
         assertEquals(30, catalog.catalogWorkCount.first())
         assertEquals(29, catalog.catalogGenreFacetOptions.first().single { it.id == "fantasy" }.workCount)
-        for ((filter, expected) in listOf(
-            wholeGenre to (expectedPlayable + "Fantasy unavailable"),
-            playable to expectedPlayable
-        )) {
+        val wholeCatalog = WorkFacetFilter(catalogLanguages = setOf("uk"))
+        val allTitles = expectedPlayable + listOf("Fantasy unavailable", "Detective")
+        // Clear availability, clear genre, then reapply both. Every step drains
+        // the complete feed, including the second page, rather than a viewport.
+        val steps = listOf(
+            Triple(wholeCatalog, allTitles, 30),
+            Triple(wholeGenre, expectedPlayable + "Fantasy unavailable", 29),
+            Triple(playable, expectedPlayable, 28),
+            Triple(playable.copy(catalogLanguages = setOf("pl")), listOf("Fantasy unavailable"), 1),
+            Triple(playable.copy(catalogLanguages = setOf("uk", "pl")), expectedPlayable + "Fantasy unavailable", 29),
+            Triple(wholeGenre, expectedPlayable + "Fantasy unavailable", 29),
+            Triple(wholeCatalog, allTitles, 30),
+            Triple(wholeCatalog.copy(playableNow = true), expectedPlayable + "Detective", 29),
+            Triple(playable, expectedPlayable, 28),
+            Triple(wholeCatalog, allTitles, 30)
+        )
+        for ((filter, expected, count) in steps) {
             val recent = collectAll(catalog.pagedWorkFeedRecent(filter))
             val byTitle = collectAll(catalog.pagedWorkFeedByTitle(filter))
             assertEquals(expected.toSet(), recent.map { it.title }.toSet())
-            assertEquals(expected, byTitle.map { it.title })
-            assertEquals(expected.size, recent.size)
-            assertEquals(expected.size, recent.map { it.workId }.toSet().size)
-            assertEquals(expected.size, catalog.filteredWorkCount(filter).first())
-            assertEquals(2, recent.single { it.workId == duplicate.work.id }.sourceCount)
+            assertEquals(expected.sorted(), byTitle.map { it.title })
+            assertEquals(count, recent.size)
+            assertEquals(count, byTitle.size)
+            assertEquals(count, recent.map { it.workId }.toSet().size)
+            assertEquals(count, byTitle.map { it.workId }.toSet().size)
+            assertEquals(count, catalog.filteredWorkCount(filter).first())
+            if (expectedPlayable.first() in expected) {
+                assertEquals(2, recent.single { it.workId == duplicate.work.id }.sourceCount)
+            }
         }
         assertTrue(dao.getPersonalAudiobooksOnce().isEmpty())
     }

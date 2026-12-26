@@ -74,6 +74,24 @@ class LibrarySearchTest {
     }
 
     @Test
+    fun singleCharacterQueriesKeepTitleAndAuthorMatchesWithoutMetadataNoise() {
+        val books = listOf(
+            book("title", "Нейромант", "Вільям Гібсон"),
+            book("author", "Книга", "Назар"),
+            book("genre", "1984", "Джордж Орвелл").copy(genre = "Антиутопія"),
+            book("narrator", "Оповідь", "Автор").copy(narrator = "Наталя"),
+            book("series", "Оповідь", "Автор").apply { seriesTitle = "Небо" },
+            book("description", "Оповідь", "Автор").copy(description = "Ніч")
+        )
+
+        assertEquals(listOf("title", "author"), books.matchingLibraryQuery("  н  ").map { it.id })
+        assertEquals(listOf("title", "genre"), books.matchingLibraryQuery("АН").map { it.id })
+        assertEquals(listOf("author", "narrator"), books.matchingLibraryQuery("НА").map { it.id })
+        assertEquals(listOf("title", "series"), books.matchingLibraryQuery("НЕ").map { it.id })
+        assertEquals(listOf("description"), books.matchingLibraryQuery("НІ").map { it.id })
+    }
+
+    @Test
     fun fabricatedSourceNarratorsAreNotSearchablePeople() {
         val books = SourceRegistry.ids().map { sourceId ->
             book(sourceId, "Книжка", "Автор").copy(narrator = "$sourceId narrator")

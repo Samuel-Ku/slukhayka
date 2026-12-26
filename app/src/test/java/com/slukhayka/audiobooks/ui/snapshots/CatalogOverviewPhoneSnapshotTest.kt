@@ -131,8 +131,10 @@ class CatalogOverviewPhoneSnapshotTest {
         val workId = content(false)
         compose.onAllNodesWithTag("discovery_collection_list").assertCountEquals(0)
         val tag = "overview_see_all_Історична проза"
-        compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithTag("collection_book_${workId.hashCode()}").assertCountEquals(1)
+        // The second shelf header is a lazy item and may not exist until we scroll.
+        val cards = compose.onAllNodesWithTag("collection_book_${workId.hashCode()}")
+        compose.waitUntil(15000) { cards.fetchSemanticsNodes().isNotEmpty() }
+        cards.assertCountEquals(1)
         compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }

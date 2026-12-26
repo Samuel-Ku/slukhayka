@@ -260,6 +260,7 @@ internal fun isLegacyMediaButtonStart(intent: Intent?): Boolean =
     intent?.action == Intent.ACTION_MEDIA_BUTTON && intent.data == null
 
 /** Keep external transport intent in the manager without classifying engine callbacks. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun sessionTransportPlayer(
     player: Player,
     play: () -> Unit,

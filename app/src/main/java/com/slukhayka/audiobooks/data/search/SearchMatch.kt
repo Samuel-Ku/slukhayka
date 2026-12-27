@@ -53,6 +53,13 @@ internal object SearchMatch {
         var transliterated = false
         var fragment = false
         var substitutions = false
+        // A short Latin word is meaningful only beside a proven Cyrillic transliteration.
+        val phraseTransliteration = queryTokens.size > 1 &&
+            queryTokens.any { it.length in 1..3 && latinTransliterationToken(it, 1) } &&
+            queryTokens.any { anchor ->
+                latinTransliterationToken(anchor) && !words.any { it.startsWith(anchor) } &&
+                    words.any { transliteratedPrefix(anchor, it) }
+            }
         for ((i, token) in queryTokens.withIndex()) {
             if (words.any { it.startsWith(token) }) continue
             if (token.length >= 4 && token.none(Char::isDigit) && words.any { token in it }) {
@@ -62,7 +69,7 @@ internal object SearchMatch {
             if (queryTokens.size > 1 && fields[1].contains(queryTokens.joinToString(""))) {
                 return Result(3)
             }
-            val latinMatch = words.firstOrNull { transliteratedPrefix(token, it) }
+            val latinMatch = words.firstOrNull { transliteratedPrefix(token, it, phraseTransliteration) }
             if (latinMatch != null) {
                 corrected[i] = latinMatch
                 transliterated = true
@@ -100,14 +107,18 @@ internal object SearchMatch {
             corrected.joinToString(" ").takeIf { edits > 0 || transliterated })
     }
 
-    private fun transliteratedPrefix(token: String, word: String): Boolean =
-        token.length >= 4 && token.all { it in 'a'..'z' } && word.any { it in 'а'..'я' || it in "іїєґ" } &&
-            SlugMatch.hasVariantPrefix(word, token)
+    private fun transliteratedPrefix(token: String, word: String, phrase: Boolean = false): Boolean =
+        latinTransliterationToken(token, if (phrase) 1 else 4) && word.any { it in 'а'..'я' || it in "іїєґ" } &&
+            (if (token.length < 4) token in SlugMatch.variants(word) else SlugMatch.hasVariantPrefix(word, token))
+
+    internal fun latinTransliterationToken(token: String, minimumLength: Int = 4): Boolean =
+        token.length in minimumLength..128 && token !in latinOperators && token.all { it in 'a'..'z' }
+
+    private val latinOperators = setOf("and", "or", "not", "near")
 
     /** Bounded inverse of the slug alphabet; acceptance still uses forward variants. */
-    fun cyrillicCandidates(token: String): List<String> {
-        if (token.length !in 4..128 || token.any { it !in 'a'..'z' } ||
-            token.uppercase() in setOf("AND", "OR", "NOT", "NEAR")) return emptyList()
+    fun cyrillicCandidates(token: String, phrase: Boolean = false): List<String> {
+        if (!latinTransliterationToken(token, if (phrase) 1 else 4)) return emptyList()
         // Each suffix retains at most eight paths, so ambiguous letters cannot
         // create a cartesian explosion before the final candidate cap.
         val suffixes = Array(token.length + 1) { emptyList<String>() }

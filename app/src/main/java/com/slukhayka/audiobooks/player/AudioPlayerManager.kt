@@ -90,6 +90,8 @@ data class PlayerState(
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 1000L,
     val playbackSpeed: Float = 1.0f,
+    val audioEffects: EditionAudioEffects = EditionAudioEffects(),
+    val appliedAudioEffects: AppliedAudioEffects = AppliedAudioEffects(),
     val sleepTimerMinutes: Int = 0,
     val sleepTimerRemainingSeconds: Int = 0,
     // Spec-22 T5: true while the timer is in «до кінця розділу» mode (-1).
@@ -295,7 +297,8 @@ class AudioPlayerManager(
      * from a second failure — recording it would record an attempt, not a
      * success (ADR-0014).
      */
-    private val onStreamHealed: (() -> Unit)? = null
+    private val onStreamHealed: (() -> Unit)? = null,
+    private val audioEffectsController: PlaybackAudioEffects = LocalPlaybackAudioEffects()
 ) {
 
     private val _playerState = MutableStateFlow(PlayerState())
@@ -592,6 +595,7 @@ class AudioPlayerManager(
      * only source of truth for play state and position.
      */
     internal fun activateCastTakeover() {
+        releaseAudioEffects()
         shouldAutoPlay = false
         stopActualListening()
         mediaPlayer?.let { mp ->
@@ -917,6 +921,43 @@ class AudioPlayerManager(
 
     /** Global playback preferences (wayfinder #26): default speed etc. */
     private val playbackSettings = settings ?: PlaybackSettings(context)
+    private var audioEffectsEditionId: String? = null
+
+    /** Controller API: only an explicit call opts the current Edition into an effect. */
+    fun setVolumeBoostEnabled(enabled: Boolean) = updateAudioEffects(
+        _playerState.value.audioEffects.copy(volumeBoost = enabled))
+
+    fun setSilenceSkipEnabled(enabled: Boolean) = updateAudioEffects(
+        _playerState.value.audioEffects.copy(skipSilence = enabled))
+
+    private fun updateAudioEffects(effects: EditionAudioEffects) {
+        val editionId = audioEffectsEditionId ?: return
+        playbackSettings.setAudioEffects(editionId, effects)
+        _playerState.value = _playerState.value.copy(audioEffects = effects)
+        applyAudioEffects()
+    }
+
+    fun clearEditionAudioEffects() {
+        playbackSettings.clearEditionAudioEffects()
+        _playerState.value = _playerState.value.copy(audioEffects = EditionAudioEffects())
+        applyAudioEffects()
+    }
+
+    private fun releaseAudioEffects() {
+        runCatching { audioEffectsController.release() }
+        _playerState.value = _playerState.value.copy(appliedAudioEffects = AppliedAudioEffects())
+    }
+
+    private fun applyAudioEffects() {
+        val mp = mediaPlayer
+        if (audioEffectsEditionId == null || isCasting || mp == null || _playerState.value.currentBook == null) {
+            releaseAudioEffects()
+            return
+        }
+        val applied = runCatching { audioEffectsController.apply(mp, _playerState.value.audioEffects) }
+            .getOrElse { releaseAudioEffects(); AppliedAudioEffects() }
+        _playerState.value = _playerState.value.copy(appliedAudioEffects = applied)
+    }
 
     /** Wall-clock epoch of the last in-session pause (wayfinder #25). */
     private var pausedAtEpochMs: Long? = null
@@ -956,6 +997,7 @@ class AudioPlayerManager(
         return playerFactory.create(getPlayerContext()).also { mp ->
             mp.addListener(playerListener)
             mediaPlayer = mp
+            applyAudioEffects()
         }
     }
 
@@ -1043,6 +1085,10 @@ class AudioPlayerManager(
             )
         }
 
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            applyAudioEffects()
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState != Player.STATE_READY && !isCasting) stopActualListening()
             // READY only ends the current wait. A resume seek or a depleted
@@ -1072,6 +1118,7 @@ class AudioPlayerManager(
                     // placeholder ("4:00:00" for every catalogue book).
                     persistRealDurationIfKnown(mp.duration)
                     applyPlaybackSpeed(_playerState.value.playbackSpeed)
+                    applyAudioEffects()
                     val validDur = if (mp.duration > 0) mp.duration else _playerState.value.durationMs
                     // One-shot resume seek (see [pendingResumeSeekMs]): fire it once
                     // and consume it. Never seek from the live state position here -
@@ -1507,6 +1554,9 @@ class AudioPlayerManager(
         // ADR-0019's honest failure applies BEFORE any prepare: stop the
         // engine, surface the unavailable state, record nothing.
         if (loadChapters.isEmpty()) {
+            releaseAudioEffects()
+            audioEffectsEditionId = null
+            _playerState.value = _playerState.value.copy(audioEffects = EditionAudioEffects())
             stopEngineForUnavailableBook(book)
             return
         }
@@ -1553,7 +1603,19 @@ class AudioPlayerManager(
                 Log.e("AudioPlayer", "Error pausing before load", e)
             }
         }
+        releaseAudioEffects()
+        // Source switches keep the Edition; another voice/language has another id.
+        val editionIds = loadChapters.map { it.editionId?.takeIf(String::isNotBlank) }.distinct()
+        audioEffectsEditionId = when {
+            editionIds.size == 1 && editionIds.single() != null -> editionIds.single()
+            // Legacy chapters have no proven shared rendition: keep the choice book-local.
+            editionIds == listOf(null) -> com.slukhayka.audiobooks.data.EditionId.forBook("", book.id, book.narrator)
+            else -> null // Mixed known/unknown or distinct Editions cannot share preferences.
+        }
+        val editionEffects = audioEffectsEditionId?.let(playbackSettings::audioEffects) ?: EditionAudioEffects()
         _playerState.value = _playerState.value.copy(
+            audioEffects = editionEffects,
+            appliedAudioEffects = AppliedAudioEffects(),
             isPlaying = false,
             currentBook = book,
             chapters = loadChapters,
@@ -1569,6 +1631,7 @@ class AudioPlayerManager(
             undoFromPositionMs = 0L,
             castSessionOutcome = null
         )
+        applyAudioEffects()
         // Clear the incoming book's marker; another book keeps its own history.
         pausedAtEpochMs = null
         persistPausedAt(null)
@@ -2551,11 +2614,67 @@ class AudioPlayerManager(
         }
     }
 
+    private data class LocalProgressWrite(
+        val periodicKey: Pair<String, String>?,
+        var persist: suspend () -> Boolean,
+        var afterSave: (() -> Unit)?
+    )
+
+    private val localProgressLock = Any()
+    private val localProgressWrites = java.util.ArrayDeque<LocalProgressWrite>()
+    private var localProgressWorker: Job? = null
+
+    /** Enqueue before dispatch: the DAO mutex cannot recover an already reordered anchor read. */
+    private fun enqueueLocalProgress(
+        periodicKey: Pair<String, String>? = null,
+        afterSave: (() -> Unit)? = null,
+        persist: suspend () -> Boolean
+    ) {
+        synchronized(localProgressLock) {
+            val tail = localProgressWrites.peekLast()
+            if (periodicKey != null && tail != null && tail.periodicKey == periodicKey) {
+                // Only an adjacent, not-yet-started periodic sample may be replaced.
+                tail.persist = persist
+                tail.afterSave = afterSave
+            } else {
+                localProgressWrites.addLast(LocalProgressWrite(periodicKey, persist, afterSave))
+            }
+            startLocalProgressWorker()
+        }
+    }
+
+    /** Called under localProgressLock; no network operation runs in this worker. */
+    private fun startLocalProgressWorker() {
+        if (localProgressWorker != null || localProgressWrites.isEmpty()) return
+        val worker = scope.launch(ioDispatcher, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                while (true) {
+                    val write = synchronized(localProgressLock) { localProgressWrites.pollFirst() } ?: break
+                    try {
+                        if (write.persist()) write.afterSave?.invoke()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w("AudioPlayer", "progress save failed=${failure.javaClass.simpleName}")
+                    }
+                }
+            } finally {
+                synchronized(localProgressLock) {
+                    localProgressWorker = null
+                    startLocalProgressWorker()
+                }
+            }
+        }
+        localProgressWorker = worker
+        worker.start()
+    }
+
     private fun persistPausedAt(epochMs: Long?) {
         val book = _playerState.value.currentBook ?: return
         val bookId = book.id
-        scope.launch(ioDispatcher) {
+        enqueueLocalProgress {
             listeningState.updatePausedAt(bookId, epochMs)
+            true
         }
     }
 
@@ -2775,7 +2894,7 @@ class AudioPlayerManager(
                         if (previous == null || second < previous || ticksSinceSave >= 5 ||
                             newPos - previous * 1000L + state.playbackSpeed * 1000 >= 5000
                         ) {
-                            if (previous != second) saveCurrentProgressToDb()
+                            if (previous != second) saveCurrentProgressToDb(periodic = true)
                             lastSavedChapter = chapterId
                             lastSavedSecond = second
                             ticksSinceSave = 0
@@ -2826,18 +2945,25 @@ class AudioPlayerManager(
     }
 
     private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null,
-        confirmedCastPosition: CastPositionEvidence? = null) {
+        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false) {
         val book = _playerState.value.currentBook ?: return
         val currentChapter = confirmedCastPosition?.chapterIndex ?: _playerState.value.currentChapterIndex
         val chapterId = _playerState.value.chapters.getOrNull(currentChapter)?.id ?: return
         val posSec = (confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs) / 1000L
-        scope.launch(ioDispatcher) {
-            if (expectedPrepareRequestId != null && expectedPrepareRequestId != prepareRequestId) return@launch
-            // ADR-0007: progress is keyed by the Edition — no source key.
-            listeningState.updateProgressForChapter(book.id, chapterId, posSec)
-            // ADR-0051 (spec-43 T6): pauses/completions push at once, periodic
-            // ticks ride the pacing window; failures stay silent.
-            progressSync?.pushAfterSave(book.id, immediate = immediateSync)
+        enqueueLocalProgress(
+            periodicKey = if (periodic) book.id to chapterId else null,
+            afterSave = {
+                // Cloud latency never holds the next local checkpoint hostage.
+                scope.launch(ioDispatcher) { progressSync?.pushAfterSave(book.id, immediate = immediateSync) }
+            }
+        ) {
+            if (expectedPrepareRequestId != null && expectedPrepareRequestId != prepareRequestId) {
+                false
+            } else {
+                // Captured book/chapter identity survives a later book switch.
+                listeningState.updateProgressForChapter(book.id, chapterId, posSec)
+                true
+            }
         }
     }
 
@@ -2873,6 +2999,8 @@ class AudioPlayerManager(
     }
 
     fun release() {
+        audioEffectsEditionId = null
+        releaseAudioEffects()
         resetActualCastReceiverEvidence()
         sleepTimerModule.release()
         updateProgressJob?.cancel()
@@ -2905,6 +3033,8 @@ class AudioPlayerManager(
      * next book the user picks.
      */
     fun stopAndClear() {
+        audioEffectsEditionId = null
+        releaseAudioEffects()
         resetActualCastReceiverEvidence()
         loadRequestSequence++
         prepareRequestId++

@@ -83,6 +83,9 @@ class ProgressSyncController(
             if (!canSync(uid)) return@withTimeoutOrNull null
             val remote = remoteStore.pull(uid, editionId) ?: return@withTimeoutOrNull null
             if (!canSync(uid)) return@withTimeoutOrNull null
+            val syncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
+            if (!ProgressSyncPolicy.shouldPull(remote, syncedAtServerMs)) return@withTimeoutOrNull null
+            if (!canSync(uid)) return@withTimeoutOrNull null
             uid to remote
         }
         // The budget expiring and the cloud holding nothing land in the same
@@ -90,10 +93,10 @@ class ProgressSyncController(
         val (uid, remote) = result ?: return@withContext
 
         if (!isEnabled()) return@withContext
-        val syncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
-        if (!ProgressSyncPolicy.shouldPull(remote, syncedAtServerMs)) {
-            return@withContext
-        }
+        // The last identity check can suspend while a newer push is acknowledged.
+        // Re-read the local watermark before applying; this adds no transport work.
+        val latestSyncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
+        if (!ProgressSyncPolicy.shouldPull(remote, latestSyncedAtServerMs)) return@withContext
         mirror.applyRemoteProgress(bookId, remote)
         if (isEnabled()) recordSyncedIfNewer(uid, editionId, remote.updatedAtServerMs)
     }
@@ -120,6 +123,7 @@ class ProgressSyncController(
             // Recheck after local reads: the listener may have disconnected meanwhile.
             if (!canSync(uid)) return@withContext
             ledger.recordPushAttempt(uid, editionId, nowMs())
+            if (!canSync(uid)) return@withContext
             val serverStamp = remoteStore.push(uid, payload)
             if (serverStamp != null && serverStamp > 0L && canSync(uid)) {
                 recordSyncedIfNewer(uid, editionId, serverStamp)

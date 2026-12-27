@@ -9,6 +9,37 @@ import org.junit.Test
 class VerifiedSourceProfilePublisherTest {
 
     @Test
+    fun `explicit content evidence gates only its source Edition without erasing a good profile`() = runBlocking {
+        val entry = SharedProfileEntry(profile(), 1_000L, ProfileProvenance.SOURCE_VERIFIED)
+        for (finding in SourceContentFinding.values()) {
+            for (confidence in SourceContentConfidence.values()) {
+                val evidence = SourceContentAssessment("soundbooks", "edition-a", finding, confidence,
+                    1_000L, "Controlled fixture reviewed against the complete recording")
+                val lookup = SourceContentAssessmentLookup { _, _ -> evidence }
+                val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+                val outcome = VerifiedSourceProfileReader(EntryStore(entry), probe, contentAssessments = lookup, nowMillis = { 1_001L })
+                    .read("soundbooks", "edition-a")
+                val expected = when {
+                    evidence.confirmedMismatch -> VerifiedProfileReadOutcome.Missing
+                    evidence.needsRecheck -> VerifiedProfileReadOutcome.BrowserRequired
+                    else -> VerifiedProfileReadOutcome.Ready(entry)
+                }
+                assertEquals("$finding $confidence", expected, outcome)
+                assertEquals(if (evidence.confirmedMismatch || evidence.needsRecheck) 0 else 1, probe.calls)
+                val writes = RecordingStore()
+                assertEquals(if (evidence.confirmedMismatch || evidence.needsRecheck) ProfilePublication.LOCAL_ONLY else ProfilePublication.PUBLISHED,
+                    VerifiedSourceProfilePublisher(writes, RecordingProbe(CleanProfileProbeVerdict.PLAYABLE), contentAssessments = lookup, nowMillis = { 1_001L })
+                        .publish(verified(playerOpened = true)))
+                assertEquals(if (evidence.confirmedMismatch || evidence.needsRecheck) 0 else 1, writes.writes)
+                // The same evidence cannot suppress a different Edition.
+                assertEquals(VerifiedProfileReadOutcome.Ready(entry),
+                    VerifiedSourceProfileReader(EntryStore(entry), RecordingProbe(CleanProfileProbeVerdict.PLAYABLE), contentAssessments = lookup, nowMillis = { 1_001L })
+                        .read("soundbooks", "another-edition"))
+            }
+        }
+    }
+
+    @Test
     fun `publishes only after player verdict and cookie free probe`() = runBlocking {
         val store = RecordingStore()
         val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)

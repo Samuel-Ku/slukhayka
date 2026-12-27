@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.data.imports
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.InputStream
 
@@ -56,14 +57,32 @@ object LocalFolderScanner {
         return scan(root, context.contentResolver)
     }
 
+    class PartialDocumentsException : java.io.IOException("Local folder contains unfinished documents")
+
+    /** Migration must retry an incomplete tree rather than marking it permanently finished. */
+    fun scanForMigration(context: Context, treeUri: Uri): List<LocalAudioEntry> {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+        return scanForMigration(root, context.contentResolver)
+    }
+
+    internal fun scanForMigration(root: DocumentFile, resolver: ContentResolver): List<LocalAudioEntry> =
+        scanInternal(root, resolver, deferOnPartial = true)
+
     /** Test seam: walk any [DocumentFile] tree (real or fake) with a resolver. */
-    fun scan(root: DocumentFile, resolver: ContentResolver): List<LocalAudioEntry> {
+    fun scan(root: DocumentFile, resolver: ContentResolver): List<LocalAudioEntry> =
+        scanInternal(root, resolver, deferOnPartial = false)
+
+    private fun scanInternal(root: DocumentFile, resolver: ContentResolver, deferOnPartial: Boolean): List<LocalAudioEntry> {
         if (!root.isDirectory) {
             // Defensive: a tree picker yields a directory, but the seam also
             // accepts a single file — import it as one root-level entry.
             val name = root.name ?: return emptyList()
             if (name.substringAfterLast('.', "").lowercase() !in AUDIO_EXTENSIONS) return emptyList()
             val uri = root.uri
+            if (isPartial(resolver, uri)) {
+                if (deferOnPartial) throw PartialDocumentsException()
+                return emptyList()
+            }
             return listOf(
                 LocalAudioEntry(
                     fileName = name,
@@ -77,7 +96,7 @@ object LocalFolderScanner {
             )
         }
         val result = mutableListOf<LocalAudioEntry>()
-        collect(dir = root, relativePath = null, resolver = resolver, out = result)
+        collect(dir = root, relativePath = null, resolver = resolver, out = result, deferOnPartial = deferOnPartial)
         return result
     }
 
@@ -104,21 +123,39 @@ object LocalFolderScanner {
         open(resolver, uri)
             ?: throw IllegalStateException("SAF document is no longer readable: $uri")
 
+    /** Unknown flags preserve legacy providers. Permission loss and cancellation must escape. */
+    private fun isPartial(resolver: ContentResolver, uri: Uri): Boolean = try {
+        resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+            column >= 0 && cursor.moveToFirst() && !cursor.isNull(column) &&
+                (cursor.getLong(column) and DocumentsContract.Document.FLAG_PARTIAL.toLong()) != 0L
+        } ?: false
+    } catch (_: UnsupportedOperationException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
     private fun collect(
         dir: DocumentFile,
         relativePath: String?,
         resolver: ContentResolver,
-        out: MutableList<LocalAudioEntry>
+        out: MutableList<LocalAudioEntry>,
+        deferOnPartial: Boolean
     ) {
         for (child in dir.listFiles()) {
             val name = child.name ?: continue
             when {
                 child.isDirectory -> {
                     val nextPath = if (relativePath.isNullOrBlank()) name else "$relativePath/$name"
-                    collect(dir = child, relativePath = nextPath, resolver = resolver, out = out)
+                    collect(dir = child, relativePath = nextPath, resolver = resolver, out = out, deferOnPartial = deferOnPartial)
                 }
                 child.isFile && name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS -> {
                     val uri = child.uri
+                    if (isPartial(resolver, uri)) {
+                        if (deferOnPartial) throw PartialDocumentsException()
+                        continue
+                    }
                     out.add(
                         LocalAudioEntry(
                             fileName = name,

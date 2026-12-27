@@ -184,4 +184,58 @@ class LocalFolderScannerTest {
         assertTrue(entry.sizeBytes == null)
         assertTrue(entry.lastModifiedMs == null)
     }
+    private class FlagsProvider : android.content.ContentProvider() {
+        var flags: Map<String, Long> = emptyMap()
+        var unavailableColumn = false
+        var failure: RuntimeException? = null
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+            selectionArgs: Array<out String>?, sortOrder: String?): android.database.Cursor {
+            failure?.let { throw it }
+            return if (unavailableColumn) android.database.MatrixCursor(arrayOf("other")).apply { addRow(arrayOf(0)) }
+            else android.database.MatrixCursor(arrayOf(android.provider.DocumentsContract.Document.COLUMN_FLAGS)).apply {
+                addRow(arrayOf(flags[uri.lastPathSegment] ?: 0L))
+            }
+        }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: android.content.ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: android.content.ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    @Test fun `provider partial flag excludes both root and nested audio until completion`() {
+        val provider = FlagsProvider()
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("fake", provider)
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        val file = FakeDocumentFile("chapter.part.mp3", directory = false)
+        val tree = FakeDocumentFile("root", directory = true, children = listOf(file))
+        provider.flags = mapOf("chapter.part.mp3" to android.provider.DocumentsContract.Document.FLAG_PARTIAL.toLong())
+        assertTrue(LocalFolderScanner.scan(file, resolver).isEmpty())
+        assertTrue(LocalFolderScanner.scan(tree, resolver).isEmpty())
+        for (root in listOf(file, tree)) {
+            val failure = try { LocalFolderScanner.scanForMigration(root, resolver); null }
+                catch (caught: LocalFolderScanner.PartialDocumentsException) { caught }
+            assertTrue("migration must defer the incomplete tree", failure != null)
+        }
+        provider.flags = emptyMap()
+        assertEquals(listOf("chapter.part.mp3"), LocalFolderScanner.scan(file, resolver).map { it.fileName })
+        assertEquals(listOf("chapter.part.mp3"), LocalFolderScanner.scan(tree, resolver).map { it.fileName })
+    }
+
+    @Test fun `unsupported flags retain valid files but permission and cancellation escape`() {
+        val provider = FlagsProvider()
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("fake", provider)
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        val file = FakeDocumentFile("valid.tmp.m4b", directory = false)
+        provider.unavailableColumn = true
+        assertEquals(1, LocalFolderScanner.scan(file, resolver).size)
+        provider.failure = UnsupportedOperationException("no flags projection")
+        assertEquals(1, LocalFolderScanner.scan(file, resolver).size)
+        for (failure in listOf(SecurityException("revoked"), android.os.OperationCanceledException())) {
+            provider.failure = failure
+            val thrown = try { LocalFolderScanner.scan(file, resolver); null } catch (caught: RuntimeException) { caught }
+            org.junit.Assert.assertSame(failure, thrown)
+        }
+    }
+
 }

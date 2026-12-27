@@ -186,6 +186,20 @@ class PrSnapshotTest(unittest.TestCase):
         self.assertIn("last-comment=#1242:none", completed.stdout)
         self.assertNotIn("None@", completed.stdout)
 
+    def test_live_comment_lookups_preserve_issue_order_and_json(self):
+        gh = fake_gh(
+            self.root, [pull(9, issues=[1243, 1242]), pull(10, issues=[1242])],
+            comment_output='{"user":{"login":"alice"},"created_at":"2026-10-24"}',
+        )
+        full = self.root / "snapshot.json"
+        completed = run(["--repo", "Samuel-Ku/slukhayka", "--gh", gh,
+                         "--claims-dir", str(self.claims), "--full-json", str(full)])
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("last-comment=#1243:alice@2026-10-24,#1242:alice@2026-10-24",
+                      completed.stdout)
+        self.assertEqual({"1242": "alice@2026-10-24", "1243": "alice@2026-10-24"},
+                         json.loads(full.read_text())["comments"])
+
     def test_unavailable_comments_are_explicit(self):
         gh = fake_gh(self.root, [pull(9, issues=[1242])], comment_exit=1)
 

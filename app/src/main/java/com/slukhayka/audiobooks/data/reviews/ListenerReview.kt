@@ -92,6 +92,13 @@ object ListenerReviewCodec {
     /** The deterministic document key of one listener's review of a Work. */
     fun documentId(workId: String, uid: String): String = "${workId}_$uid"
 
+    /** A cached review can only influence its owner's taste, under its canonical Work key. */
+    internal fun ownRating(uid: String, id: String, data: Map<String, Any>): Pair<String, Int>? {
+        val review = fromMap(data) ?: return null
+        if (review.uid != uid || id != documentId(review.workId, uid)) return null
+        return review.workId to review.rating
+    }
+
     fun toMap(review: ListenerReview): Map<String, Any> = mapOf(
         "workId" to review.workId.take(ListenerReviewLimits.MAX_WORK_ID_LEN),
         "uid" to review.uid,

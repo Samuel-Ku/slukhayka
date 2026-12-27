@@ -40,6 +40,7 @@ import argparse
 import os
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 
 GUIDANCE_PATTERNS = ("AGENTS.md", "CONTRIBUTING.md", "docs/agents", "docs/CODEMAPS")
@@ -103,16 +104,40 @@ def base_is_readable(git: Git, base: str, root: Path) -> None:
 
 
 def base_files(git: Git, base: str, root: Path) -> dict[str, bytes]:
-    listing = git("ls-tree", "-r", "--name-only", base, "--", *GUIDANCE_PATTERNS, cwd=root).stdout
-    files: dict[str, bytes] = {}
-    for path in sorted(line for line in listing.splitlines() if line):
+    listing = git("ls-tree", "-r", "-z", base, "--", *GUIDANCE_PATTERNS, cwd=root).stdout
+    entries = []
+    for record in listing.split("\0"):
+        if record:
+            metadata, path = record.split("\t", 1)
+            entries.append((path, metadata.rsplit(" ", 1)[1]))
+
+    if not entries:
+        return {}
+
+    try:
         completed = subprocess.run(
-            [git.binary, "show", f"{base}:{path}"],
-            cwd=str(root), capture_output=True, check=False,
+            [git.binary, "cat-file", "--batch"],
+            input="".join(f"{oid}\n" for _, oid in entries).encode("ascii"),
+            cwd=root, capture_output=True, check=True,
         )
-        if completed.returncode != 0:
-            raise CannotVerify(f"не вдалося прочитати {base}:{path}")
-        files[path] = completed.stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise CannotVerify(f"не вдалося прочитати об’єкти {base}") from error
+
+    files: dict[str, bytes] = {}
+    stream = BytesIO(completed.stdout)
+    for path, oid in entries:
+        fields = stream.readline().split()
+        try:
+            actual_oid, kind, size = fields
+            length = int(size)
+            if actual_oid != oid.encode("ascii") or kind != b"blob" or length < 0:
+                raise ValueError
+            content = stream.read(length)
+            if len(content) != length or stream.read(1) != b"\n":
+                raise ValueError
+        except ValueError as error:
+            raise CannotVerify(f"не вдалося прочитати {base}:{path}") from error
+        files[path] = content
     return files
 
 

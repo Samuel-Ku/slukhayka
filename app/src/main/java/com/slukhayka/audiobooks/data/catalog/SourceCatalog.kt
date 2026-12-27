@@ -1590,7 +1590,8 @@ class SourceCatalog(
                             seriesTitle = book.seriesTitle,
                             seriesIndex = book.seriesIndex,
                             genreTexts = null,
-                            language = book.language
+                            language = book.language,
+                            description = book.description
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -1675,7 +1676,8 @@ class SourceCatalog(
                 durationSeconds = book.totalDurationSeconds.takeIf { it > 0 },
                 seriesTitle = book.seriesTitle,
                 seriesIndex = book.seriesIndex,
-                language = book.language
+                language = book.language,
+                description = book.description
             )
             facetWriter.apply(
                 listOf(
@@ -1757,6 +1759,7 @@ class SourceCatalog(
                             durationSeconds = detail.totalDurationSeconds,
                             seriesTitle = detail.series?.name,
                             seriesIndex = detail.series?.position,
+                            description = detail.description.ifBlank { book.description },
                             genreTexts = detail.genres.ifEmpty { listOf(book.genre) }
                         )
                     }
@@ -2282,7 +2285,8 @@ class SourceCatalog(
         // the source's declared catalogue language (4read → uk) when the
         // crawl row has no per-book claim; blank = catalogue-only row with no
         // Edition yet (a book page fetch materializes it later).
-        language: String = ""
+        language: String = "",
+        description: String = ""
     ): WorkWriteResult {
         // ADR-0010: the Work key is bibliographic (title|author) — the
         // narrator is a rendition (Edition) property, never part of the Work.
@@ -2323,9 +2327,11 @@ class SourceCatalog(
         // Every persisted Work immediately participates in the canonical
         // cross-Source author index. This is idempotent and entirely local.
         authorIndex.indexWorks(listOf(work), sourceId)
-        val sourceAlreadyKnown = dao.getWorkSourcesForWorkSync(work.id).any { it.id == workSourceId }
+        val previousSource = dao.getWorkSourcesForWorkSync(work.id).firstOrNull { it.id == workSourceId }
         val workSource = WorkSourceEntity(
             id = workSourceId,
+            catalogDescription = MetadataAssertions.pickBestBlurb(listOf(description.take(8000)))
+                ?.take(4000) ?: previousSource?.catalogDescription,
             workId = work.id,
             sourceId = sourceId,
             sourceUrl = sourceUrl,
@@ -2394,7 +2400,7 @@ class SourceCatalog(
                 ))
             )))
         }
-        return WorkWriteResult(work = work, workCreated = existing == null, editionCreated = !sourceAlreadyKnown)
+        return WorkWriteResult(work = work, workCreated = existing == null, editionCreated = previousSource == null)
     }
 
     /**
@@ -2469,7 +2475,8 @@ class SourceCatalog(
                             seriesIndex = book.seriesIndex,
                             genreTexts = book.genre.trim().takeIf { it.isNotBlank() }
                                 ?.let { listOf(it) },
-                            language = book.language
+                            language = book.language,
+                            description = book.description
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled

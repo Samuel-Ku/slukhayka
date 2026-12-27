@@ -26,6 +26,14 @@ class PeopleNewArrivalWorker(
         val app = applicationContext as? App ?: return Result.success()
         return try {
             app.sourceCatalog.refreshUnifiedCatalog()
+            // Q25 rides this refresh: only local opted-in series are scanned; no new requests.
+            try {
+                com.slukhayka.audiobooks.data.series.SeriesGapSubscriptions(app, app.audiobookDao).reconcile()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed local scan leaves the subscription/outbox available for the next refresh.
+            }
             notifyIfNeeded(app)
             // ADR-0037 §6 (spec-49 T4) — the Source Watch rides this already
             // scheduled union refresh: no polling loop of its own, zero extra
@@ -37,6 +45,8 @@ class PeopleNewArrivalWorker(
                 )
             }
             Result.success()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             // A source outage must not cause a retry storm or affect playback.
             Result.success()

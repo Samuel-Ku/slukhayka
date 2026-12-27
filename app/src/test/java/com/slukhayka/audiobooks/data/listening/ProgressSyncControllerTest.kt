@@ -535,6 +535,28 @@ class ProgressSyncControllerTest {
     }
 
     @Test
+    fun `newer push during third identity check cannot be overwritten by the earlier pull`() = runBlocking {
+        val backing = SwitchingIdentity()
+        val (mirror, bookId) = seededMirror()
+        val ledger = FakeLedger()
+        val store = FakeStore().apply { cloud = mapOf(keyFor(backing) to newerCloudRow()) }
+        lateinit var controller: ProgressSyncController
+        var reads = 0
+        val identity = object : ListenerIdentity by backing {
+            override suspend fun current(): ListenerProfile {
+                if (++reads == 3) controller.pushAfterSave(bookId, immediate = true)
+                return backing.profile
+            }
+        }
+        controller = ProgressSyncController(identity, mirror, store, ledger)
+        controller.pullBeforeResume(bookId)
+        assertEquals(1, store.pushed.size)
+        assertEquals(0, mirror.appliedCount)
+        assertEquals(10L, mirror.rows["ed-1"]!!.currentPositionSeconds)
+        assertEquals(9000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
+    }
+
+    @Test
     fun `older pull returning from local apply cannot replace a newer acknowledged stamp`() = runBlocking {
         val identity = SwitchingIdentity()
         val (mirror, bookId) = seededMirror()
@@ -582,6 +604,40 @@ class ProgressSyncControllerTest {
         controller.pullBeforeResume(bookId)
         assertEquals(900L, mirror.rows.getValue("ed-1").currentPositionSeconds)
         assertEquals(12_000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
+    }
+
+    @Test
+    fun `account switch during pull ledger read prevents applying old account`() = runBlocking {
+        val identity = SwitchingIdentity()
+        val (mirror, bookId) = seededMirror()
+        val backing = FakeLedger()
+        val ledger = object : ProgressSyncLedger by backing {
+            override fun lastSyncedServerMs(uid: String, editionId: String): Long? {
+                identity.switchToB()
+                return backing.lastSyncedServerMs(uid, editionId)
+            }
+        }
+        val store = FakeStore().apply { cloud = mapOf(keyFor(identity) to newerCloudRow()) }
+        ProgressSyncController(identity, mirror, store, ledger).pullBeforeResume(bookId)
+        assertEquals(0, mirror.appliedCount)
+        assertTrue(backing.synced.isEmpty())
+    }
+
+    @Test
+    fun `account switch while recording push attempt prevents transport handoff`() = runBlocking {
+        val identity = SwitchingIdentity()
+        val (mirror, bookId) = seededMirror()
+        val backing = FakeLedger()
+        val ledger = object : ProgressSyncLedger by backing {
+            override fun recordPushAttempt(uid: String, editionId: String, atMs: Long) {
+                backing.recordPushAttempt(uid, editionId, atMs)
+                identity.switchToB()
+            }
+        }
+        val store = FakeStore()
+        ProgressSyncController(identity, mirror, store, ledger).pushAfterSave(bookId, immediate = true)
+        assertTrue(store.pushed.isEmpty())
+        assertTrue(backing.synced.isEmpty())
     }
 
 }

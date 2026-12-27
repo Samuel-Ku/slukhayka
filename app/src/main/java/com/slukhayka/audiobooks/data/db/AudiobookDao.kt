@@ -446,6 +446,12 @@ interface AudiobookDao {
     )
     suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity>
 
+    @Query(
+        "SELECT st.localFilePath FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +
+            "WHERE st.id = :trackId AND s.bookId = :bookId"
+    )
+    suspend fun getTrackLocalFilePath(bookId: String, trackId: String): String?
+
     /** The tracks of every source of a book as a Flow — per-chapter offline state (#397). */
     @Query(
         "SELECT st.* FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +

@@ -41,7 +41,8 @@ internal fun LibraryBook.recommendationBehavior(
 
 /** A save alone is not a start. One started edition excludes the entire Work. */
 internal fun List<LibraryBook>.excludedRecommendationIds(
-    refusedOnly: Set<String> = emptySet()
+    refusedOnly: Set<String> = emptySet(),
+    ratedWorks: List<WorkBehavior> = emptyList()
 ): MutableSet<String> {
     val excluded = refusedOnly.toMutableSet()
     // A readable edition survives refusal of its online source. A start on
@@ -57,5 +58,7 @@ internal fun List<LibraryBook>.excludedRecommendationIds(
         entry.book.workId?.takeIf { it.isNotBlank() }?.let(excluded::add)
         entry.book.mergeKey.takeIf { it.isNotBlank() }?.let(excluded::add)
     }
+    // Three stars give no taste signal, but the listener already knows the Work.
+    ratedWorks.mapTo(excluded) { it.workId }
     return excluded
 }

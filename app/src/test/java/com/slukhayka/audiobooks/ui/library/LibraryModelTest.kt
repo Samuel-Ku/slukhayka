@@ -110,6 +110,18 @@ class LibraryModelTest {
     }
 
     @Test
+    fun `neutral rating after library removal excludes only the known work from discoveries`() {
+        val rating = RecommendationPersonalization.WorkBehavior("known", "Книга", rating = 3)
+        val signals = RecommendationPersonalization.signalsFor(listOf(rating), 0L)
+        assertTrue(signals.isEmpty())
+        val picks = LocalRecommendationRanker().rank(
+            listOf(Candidate("known", "Книга", "Автор"), Candidate("new", "Новела", "Автор")),
+            signals, excludedWorkIds = emptyList<LibraryBook>().excludedRecommendationIds(ratedWorks = listOf(rating))
+        )
+        assertEquals(listOf("new"), picks.map { it.candidate.id })
+    }
+
+    @Test
     fun `refresh tier and recommendation weight change together at exact playback boundaries`() {
         fun signal(position: Long, duration: Long = 100L): Pair<Int, Double> {
             val entry = LibraryBook(book("a", "Книга"), progress("a", position = position), position, duration)

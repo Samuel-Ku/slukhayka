@@ -4473,7 +4473,7 @@ class MainViewModel @JvmOverloads constructor(
             library.map { it.recommendationBehavior(facts, ratings) } + ratedWorks,
             now - now % 86_400_000L
         ) + feedbackSignals
-        val knownIds = library.excludedRecommendationIds(refusedOnly).apply {
+        val knownIds = library.excludedRecommendationIds(refusedOnly, ratedWorks).apply {
             addAll(preferences.filter {
                 it.kind == RecommendationPreferenceEntity.HIDE_WORK ||
                     it.kind == RecommendationPreferenceEntity.REDUCE_SIMILAR

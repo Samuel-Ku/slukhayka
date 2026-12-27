@@ -1,4 +1,4 @@
-name: Test purge baseline
+name: Purge comparison
 on:
   push:
     branches: [perf/test-purge-a9f]
@@ -6,402 +6,342 @@ on:
 permissions:
   contents: read
 jobs:
+  release-lineage:
+    name: Release branch lineage guard
+    runs-on: ubuntu-latest
+    steps:
+      # Env-only guard: no checkout needed since the merge-base and
+      # no-merge-commits checks were dropped.
+      - name: Keep release lanes from being wholesale-merged into main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -eu
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$BASE_REF" = "main" ]; then
+            case "$HEAD_REF" in
+              release/*)
+                echo "$HEAD_REF is never merged wholesale into main."
+                echo "Forward-port individual fixes through a separate cherry-pick PR (RELEASE-BRANCH.md)."
+                exit 1
+                ;;
+            esac
+          fi
+
+          # The merge-base==v1.3.6 and no-merge-commits checks were dropped:
+          # main fast-forwarded over the release line, and the release line
+          # itself carries legitimate lane-merge commits. The remaining
+          # invariant is the wholesale-merge block above, matching any release
+          # lane since v1.3.8 (2026-09: triggers and this guard are
+          # version-agnostic — a new release branch needs no ci.yml edits).
+
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      android: 'true'
+      web: 'true'
+    steps:
+      - run: echo "Full workload"
+  lint:
+    name: Android Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [timing-start, classify]
+
+    steps:
+      - name: Пропущено — android-змін немає
+        if: needs.classify.outputs.android != 'true'
+        run: echo "Нога lint не потрібна для цієї зміни"
+      - name: Checkout
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
+          # HEAD^ is the baseline-growth comparison base on push and
+          # workflow_dispatch, where there is no base_ref to fetch.
+          fetch-depth: 2
+
+      - name: Setup JDK 21 (Temurin)
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: needs.classify.outputs.android == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: needs.classify.outputs.android == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+
+      - name: Make gradlew executable
+        if: needs.classify.outputs.android == 'true'
+        run: chmod +x ./gradlew
+
+      # `updateLintBaseline` writes the path of the checkout it runs in, so a
+      # baseline regenerated inside a lane worktree pins `.worktrees/<lane>/…`
+      # (or a `$HOME/…` checkout path) into entries that then match nothing —
+      # on CI, and on any other machine. `$GRADLE_USER_HOME/…` is the same trap
+      # one layer down: it points at a transformed artifact in one machine's
+      # Gradle cache, keyed by a hash that the next machine need not share.
+      # Fail loudly instead of letting dead entries accumulate.
+      - name: Refuse a baseline that cites a machine path
+        if: needs.classify.outputs.android == 'true'
+        run: |
+          if grep -qE 'file="[^"]*(\.worktrees/|\$HOME/|\$GRADLE_USER_HOME/)' app/lint-baseline.xml; then
+            echo "::error::app/lint-baseline.xml cites a worktree, home or Gradle-cache path — regenerate it from the repository root, and drop entries that point outside the module"
+            exit 1
+          fi
+
+      # #1222: the step above is about DEAD entries, this one is about a list
+      # that only grows. A new issue outside the baseline already fails the lint
+      # run; nothing failed the 1083 MissingTranslation records that grew by one
+      # hand-written entry per new UI string. The guard counts entries per rule
+      # — MissingTranslation on its own line, every other rule on its own — and
+      # fails when any rule gained one, so growth has to be deliberate.
+      #
+      # A deliberate increase (a new uk string with no translation yet) is the
+      # owner's call, through the repository variable
+      # LINT_BASELINE_GROWTH_ALLOWANCE=MissingTranslation=+3@1222. The variable
+      # lives OUTSIDE git and has no expiry while the comparison base moves, so
+      # the value MUST name the issue it belongs to, and the guard prints the
+      # active allowance on EVERY run — log and step summary, even when nothing
+      # grew ("0 із 3 — НЕ витрачено (@1222)"). Remove the variable once the
+      # issue it names is closed; an unused grant is exactly as visible as a
+      # spent one.
+      #
+      # It needs no Gradle, so it runs BEFORE the 30-minute lint: growth is
+      # visible in a minute.
+      - name: Fail when the lint baseline grew
+        if: needs.classify.outputs.android == 'true'
+        env:
+          # Empty on push and workflow_dispatch: there the base is HEAD^.
+          BASE_REF: ${{ github.base_ref }}
+          LINT_BASELINE_GROWTH_ALLOWANCE: ${{ vars.LINT_BASELINE_GROWTH_ALLOWANCE }}
+        run: |
+          set -eu
+          if [ -n "$BASE_REF" ]; then
+            # The base tip this PR is built on. `git show` needs that commit's
+            # tree and nothing else, so a depth-1 fetch of the branch is enough
+            # — the same shape the migration-slot guard uses.
+            git fetch --no-tags --depth=1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+            BASE="origin/$BASE_REF"
+          else
+            BASE="HEAD^"
+          fi
+          python3 scripts/lint_baseline.py check-growth "$BASE" HEAD
+
+      # #386 configured Android Lint with a checked-in baseline so that
+      # `lintDebug` passes and CI can adopt it — this job is that adoption. The
+      # baseline absorbs the inherited debt; a NEW issue outside it fails here,
+      # which is the point: mechanical violations stop reaching review.
+      - name: Run Android Lint
+        if: needs.classify.outputs.android == 'true'
+        run: ./gradlew :app:lintDebug
+
+  # #1702 — the build-time half of the R8 guard. `assembleMinifiedDebug` runs
+  # the same R8 + resource shrinking as `release` on the debug package, needs
+  # no signing or Firebase secrets, and therefore can gate every Android PR.
+  # A dead/contradictory keep rule or a build type that silently stops
+  # minifying fails here. #1731 pins the canary's identity too: AGP turns
+  # optimization OFF for a debuggable build type, and an applicationId without
+  # its `.debug` suffix would make this APK the shipping package. Runtime
+  # keep-rule smoke is the release step in
+  # docs/runbooks/release-r8-smoke.md (a device is not available in CI); that
+  # runbook also owns the real release-candidate smoke a tag requires.
+  r8-minified-apk:
+    name: R8 minified APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [classify]
+
+    steps:
+      - name: Пропущено — android-змін немає
+        if: needs.classify.outputs.android != 'true'
+        run: echo "R8-нога не потрібна для цієї зміни"
+
+      - name: Checkout
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
+
+      - name: Setup JDK 21 (Temurin)
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: needs.classify.outputs.android == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: needs.classify.outputs.android == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+
+      - name: Make gradlew executable
+        if: needs.classify.outputs.android == 'true'
+        run: chmod +x ./gradlew
+
+      - name: Build the R8 canary (minifiedDebug)
+        if: needs.classify.outputs.android == 'true'
+        run: ./gradlew :app:assembleMinifiedDebug --no-daemon
+
+      # R8 writes mapping.txt only for a variant that actually ran through
+      # minification. Its absence is exactly the #1702 regression (dead
+      # proguardFiles because isMinifyEnabled=false), so assert it, then put
+      # the measured size in the run summary for release-size tracking.
+      #
+      # #1731 — a green build is not enough. Three properties make this APK
+      # the R8 canary rather than an unminified debug build:
+      #   * no `application-debuggable`: AGP silently disables optimization
+      #     and obfuscation for a debuggable build type, so this line is what
+      #     makes the mapping.txt assert above mean anything;
+      #   * the applicationId is the `.debug` package — this APK must never be
+      #     installable as the shipping com.slukhayka.audiobooks;
+      #   * the signer is the Android debug key — release signing belongs to
+      #     the release-candidate smoke, not to the canary.
+      - name: Verify the canary is a non-debuggable .debug build
+        if: needs.classify.outputs.android == 'true'
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/minifiedDebug -name '*.apk' | head -n 1)
+          test -n "$apk"
+          mapping=app/build/outputs/mapping/minifiedDebug/mapping.txt
+          test -s "$mapping"
+
+          android_home=${ANDROID_HOME:?ANDROID_HOME is not set}
+          aapt2=$(find "$android_home/build-tools" -type f -name aapt2 | sort -V | tail -n 1)
+          test -x "$aapt2"
+          badging=$("$aapt2" dump badging "$apk")
+
+          if grep -q '^application-debuggable' <<<"$badging"; then
+            echo "::error::minifiedDebug is application-debuggable: AGP disables R8 optimization and obfuscation for debuggable build types, so a green job would prove nothing."
+            exit 1
+          fi
+
+          application_id=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$badging")
+          if [ "$application_id" != "com.slukhayka.audiobooks.debug" ]; then
+            echo "::error::minifiedDebug applicationId is '$application_id', not the .debug canary package; this build must never be the shipping package."
+            exit 1
+          fi
+
+          apksigner=$(find "$android_home/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$apksigner"
+          if ! certificates=$("$apksigner" verify --print-certs "$apk" 2>&1); then
+            echo "::error::apksigner could not verify the minifiedDebug APK."
+            echo "$certificates"
+            exit 1
+          fi
+          if ! grep -q 'certificate DN:.*CN=Android Debug' <<<"$certificates"; then
+            echo "::error::minifiedDebug is not signed with the Android debug key; the canary must never carry the release key."
+            echo "$certificates"
+            exit 1
+          fi
+
+          bytes=$(stat -c%s "$apk")
+          echo "minifiedDebug APK: $apk ($bytes bytes)"
+          echo "applicationId: $application_id (not debuggable, Android debug key)"
+          echo "### R8 canary APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "- applicationId: \`$application_id\` (not debuggable, Android debug key)" >> "$GITHUB_STEP_SUMMARY"
+
+  timing-start:
+    name: Start workflow timer
+    runs-on: ubuntu-latest
+    outputs:
+      epoch: ${{ steps.timer.outputs.epoch }}
+    steps:
+      - id: timer
+        run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  # Keep the native Room cohorts isolated. Split the non-native cohort across
+  # four runners so coverage waits for the longest shard rather than every class.
+  # #1115 — the cap is 60, not 40. Measured: the `Room Robolectric-only` leg
+  # needs ~20 min when it is fast (19m17s and 20m07s on release/v1.5) and ran
+  # past 40 on a PR FOUR times in a row, each time ending `cancelled` with NO
+  # step reporting `failure`. A 40-minute cap sitting on the boundary turned a
+  # slow-but-honest run into a red gate that looked like a test failure, and
+  # every re-run cost another 40 minutes on the critical path.
+  #
+  # Raising the cap can only ever let an honest run finish: it never turns a
+  # failing test green, never skips a cohort, and `fail-fast: false` still
+  # reports every leg. The cause of the slow path is NOT established (a
+  # Gradle-cache hypothesis was measured and REFUTED — `compileDebugUnitTestKotlin`
+  # really executes on the fast release run too), so this is a mitigation, not
+  # a diagnosis. #1115 keeps the investigation.
   jvm-partitions:
-    name: ${{ matrix.name }} trial ${{ matrix.trial }}
+    name: ${{ matrix.name }}
     env:
       JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    needs: [timing-start, classify]
     strategy:
       fail-fast: false
-      max-parallel: 5
       matrix:
         include:
-          - trial: 1
-            id: pure-jvm
+          - id: pure-jvm
             name: Pure JVM
             tasks: ":app:validateTestPartitions :app:testPureJvm"
             ic: pure-jvm.ic
             needs-model: true
-          - trial: 1
-            id: room-native-sdk35
+          - id: room-native-sdk35
             name: Room native SDK 35
             tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
             ic: native-sdk35.ic
             needs-robolectric: true
             uploads-worker-id: true
-          - trial: 1
-            id: room-native-sdk36
+          - id: room-native-sdk36
             name: Room native SDK 36
             tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
             ic: native-sdk36.ic
             needs-robolectric: true
             uploads-worker-id: true
-          - trial: 1
-            id: room-native-default
+          - id: room-native-default
             name: Room native default SDK
             tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
             ic: native-default.ic
             needs-robolectric: true
-          - trial: 1
-            id: room-robolectric-only
+          - id: room-robolectric-only
             name: Room Robolectric-only
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
+            ic: robolectric-only-1.ic
             needs-robolectric: true
-          - trial: 1
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 2
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 2
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 2
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 2
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 2
-            id: room-robolectric-only
-            name: Room Robolectric-only
+            shard: '0'
+          - id: room-robolectric-only-2
+            name: Room Robolectric-only (2/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
+            ic: robolectric-only-2.ic
             needs-robolectric: true
-          - trial: 2
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 3
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 3
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 3
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 3
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 3
-            id: room-robolectric-only
-            name: Room Robolectric-only
+            shard: '1'
+          - id: room-robolectric-only-3
+            name: Room Robolectric-only (3/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
+            ic: robolectric-only-3.ic
             needs-robolectric: true
-          - trial: 3
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 4
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 4
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 4
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 4
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 4
-            id: room-robolectric-only
-            name: Room Robolectric-only
+            shard: '2'
+          - id: room-robolectric-only-4
+            name: Room Robolectric-only (4/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
+            ic: robolectric-only-4.ic
             needs-robolectric: true
-          - trial: 4
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 5
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 5
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 5
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 5
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 5
-            id: room-robolectric-only
-            name: Room Robolectric-only
-            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
-            needs-robolectric: true
-          - trial: 5
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 6
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 6
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 6
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 6
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 6
-            id: room-robolectric-only
-            name: Room Robolectric-only
-            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
-            needs-robolectric: true
-          - trial: 6
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 7
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 7
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 7
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 7
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 7
-            id: room-robolectric-only
-            name: Room Robolectric-only
-            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
-            needs-robolectric: true
-          - trial: 7
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 8
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 8
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 8
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 8
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 8
-            id: room-robolectric-only
-            name: Room Robolectric-only
-            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
-            needs-robolectric: true
-          - trial: 8
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 9
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 9
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 9
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 9
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 9
-            id: room-robolectric-only
-            name: Room Robolectric-only
-            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
-            needs-robolectric: true
-          - trial: 9
-            id: compose-roborazzi
-            name: Compose + Roborazzi
-            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
-            ic: compose-roborazzi.ic
-            needs-robolectric: true
-
-          - trial: 10
-            id: pure-jvm
-            name: Pure JVM
-            tasks: ":app:validateTestPartitions :app:testPureJvm"
-            ic: pure-jvm.ic
-            needs-model: true
-          - trial: 10
-            id: room-native-sdk35
-            name: Room native SDK 35
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
-            ic: native-sdk35.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 10
-            id: room-native-sdk36
-            name: Room native SDK 36
-            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
-            ic: native-sdk36.ic
-            needs-robolectric: true
-            uploads-worker-id: true
-          - trial: 10
-            id: room-native-default
-            name: Room native default SDK
-            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
-            ic: native-default.ic
-            needs-robolectric: true
-          - trial: 10
-            id: room-robolectric-only
-            name: Room Robolectric-only
-            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
-            needs-robolectric: true
-          - trial: 10
-            id: compose-roborazzi
+            shard: '3'
+          - id: compose-roborazzi
             name: Compose + Roborazzi
             tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
             ic: compose-roborazzi.ic
@@ -409,180 +349,520 @@ jobs:
 
     steps:
       - name: Пропущено — android-змін немає
-        if: false
+        if: needs.classify.outputs.android != 'true'
         run: echo "Нога jvm-partitions не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: a9f03298931508b483375cf16699ad61c5bf4764
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
 
       - name: Setup JDK 21 (Temurin)
-        if: true
+        if: needs.classify.outputs.android == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Setup Gradle
-        if: true
+        if: needs.classify.outputs.android == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
+          # PR legs only read caches written by push runs; otherwise every
+          # parallel leg saves its own multi-hundred-MB near-duplicate into
+          # the 10 GB cache pool and evicts useful entries.
           cache-read-only: true
 
       - name: Setup Android SDK
-        if: true
+        if: needs.classify.outputs.android == 'true'
         uses: android-actions/setup-android@v4
         with:
+          # compileSdk is 36.1 — install it explicitly everywhere so AGP
+          # never pays an implicit sdkmanager download per job.
           packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
 
       - name: Make gradlew executable
-        if: true
+        if: needs.classify.outputs.android == 'true'
         run: chmod +x ./gradlew
 
       - name: Cache e5 model
-        if: (matrix.needs-model) && true
+        if: (matrix.needs-model) && needs.classify.outputs.android == 'true'
         uses: actions/cache@v6
         with:
           path: app/src/main/assets/models/e5
           key: e5-model-v1
 
       - name: Cache Robolectric android-all jars
-        if: (matrix.needs-robolectric) && true
+        if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
         uses: actions/cache@v6
         with:
+          # Robolectric resolves its ~100 MB-per-SDK android-all jars at test
+          # runtime into the local Maven repo, which setup-gradle does not
+          # cache. Without this every Robolectric leg re-downloads ~0.5 GB.
           path: ~/.m2/repository/org/robolectric
           key: robolectric-androidall-v1-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: robolectric-androidall-v1-
 
       - name: Run ${{ matrix.name }}
-        run: ./gradlew ${{ matrix.tasks }} --no-daemon --stacktrace --no-build-cache
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: junit-${{ matrix.id }}-${{ matrix.trial }}
-          path: app/build/test-results/**/*.xml
-          retention-days: 7
+        if: needs.classify.outputs.android == 'true'
+        env:
+          ROOM_SHARD: ${{ matrix.shard }}
+        run: |
+          started_at=$(date +%s)
+          mkdir -p app/build/kover/partition
+          # T3/#848: the snapshot leg can VERIFY the committed goldens against a
+          # fresh render instead of leaving them unchecked. The gate sits behind
+          # the repository variable `ROBORAZZI_VERIFY`; only `true` turns it on.
+          # It re-RECORDS and then requires the working tree to be clean:
+          # "the committed set must equal what a fresh record produces":
+          #   1. `git diff --exit-code --stat -- app/src/test/snapshots` — a
+          #      fresh record must reproduce every committed golden byte-for-byte;
+          #   2. `git status --porcelain -- app/src/test/snapshots` — `git diff`
+          #      is blind to NEW files, so this fails the job on a golden that
+          #      the record produced but nobody committed.
+          #
+          # Do NOT commit a local `record` that rewrote a golden without an
+          # explanation. #977's nine rewritten goldens were STALE, not renderer
+          # drift (#990/#992): three UI commits (18–20.09) changed the screens
+          # and never re-recorded the images, while the old gate checked BEFORE
+          # the record and so never saw them. An unexplained rewrite is either
+          # that regression or a deliberate change to the goldens — say which.
+          shard_args=()
+          if [ -n "$ROOM_SHARD" ]; then
+            set -o pipefail
+            # One sorted list and four disjoint stripes. New classes are
+            # included automatically and a failed selector fails the job.
+            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric --cohort non-native \
+              | LC_ALL=C sort \
+              | awk -v shard="$ROOM_SHARD" '(NR - 1) % 4 == shard' \
+              | paste -sd, -)
+            test -n "$classes"
+            shard_args+=("-Ptest.selectedClasses=$classes")
+          fi
+          EXTRA_FLAGS=""
+          if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
+            EXTRA_FLAGS="-Proborazzi.test.record=true"
+            echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # #804 — Robolectric unpacks its native runtimes under
+          # /tmp/robolectric-*. On a runner whose /tmp is small or quota-limited
+          # those directories ACCUMULATE between runs until an unpack dies
+          # mid-write; the JVM then crashes inside native code and Gradle reports
+          # a task failure with NO test name at all — indistinguishable from a
+          # real regression. Clearing them first removes that class of crash, and
+          # the one retry keeps a single flake from failing the release gate.
+          if [ "${{ matrix.needs-robolectric }}" = "true" ]; then
+            {
+              echo "--- /tmp before the native leg ---"
+              df -h /tmp || true
+              echo "leftover Robolectric dirs: $(ls -d /tmp/robolectric-* 2>/dev/null | wc -l)"
+            } >> "$GITHUB_STEP_SUMMARY"
+            rm -rf /tmp/robolectric-*
+          fi
 
-  script-tests:
-    name: Script unit tests trial ${{ matrix.trial }}
+          # #1461: the retry below used to re-run the WHOLE partition. For the
+          # slow legs (Room Robolectric-only is 28-36 min) a second full run
+          # cannot fit inside the 60-minute job ceiling, so the leg silently
+          # burned an hour and looked like a hang. The native-crash class this
+          # retry exists for (#804) happens EARLY, so retry only while the
+          # failed attempt was short; otherwise fail fast and say why.
+          attempt=1
+          max_attempts=2
+          retry_window_s=900
+          while true; do
+            attempt_started=$(date +%s)
+            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS "${shard_args[@]}" --no-daemon --stacktrace; then
+              break
+            else
+              status=$?
+            fi
+            attempt_elapsed=$(( $(date +%s) - attempt_started ))
+            echo "${{ matrix.name }}: attempt ${attempt} failed after ${attempt_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$attempt" -ge "$max_attempts" ] || [ "${{ matrix.needs-robolectric }}" != "true" ]; then
+              exit $status
+            fi
+            if [ "$attempt_elapsed" -gt "$retry_window_s" ]; then
+              echo "::error::${{ matrix.name }}: спроба тривала ${attempt_elapsed}s (> ${retry_window_s}s) — друга повна спроба не влізе у 60-хвилинну стелю джоба, тож не повторюю (діагноз: #1461). Якщо це флейк — перезапусти ногу вручну."
+              exit $status
+            fi
+            attempt=$((attempt + 1))
+            echo "${{ matrix.name }}: attempt $((attempt - 1)) crashed in native code (no test name) — retrying after clearing /tmp/robolectric-* (#804)" >> "$GITHUB_STEP_SUMMARY"
+            rm -rf /tmp/robolectric-*
+          done
+
+          # The clean-tree check IS the gate: a fresh record must reproduce the
+          # committed files byte for byte. It MUST run AFTER the record above —
+          # placed before it (#977) it inspected a pristine checkout and passed
+          # on every run, so it never verified anything.
+          # `git diff` alone is blind to NEW files, so the status check below is
+          # what fails the job when a record adds a golden that was never committed.
+          if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
+            if ! git diff --exit-code --stat -- app/src/test/snapshots; then
+              echo "::error::snapshot gate: a fresh record differs from the committed goldens (see the diff above)"
+              exit 1
+            fi
+            status=$(git status --porcelain -- app/src/test/snapshots)
+            if [ -n "$status" ]; then
+              echo "$status"
+              echo "::error::snapshot gate: a fresh record produced untracked snapshot files (see the list above)"
+              exit 1
+            fi
+            echo "Snapshot gate: a fresh record reproduced the committed goldens exactly." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          cp app/build/kover/bin-reports/testDebugUnitTest.ic "app/build/kover/partition/${{ matrix.ic }}"
+          elapsed=$(( $(date +%s) - started_at ))
+          echo "${{ matrix.name }}: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload worker-identity fragment
+        if: (matrix.uploads-worker-id) && needs.classify.outputs.android == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: worker-ids-${{ matrix.id }}
+          path: app/build/test-worker-identities.tsv
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Upload partition coverage
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kover-${{ matrix.id }}
+          path: app/build/kover/partition/
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Upload test results
+        if: (always()) && needs.classify.outputs.android == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.id }}
+          path: app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Roborazzi failure artifacts
+        if: (always() && matrix.id == 'compose-roborazzi') && needs.classify.outputs.android == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: roborazzi-results
+          path: |
+            app/build/outputs/roborazzi/
+            app/build/reports/roborazzi/
+          # Green runs legitimately produce no failure screenshots — the warn
+          # fired on every passing PR. Uploads on red runs still happen.
+          if-no-files-found: ignore
+          retention-days: 14
+
+  coverage:
+    name: Kover aggregate gate
+    needs: [timing-start, classify, jvm-partitions]
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
 
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        trial: [1,2,3,4,5,6,7,8,9,10]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          ref: a9f03298931508b483375cf16699ad61c5bf4764
-
-      - name: Run the script unit tests
-        run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
-
-  # let a green PR merge into a red main (#769); it runs everywhere now.
-  web:
-    name: Web typecheck and vitest trial ${{ matrix.trial }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        trial: [1,2,3,4,5,6,7,8,9,10]
-    steps:
-      - name: Пропущено — web-змін немає
-        if: false
-        run: echo "Нога web не потрібна для цієї зміни"
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          ref: a9f03298931508b483375cf16699ad61c5bf4764
-
-      - name: Setup Node 22
-        if: true
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install web dependencies
-        if: true
-        working-directory: web
-        run: npm ci
-
-      - name: Typecheck (tsc --noEmit)
-        if: true
-        working-directory: web
-        run: npx tsc --noEmit
-
-      - name: Run vitest
-        if: true
-        working-directory: web
-        run: npx vitest run
-
-  # file.
-  accessibility-api35:
-    name: Accessibility journey (API 35) trial ${{ matrix.trial }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        trial: [1,2,3,4,5,6,7,8,9,10]
     steps:
       - name: Пропущено — android-змін немає
-        if: false
-        run: echo "Нога accessibility-api35 не потрібна для цієї зміни"
+        if: needs.classify.outputs.android != 'true'
+        run: echo "Нога coverage не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: a9f03298931508b483375cf16699ad61c5bf4764
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
 
       - name: Setup JDK 21 (Temurin)
-        if: true
+        if: needs.classify.outputs.android == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Setup Gradle
-        if: true
+        if: needs.classify.outputs.android == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
           cache-read-only: true
 
       - name: Setup Android SDK
-        if: true
+        if: needs.classify.outputs.android == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+
+      - name: Download all partition coverage
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: kover-*
+          path: app/build/kover/ci
+
+      - name: Download worker-identity fragments
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: worker-ids-*
+          path: app/build/worker-ids
+
+      - name: Require all partition reports
+        if: needs.classify.outputs.android == 'true'
+        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 9
+
+      - name: Require both native worker probes
+        if: needs.classify.outputs.android == 'true'
+        run: |
+          # NativeRoomWorkerIdentity appends one "pid<TAB>sdk=NN;sqlite=framework"
+          # row per probe test (@AfterClass): RecommendationPreferencesRoomTest
+          # (sdk 35, room-native-sdk35 leg) and StoredMetadataScrubRoomTest
+          # (sdk 36, room-native-sdk36 leg). The union over both legs must show
+          # two probes in two distinct JVMs — evidence that incompatible
+          # native SQLite cohorts stayed isolated. room-native-default carries
+          # no probe. (Before the 2026-09 split this assertion ran at the end
+          # of the single Room job over the same union of rows.)
+          union="$RUNNER_TEMP/worker-identities.tsv"
+          find app/build/worker-ids -type f -name 'test-worker-identities.tsv' -exec cat {} + > "$union"
+          test "$(wc -l < "$union")" -eq 2
+          test "$(cut -f1 "$union" | sort -u | wc -l)" -eq 2
+          test "$(cut -f2 "$union" | sort -u | wc -l)" -eq 2
+
+      # The report tasks reach :app:verifyE5ModelAssets, which needs the model
+      # assets. Every other job that runs Gradle prepares them; this one never
+      # did, so the gate failed with "Release build requires the E5 model
+      # assets" — the coverage itself was always fine.
+      - name: Cache e5 model
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/cache@v6
+        with:
+          path: app/src/main/assets/models/e5
+          key: e5-model-v1
+
+      - name: Download e5 model
+        if: needs.classify.outputs.android == 'true'
+        run: ./gradlew :app:downloadE5Model --no-daemon
+
+      - name: Generate merged reports and enforce thresholds
+        if: needs.classify.outputs.android == 'true'
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:koverXmlReport :app:koverHtmlReport :app:koverVerify \
+            -x :app:testDebugUnitTest \
+            -Pkover.additionalBinaryReportsDir=build/kover/ci \
+            -Pkover.instructionThreshold=15 \
+            -Pkover.branchThreshold=9 \
+            --no-daemon --stacktrace
+          python3 scripts/verify_partition_coverage.py app/build/reports/kover/report.xml
+
+      - name: Upload Kover HTML report
+        if: (always()) && needs.classify.outputs.android == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kover-html-report
+          path: app/build/reports/kover/html/
+          retention-days: 14
+
+      - name: Upload Kover XML report
+        if: (always()) && needs.classify.outputs.android == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kover-xml-report
+          path: app/build/reports/kover/report.xml
+          retention-days: 14
+
+  recommendation-eval:
+    name: Recommendation eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [timing-start, classify]
+
+    steps:
+      - name: Пропущено — android-змін немає
+        if: needs.classify.outputs.android != 'true'
+        run: echo "Нога recommendation-eval не потрібна для цієї зміни"
+      - name: Checkout
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
+
+      - name: Setup JDK 21 (Temurin)
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: needs.classify.outputs.android == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: needs.classify.outputs.android == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+
+      - name: Cache e5 model
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/cache@v6
+        with:
+          path: app/src/main/assets/models/e5
+          key: e5-model-v1
+
+      - name: Download e5 model
+        if: needs.classify.outputs.android == 'true'
+        run: ./gradlew :app:downloadE5Model --no-daemon
+
+      - name: Recommendation eval gate (real ONNX model)
+        if: needs.classify.outputs.android == 'true'
+        run: ./gradlew :app:runRecommendationEval --no-daemon
+        env:
+          FAIL_ON_NO_GO: "true"
+
+  # #943 (part 2): the web tree had no CI surface at all. Web parity (v1.15)
+  # merged 6+ slices on author discipline alone, and a red `tsc` sat on main
+  # making every web PR re-litigate "are these my errors?". Nothing below the
+  # web/ directory needs the JDK or the Android SDK, so this job is a plain
+  # Node run. It is deliberately NOT folded into the Kover aggregate gate:
+  # that gate merges Android coverage binaries, and web produces none. It
+  # reports its own check, so whether a red web blocks a merge is decided by
+  # the repository's required-checks configuration, not by this file.
+  web:
+    name: Web typecheck and vitest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [timing-start, classify]
+
+    steps:
+      - name: Пропущено — web-змін немає
+        if: needs.classify.outputs.web != 'true'
+        run: echo "Нога web не потрібна для цієї зміни"
+      - name: Checkout
+        if: needs.classify.outputs.web == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
+
+      - name: Setup Node 22
+        if: needs.classify.outputs.web == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          # npm ci pins the tree to web/package-lock.json, so warming the npm
+          # store only skips downloads — it can never mask a stale lockfile.
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        if: needs.classify.outputs.web == 'true'
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        if: needs.classify.outputs.web == 'true'
+        working-directory: web
+        run: npx tsc --noEmit
+
+      - name: Run vitest
+        if: needs.classify.outputs.web == 'true'
+        working-directory: web
+        run: npx vitest run
+
+  # #1219: `scripts/` carried 64 unit tests and no step that ran them, so the
+  # class-to-partition map could rot with every check green — and a map nobody
+  # executes proves nothing, which is what that ticket was about. They are
+  # plain Python on the standard library (no JDK, no Android SDK, no Gradle),
+  # so this is a bare-runner job of its own, like `web` above and for the same
+  # reason: folded into `lint` they would pay that job's JDK and SDK setup and
+  # report under its name, where a red lint baseline would hide them. The job
+  # reports its own check, so whether a red script test blocks a merge is
+  # decided by the repository's required-checks configuration, not by this
+  # file.
+  script-tests:
+    name: Script unit tests
+    needs: timing-start
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
+
+      - name: Run the script unit tests
+        run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
+
+  # Back on PRs (2026-09): the journey failed 6/6 and was made push-only to
+  # stop a constant red mark on pull requests. The cause is fixed — the 40dp
+  # author/narrator touch targets (an -8dp row overlap clipping them) and the
+  # first-run sheet's unlabeled scrim — and the journey passes, verified in CI
+  # via the accessibility-api35-results artifact. Keeping it off PRs is what
+  # let a green PR merge into a red main (#769); it runs everywhere now.
+  accessibility-api35:
+    name: Accessibility journey (API 35)
+    needs: [release-lineage, timing-start, classify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # A signed candidate must pass the real listener accessibility journey.
+
+    steps:
+      - name: Пропущено — android-змін немає
+        if: needs.classify.outputs.android != 'true'
+        run: echo "Нога accessibility-api35 не потрібна для цієї зміни"
+      - name: Checkout
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: eee18528afc6130e32b77463b836bf19e09f4b67
+
+      - name: Setup JDK 21 (Temurin)
+        if: needs.classify.outputs.android == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: needs.classify.outputs.android == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: needs.classify.outputs.android == 'true'
         uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
 
       - name: Make gradlew executable
-        if: true
+        if: needs.classify.outputs.android == 'true'
         run: chmod +x ./gradlew
 
+      # #424: build both APKs before the emulator starts so a 15-minute AVD
+      # boot never hides a compile failure, and the readiness script inside
+      # the journey sees the packages already installed.
       - name: Prebuild accessibility APKs
-        if: true
+        if: needs.classify.outputs.android == 'true'
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=1 --stacktrace
 
+      # GitHub's Linux runner exposes /dev/kvm, but the default permissions do
+      # not let the emulator use it. Without KVM the API 35 device can become
+      # unresponsive while installing the APK and turn a short journey into a
+      # 20+ minute infrastructure failure.
       - name: Enable KVM group permissions
-        if: true
+        if: needs.classify.outputs.android == 'true'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
       - name: Run the seeded MainActivity accessibility journey
-        if: true
+        if: needs.classify.outputs.android == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -592,17 +872,41 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
-          script: bash .github/scripts/run-accessibility-test.sh
+          # The action invokes a multiline script one line at a time, so shell
+          # variables do not survive between lines. Keep status capture and
+          # logcat collection in one repository script instead.
+          #
+          # This leg fails before the tests now and then — the runner's `adb`
+          # never comes up and `connectedDebugAndroidTest` dies with it — and
+          # every such failure blocks a merge while telling you nothing about
+          # the diff. One retry on the already-booted emulator is cheap; a
+          # failure that happens while BOOTING the AVD still needs a rerun,
+          # because nothing here can reboot it.
+          script: bash .github/scripts/run-accessibility-test.sh || { echo "::warning::first attempt failed — retrying once (this leg flakes before the tests start)"; bash .github/scripts/run-accessibility-test.sh; }
 
       - name: Upload API 35 accessibility results
-        if: (always()) && true
+        if: (always()) && needs.classify.outputs.android == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: accessibility-api35-results-${{ matrix.trial }}
+          name: accessibility-api35-results
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
           retention-days: 14
 
+  # Any release lane on push. The artifact name is derived from the built
+  # APK's own versionName (renameReleaseApk), so a new release branch needs
   # no edits here.
+  timing-summary:
+    name: Workflow timing
+    if: always()
+    needs: [timing-start, coverage, recommendation-eval, accessibility-api35]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record end-to-end elapsed time
+        env:
+          STARTED_AT: ${{ needs.timing-start.outputs.epoch }}
+        run: |
+          elapsed=$(( $(date +%s) - STARTED_AT ))
+          echo "End to end: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"

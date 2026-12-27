@@ -87,6 +87,27 @@ describe('buildLibraryViews', () => {
     expect(views[0]!.lastListenedAt).toBe(500)
   })
 
+  it('keeps entry order and the first tied link without reordering inputs', () => {
+    const entries = [entry('b'), entry('missing'), entry('a'), entry('b')]
+    const links = [
+      link('a1', 'a', { narrator: 'A1' }),
+      link('b0', 'b', { updatedAt: 1 }),
+      link('a2', 'a', { narrator: 'A2', updatedAt: 20 }),
+      link('b1', 'b', { narrator: 'B1' }),
+      link('a3', 'a', { updatedAt: 30 }),
+      link('b2', 'b', { narrator: 'B2' }),
+    ]
+    const snapshots = [snapshot('a1'), snapshot('a2', { lastPausedAtEpochMs: 0 })]
+    const original = structuredClone({ entries, links, snapshots })
+
+    const views = buildLibraryViews(entries, links, snapshots)
+    expect(views.map((view) => view.narrator)).toEqual(['B1', '', 'A1', 'B1'])
+    expect({ entries, links, snapshots }).toEqual(original)
+
+    links[5]!.updatedAt = 50
+    expect(buildLibraryViews(entries, links, snapshots)[0]!.narrator).toBe('B2')
+  })
+
   it('a completed edition classifies as «завершений»', () => {
     const views = buildLibraryViews(
       [entry('a|b')],

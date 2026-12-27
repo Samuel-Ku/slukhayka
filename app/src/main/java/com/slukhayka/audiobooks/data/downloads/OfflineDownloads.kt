@@ -814,7 +814,7 @@ class OfflineDownloads(
                                         targetFile.exists() && targetFile.length() > 0 -> targetFile.length()
                                         isReused || isShared -> {
                                             val path = track?.let {
-                                                dao.getTracksForBookSync(bookId).firstOrNull { it.id == track.id }?.localFilePath
+                                                dao.getTrackLocalFilePath(bookId, it.id)
                                             } ?: targetFile.absolutePath
                                             try { File(path).length().takeIf { it > 0 } ?: 0L } catch (_: Exception) { 0L }
                                         }
@@ -888,8 +888,7 @@ class OfflineDownloads(
                             if (chapterOk && targetFile.exists() && track != null) {
                                 // If track was already downloaded but hash missing, we already stored hash.
                                 // Ensure track points to file if it was previously null (e.g., after clear but file remains? Not possible).
-                                val currentTrack = dao.getTracksForBookSync(bookId).firstOrNull { it.id == track.id }
-                                if (currentTrack?.localFilePath == null) {
+                                if (dao.getTrackLocalFilePath(bookId, track.id) == null) {
                                     ensureCurrentRun()
                                     dao.updateTrackDownloadState(track.id, true, targetFile.absolutePath)
                                 }

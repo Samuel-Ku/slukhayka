@@ -478,6 +478,13 @@ class FakeAudiobookDao(
     override suspend fun getTracksForSourceSync(sourceId: String): List<SourceTrackEntity> =
         tracksState.value.filter { it.sourceId == sourceId }.sortedBy { it.trackIndex }
 
+    override suspend fun getTrackLocalFilePath(bookId: String, trackId: String): String? {
+        val track = tracksState.value.firstOrNull { it.id == trackId } ?: return null
+        return track.localFilePath.takeIf {
+            sourcesState.value.any { it.id == track.sourceId && it.bookId == bookId }
+        }
+    }
+
     override suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity> {
         val sourceIds = sourcesState.value.filter { it.bookId == bookId }.map { it.id }.toSet()
         return tracksState.value.filter { it.sourceId in sourceIds }.sortedBy { it.trackIndex }

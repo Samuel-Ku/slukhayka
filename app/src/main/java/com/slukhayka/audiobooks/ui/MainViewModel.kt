@@ -1230,7 +1230,8 @@ class MainViewModel @JvmOverloads constructor(
                     title = target.title,
                     author = target.author,
                     narrator = target.narrator,
-                    coverImageUrl = target.coverImageUrl
+                    coverImageUrl = target.coverImageUrl,
+                    seriesTitle = target.seriesTitle
                 ),
                 onNewBookImported = if (target.fromGlobalSearch) ({ _: AudiobookEntity ->
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
@@ -1336,7 +1337,8 @@ class MainViewModel @JvmOverloads constructor(
                     title = target.title,
                     author = target.author,
                     narrator = target.narrator,
-                    coverImageUrl = target.coverImageUrl
+                    coverImageUrl = target.coverImageUrl,
+                    seriesTitle = target.seriesTitle
                 ),
                 onNewBookImported = if (target.fromGlobalSearch) ({ _: AudiobookEntity ->
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
@@ -3568,6 +3570,7 @@ class MainViewModel @JvmOverloads constructor(
 
     fun updateSearchQuery(query: String) {
         val generation = searchGeneration.incrementAndGet()
+        val sameQuery = _searchQuery.value.trim() == query.trim()
         _searchQuery.value = query
         globalSearchJob?.cancel()
         val clean = query.trim()
@@ -3578,15 +3581,14 @@ class MainViewModel @JvmOverloads constructor(
             _isGlobalSearchLoading.value = false
             return
         }
-        _authorSearchResults.value = emptyList()
-        // Do not leave a previous query's Works visible under a new query;
-        // the screen now presents the truthful loading state instead.
-        _globalSearchResults.value = emptyList()
+        if (!sameQuery) {
+            _authorSearchResults.value = emptyList()
+            _globalSearchResults.value = emptyList()
+        }
         _isGlobalSearchLoading.value = true
         globalSearchJob = viewModelScope.launch(Dispatchers.IO) {
-            // Debounce keystrokes; cancellation keeps a stale search from
-            // overwriting a newer one.
-            delay(350)
+            // Local reads overlap the debounce; only source requests wait.
+            val networkReady = async { delay(350) }
             try {
                 searchWithAuthorRefresh(
                     readAuthors = { authorMatchesOrEmpty(clean) { sourceCatalog.searchAuthors(it) } },
@@ -3594,9 +3596,11 @@ class MainViewModel @JvmOverloads constructor(
                         if (searchGeneration.get() == generation) _authorSearchResults.value = authors
                     },
                     searchSources = {
-                        sourceCatalog.searchAllSources(clean) { update ->
+                        sourceCatalog.searchAllSources(clean, beforeSources = { networkReady.await() }) { update ->
                             if (searchGeneration.get() == generation) {
-                                _globalSearchResults.value = update.results
+                                if (!sameQuery || update.results.isNotEmpty() || !update.isSearchingSources) {
+                                    _globalSearchResults.value = update.results
+                                }
                                 _globalSearchError.value = update.hasSourceFailures
                                 _isGlobalSearchLoading.value = update.isSearchingSources
                             }
@@ -3640,6 +3644,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun GlobalSearchResult.asCatalogCardTarget() = CatalogCardTarget(
+        seriesTitle = seriesTitle,
         workId = catalogWorkId?.takeIf(String::isNotBlank) ?: mergeKey.ifBlank { key },
         title = title,
         author = author,
@@ -3675,6 +3680,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun CatalogBook.asCatalogCardTarget() = CatalogCardTarget(
+        seriesTitle = seriesTitle,
         workId = workId ?: id,
         title = title,
         author = author,
@@ -3697,7 +3703,7 @@ class MainViewModel @JvmOverloads constructor(
         forDownload: Boolean = false
     ): AudiobookEntity? = importPreferredSource(
         candidates = result.sources,
-        identity = KnownBookIdentity(result.title, result.author, result.narrator, result.coverImageUrl),
+        identity = KnownBookIdentity(result.title, result.author, result.narrator, result.coverImageUrl, seriesTitle = result.seriesTitle),
         forDownload = forDownload
     )
 
@@ -3884,6 +3890,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun WorkFeedRow.asCatalogCardTarget() = CatalogCardTarget(
+        seriesTitle = seriesTitle,
         workId = workId,
         title = title,
         author = author,

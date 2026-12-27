@@ -663,7 +663,11 @@ fun LibraryScreen(
                         LibraryResultsSummary(
                             filter = filter,
                             count = libraryProjection.shownBooks.size,
-                            onResetFilter = { filter = LibraryFilter.ALL }
+                            query = query,
+                            onResetFilter = {
+                                filter = LibraryFilter.ALL
+                                query = ""
+                            }
                         )
                     }
                     when {
@@ -872,7 +876,7 @@ fun LibraryScreen(
                             }
                         }
                         item {
-                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryBooks.size)
+                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryHeaderBookCount(libraryBooks))
                         }
                     }
                 }
@@ -1548,8 +1552,10 @@ internal fun LibrarySearchField(
 internal fun LibraryResultsSummary(
     filter: LibraryFilter,
     count: Int,
+    query: String = "",
     onResetFilter: () -> Unit,
 ) {
+    val clearSearchLabel = stringResource(R.string.a11y_library_clear_search)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage),
         verticalAlignment = Alignment.CenterVertically,
@@ -1559,7 +1565,14 @@ internal fun LibraryResultsSummary(
             text = stringResource(R.string.lib_filtered_results, stringResource(filter.labelRes), countLabel),
             style = PaperInkType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).testTag("library_results_summary"),
+            modifier = Modifier.weight(1f).testTag("library_results_summary").semantics {
+                if (filter == LibraryFilter.ALL && query.isNotBlank() && count == 0) {
+                    customActions = listOf(CustomAccessibilityAction(clearSearchLabel) {
+                        onResetFilter()
+                        true
+                    })
+                }
+            },
         )
         if (filter != LibraryFilter.ALL) {
             TextButton(onClick = onResetFilter, modifier = Modifier.testTag("library_reset_filter")) {
@@ -2117,6 +2130,7 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
         book.book.title
     )
+    val listenNowLabel = stringResource(R.string.submission_listen_now)
     val recheck = if (availabilitySupportsRecheck(availability)) onRecheck else null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
@@ -2187,13 +2201,19 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
-                        if (recheck != null) {
-                            customActions = listOf(
-                                CustomAccessibilityAction(recheckLabel) {
+                        customActions = buildList {
+                            if (recheck != null) {
+                                add(CustomAccessibilityAction(recheckLabel) {
                                     recheck()
                                     true
-                                }
-                            )
+                                })
+                            }
+                            if (awaitingPlayback && onListenNow != null) {
+                                add(CustomAccessibilityAction(listenNowLabel) {
+                                    onListenNow()
+                                    true
+                                })
+                            }
                         }
                     }
             ) {

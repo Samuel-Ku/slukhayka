@@ -2,6 +2,8 @@ package com.slukhayka.audiobooks.data.catalog
 
 import com.slukhayka.audiobooks.data.merge.MergeKey
 import com.slukhayka.audiobooks.data.source.HttpFetcher
+import com.slukhayka.audiobooks.data.source.SourceAccessMode
+import com.slukhayka.audiobooks.data.source.SourceAccessPolicy
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceCookieProvider
 import com.slukhayka.audiobooks.data.source.SourceRequestClass
@@ -98,7 +100,7 @@ class WorkIndexRefresher(
 
             if (storeRead.compareAndSet(false, true)) {
                 store?.load()?.let { persisted ->
-                    current = CatalogWorkIndex(persisted.entries)
+                    current = CatalogWorkIndex(persisted.entries.filter(::isPublicDirect))
                     refreshedAtMs = persisted.refreshedAtMs
                 }
             }
@@ -110,48 +112,47 @@ class WorkIndexRefresher(
             val sitemap = sitemapEntries()
             val cards = cardEntries()
             val entries = buildList {
-                addAll(sitemap.entries)
+                addAll(sitemap)
                 addAll(cards)
             }.distinctBy { it.sourceId to it.url }
 
-            // #526 — every sitemap answered 304: the persisted index still
-            // describes every carrier, so extend its life instead of dropping it.
-            if (entries.isEmpty() && sitemap.allNotModified && current != null) {
-                val extended = clock()
-                refreshedAtMs = extended
-                store?.save(PersistedWorkIndex(current!!.allEntriesSnapshot, extended))
-                return@withLock current
-            }
-            if (entries.isEmpty()) return@withLock current
+            if (entries.isEmpty() && current == null) return@withLock null
             val built = CatalogWorkIndex(entries)
             val builtAt = clock()
             current = built
             refreshedAtMs = builtAt
-            store?.save(PersistedWorkIndex(entries, builtAt))
+            store?.save(PersistedWorkIndex(entries.filter(::isPublicDirect), builtAt))
             built
         }
     }
 
-    /** One sitemap sweep: the entries plus whether every carrier answered 304. */
-    private data class SitemapScan(
-        val entries: List<CatalogIndexEntry>,
-        val allNotModified: Boolean
-    )
+    // Bounded by the same parsed inventories as current; no session data is persisted.
+    private val sitemapCarrierEntries = mutableMapOf<String, List<CatalogIndexEntry>>()
 
-    private suspend fun sitemapEntries(): SitemapScan {
+    private suspend fun sitemapEntries(): List<CatalogIndexEntry> {
         val validators = validatorStore?.load().orEmpty()
         val nextValidators = mutableMapOf<String, SitemapValidator>()
         val entries = mutableListOf<CatalogIndexEntry>()
-        var carriers = 0
-        var notModified = 0
         for ((sourceId, spec) in SITEMAP_SPECS) {
+            var unknownCarrier = false
+            var authoritativeInventory = false
+            val unknownNotModified = mutableSetOf<String>()
+            fun reuseCarrier(url: String, publicOnly: Boolean) {
+                val previous = sitemapCarrierEntries[url]
+                if (previous != null) entries += if (publicOnly) previous.filter(::isPublicDirect) else previous
+                else unknownCarrier = true
+            }
             for (sitemapUrl in spec.sitemapUrls) {
-                carriers++
                 // Spec-42 #427 — just-in-time, host-aware: a session-bound
                 // sitemap carries the concrete URL's own cookie, never another
                 // host's; no cookie means no Cookie header at all.
                 val headers = cookieProvider.cookieHeadersFor(sitemapUrl)
-                val known = validators[sitemapUrl]
+                // A validator is useful only with the inventory it validates.
+                // Legacy multi-carrier snapshots cannot identify that inventory.
+                val known = validators[sitemapUrl]?.takeIf {
+                    sitemapCarrierEntries.containsKey(sitemapUrl) ||
+                        (spec.sitemapUrls.size == 1 && current?.entriesFor(sourceId).orEmpty().any(::isPublicDirect))
+                }
                 val response = fetcher.getTextConditional(
                     sitemapUrl,
                     headers,
@@ -159,31 +160,59 @@ class WorkIndexRefresher(
                     known?.lastModified
                 )
                 if (response.status == HTTP_NOT_MODIFIED) {
-                    notModified++
                     known?.let { nextValidators[sitemapUrl] = it }
-                    // The stored index still holds this carrier's URLs.
-                    entries += current?.entriesFor(sourceId).orEmpty()
-                        .filter { entry -> spec.accept(SitemapParser.canonicalUrl(entry.url) ?: entry.url) }
+                    if (sitemapUrl !in sitemapCarrierEntries) unknownNotModified += sitemapUrl
+                    reuseCarrier(sitemapUrl, publicOnly = false)
                     continue
                 }
-                if (response.body.isBlank()) continue
-                response.etag?.takeIf { it.isNotBlank() }?.let { etag ->
-                    nextValidators[sitemapUrl] = SitemapValidator(etag, response.lastModified)
+                if (response.status == 404 || response.status == 410) {
+                    authoritativeInventory = true
+                    sitemapCarrierEntries.remove(sitemapUrl)
+                    continue
+                }
+                if (response.status !in 200..299 || response.body.isBlank()) {
+                    reuseCarrier(sitemapUrl, publicOnly = true)
+                    known?.let { nextValidators[sitemapUrl] = it }
+                    continue
                 }
                 // #526 — bounded, canonicalized, host-allowlisted. An
                 // oversized or malformed document contributes nothing here;
                 // the previous good index is never erased.
-                val parsed = SitemapParser.parse(response.body, spec.accept) ?: continue
+                val document = response.body.trim().removePrefix("\uFEFF").trim()
+                val parsed = if (document.length <= SitemapPolicy.MAX_BYTES && SITEMAP_DOCUMENT.matches(document)) {
+                    SitemapParser.parse(document, spec.accept)
+                } else null
+                if (parsed == null) {
+                    reuseCarrier(sitemapUrl, publicOnly = true)
+                    known?.let { nextValidators[sitemapUrl] = it }
+                    continue
+                }
+                response.etag?.takeIf { it.isNotBlank() }?.let { etag ->
+                    nextValidators[sitemapUrl] = SitemapValidator(etag, response.lastModified)
+                }
+                authoritativeInventory = true
+                val carrierEntries = mutableListOf<CatalogIndexEntry>()
                 for (entry in parsed) {
                     val slug = spec.slugOf(entry.canonicalUrl).trim()
                     if (slug.isBlank()) continue
-                    entries += CatalogIndexEntry(sourceId = sourceId, url = entry.url, slug = slug)
+                    carrierEntries += CatalogIndexEntry(sourceId = sourceId, url = entry.url, slug = slug)
                 }
+                sitemapCarrierEntries[sitemapUrl] = carrierEntries
+                entries += carrierEntries
             }
+            // Legacy persisted indexes lack carrier ownership. Mixed multi-carrier
+            // responses cannot safely restore them after an authoritative change.
+            val reusableAggregate = current?.entriesFor(sourceId).orEmpty().filter(::isPublicDirect)
+            val restoreAggregate = unknownCarrier && (spec.sitemapUrls.size == 1 || !authoritativeInventory)
+            if (restoreAggregate) entries += reusableAggregate
+            if (!restoreAggregate || reusableAggregate.isEmpty()) unknownNotModified.forEach { nextValidators.remove(it) }
         }
-        if (nextValidators.isNotEmpty()) validatorStore?.save(nextValidators)
-        return SitemapScan(entries, carriers > 0 && notModified == carriers)
+        validatorStore?.save(nextValidators)
+        return entries
     }
+
+    private fun isPublicDirect(entry: CatalogIndexEntry): Boolean =
+        SourceAccessPolicy.modeFor(entry.sourceId) == SourceAccessMode.DIRECT
 
     /** A source's catalogue-card enumeration — its adapter's `fetchCatalog`. */
     fun interface CardSource {
@@ -192,9 +221,18 @@ class WorkIndexRefresher(
 
     private suspend fun cardEntries(): List<CatalogIndexEntry> = buildList {
         for ((sourceId, fetchCatalog) in cardSources) {
-            val books = runCatching { fetchCatalog.catalog(cardLimit) }
-                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else emptyList() }
-            for (book in books) {
+            val observation = runCatching {
+                com.slukhayka.audiobooks.data.source.SourceRequestStatus.observe { fetchCatalog.catalog(cardLimit) }
+            }.getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                addAll(current?.entriesFor(sourceId).orEmpty().filter(::isPublicDirect))
+                null
+            }
+            val authoritativeGone = observation?.let { it.entireRequestGone && it.value.isEmpty() } == true
+            if (observation?.incomplete == true && !authoritativeGone) {
+                addAll(current?.entriesFor(sourceId).orEmpty().filter(::isPublicDirect))
+            }
+            for (book in observation?.value.orEmpty()) {
                 if (book.url.isBlank()) continue
                 add(
                     CatalogIndexEntry(
@@ -209,6 +247,13 @@ class WorkIndexRefresher(
     }
 
     companion object {
+
+        // A successful HTTP response may be an HTML challenge, not an inventory.
+        // An explicitly empty XML root remains an authoritative empty sitemap.
+        private val SITEMAP_DOCUMENT = Regex(
+            """^(?:(?:<\?xml.*?\?>|<!--.*?-->)\s*)*+<((?:[A-Za-z_][\w.-]*:)?(?:urlset|sitemapindex))\b[^>]*(?:/\s*>|>.*</\1\s*>)\s*$""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
 
         /** Bounded: the index is a discovery shortcut, not a full crawl. */
         const val DEFAULT_CARD_LIMIT = 100

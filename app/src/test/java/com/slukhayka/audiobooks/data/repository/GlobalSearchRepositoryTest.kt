@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.data.repository
 
 import android.content.Context
+import okhttp3.ResponseBody.Companion.toResponseBody
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
@@ -109,6 +110,55 @@ class GlobalSearchRepositoryTest {
                 return emptyList()
             }
         }
+    }
+
+    @Test
+    fun `retry bypasses fresh snapshot only for failed source and leaves healthy HTTP untouched`() = runBlocking {
+        var failSecondPage = false
+        val attempts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+        val transport = object : com.slukhayka.audiobooks.data.source.HttpFetcher() {
+            public override fun executeRequest(url: String, extraHeaders: Map<String, String>): okhttp3.Response {
+                val uri = java.net.URI(url)
+                attempts.getOrPut(uri.host) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+                val status = if (failSecondPage && uri.host == "retry.example" && uri.path == "/catalog/2") 503 else 200
+                return okhttp3.Response.Builder().request(okhttp3.Request.Builder().url(url).build())
+                    .protocol(okhttp3.Protocol.HTTP_1_1).code(status).message("fixture")
+                    .body((if (status == 200) "ok" else "").toResponseBody()).build()
+            }
+        }
+        val healthyBook = book("Кобзар", "Шевченко", "soundbooks")
+        val prefix = book("Енеїда", "Котляревський", "sluhayua")
+        val rest = book("Місто", "Підмогильний", "sluhayua")
+        val healthy = object : SourceAdapter by FakeAdapter("soundbooks") {
+            override suspend fun fetchCatalog(limit: Int): List<SourceBook> =
+                if (transport.getText("https://healthy.example/catalog").isNotEmpty()) listOf(healthyBook) else emptyList()
+        }
+        val retrying = object : SourceAdapter by FakeAdapter("sluhayua") {
+            override suspend fun fetchCatalog(limit: Int): List<SourceBook> = buildList {
+                if (transport.getText("https://retry.example/catalog").isNotEmpty()) add(prefix)
+                if (transport.getText("https://retry.example/catalog/2").isNotEmpty()) add(rest)
+            }
+        }
+        val repository = repo(healthy, retrying)
+        assertEquals(3, repository.refreshUnifiedCatalog().size)
+        assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+        assertEquals(1, attempts.getValue("healthy.example").get())
+        assertEquals(2, attempts.getValue("retry.example").get())
+        failSecondPage = true
+        assertEquals(2, repository.refreshUnifiedCatalog(forceRefresh = true).size)
+        assertTrue(repository.unifiedCatalogHasSourceFailures.value)
+        assertEquals(2, attempts.getValue("healthy.example").get())
+        assertEquals(4, attempts.getValue("retry.example").get())
+        failSecondPage = false
+        val recovered = repository.refreshUnifiedCatalog()
+        assertEquals(setOf("Кобзар", "Енеїда", "Місто"), recovered.map { it.title }.toSet())
+        assertEquals(3, recovered.size)
+        assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+        assertEquals("healthy fresh snapshot is reused", 2, attempts.getValue("healthy.example").get())
+        assertEquals("failed fresh snapshot is bypassed", 6, attempts.getValue("retry.example").get())
+        assertEquals(3, repository.refreshUnifiedCatalog().size)
+        assertEquals(2, attempts.getValue("healthy.example").get())
+        assertEquals(6, attempts.getValue("retry.example").get())
     }
 
     @Test

@@ -12,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 /**
  * Spec-49 follow-up, layer B — the Work index refresher: sitemap URLs and
@@ -30,7 +31,8 @@ class WorkIndexRefresherTest {
         /** URLs that answer only with a Cookie header (a session-bound sitemap). */
         private val sessionRequired: Set<String> = emptySet(),
         /** #526 — the ETag each URL serves; a matching If-None-Match earns a 304. */
-        val etags: MutableMap<String, String> = mutableMapOf()
+        val etags: MutableMap<String, String> = mutableMapOf(),
+        val statuses: MutableMap<String, Int> = mutableMapOf()
     ) : HttpFetcher() {
         var calls = 0
         val headers = mutableMapOf<String, Map<String, String>>()
@@ -63,6 +65,7 @@ class WorkIndexRefresherTest {
             if (url in sessionRequired && extraHeaders["Cookie"].isNullOrBlank()) {
                 return ConditionalText(0, "", etag, lastModified)
             }
+            statuses[url]?.let { return ConditionalText(it, docs[url].orEmpty(), null, null) }
             val served = etags[url]
             if (served != null && etag == served) {
                 return ConditionalText(304, "", served, lastModified)
@@ -93,6 +96,240 @@ class WorkIndexRefresherTest {
             )
         }
     )
+
+    @Test
+    fun `restarted multi carrier refresh rehydrates unchanged siblings beside a removed sitemap`() = runTest {
+        val file = File.createTempFile("index-304-removal", ".tsv").apply { delete() }
+        val validatorFile = File.createTempFile("index-304-validators", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val urls = WorkIndexRefresher.SITEMAP_SPECS.getValue("audiobookcoua").sitemapUrls
+            fun book(name: String) = "https://audiobook.co.ua/$name/"
+            val fetcher = FixtureFetcher(
+                urls.mapIndexed { n, url -> url to sitemap(book("old-$n")) }.toMap(),
+                etags = urls.associateWith { "v1" }.toMutableMap()
+            )
+            fun reader() = WorkIndexRefresher(fetcher, WorkIndexStore(file),
+                validatorStore = SitemapValidatorStore(validatorFile), clock = { now })
+            assertEquals(3, reader().refreshIfStale()!!.entriesFor("audiobookcoua").size)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.docs = fetcher.docs + (urls[0] to sitemap(book("new-first")))
+            fetcher.etags[urls[0]] = "v2"
+            fetcher.statuses[urls[2]] = 410
+            val expected = setOf(book("new-first"), book("old-1"))
+            assertEquals(expected, reader().refreshIfStale()!!.entriesFor("audiobookcoua").map { it.url }.toSet())
+            assertEquals(12, fetcher.calls)
+            assertNull("no validator without carrier inventory after restart", fetcher.conditionalHeaders[urls[1]]?.get("If-None-Match"))
+            assertTrue(urls[2] !in SitemapValidatorStore(validatorFile).load())
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            assertEquals(expected, reader().refreshIfStale()!!.entriesFor("audiobookcoua").map { it.url }.toSet())
+            assertEquals(18, fetcher.calls)
+            assertEquals(expected, WorkIndexStore(file).load()!!.entries.map { it.url }.toSet())
+        } finally { file.delete(); validatorFile.delete() }
+    }
+
+    @Test
+    fun `gone catalog root clears public cards but a gone child page preserves them`() = runTest {
+        for (code in listOf(404, 410)) {
+            for (rootGone in listOf(true, false)) {
+                val file = File.createTempFile("index-card-gone", ".tsv").apply { delete() }
+                try {
+                    val previous = CatalogIndexEntry("knigionline", "https://knigi-online.com.ua/retained/", "retained")
+                    WorkIndexStore(file).save(PersistedWorkIndex(listOf(previous), 1_000_000L))
+                    var attempts = 0
+                    val transport = object : HttpFetcher() {
+                        public override fun executeRequest(url: String, extraHeaders: Map<String, String>): okhttp3.Response {
+                            attempts++
+                            val root = url.endsWith("/post-sitemap.xml")
+                            val status = if (root && !rootGone) 200 else code
+                            val body = if (status == 200) sitemap("https://knigi-online.com.ua/audioknyha-missing/") else ""
+                            return okhttp3.Response.Builder().request(okhttp3.Request.Builder().url(url).build())
+                                .protocol(okhttp3.Protocol.HTTP_1_1).code(status).message("fixture")
+                                .body(body.toResponseBody()).build()
+                        }
+                    }
+                    val adapter = com.slukhayka.audiobooks.data.source.KnigiOnlineAdapter(transport)
+                    val sitemapTransport = FixtureFetcher(emptyMap())
+                    fun reader() = WorkIndexRefresher(sitemapTransport, WorkIndexStore(file),
+                        cardSources = mapOf("knigionline" to WorkIndexRefresher.CardSource { adapter.fetchCatalog(it) }),
+                        clock = { 1_000_000L + SitemapPolicy.SITEMAP_TTL_MS + 1 })
+                    val entries = reader().refreshIfStale()!!.entriesFor("knigionline")
+                    assertEquals("code=$code rootGone=$rootGone", if (rootGone) emptyList<CatalogIndexEntry>() else listOf(previous), entries)
+                    assertEquals(if (rootGone) 1 else 2, attempts)
+                    assertEquals(6, sitemapTransport.calls)
+                    assertEquals(entries, reader().refreshIfStale()!!.entriesFor("knigionline"))
+                    assertEquals(if (rootGone) 1 else 2, attempts)
+                    assertEquals("valid empty restart does not crawl sitemaps", 6, sitemapTransport.calls)
+                    assertEquals(entries, WorkIndexStore(file).load()!!.entries)
+                } finally { file.delete() }
+            }
+        }
+    }
+
+    @Test
+    fun `HTTP 503 from real card adapter preserves inventory without a thrown exception`() = runTest {
+        val file = File.createTempFile("index-http-card", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val entry = CatalogIndexEntry("knigionline", "https://knigi-online.com.ua/retained/", "retained")
+            WorkIndexStore(file).save(PersistedWorkIndex(listOf(entry), now))
+            var status = 503
+            var attempts = 0
+            val transport = object : HttpFetcher() {
+                public override fun executeRequest(url: String, extraHeaders: Map<String, String>): okhttp3.Response {
+                    attempts++
+                    return okhttp3.Response.Builder().request(okhttp3.Request.Builder().url(url).build())
+                        .protocol(okhttp3.Protocol.HTTP_1_1).code(status).message("fixture")
+                        .body((if (status == 200) "<urlset></urlset>" else "").toResponseBody()).build()
+                }
+            }
+            val adapter = com.slukhayka.audiobooks.data.source.KnigiOnlineAdapter(transport)
+            val sitemapTransport = FixtureFetcher(emptyMap())
+            fun reader() = WorkIndexRefresher(sitemapTransport, WorkIndexStore(file),
+                cardSources = mapOf("knigionline" to WorkIndexRefresher.CardSource { adapter.fetchCatalog(it) }),
+                clock = { now })
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            assertEquals(listOf(entry), reader().refreshIfStale()!!.entriesFor("knigionline"))
+            assertEquals(1, attempts)
+            assertEquals(listOf(entry), reader().refreshIfStale()!!.entriesFor("knigionline"))
+            assertEquals(1, attempts)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            status = 200
+            assertTrue(reader().refreshIfStale()!!.entriesFor("knigionline").isEmpty())
+            assertEquals(2, attempts)
+            assertEquals(12, sitemapTransport.calls)
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun `thrown public card enumeration retains persisted inventory but successful empty clears it`() = runTest {
+        val file = File.createTempFile("index-card-outage", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val entry = CatalogIndexEntry("knigionline", "https://knigi-online.com.ua/retained/", "retained")
+            WorkIndexStore(file).save(PersistedWorkIndex(listOf(entry), now))
+            val fetcher = FixtureFetcher(emptyMap())
+            var failed = true
+            val cards = mapOf("knigionline" to WorkIndexRefresher.CardSource {
+                if (failed) error("temporary transport failure")
+                emptyList()
+            })
+            fun reader() = WorkIndexRefresher(fetcher, WorkIndexStore(file), cardSources = cards, clock = { now })
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            assertEquals(listOf(entry), reader().refreshIfStale()!!.entriesFor("knigionline"))
+            val calls = fetcher.calls
+            assertEquals(listOf(entry), reader().refreshIfStale()!!.entriesFor("knigionline"))
+            assertEquals(calls, fetcher.calls)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            failed = false
+            assertTrue(reader().refreshIfStale()!!.entriesFor("knigionline").isEmpty())
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun `three sitemap carriers retain only failed carrier and never revive removed siblings`() = runTest {
+        var now = 1_000_000L
+        val urls = WorkIndexRefresher.SITEMAP_SPECS.getValue("audiobookcoua").sitemapUrls
+        fun book(name: String) = "https://audiobook.co.ua/$name/"
+        val fetcher = FixtureFetcher(urls.mapIndexed { n, url -> url to sitemap(book("old-$n")) }.toMap())
+        val reader = WorkIndexRefresher(fetcher, clock = { now })
+        assertEquals(3, reader.refreshIfStale()!!.entriesFor("audiobookcoua").size)
+        assertEquals(6, fetcher.calls)
+        now += SitemapPolicy.SITEMAP_TTL_MS + 1
+        fetcher.docs = fetcher.docs + (urls[0] to sitemap(book("new-first")))
+        fetcher.statuses[urls[1]] = 503
+        fetcher.statuses[urls[2]] = 410
+        assertEquals(setOf(book("new-first"), book("old-1")),
+            reader.refreshIfStale()!!.entriesFor("audiobookcoua").map { it.url }.toSet())
+        assertEquals(12, fetcher.calls)
+        now += SitemapPolicy.SITEMAP_TTL_MS + 1
+        fetcher.statuses[urls[0]] = 304
+        fetcher.statuses.remove(urls[1])
+        fetcher.docs = fetcher.docs + (urls[1] to sitemap(book("new-second")))
+        fetcher.statuses[urls[2]] = 404
+        assertEquals(setOf(book("new-first"), book("new-second")),
+            reader.refreshIfStale()!!.entriesFor("audiobookcoua").map { it.url }.toSet())
+        assertEquals(18, fetcher.calls)
+    }
+
+    @Test
+    fun `legacy persisted multi carrier inventory is not restored across ambiguous removal`() = runTest {
+        val file = File.createTempFile("index-carrier-legacy", ".tsv").apply { delete() }
+        try {
+            val urls = WorkIndexRefresher.SITEMAP_SPECS.getValue("audiobookcoua").sitemapUrls
+            val old = CatalogIndexEntry("audiobookcoua", "https://audiobook.co.ua/removed/", "removed")
+            WorkIndexStore(file).save(PersistedWorkIndex(listOf(old), 1_000_000L))
+            val fresh = "https://audiobook.co.ua/new-book/"
+            val fetcher = FixtureFetcher(mapOf(urls[0] to sitemap(fresh)), statuses = mutableMapOf(urls[1] to 503, urls[2] to 410))
+            val reader = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { 1_000_000L + SitemapPolicy.SITEMAP_TTL_MS + 1 })
+            assertEquals(listOf(fresh), reader.refreshIfStale()!!.entriesFor("audiobookcoua").map { it.url })
+            assertEquals(6, fetcher.calls)
+            assertEquals(listOf(fresh), WorkIndexStore(file).load()!!.entries.map { it.url })
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun `partial 503 preserves public inventory through restart without extra requests`() = runTest {
+        val file = File.createTempFile("index-outage", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val fetcher = fetcher()
+            fun reader() = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now })
+            val initial = reader().refreshIfStale()!!
+            assertEquals(6, fetcher.calls)
+            val expected = initial.entriesFor("chytaylo").single()
+            assertEquals(expected, reader().refreshIfStale()!!.entriesFor("chytaylo").single())
+            assertEquals(6, fetcher.calls)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.statuses[chytayloUrl] = 503
+            assertEquals(expected, reader().refreshIfStale()!!.entriesFor("chytaylo").single())
+            assertEquals(12, fetcher.calls)
+            assertEquals(expected, reader().refreshIfStale()!!.entriesFor("chytaylo").single())
+            assertEquals(12, fetcher.calls)
+
+            // A successful changed inventory replaces rather than unions old URLs.
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.statuses.remove(chytayloUrl)
+            fetcher.docs = fetcher.docs + (chytayloUrl to sitemap("https://chytaylo.com.ua/books/new-volume"))
+            val replaced = reader().refreshIfStale()!!.entriesFor("chytaylo")
+            assertEquals(listOf("https://chytaylo.com.ua/books/new-volume"), replaced.map { it.url })
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.docs = fetcher.docs + (chytayloUrl to sitemap())
+            assertTrue(reader().refreshIfStale()!!.entriesFor("chytaylo").isEmpty())
+            assertTrue(reader().refreshIfStale()!!.entriesFor("chytaylo").isEmpty())
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.docs = fetcher.docs + (chytayloUrl to sitemap("https://chytaylo.com.ua/books/new-volume"))
+            assertEquals(1, reader().refreshIfStale()!!.entriesFor("chytaylo").size)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.statuses[chytayloUrl] = 410
+            assertTrue(reader().refreshIfStale()!!.entriesFor("chytaylo").isEmpty())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `session inventory is never resurrected from persisted inventory during outage`() = runTest {
+        val file = File.createTempFile("index-session", ".tsv").apply { delete() }
+        try {
+            val now = 1_000_000L
+            val privateEntry = CatalogIndexEntry(
+                "sluhay", "https://sluhay.com/kazka/5853-private-book.html", "private-book"
+            )
+            WorkIndexStore(file).save(PersistedWorkIndex(listOf(privateEntry), now))
+            val fetcher = fetcher()
+            val fresh = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now }).refreshIfStale()!!
+            assertTrue(fresh.entriesFor("sluhay").isEmpty())
+            assertEquals(0, fetcher.calls)
+            val failed = WorkIndexRefresher(
+                fetcher, WorkIndexStore(file), clock = { now + SitemapPolicy.SITEMAP_TTL_MS + 1 }
+            ).refreshIfStale()!!
+            assertTrue(failed.entriesFor("sluhay").isEmpty())
+            assertTrue(WorkIndexStore(file).load()!!.entries.none { it.sourceId == "sluhay" })
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun `sitemaps and cards land in one index and lookup prefers the card mergeKey`() = runTest {
@@ -262,6 +499,26 @@ class WorkIndexRefresherTest {
     }
 
     @Test
+    fun `explicit empty XML sitemap replaces prior inventory and restart does not fetch again`() = runTest {
+        val file = File.createTempFile("index-explicit-empty", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val fetcher = fetcher()
+            val reader = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now })
+            assertEquals(2, reader.refreshIfStale()!!.size)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.docs = WorkIndexRefresher.SITEMAP_SPECS.values.flatMap { it.sitemapUrls }
+                .associateWith { "<?xml version=\"1.0\"?>\n<?xml-stylesheet type=\"text/xsl\" href=\"/map.xsl\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>" }
+            assertEquals(0, reader.refreshIfStale()!!.size)
+            assertEquals(12, fetcher.calls)
+            assertEquals(emptyList<CatalogIndexEntry>(), WorkIndexStore(file).load()!!.entries)
+            val restarted = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now })
+            assertEquals(0, restarted.refreshIfStale()!!.size)
+            assertEquals(12, fetcher.calls)
+        } finally { file.delete() }
+    }
+
+    @Test
     fun `a malformed sitemap never erases the last good index`() = runTest {
         val file = File.createTempFile("work-index", ".tsv").apply { delete() }
         var now = 1_000_000L
@@ -284,6 +541,12 @@ class WorkIndexRefresherTest {
         val again = refresher.refreshIfStale()
 
         assertEquals("the last good index is still served", built.size, again!!.size)
+        assertEquals(built.allEntriesSnapshot.toSet(), again.allEntriesSnapshot.toSet())
+        assertEquals(built.allEntriesSnapshot.toSet(), WorkIndexStore(file).load()!!.entries.toSet())
+        val afterChallenge = fetcher.calls
+        val restarted = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now }).refreshIfStale()
+        assertEquals(built.allEntriesSnapshot.toSet(), restarted!!.allEntriesSnapshot.toSet())
+        assertEquals("restart reuses preserved inventory", afterChallenge, fetcher.calls)
         file.delete()
     }
 

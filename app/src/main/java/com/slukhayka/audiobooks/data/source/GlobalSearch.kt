@@ -69,7 +69,9 @@ data class GlobalSearchResult(
     /** Query-local explanation; deliberately excluded from the shared search cache. */
     val correctedQuery: String? = null,
     /** Proven persisted catalogue identity; absent on adapter-only search cards. */
-    val catalogWorkId: String? = null
+    val catalogWorkId: String? = null,
+    /** Local query evidence, including metadata absent from a display card. */
+    val indexedMatch: Boolean = false
 ) {
     /** Stable identity for list keys: proven Work id, otherwise the merge key or source url. */
     val key: String get() = catalogWorkId?.takeIf { it.isNotBlank() } ?: mergeKey.ifBlank { sources.firstOrNull()?.url ?: title }
@@ -180,7 +182,7 @@ fun mergeGlobalSearchResults(results: List<SourceBook>): List<GlobalSearchResult
     val grouped = usable.groupBy { book ->
         // ADR-0010: cards merge on the bibliographic Work key — the narrator
         // distinguishes Editions of one card, not separate cards.
-        MergeKey.keyFor(book.title, book.author)
+        MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
             .ifBlank { "${book.sourceId}|${book.url}" }
     }
     return grouped.values
@@ -195,7 +197,7 @@ fun mergeGlobalSearchResults(results: List<SourceBook>): List<GlobalSearchResult
                 author = MetadataAssertions.normalizeClaimedText(first.author).orEmpty(),
                 narrator = MetadataAssertions.normalizeClaimedText(first.narrator).orEmpty(),
                 narrators = books.mapNotNull { MetadataAssertions.normalizeClaimedText(it.narrator) }.distinct(),
-                mergeKey = MergeKey.keyFor(first.title, first.author),
+                mergeKey = MergeKey.catalogKeyFor(first.title, first.author, first.seriesTitle),
                 seriesTitle = books.firstNotNullOfOrNull { MetadataAssertions.normalizeClaimedText(it.seriesTitle) }.orEmpty(),
                 coverImageUrl = first.coverImageUrl,
                 // One Work language: known only when every member source
@@ -223,7 +225,7 @@ fun mergeGlobalSearchResults(results: List<SourceBook>): List<GlobalSearchResult
                         // local row and two languages of one Work would collapse
                         // into one rendition identity.
                         editionId = EditionId.forBook(
-                            MergeKey.keyFor(book.title, book.author), "", narrator, book.language
+                            MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle), "", narrator, book.language
                         ),
                         // R5 (#512): the member's effective language rides the
                         // source so cached cards keep filtering correctly.

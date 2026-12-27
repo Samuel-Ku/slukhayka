@@ -2195,6 +2195,13 @@ class AudioPlayerManagerTest {
             manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
             val engine = factory.current
 
+            engine.simulateReady(90_000L)
+            engine.simulatePlayback(27_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            val positionBeforeFailure = manager.playerState.value.currentPositionMs
+            assertEquals(27_000L, positionBeforeFailure)
+
             engine.simulateError(streamErrorOf(403))
             runCurrent() // the fallback runs on the test dispatcher
 
@@ -2215,8 +2222,47 @@ class AudioPlayerManagerTest {
 
             engine.simulateReady(90_000L)
             assertTrue(manager.playerState.value.isPlaying)
+            assertEquals(positionBeforeFailure, engine.currentPosition)
+            assertEquals(book, manager.playerState.value.currentBook)
+            assertEquals(chapters, manager.playerState.value.chapters)
             assertEquals(FALLBACK_URL, manager.playerState.value.currentStreamUrl)
         }
+
+    @Test
+    fun `late fallback success or miss cannot replace or stop another book`() {
+        for (replacement in listOf(PlaybackFallbackResolver.FallbackChapter(FALLBACK_URL, "sluhayua"), null)) {
+            val result = kotlinx.coroutines.CompletableDeferred<PlaybackFallbackResolver.FallbackChapter?>()
+            playerTest(fallback = FallbackSeam { _, _, _, _ -> result.await() }) { manager, factory ->
+                manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+                factory.current.simulateError(streamErrorOf(403))
+                runCurrent()
+
+                val nextBook = TestDataFactory.dataBooks().first { it.id != book.id }
+                val nextChapters = TestDataFactory.chaptersFor(nextBook)
+                val nextTracks = TestDataFactory.tracksFor(nextBook, "soundbooks")
+                val nextPlayable = nextChapters.mapIndexed { index, chapter ->
+                    SourceCatalog.PlayableChapter(chapter, nextTracks[index], "soundbooks")
+                }
+                manager.loadAndPlayBook(nextBook, nextChapters, playable = nextPlayable, autoPlay = true)
+                val engine = factory.current
+                engine.simulateReady(90_000L)
+                val prepares = engine.prepareCount
+                val uri = engine.lastMediaItemUri
+
+                result.complete(replacement)
+                runCurrent()
+
+                assertEquals(nextBook, manager.playerState.value.currentBook)
+                assertEquals(nextChapters, manager.playerState.value.chapters)
+                assertEquals(0, manager.playerState.value.currentChapterIndex)
+                assertEquals(prepares, engine.prepareCount)
+                assertEquals(uri, engine.lastMediaItemUri)
+                assertTrue(engine.isPlaying)
+                assertEquals(PlaybackErrorKind.NONE, manager.playerState.value.errorKind)
+                assertEquals(0, manager.playbackMetrics.failures())
+            }
+        }
+    }
 
     @Test
     fun `a server error never reaches the fallback seam`() =

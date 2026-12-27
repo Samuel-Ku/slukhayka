@@ -58,6 +58,72 @@ class WorkSearchIndexRoomTest {
         }
 
     @Test
+    fun `cancelled projection repair never persists completion`() = runBlocking {
+        var marked = false
+        val cancelledDao = object : AudiobookDao by dao {
+            override suspend fun repairWorkSearchPage(afterWorkId: String, limit: Int): List<String> {
+                throw kotlinx.coroutines.CancellationException("interrupted repair")
+            }
+        }
+        try {
+            cancelledDao.repairWorkSearchIndex(0) { marked = true }
+            org.junit.Assert.fail("Expected cancellation")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(false, marked)
+        }
+    }
+
+    @Test
+    fun `legacy projection repair adds secondary metadata without touching listener state`() = runBlocking {
+        val write = catalog().writeWorkEdition(
+            sourceId = "s1", title = "Сторожі: Світанок", author = "Автор",
+            narrator = "Голос", sourceUrl = "https://s1.example/dawn",
+            seriesTitle = "Сторожі", seriesIndex = 7
+        )
+        val workId = write.work.id
+        val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(
+            id = "owned-dawn", title = write.work.title, author = "Автор", narrator = "Голос",
+            description = "Експедиція перетинає полонину", coverDrawableRes = 0,
+            genre = "Пригоди", sourceUrl = "https://s1.example/dawn"
+        )
+        dao.insertAudiobooks(listOf(book))
+        dao.upsertLibraryEntry(book.id, workId, false, 1L, 0f)
+        val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+            editionId = "owned-edition", bookId = book.id, currentChapterIndex = 0,
+            currentPositionSeconds = 120L, lastListenedAt = 10L
+        )
+        val bookmark = com.slukhayka.audiobooks.data.db.BookmarkEntity(
+            id = 987L, bookId = book.id, editionId = "owned-edition", chapterIndex = 0,
+            chapterTitle = "Розділ", timestampSeconds = 100L, note = "Зберегти", createdAt = 1L
+        )
+        dao.savePlaybackProgress(progress)
+        dao.insertBookmark(bookmark)
+        dao.deleteWorkSearchRows(workId)
+        dao.insertWorkSearchRow(workId, "сторожі", "автор", "сторожі", "голос")
+        assertTrue(matchIds("світанок").isEmpty())
+        assertTrue(matchIds("пригоди").isEmpty())
+        var version = 0
+        dao.repairWorkSearchIndex(version) { version = it }
+        assertEquals(WORK_SEARCH_PROJECTION_VERSION, version)
+        for (query in listOf("світанок", "сторожі 7", "пригоди", "полонину")) {
+            assertEquals(listOf(workId), matchIds(query))
+        }
+        assertEquals("Сторожі", dao.getWorkById(workId)?.seriesTitle)
+        assertEquals(7, dao.getWorkById(workId)?.seriesIndex)
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+        assertEquals(bookmark, dao.getBookmarkById(bookmark.id))
+        dao.updateBookDescription(book.id, "Мандрівка до обсерваторії")
+        assertTrue(matchIds("полонину").isEmpty())
+        assertEquals(listOf(workId), matchIds("обсерваторії"))
+        dao.updateSeriesFields(book.id, "Сторожі", null, 8)
+        assertTrue(matchIds("сторожі 7").isEmpty())
+        assertEquals(listOf(workId), matchIds("сторожі 8"))
+        var markedAgain = false
+        dao.repairWorkSearchIndex(version) { markedAgain = true }
+        assertEquals(false, markedAgain)
+    }
+
+    @Test
     fun `catalog write indexes title author series and narrator`() = runBlocking {
         catalog().writeWorkEdition(
             sourceId = "s1",

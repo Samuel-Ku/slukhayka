@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.ui.unit.dp
@@ -73,7 +74,7 @@ fun LazyListScope.searchResultsContent(
         return queryTokens.isNotEmpty() && queryTokens.all { token -> words.any { it.startsWith(token) } }
     }
     val directCount = globalResults.count { result ->
-        queryTokens.isEmpty() || result.correctedQuery != null ||
+        queryTokens.isEmpty() || result.indexedMatch || result.correctedQuery != null ||
             fieldMatches(listOf(result.title, result.author, result.seriesTitle, result.narrator)
                 .plus(result.narrators).joinToString(" "))
     }
@@ -149,7 +150,7 @@ fun LazyListScope.searchResultsContent(
         // search is in flight the header would read «Знайдені книги (0)» right
         // next to «Шукаємо в усіх джерелах» (ADR-0014; web already waits for
         // settlement). The status and the results below must stay visible.
-        if (!isGlobalLoading && !onlyRelated) {
+        if (!isGlobalLoading && !onlyRelated && directCount > 0) {
             item(key = "all_sources_header") {
                 AppSectionHeader(
                     title = stringResource(R.string.home_all_sources, directCount),
@@ -182,6 +183,7 @@ fun LazyListScope.searchResultsContent(
                 (result.narrators + result.narrator).any(::fieldMatches) -> R.string.search1826_narrator to (result.narrators + result.narrator).first(::fieldMatches)
                 fieldMatches(listOf(result.title, result.author, result.seriesTitle, result.narrator)
                     .plus(result.narrators).joinToString(" ")) -> 0 to ""
+                result.indexedMatch -> 0 to ""
                 else -> R.string.search1826_related to ""
             }
         }
@@ -191,7 +193,9 @@ fun LazyListScope.searchResultsContent(
                     AppSectionHeader(
                         title = stringResource(group.first, group.second),
                         level = SectionHeaderLevel.SECTION,
-                        modifier = Modifier.testTag("search_group_${group.first}_${group.second}")
+                        modifier = Modifier.testTag("search_group_${group.first}_${group.second}").semantics {
+                            if (group.first == R.string.search1826_related) stateDescription = results.size.toString()
+                        }
                     )
                 }
             }

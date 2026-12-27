@@ -2940,4 +2940,244 @@ class AudioPlayerManagerTest {
             marker
         )
     }
+
+    @Test
+    fun `rewind landing motion confirms without a SEEK callback`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            engine.simulatePlayback(27_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            engine.simulatePlayback(28_000L)
+            advanceTimeBy(5000)
+            runCurrent()
+            assertEquals(28L, dao.savedProgress.single().currentPositionSeconds)
+            assertNull(dao.savedProgress.single().lastPausedAtEpochMs)
+        }
+    }
+
+    @Test
+    fun `increasing active samples recover after an initial stale position`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            engine.simulatePlayback(30_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            engine.simulatePlayback(31_000L)
+            advanceTimeBy(5000)
+            runCurrent()
+            assertEquals(31L, dao.savedProgress.single().currentPositionSeconds)
+            assertNull(dao.savedProgress.single().lastPausedAtEpochMs)
+        }
+    }
+
+    @Test
+    fun `resolved media URI can confirm rewind independently of track URL`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            engine.setMediaItem(androidx.media3.common.MediaItem.fromUri("https://resolved.example/audio.mp3"))
+            engine.simulateSeekLanding(27_000L)
+            engine.simulatePlayback(28_000L)
+            advanceTimeBy(5000)
+            runCurrent()
+            assertEquals(28L, dao.savedProgress.single().currentPositionSeconds)
+            assertNull(dao.savedProgress.single().lastPausedAtEpochMs)
+        }
+    }
+
+    @Test
+    fun `late rewind callback cannot replace the next chapter checkpoint`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            manager.nextChapter()
+            engine.simulateReady(90_000L)
+            runCurrent()
+            engine.simulateSeekLanding(27_000L)
+            runCurrent()
+            val saved = dao.savedProgress.single()
+            assertEquals(1, saved.currentChapterIndex)
+            assertEquals(0L, saved.currentPositionSeconds)
+        }
+    }
+
+    @Test
+    fun `stale pre rewind engine position cannot consume the persisted pause`() {
+        val clock = TestClock().apply { ms = 100_000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            runCurrent()
+            manager.seekTo(60_000L)
+            runCurrent()
+            manager.pause()
+            runCurrent()
+            val pausedAt = dao.savedProgress.single { it.bookId == book.id }.lastPausedAtEpochMs
+            assertNotNull(pausedAt)
+            clock.ms += 5_000L
+            manager.play()
+            runCurrent()
+            assertEquals(57_000L, engine.seekTargetsMs.last())
+            engine.simulateSeekLanding(57_000L)
+            // A delayed engine sample still carries the position before the accepted seek.
+            engine.simulatePlayback(60_000L)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            val unconfirmed = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals("stale motion must retain the unconsumed pause", pausedAt, unconfirmed.lastPausedAtEpochMs)
+            engine.simulatePlayback(57_000L)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            engine.simulatePlayback(58_000L)
+            advanceTimeBy(5_000L)
+            runCurrent()
+            val confirmed = dao.savedProgress.single { it.bookId == book.id }
+            assertNull("accepted rewind movement consumes the pause", confirmed.lastPausedAtEpochMs)
+            assertEquals(58L, confirmed.currentPositionSeconds)
+        }
+    }
+
+    @Test
+    fun `local rewind is consumed only after actual playback motion`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            assertEquals(30L, dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(1000L, dao.savedProgress.single().lastPausedAtEpochMs)
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            assertEquals(27_000L, engine.currentPosition)
+            assertEquals("seek command alone is not durable confirmation", 30L,
+                dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(1000L, dao.savedProgress.single().lastPausedAtEpochMs)
+            engine.simulateSeekLanding(27_000L)
+            engine.simulatePlayback(28_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals(28L, dao.savedProgress.single().currentPositionSeconds)
+            assertNull(dao.savedProgress.single().lastPausedAtEpochMs)
+            manager.play()
+            runCurrent()
+            assertEquals("consumed pause must not rewind again", 28_000L, engine.currentPosition)
+        }
+    }
+
+    @Test
+    fun `failed preparation retains seeded persisted position and pause marker`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            listeningState.updateProgress(book.id, 0, 30L)
+            listeningState.updatePausedAt(book.id, 1000L)
+            manager.loadAndPlayBook(book, chapters, playable = playable,
+                initialPositionSeconds = 30L, autoPlay = false)
+            manager.pause()
+            runCurrent()
+            assertEquals(30L, dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(1000L, dao.savedProgress.single().lastPausedAtEpochMs)
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            assertEquals("pending prepare does not confirm the rewind", 30L,
+                dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(1000L, dao.savedProgress.single().lastPausedAtEpochMs)
+            factory.current.simulateError(streamErrorOf(404))
+            runCurrent()
+            assertEquals(30L, dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(1000L, dao.savedProgress.single().lastPausedAtEpochMs)
+        }
+    }
+
+    @Test
+    fun `a new pause survives an unconfirmed earlier rewind`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            clock.ms = 7000L
+            manager.pause()
+            runCurrent()
+            assertEquals("old rewind must not clear the new pause", 7000L,
+                dao.savedProgress.single().lastPausedAtEpochMs)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals(7000L, dao.savedProgress.single().lastPausedAtEpochMs)
+            assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `explicit manual seek supersedes an unconfirmed rewind target`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            runCurrent()
+            manager.seekTo(5_000L)
+            runCurrent()
+            assertEquals(5L, dao.savedProgress.single().currentPositionSeconds)
+            assertNull("accepted explicit seek consumes the old marker with its target",
+                dao.savedProgress.single().lastPausedAtEpochMs)
+            engine.simulatePlayback(6_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals(6_000L, manager.playerState.value.currentPositionMs)
+            assertTrue("a later confirmation must not restore the old 27s target",
+                dao.savedProgress.single().currentPositionSeconds in 5L..6L)
+        }
+    }
 }

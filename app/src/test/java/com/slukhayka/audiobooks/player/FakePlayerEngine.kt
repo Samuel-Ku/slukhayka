@@ -141,6 +141,18 @@ class FakePlayerEngine(
         positionMs = p0
     }
 
+    fun simulateSeekLanding(targetMs: Long) {
+        fun info(position: Long) = Player.PositionInfo(
+            null, currentMediaItemIndex, currentMediaItem, null, 0,
+            position, position, -1, -1
+        )
+        val old = info(positionMs)
+        positionMs = targetMs
+        listeners.toList().forEach {
+            it.onPositionDiscontinuity(old, info(targetMs), Player.DISCONTINUITY_REASON_SEEK)
+        }
+    }
+
     override fun isPlaying(): Boolean = playing
 
     override fun getPlaybackState(): Int = playbackState

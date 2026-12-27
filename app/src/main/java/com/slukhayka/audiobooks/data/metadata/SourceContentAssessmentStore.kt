@@ -63,6 +63,11 @@ class SourceContentAssessmentStore(context: Context) : SourceContentAssessmentLo
         val key = key(checkpoint.sourceId, checkpoint.editionId)
         if (prefs.getLong("revision:$key", 0L) != checkpoint.revision) return@synchronized false
         val previous = read(key)
+        // A successful structure check has nothing to clear for an unreported
+        // profile, and must preserve a manual verdict that allows playback.
+        if (reason == null && (previous == null || !prefs.getBoolean("automatic:$key", false))) {
+            return@synchronized previous == null || (!previous.confirmedMismatch && !previous.needsRecheck)
+        }
         if (previous != null && (!prefs.getBoolean("automatic:$key", false) ||
             previous.confidence != SourceContentConfidence.SUSPECTED || previous.checkedAtMillis > at)) return@synchronized false
         if (reason == null) {

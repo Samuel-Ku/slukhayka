@@ -76,6 +76,14 @@ class SourceContentAssessmentStoreTest {
         publisher.publish(good)
         assertTrue(assessments.get("soundbooks", "edition")!!.confirmedMismatch)
         assertEquals(2, probes)
+        val accepted = SourceContentAssessment("soundbooks", "edition", SourceContentFinding.FULL_TEXT,
+            SourceContentConfidence.CONFIRMED, now++, "Reviewed complete recording")
+        assertTrue(assessments.complete(assessments.beginRecheck("soundbooks", "edition"), accepted))
+        val shared = com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore()
+        val publishing = VerifiedSourceProfilePublisher(shared, prober, contentAssessments = assessments, nowMillis = { now })
+        assertEquals(ProfilePublication.PUBLISHED, publishing.publish(good))
+        assertEquals(accepted, assessments.get("soundbooks", "edition"))
+        assertEquals(3, probes)
     }
 
 }

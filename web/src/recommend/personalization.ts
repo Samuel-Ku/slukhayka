@@ -107,10 +107,12 @@ function tokens(value: string): Set<string> {
 
 /** Word-overlap similarity in [0,1]; no vector, no model. */
 export function wordOverlap(a: string, b: string): number {
-  const left = tokens(a)
-  if (left.size === 0) return 0
-  const right = tokens(b)
-  if (right.size === 0) return 0
+  return overlap(tokens(a), tokens(b))
+}
+
+// The denominator is the candidate for titles, the signal for authors and genres.
+function overlap(left: Set<string>, right: Set<string>): number {
+  if (!left.size || !right.size) return 0
   let shared = 0
   for (const token of left) if (right.has(token)) shared++
   return shared / left.size
@@ -126,6 +128,16 @@ function genreSet(genres: string[]): Set<string> {
   return set
 }
 
+function prepareSignal(signal: PersonalSignal) {
+  return {
+    title: signal.title,
+    genre: signal.genres[0] ?? '',
+    words: tokens(signal.title),
+    authors: authorTokens(signal.author),
+    genres: genreSet(signal.genres),
+  }
+}
+
 /**
  * The score of one candidate against the positive profile: the max
  * weighted similarity to the strongest signals (design §6) with the
@@ -138,7 +150,19 @@ export function scoreCandidate(
   signals: PersonalSignal[],
   prefs: PersonalPrefs,
 ): { score: number; reason: PickReason | null } {
+  return scorePrepared(candidate, signals.map(prepareSignal), prefs)
+}
+
+function scorePrepared(
+  candidate: PersonalCandidate,
+  signals: ReturnType<typeof prepareSignal>[],
+  prefs: PersonalPrefs,
+): { score: number; reason: PickReason | null } {
   if (signals.length === 0) return { score: 0, reason: null }
+
+  const words = tokens(candidate.title)
+  const authors = authorTokens(candidate.author)
+  const genres = genreSet(candidate.genres ?? [])
 
   let semantic = 0
   let genreAffinity = 0
@@ -146,25 +170,17 @@ export function scoreCandidate(
   let strongestTitle = ''
   let strongestGenre = ''
   for (const signal of signals) {
-    const similarity = wordOverlap(candidate.title, signal.title)
+    const similarity = overlap(words, signal.words)
     if (similarity > semantic) {
       semantic = similarity
       strongestTitle = signal.title
     }
-    const signalGenres = genreSet(signal.genres)
-    if (signalGenres.size > 0) {
-      const shared = [...genreSet(candidate.genres ?? [])].filter((token) => signalGenres.has(token)).length
-      const affinity = shared / Math.max(signalGenres.size, 1)
-      if (affinity > genreAffinity) {
-        genreAffinity = affinity
-        strongestGenre = signal.genres[0] ?? ''
-      }
+    const affinity = overlap(signal.genres, genres)
+    if (affinity > genreAffinity) {
+      genreAffinity = affinity
+      strongestGenre = signal.genre
     }
-    if (signal.author !== '' && candidate.author !== '') {
-      const shared = [...authorTokens(candidate.author)].filter((token) => authorTokens(signal.author).has(token)).length
-      const affinity = shared / Math.max(authorTokens(signal.author).size, 1)
-      if (affinity > authorAffinity) authorAffinity = affinity
-    }
+    authorAffinity = Math.max(authorAffinity, overlap(signal.authors, authors))
   }
 
   // The design's weights: 0.60 S + 0.20 G + 0.10 A + 0.05 R + 0.05 F − 0.70 N.
@@ -231,9 +247,10 @@ export function rankPersonalShelf(
   const eligible = candidates.filter((candidate) => !isExcluded(candidate, prefs, viewsByKey))
   if (eligible.length === 0) return []
 
+  const prepared = signals.map(prepareSignal)
   const scored = eligible
     .map((candidate) => {
-      const { score, reason } = scoreCandidate(candidate, signals, prefs)
+      const { score, reason } = scorePrepared(candidate, prepared, prefs)
       return { candidate, score, reason }
     })
     .filter((pick) => pick.score > 0 || pick.reason !== null)

@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import importlib.util
@@ -50,6 +51,19 @@ class ApproveCandidateTest(unittest.TestCase):
                     publisher.publish(self.repo, self.manifest(), path)
                 gh.assert_not_called()
 
+    def test_mismatched_functional_gate_report_cannot_publish_approved_binary(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch)
+            (path / f'slukhayka-{self.tag}.apk').write_bytes(self.apk)
+            report = base64.b64encode(json.dumps({'apkSha256': 'c' * 64}).encode()).decode()
+            responses = [{'tag_name': 'v1.6.2'}, {'commit': {'sha': self.head}}, {'content': report}]
+            with (patch.object(publisher, 'api', side_effect=responses),
+                  patch.object(publisher, 'checked_run', return_value={'head_branch': 'release/1.6.3'}),
+                  patch.object(publisher, 'download'), patch.object(publisher, 'gh') as gh):
+                with self.assertRaisesRegex(ValueError, 'functional gate report describes a different APK'):
+                    publisher.publish(self.repo, self.manifest(), path)
+                gh.assert_not_called()
+
     def test_moved_branch_cannot_download_or_publish_the_approval(self):
         with (patch.object(publisher, 'api', side_effect=[{'tag_name': 'v1.6.2'}, {'commit': {'sha': 'c' * 40}}]),
               patch.object(publisher, 'checked_run', return_value={'head_branch': 'release/1.6.3'}),
@@ -73,6 +87,9 @@ class ApproveCandidateTest(unittest.TestCase):
                     return {'tag_name': 'v1.6.2'}
                 if '/branches/' in resource:
                     return {'commit': {'sha': next(branch_heads)}}
+                if '/contents/docs/releases/full-functional-gate.json' in resource:
+                    report = json.dumps({'apkSha256': data['apk_sha256']})
+                    return {'content': base64.b64encode(report.encode()).decode()}
                 return {'object': {'sha': self.head}}
 
             def cli(*args):

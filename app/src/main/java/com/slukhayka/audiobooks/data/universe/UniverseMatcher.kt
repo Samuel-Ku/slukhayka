@@ -41,6 +41,30 @@ object UniverseMatcher {
         return findTitle(universes, seriesTitle)
     }
 
+    /** One snapshot, many lookups. Keep the first match in reading order for each key. */
+    internal class Index(universes: List<UniverseList>) {
+        private val byUrl = HashMap<String, Match>()
+        private val byTitle = HashMap<String, Match>()
+
+        init {
+            for (universe in universes) {
+                for ((index, series) in universe.series.withIndex()) {
+                    val match = Match(universe, series, index + 1)
+                    for (url in series.urls) byUrl.putIfAbsent(normalizeUrl(url), match)
+                    byTitle.putIfAbsent(normalizeSeriesTitle(series.title), match)
+                    for (alias in series.aliases) byTitle.putIfAbsent(normalizeSeriesTitle(alias), match)
+                }
+            }
+        }
+
+        fun resolve(seriesTitle: String, seriesUrl: String?): Match? {
+            if (!seriesUrl.isNullOrBlank()) {
+                byUrl[normalizeUrl(seriesUrl)]?.let { return it }
+            }
+            return byTitle[normalizeSeriesTitle(seriesTitle)]
+        }
+    }
+
     private fun findUrl(universes: List<UniverseList>, url: String): Match? {
         val normalized = normalizeUrl(url)
         for (universe in universes) {

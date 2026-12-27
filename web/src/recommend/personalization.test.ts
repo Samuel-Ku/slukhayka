@@ -174,6 +174,85 @@ describe('rankPersonalShelf — diversity and exploration', () => {
     { mergeKey: 's2', title: 'Собаче серце', author: 'Булгаков', genres: [], weight: 0.35 },
   ]
 
+  it('uses the candidate title and signal metadata as denominators, keeping the first tie', () => {
+    const work = candidate({ mergeKey: 'c', title: 'Лісова пісня', author: 'Леся', genres: ['драма'] })
+    const profile = [
+      { mergeKey: 'a', title: 'Лісова', author: 'Леся Українка', genres: ['драма', 'казка'], weight: 0.2 },
+      { mergeKey: 'b', title: 'Пісня', author: '', genres: [], weight: 0.6 },
+    ]
+    const rank = () => rankPersonalShelf([work], profile, prefs(), new Map(), 0)
+    const [pick] = rank()
+    expect(pick.score).toBe(0.5)
+    expect(pick.reason).toEqual({ kind: 'similar', title: 'Лісова' })
+
+    // The same objects can change between calls, even with unchanged merge keys.
+    profile[0].genres.pop()
+    const genreMatch = { score: 0.6111111111111112, reason: { kind: 'genre', genre: 'драма' } }
+    expect(rank()).toEqual([{ candidate: work, ...genreMatch, exploration: false }])
+    expect(scoreCandidate(work, profile, prefs())).toEqual(genreMatch)
+    work.title = 'Мавка'
+    work.author = ''
+    work.genres = []
+    expect(rank()).toEqual([])
+  })
+
+  it('reads changed signal text, authors and tie order on every call', () => {
+    const work = candidate({ mergeKey: 'c', title: 'Пісня', author: 'Леся' })
+    const profile = [
+      { mergeKey: 'a', title: 'Лісова пісня', author: '', genres: [], weight: 0.2 },
+      { mergeKey: 'b', title: 'Пісня весни', author: '', genres: [], weight: 0.6 },
+    ]
+    const settings = prefs()
+    const rank = () => rankPersonalShelf([work], profile, settings, new Map(), 0)
+    expect(rank()[0].reason).toEqual({ kind: 'similar', title: 'Лісова пісня' })
+    profile.reverse()
+    expect(rank()[0].reason).toEqual({ kind: 'similar', title: 'Пісня весни' })
+    profile[0].title = 'Весна'
+    profile[1].title = 'Мавка'
+    expect(rank()).toEqual([])
+    profile[0].author = 'Леся Українка'
+    expect(rank()).toEqual([{ candidate: work, score: 0.5, reason: null, exploration: false }])
+    settings.reduceSimilar.add(work.mergeKey)
+    expect(rank()).toEqual([])
+  })
+
+  it('reapplies negative preferences and keeps a zero score only with a reason', () => {
+    const full = candidate({ mergeKey: 'a', title: 'Собаче серце', author: '' })
+    const half = candidate({ mergeKey: 'b', title: 'Собаче життя', author: '' })
+    const author = candidate({ mergeKey: 'c', title: 'Роман', author: 'Булгаков' })
+    const settings = prefs()
+    const rank = () => rankPersonalShelf([author, half, full], signals, settings, new Map(), 0)
+    const reason = { kind: 'similar', title: 'Собаче серце' }
+    const original = [
+      { candidate: full, score: 1, reason, exploration: false },
+      { candidate: author, score: 1, reason: null, exploration: false },
+      { candidate: half, score: 0.5, reason, exploration: false },
+    ]
+    expect(rank()).toEqual(original)
+    settings.reduceSimilar.add('a').add('b')
+    expect(rank()).toEqual([
+      original[1],
+      { ...original[0], score: 0.30000000000000004 },
+      { ...original[2], score: 0 },
+    ])
+    settings.hiddenWorks.add('a')
+    settings.hiddenAuthors.add('Булгаков')
+    expect(rank()).toEqual([{ ...original[2], score: 0 }])
+    settings.hiddenWorks.clear()
+    settings.hiddenAuthors.clear()
+    settings.reduceSimilar.clear()
+    expect(rank()).toEqual(original)
+  })
+
+  it('breaks score ties by key and fills the last slot without a reason', () => {
+    const works = ['f', 'e', 'd', 'c', 'b', 'a'].map(mergeKey =>
+      candidate({ mergeKey, title: 'Собаче серце', author: '' }),
+    )
+    const picks = rankPersonalShelf(works, signals, prefs(), new Map(), 0, 5)
+    expect(picks.map(pick => pick.candidate.mergeKey)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(picks[4]).toMatchObject({ exploration: true, reason: null, score: 1 })
+  })
+
   it('ranks the honest top and never invents when nothing overlaps', () => {
     const picks = rankPersonalShelf(
       [

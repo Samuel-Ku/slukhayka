@@ -49,7 +49,7 @@ object DownloadResumePolicy {
     const val HTTP_OK = 200
 
     /** Parsed `Content-Range: bytes S-E/T`: the slice start and the total. */
-    data class ContentRange(val startBytes: Long, val totalBytes: Long?)
+    data class ContentRange(val startBytes: Long, val totalBytes: Long?, val endBytes: Long)
 
     /**
      * Parses `bytes S-E/T` (T may be `*` = unknown total). Null on anything
@@ -61,16 +61,18 @@ object DownloadResumePolicy {
             .matchEntire(header.trim()) ?: return null
         val start = match.groupValues[1].toLongOrNull() ?: return null
         val end = match.groupValues[2].toLongOrNull() ?: return null
-        if (end < start) return null
-        val total = if (match.groupValues[3] == "*") null else match.groupValues[3].toLongOrNull()
+        if (end < start || end == Long.MAX_VALUE) return null
+        val total = if (match.groupValues[3] == "*") null else {
+            match.groupValues[3].toLongOrNull() ?: return null
+        }
         if (total != null && (total <= 0 || end >= total)) return null
-        return ContentRange(startBytes = start, totalBytes = total)
+        return ContentRange(startBytes = start, totalBytes = total, endBytes = end)
     }
 
     /** What the loop does with the kept partial for this response. */
     sealed interface Decision {
         /** Append the 206 body at [existingBytes]; verify against [totalBytes]. */
-        data class Resume(val totalBytes: Long?) : Decision
+        data class Resume(val totalBytes: Long?, val endBytes: Long) : Decision
 
         /** Discard the partial and fetch from zero (200 or 206 mismatch). */
         data object Restart : Decision
@@ -90,6 +92,6 @@ object DownloadResumePolicy {
         if (status != HTTP_PARTIAL) return Decision.Restart
         val range = parseContentRange(contentRange) ?: return Decision.Restart
         if (range.startBytes != existingBytes) return Decision.Restart
-        return Decision.Resume(totalBytes = range.totalBytes)
+        return Decision.Resume(totalBytes = range.totalBytes, endBytes = range.endBytes)
     }
 }

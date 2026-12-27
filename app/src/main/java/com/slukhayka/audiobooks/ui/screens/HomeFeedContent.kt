@@ -393,6 +393,7 @@ fun LazyListScope.homeFeedContent(
             // the next jacket visible to signal horizontal navigation.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val inset = PaperInkDimens.SpacePage
+                val shelfIds = recommendedBooks.map { it.candidate.id }
                 val peek = if (recommendedPreview.size > 1 && maxWidth >= 350.dp) 28.dp else 0.dp
                 val width = (maxWidth - inset * 2 - peek).coerceIn(1.dp, 420.dp)
                 val rail = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -412,6 +413,7 @@ fun LazyListScope.homeFeedContent(
                             onClick = { onOpenRecommendedBook(rec.candidate.id) },
                             actionState = catalogCardActionState,
                             onOpenBrowser = onOpenCatalogBrowser,
+                            shelfIds = shelfIds,
                             onShown = { onRecommendationShown(rec.candidate.id) },
                             onFeedback = { kind -> onRecommendationFeedback(rec, kind) }
                         )

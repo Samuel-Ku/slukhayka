@@ -61,6 +61,15 @@ class RecommendationJournalTest {
         assertEquals(1, reopen().outcomes(emptySet()).pending)
     }
 
+    @Test fun `a different card tapped before its first impression cancels the previous choice`() {
+        journal.store("v", picks + Recommendation(Candidate("other", "Інша"), .4, ""), account)
+        journal.shown("work")
+        journal.bind("work", "work")
+        journal.bind("other", "other")
+        assertFalse(reopen().started("work", "a"))
+        assertFalse(reopen().started("other", "b"))
+    }
+
     private fun choose() {
         journal.store("v", picks, account)
         journal.shown("work")

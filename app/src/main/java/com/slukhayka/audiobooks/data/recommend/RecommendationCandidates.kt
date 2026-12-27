@@ -55,6 +55,23 @@ fun orderedForWarmUp(
             .thenBy { it.id }
     )
 
+/** Reviews survive removal from the personal library. Their keys are Work IDs. */
+internal fun catalogRatings(
+    works: List<WorkEntity>,
+    ratings: Map<String, Int>,
+    facts: Map<String, WorkFacts>
+): List<RecommendationPersonalization.WorkBehavior> {
+    if (ratings.isEmpty()) return emptyList()
+    return works.mapNotNull { work ->
+        val rating = ratings[work.id] ?: return@mapNotNull null
+        val key = recommendationWorkKey(work)
+        RecommendationPersonalization.WorkBehavior(
+            workId = key, title = work.title, author = work.author,
+            genre = facts[key]?.genre.orEmpty(), series = work.seriesTitle.orEmpty(), rating = rating
+        )
+    }
+}
+
 /** The stable Work identity the recommendation row keys on. */
 fun recommendationWorkKey(work: WorkEntity): String = work.mergeKey.ifBlank { work.id }
 

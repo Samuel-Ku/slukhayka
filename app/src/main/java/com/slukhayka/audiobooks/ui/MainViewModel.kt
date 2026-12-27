@@ -4468,8 +4468,9 @@ class MainViewModel @JvmOverloads constructor(
             }
             .toList()
         val now = System.currentTimeMillis()
+        val ratedWorks = com.slukhayka.audiobooks.data.recommend.catalogRatings(works, ratings, facts)
         val allSignals = com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization.signalsFor(
-            library.map { it.recommendationBehavior(facts, ratings) },
+            library.map { it.recommendationBehavior(facts, ratings) } + ratedWorks,
             now - now % 86_400_000L
         ) + feedbackSignals
         val knownIds = library.excludedRecommendationIds(refusedOnly).apply {
@@ -4531,6 +4532,7 @@ class MainViewModel @JvmOverloads constructor(
         if (App.instance.listenerReviews?.currentListenerId() != account) return@mapLatest emptyList()
         dislikedRecommendationKeys = buildSet {
             ratings.filterValues { it in 1..2 }.keys.forEach(::add)
+            for (work in ratedWorks) if (work.rating == 1 || work.rating == 2) add(work.workId)
             for (book in library) {
                 val reviewId = book.book.workId.orEmpty().ifBlank { book.book.id }
                 if (ratings[reviewId] in 1..2) add(book.book.mergeKey.ifBlank { reviewId })

@@ -1193,13 +1193,14 @@ fun RecommendedBookCard(
     actionState: CatalogCardActionState = CatalogCardActionState.Idle,
     onOpenBrowser: () -> Unit = {},
     onShown: () -> Unit = {},
-    onFeedback: (String) -> Unit = {}
+    onFeedback: (String) -> Unit = {},
+    shelfIds: List<String> = emptyList()
 ) {
     var visible by remember(rec.candidate.id) { mutableStateOf(false) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val shown by rememberUpdatedState(onShown)
     if (visible && lifecycle == androidx.lifecycle.Lifecycle.State.RESUMED) {
-        LaunchedEffect(rec.candidate.id) {
+        LaunchedEffect(rec.candidate.id, shelfIds) {
             kotlinx.coroutines.delay(1000)
             shown()
         }

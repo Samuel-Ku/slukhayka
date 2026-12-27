@@ -160,6 +160,9 @@ internal class RecommendationJournal(
     @Synchronized fun choose(id: String) {
         val now = clock()
         val state = state(now) ?: return
+        // A quick tap on a different card supersedes the pending choice even
+        // before that card has been visible long enough to earn an impression.
+        if (state.choices.any { it.started == null && it.id != id }) cancelChoice()
         val position = state.picks.indexOfFirst { it.id == id }
         if (position < 0) return
         if (state.choices.any { it.id == id && it.revision == state.revision && it.started == null }) return

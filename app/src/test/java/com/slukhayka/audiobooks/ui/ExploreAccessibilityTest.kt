@@ -409,6 +409,8 @@ class ExploreAccessibilityTest {
             assertEquals(listOf(listOf("a", "b")), seen)
             ids = listOf("a", "c")
         }
+        // Start measuring the new shelf only after Compose has applied the ID change.
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(500)
         compose.runOnIdle { assertEquals(1, seen.size) }
         compose.mainClock.advanceTimeBy(700)

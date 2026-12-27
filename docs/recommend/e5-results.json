@@ -1,0 +1,198 @@
+{
+  "Sluhayua": {
+    "start": 1798329428230,
+    "e5_sha256": "052c4f1ca7e46b07e920ba5f81e77a8d30da7494c8f56aa1162c8f4e490feb6a",
+    "changed_membership": {
+      "vs_local": 63,
+      "vs_potion": 63
+    },
+    "catalog_sha256": "5f6c0760656a1a4bc3aa0d993312fc6a979ae67abb89691a697c8fc321813d87",
+    "max_neighbors": 22,
+    "books_sha256": "882f8c11c3db991f08eb7795433238ca27babe6d555985ddb0acddfbdcd656b0",
+    "profiles_sha256": "b00eb104010f1eaf7c99b36e5760196fb104b6ba9f8cd51b9034bb09c5811369",
+    "graph_sha256": "a6e013ff01ab1e7123856b84651f620cabc245dd83ee485e8bfa2a6916829a11",
+    "modes": {
+      "light": {
+        "shelves": 70,
+        "hit_at_10": 0.4714,
+        "recall_at_10": 0.1488,
+        "ndcg_at_10": 0.1468,
+        "labelled_hits": 46,
+        "distinct_hits": 17,
+        "avoid_appearances": 0,
+        "median_repeats": 1.0,
+        "distinct_by_seed": {
+          "пригоди молодого лицаря|спиридон черкасенко": 2,
+          "еволюція або смерть пригоди павіана томаса|іван семесюк": 2,
+          "ґруффало|джулія дональдсон": 1,
+          "невеличка драма|валерян підмогильний": 3,
+          "запропаща грамота|микола гоголь": 2,
+          "стояла я і слухала весну|леся українка": 2,
+          "україна в огні|олександр довженко": 3,
+          "ніч на вокзалі|назарій вівчарик": 0,
+          "мова|віолетта кравченко": 0,
+          "як лис вовка маслом частував|казка": 2
+        },
+        "mean_authors": 7.6
+      },
+      "local": {
+        "shelves": 70,
+        "hit_at_10": 0.7,
+        "recall_at_10": 0.2364,
+        "ndcg_at_10": 0.2509,
+        "labelled_hits": 82,
+        "distinct_hits": 22,
+        "avoid_appearances": 1,
+        "median_repeats": 3.0,
+        "distinct_by_seed": {
+          "пригоди молодого лицаря|спиридон черкасенко": 2,
+          "еволюція або смерть пригоди павіана томаса|іван семесюк": 2,
+          "ґруффало|джулія дональдсон": 3,
+          "невеличка драма|валерян підмогильний": 4,
+          "запропаща грамота|микола гоголь": 2,
+          "стояла я і слухала весну|леся українка": 0,
+          "україна в огні|олександр довженко": 2,
+          "ніч на вокзалі|назарій вівчарик": 0,
+          "мова|віолетта кравченко": 4,
+          "як лис вовка маслом частував|казка": 3
+        },
+        "mean_authors": 7.57
+      },
+      "hybrid": {
+        "shelves": 70,
+        "hit_at_10": 0.7,
+        "recall_at_10": 0.2257,
+        "ndcg_at_10": 0.242,
+        "labelled_hits": 79,
+        "distinct_hits": 21,
+        "avoid_appearances": 1,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "пригоди молодого лицаря|спиридон черкасенко": 2,
+          "еволюція або смерть пригоди павіана томаса|іван семесюк": 2,
+          "ґруффало|джулія дональдсон": 3,
+          "невеличка драма|валерян підмогильний": 3,
+          "запропаща грамота|микола гоголь": 2,
+          "стояла я і слухала весну|леся українка": 0,
+          "україна в огні|олександр довженко": 2,
+          "ніч на вокзалі|назарій вівчарик": 0,
+          "мова|віолетта кравченко": 4,
+          "як лис вовка маслом частував|казка": 3
+        },
+        "mean_authors": 7.63
+      },
+      "e5": {
+        "shelves": 70,
+        "hit_at_10": 0.5857,
+        "recall_at_10": 0.1793,
+        "ndcg_at_10": 0.2023,
+        "labelled_hits": 65,
+        "distinct_hits": 16,
+        "avoid_appearances": 1,
+        "median_repeats": 3.0,
+        "distinct_by_seed": {
+          "пригоди молодого лицаря|спиридон черкасенко": 2,
+          "еволюція або смерть пригоди павіана томаса|іван семесюк": 1,
+          "ґруффало|джулія дональдсон": 1,
+          "невеличка драма|валерян підмогильний": 1,
+          "запропаща грамота|микола гоголь": 0,
+          "стояла я і слухала весну|леся українка": 0,
+          "україна в огні|олександр довженко": 3,
+          "ніч на вокзалі|назарій вівчарик": 1,
+          "мова|віолетта кравченко": 4,
+          "як лис вовка маслом частував|казка": 3
+        },
+        "mean_authors": 6.73
+      }
+    },
+    "retrieval": {}
+  },
+  "LibriVox": {
+    "start": 1798329502461,
+    "e5_sha256": "f4e9e46ed8bfe0e177a99e584f2c413039fdd108d9fefbc2ea0ec28f3af2dd3c",
+    "changed_membership": {
+      "vs_local": 35,
+      "vs_potion": 35
+    },
+    "catalog_sha256": "44d1bba18474e91776a792a54c5f9bd8ffbbf31f872e9f57f0cc9495901f2ef6",
+    "max_neighbors": 22,
+    "books_sha256": "81c7feac479f93457b1f6ccf94cd8cb754d542d8ee54048f9a6815bfc4d5eac7",
+    "profiles_sha256": "4d77375e70722f7a29c81e3d89127b87263700cb936223d70814dbf83170c296",
+    "graph_sha256": "e1fe901fc91025ae5d5f0fec7d4e18053b851463db1bf899a2321d2d10359077",
+    "modes": {
+      "light": {
+        "shelves": 35,
+        "hit_at_10": 0.3714,
+        "recall_at_10": 0.1381,
+        "ndcg_at_10": 0.1247,
+        "labelled_hits": 17,
+        "distinct_hits": 11,
+        "avoid_appearances": 6,
+        "median_repeats": 0.0,
+        "distinct_by_seed": {
+          "amateur cracksman|e w hornung": 2,
+          "declaration of independence of the united states of america|thomas jefferson": 1,
+          "secret garden|frances hodgson burnett": 4,
+          "importance of being earnest|oscar wilde": 3,
+          "narrative of arthur gordon pym of nantucket|edgar allan poe": 1
+        },
+        "mean_authors": 9.77
+      },
+      "local": {
+        "shelves": 35,
+        "hit_at_10": 0.5429,
+        "recall_at_10": 0.1881,
+        "ndcg_at_10": 0.209,
+        "labelled_hits": 22,
+        "distinct_hits": 10,
+        "avoid_appearances": 6,
+        "median_repeats": 1.0,
+        "distinct_by_seed": {
+          "amateur cracksman|e w hornung": 2,
+          "declaration of independence of the united states of america|thomas jefferson": 1,
+          "secret garden|frances hodgson burnett": 3,
+          "importance of being earnest|oscar wilde": 3,
+          "narrative of arthur gordon pym of nantucket|edgar allan poe": 1
+        },
+        "mean_authors": 9.8
+      },
+      "hybrid": {
+        "shelves": 35,
+        "hit_at_10": 0.4286,
+        "recall_at_10": 0.181,
+        "ndcg_at_10": 0.2005,
+        "labelled_hits": 21,
+        "distinct_hits": 5,
+        "avoid_appearances": 8,
+        "median_repeats": 6.0,
+        "distinct_by_seed": {
+          "amateur cracksman|e w hornung": 0,
+          "declaration of independence of the united states of america|thomas jefferson": 2,
+          "secret garden|frances hodgson burnett": 2,
+          "importance of being earnest|oscar wilde": 1,
+          "narrative of arthur gordon pym of nantucket|edgar allan poe": 0
+        },
+        "mean_authors": 9.77
+      },
+      "e5": {
+        "shelves": 35,
+        "hit_at_10": 0.4857,
+        "recall_at_10": 0.1667,
+        "ndcg_at_10": 0.1564,
+        "labelled_hits": 20,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 1.0,
+        "distinct_by_seed": {
+          "amateur cracksman|e w hornung": 1,
+          "declaration of independence of the united states of america|thomas jefferson": 3,
+          "secret garden|frances hodgson burnett": 2,
+          "importance of being earnest|oscar wilde": 1,
+          "narrative of arthur gordon pym of nantucket|edgar allan poe": 0
+        },
+        "mean_authors": 9.49
+      }
+    },
+    "retrieval": {}
+  }
+}

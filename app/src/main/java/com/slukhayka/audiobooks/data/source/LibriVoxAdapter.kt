@@ -163,6 +163,7 @@ class LibriVoxAdapter(
                 author = creator,
                 url = "https://archive.org/details/$identifier",
                 coverImageUrl = LibriVoxCover.forIdentifier(identifier),
+                description = decodeEntities(stripTags(string(raw, "description").take(8000))).trim(),
                 language = languageTag.orEmpty(),
                 sourceId = sourceId,
                 // The archive search response carries no real duration.
@@ -199,6 +200,7 @@ class LibriVoxAdapter(
                 author = author,
                 url = "https://archive.org/details/$archiveIdentifier",
                 coverImageUrl = LibriVoxCover.forIdentifier(archiveIdentifier),
+                description = decodeEntities(stripTags(string(raw, "description").take(8000))).trim(),
                 language = languageTag.orEmpty(),
                 totalDurationSeconds = durationSeconds,
                 sourceId = sourceId
@@ -325,7 +327,7 @@ class LibriVoxAdapter(
         return "https://archive.org/advancedsearch.php" +
             "?q=${urlEncode(baseQuery)}" +
             "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=language" +
-            "&rows=$limit&output=json$sort"
+            "&fl%5B%5D=description&rows=$limit&output=json$sort"
     }
 
     private fun urlEncode(s: String): String =

@@ -369,17 +369,27 @@ class FullSuiteWrapperTest(unittest.TestCase):
         self.assertIn("compiling :app:compileDebugAndroidTestKotlin", result.stdout)
         invocations = self.gradle_log.read_text(encoding="utf-8").splitlines()
         self.assertIn(":app:testPureJvm", "\n".join(invocations))
-        compile_index = next(
-            (index for index, line in enumerate(invocations)
-             if ":app:compileDebugAndroidTestKotlin" in line), None,
+        commands = [line for line in invocations if ":app:" in line]
+        compile_task = ":app:compileDebugAndroidTestKotlin"
+        self.assertEqual(1, sum(compile_task in line for line in commands))
+        self.assertLess(commands[0].index(compile_task), commands[0].index(":app:test"))
+        self.assertNotIn(":app:validateTestPartitions", "\n".join(commands))
+        for command in commands:
+            self.assertEqual(1, command.count(":app:test"))
+            self.assertIn("-Ptest.selectedClasses=", command)
+
+    def test_mixed_change_stops_before_web_if_device_compile_fails(self):
+        self.write_gradle(exit_status=17)
+        result = subprocess.run(
+            ["bash", str(TEST_CHANGED), "--changed-file",
+             "app/src/main/java/com/slukhayka/audiobooks/player/SmartRewind.kt",
+             "--changed-file", "web/src/App.tsx"],
+            capture_output=True, text=True, env=self.environment(java_home=self.java_home),
         )
-        partition_index = next(
-            (index for index, line in enumerate(invocations)
-             if ":app:testPureJvm" in line), None,
-        )
-        self.assertIsNotNone(compile_index, invocations)
-        self.assertIsNotNone(partition_index, invocations)
-        self.assertLess(compile_index, partition_index, "compile must run before partitions")
+        self.assertEqual(17, result.returncode, result.stderr)
+        log = self.gradle_log.read_text()
+        self.assertIn(":app:compileDebugAndroidTestKotlin", log)
+        self.assertNotIn(":app:test", log)
 
     def test_a_non_java_change_does_not_compile_the_device_suite(self):
         """The gate is scoped to app/src/main/java, not to every Gradle run."""

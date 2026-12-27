@@ -102,6 +102,10 @@ class RoomSubmissionProjectionWriterTest {
         assertEquals(firstTracks, dao.getTracksForSourceSync(firstSource.id))
         assertEquals(secondTracks, dao.getTracksForSourceSync(secondSource.id))
         assertEquals(3, dao.getSourcesForBookSync(firstSource.bookId).size)
+        val catalogueClaims = dao.getWorkSourcesForWorkSync(firstSource.bookId)
+        assertEquals(3, catalogueClaims.size)
+        assertEquals(setOf(firstUrl, secondUrl, "https://www.youtube.com/playlist?list=PLlater"),
+            catalogueClaims.map { it.sourceUrl }.toSet())
     }
 
     @Test

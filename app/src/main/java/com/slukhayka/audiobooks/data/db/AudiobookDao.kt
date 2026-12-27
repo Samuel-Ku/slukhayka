@@ -761,6 +761,22 @@ interface AudiobookDao {
         }
     }
 
+    /** Publishes a catalogue claim without replacing an unrelated URL on an ID collision. */
+    @Transaction
+    suspend fun upsertSubmissionWorkSource(source: WorkSourceEntity): Boolean {
+        val existing = getWorkSourcesForWorkSync(source.workId)
+        val sameUrl = existing.firstOrNull { it.sourceId == source.sourceId && it.sourceUrl == source.sourceUrl }
+        if (sameUrl != null) return safeUpsertWorkSource(source.copy(id = sameUrl.id))
+        val usedIds = existing.mapTo(hashSetOf()) { it.id }
+        var id = source.id
+        var suffix = 0
+        while (id in usedIds) {
+            suffix++
+            id = "${source.id}-$suffix"
+        }
+        return safeUpsertWorkSource(source.copy(id = id))
+    }
+
     // --- Пошуковий індекс: FTS4 projection of the mirror (#822, #823) ------
     //
     // One row per mergeable Work, folded by SearchIndexNormalize on BOTH

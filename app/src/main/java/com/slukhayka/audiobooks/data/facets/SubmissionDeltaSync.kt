@@ -268,7 +268,7 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
         // The merged catalog's source surface (feed sourceCount, book page) —
         // landed even for a metadata-only publication, where it IS the honest
         // «Джерело недоступне» claim: the source exists, playback does not.
-        dao.safeUpsertWorkSource(
+        dao.upsertSubmissionWorkSource(
             WorkSourceEntity(
                 id = "$workId|$sourceType|${Integer.toHexString(normalizedUrl.hashCode())}",
                 workId = workId,

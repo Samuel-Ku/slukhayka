@@ -25,10 +25,12 @@ class WorkIndexStore(private val file: File) {
         if (!file.isFile) return null
         return try {
             val lines = file.readLines()
-            if (lines.size < 2 || !lines.first().startsWith(HEADER)) return null
+            if (lines.isEmpty() || !lines.first().startsWith(HEADER)) return null
             val refreshedAtMs = lines.first().removePrefix(HEADER).trim().toLongOrNull() ?: return null
             val entries = lines.drop(1).mapNotNull { line -> decode(line) }
-            if (entries.isEmpty()) null else PersistedWorkIndex(entries, refreshedAtMs)
+            // Header-only is a valid, successfully emptied index, not a cache miss.
+            if (entries.isEmpty() && lines.drop(1).any { it.isNotBlank() }) return null
+            PersistedWorkIndex(entries, refreshedAtMs)
         } catch (_: Exception) {
             null
         }

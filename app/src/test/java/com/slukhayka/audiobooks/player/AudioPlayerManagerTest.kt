@@ -2029,6 +2029,123 @@ class AudioPlayerManagerTest {
     // Listening State never forks.
     // ---------------------------------------------------------------------
 
+    private fun soundbooks1972() = book.copy(
+        sourceUrl = "https://sound-books.net/zarubizhna-literatura/1972-model.html",
+        narrator = "Читач"
+    ).also { it.mergeKey = "soundbooks-recovery-1972"; it.language = "uk" }
+
+    private fun recovery1972Tracks(durations: List<Long>, sourceId: String, host: String) = durations.mapIndexed { index, duration ->
+        SourceCatalog.PlayableChapter(
+            chapters.first().copy(id = "$sourceId-1972-$index", bookId = book.id,
+                chapterIndex = index, durationSeconds = duration),
+            playable.first().track!!.copy(id = "$sourceId-1972-track-$index", sourceId = sourceId,
+                trackIndex = index, url = "https://$host/audio/1972-$index.mp3"),
+            sourceId
+        )
+    }
+
+    private fun recovery1972Row(narrator: String = "Читач", count: Int = 2) =
+        com.slukhayka.audiobooks.data.db.BookRow(
+            id = "mirror-1972", title = book.title, author = book.author, narrator = narrator,
+            description = "", coverDrawableRes = 0, genre = "",
+            sourceUrl = "https://sluhay.com.ua/book/1972", totalChapters = count,
+            mergeKey = "soundbooks-recovery-1972", language = "uk"
+        )
+
+    @Test
+    fun `Soundbooks expired URL refresh resumes the same chapter at 34 minutes 15 seconds`() =
+        playerTest(healer = HealerSeam { _, index, _ -> assertEquals(0, index); HEALED_URL }) { manager, factory ->
+            val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+            manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+            factory.current.simulateError(streamErrorOf(403))
+            runCurrent()
+            assertEquals(HEALED_URL, factory.current.lastMediaItemUri)
+            factory.current.simulateReady(2_400_000L)
+            assertEquals(2_055_000L, factory.current.currentPosition)
+            assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+            assertEquals(book.id, manager.playerState.value.currentBook!!.id)
+            assertEquals(0, manager.playerState.value.currentChapterIndex)
+            assertTrue(manager.playerState.value.isPlaying)
+            assertFalse(manager.playerState.value.isBuffering)
+        }
+
+    @Test
+    fun `Soundbooks compatible alternate resumes at 34 minutes 15 seconds after source refresh fails`() {
+        var resolutions = 0
+        val mirror = recovery1972Tracks(listOf(2400L, 1200L), "sluhayua", "sluhay.com.ua")
+        val resolver = PlaybackFallbackResolver(allBooks = { listOf(recovery1972Row()) },
+            chaptersFor = { resolutions++; mirror })
+        playerTest(healer = HealerSeam { _, _, _ -> null },
+            fallback = FallbackSeam { current, count, index, failed -> resolver.resolve(current, count, index, failed) }) { manager, factory ->
+            val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+            manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+            factory.current.simulateError(streamErrorOf(404))
+            runCurrent()
+            assertEquals(1, resolutions)
+            assertEquals(2, factory.current.prepareCount)
+            assertEquals(mirror.first().track!!.url, factory.current.lastMediaItemUri)
+            factory.current.simulateReady(2_400_000L)
+            assertTrue(manager.playerState.value.isPlaying)
+            assertEquals(2_055_000L, factory.current.currentPosition)
+            assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+            assertEquals(book.id, manager.playerState.value.currentBook!!.id)
+            assertEquals(tracks.map { it.chapter }, manager.playerState.value.chapters)
+        }
+    }
+
+    @Test
+    fun `Soundbooks recovery never reuses 34 minutes 15 seconds on unproved alternatives`() {
+        for (case in listOf("different-boundaries", "unknown-duration", "different-count", "different-voice", "unavailable")) {
+            var resolutions = 0
+            val durations = when (case) {
+                "different-boundaries" -> listOf(2100L, 1500L) // Same count and total; different cuts.
+                "unknown-duration" -> listOf(0L, 1200L)
+                "different-count" -> listOf(1200L, 1200L, 1200L)
+                else -> listOf(2400L, 1200L)
+            }
+            val row = recovery1972Row(narrator = if (case == "different-voice") "Інший читач" else "Читач", count = durations.size)
+            val mirror = recovery1972Tracks(durations, "sluhayua", "sluhay.com.ua")
+            val resolver = PlaybackFallbackResolver(allBooks = { listOf(row) }, chaptersFor = {
+                resolutions++
+                if (case == "unavailable") throw java.io.IOException("mirror unavailable")
+                mirror
+            })
+            playerTest(healer = HealerSeam { _, _, _ -> null },
+                fallback = FallbackSeam { current, count, index, failed -> resolver.resolve(current, count, index, failed) }) { manager, factory ->
+                val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+                manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+                factory.current.simulateError(streamErrorOf(403))
+                runCurrent()
+                assertEquals("case=$case never prepares the unproved alternate", 1, factory.current.prepareCount)
+                assertEquals("case=$case", if (case in listOf("different-count", "different-voice")) 0 else 1, resolutions)
+                assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+                assertEquals(book.id, manager.playerState.value.currentBook!!.id)
+                assertEquals(PlaybackErrorKind.UNAVAILABLE, manager.playerState.value.errorKind)
+                assertTrue(manager.playerState.value.lastErrorMsg.isNotBlank())
+                assertFalse(manager.playerState.value.isBuffering)
+                assertFalse(manager.playerState.value.isPlaying)
+            }
+        }
+    }
+
+    @Test
+    fun `Soundbooks retry at 34 minutes 15 seconds cannot buffer forever after network loss`() = playerTest { manager, factory ->
+        val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+        manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+        factory.current.simulateError(PlaybackException("network lost", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        manager.play()
+        factory.current.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2)
+        factory.current.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2 + 1L)
+        runCurrent()
+        assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+        assertFalse(manager.playerState.value.isBuffering)
+        assertFalse(manager.playerState.value.isPlaying)
+        assertTrue(manager.playerState.value.lastErrorMsg.isNotBlank())
+        assertTrue(manager.playbackMetrics.failureByCode().containsKey("PREPARE_TIMEOUT"))
+    }
+
     private fun fallbackSeam(
         url: String? = FALLBACK_URL,
         sourceId: String = "soundbooks",
@@ -2195,6 +2312,13 @@ class AudioPlayerManagerTest {
             manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
             val engine = factory.current
 
+            engine.simulateReady(90_000L)
+            engine.simulatePlayback(27_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            val positionBeforeFailure = manager.playerState.value.currentPositionMs
+            assertEquals(27_000L, positionBeforeFailure)
+
             engine.simulateError(streamErrorOf(403))
             runCurrent() // the fallback runs on the test dispatcher
 
@@ -2215,8 +2339,47 @@ class AudioPlayerManagerTest {
 
             engine.simulateReady(90_000L)
             assertTrue(manager.playerState.value.isPlaying)
+            assertEquals(positionBeforeFailure, engine.currentPosition)
+            assertEquals(book, manager.playerState.value.currentBook)
+            assertEquals(chapters, manager.playerState.value.chapters)
             assertEquals(FALLBACK_URL, manager.playerState.value.currentStreamUrl)
         }
+
+    @Test
+    fun `late fallback success or miss cannot replace or stop another book`() {
+        for (replacement in listOf(PlaybackFallbackResolver.FallbackChapter(FALLBACK_URL, "sluhayua"), null)) {
+            val result = kotlinx.coroutines.CompletableDeferred<PlaybackFallbackResolver.FallbackChapter?>()
+            playerTest(fallback = FallbackSeam { _, _, _, _ -> result.await() }) { manager, factory ->
+                manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+                factory.current.simulateError(streamErrorOf(403))
+                runCurrent()
+
+                val nextBook = TestDataFactory.dataBooks().first { it.id != book.id }
+                val nextChapters = TestDataFactory.chaptersFor(nextBook)
+                val nextTracks = TestDataFactory.tracksFor(nextBook, "soundbooks")
+                val nextPlayable = nextChapters.mapIndexed { index, chapter ->
+                    SourceCatalog.PlayableChapter(chapter, nextTracks[index], "soundbooks")
+                }
+                manager.loadAndPlayBook(nextBook, nextChapters, playable = nextPlayable, autoPlay = true)
+                val engine = factory.current
+                engine.simulateReady(90_000L)
+                val prepares = engine.prepareCount
+                val uri = engine.lastMediaItemUri
+
+                result.complete(replacement)
+                runCurrent()
+
+                assertEquals(nextBook, manager.playerState.value.currentBook)
+                assertEquals(nextChapters, manager.playerState.value.chapters)
+                assertEquals(0, manager.playerState.value.currentChapterIndex)
+                assertEquals(prepares, engine.prepareCount)
+                assertEquals(uri, engine.lastMediaItemUri)
+                assertTrue(engine.isPlaying)
+                assertEquals(PlaybackErrorKind.NONE, manager.playerState.value.errorKind)
+                assertEquals(0, manager.playbackMetrics.failures())
+            }
+        }
+    }
 
     @Test
     fun `a server error never reaches the fallback seam`() =

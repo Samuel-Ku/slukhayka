@@ -1018,6 +1018,48 @@ class WorkFeedPagingTest {
     }
 
     @Test
+    fun `discovery unifies legacy Fantasy labels with current memberships and deduplicates Works`() = runBlocking {
+        val catalog = catalog()
+        val expected = mutableSetOf<String>()
+        for ((index, wording) in listOf("Fantasy", "Фантазія", "Фентезі").withIndex()) {
+            val work = catalog.writeWorkEdition("sluhayua", "Legacy shelf $index", "Автор", "",
+                "https://sluhayua.example/shelf-$index").work
+            expected += work.id
+            val normalized = wording.lowercase(java.util.Locale.ROOT)
+            val oldId = com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", normalized)
+            dao.insertGenreFacets(listOf(com.slukhayka.audiobooks.data.db.GenreFacetEntity(oldId, wording, normalized)))
+            dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(work.id, oldId, "sluhayua")))
+            if (index == 0) {
+                catalog.writeWorkEdition("soundbooks", work.title, work.author, "",
+                    "https://soundbooks.example/shelf-current", genreTexts = listOf("Фентезі"))
+            }
+        }
+        val current = catalog.writeWorkEdition("sluhayua", "Current shelf", "Автор", "",
+            "https://sluhayua.example/shelf-current", genreTexts = listOf("Фентезі")).work
+        expected += current.id
+        val science = catalog.writeWorkEdition("sluhayua", "Science shelf", "Автор", "",
+            "https://sluhayua.example/shelf-science", genreTexts = listOf("Наукова фантастика")).work
+        val unknown = catalog.writeWorkEdition("sluhayua", "Unknown shelf", "Автор", "",
+            "https://sluhayua.example/shelf-unknown").work
+        val unknownId = com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", "міська проза")
+        dao.insertGenreFacets(listOf(com.slukhayka.audiobooks.data.db.GenreFacetEntity(unknownId, "  МІСЬКА   ПРОЗА  ", "міська проза")))
+        dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(unknown.id, unknownId, "sluhayua")))
+        val shelves = kotlinx.coroutines.withTimeout(5000) {
+            catalog.discoveryCollections.first { rows -> rows.any { it.name == "Фентезі" && it.books.size == expected.size } }
+        }.filter { it.id.startsWith("genre:") }
+        assertEquals(3, shelves.size)
+        val fantasy = shelves.single { it.name == "Фентезі" }
+        assertEquals("genre:Фентезі", fantasy.id)
+        assertEquals(expected, fantasy.books.map { it.key }.toSet())
+        assertEquals(expected.size, fantasy.books.size)
+        assertEquals(listOf(science.id), shelves.single { it.name == "Фантастика" }.books.map { it.key })
+        val unknownShelf = shelves.single { it.name == "Міська проза" }
+        assertEquals("genre:Міська проза", unknownShelf.id)
+        assertEquals(listOf(unknown.id), unknownShelf.books.map { it.key })
+        assertTrue(shelves.none { it.name == "Fantasy" || it.name == "Фантазія" })
+    }
+
+    @Test
     fun `distinct blank author catalogue Works sharing a URL keep separate collection identities`() = runBlocking {
         val catalog = catalog()
         val url = "https://example.org/ambiguous-audio-page"

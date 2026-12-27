@@ -80,6 +80,8 @@ class ProgressSyncControllerTest {
         var pushStamp: Long? = 9000L
         var afterFetch: () -> Unit = {}
         var beforeStamp: () -> Unit = {}
+        private var writtenFields = emptyMap<String, Any>()
+        var overwriteBeforeStamp: Map<String, Any>? = null
 
         /**
          * A transport that never answers — the device-with-no-DNS case the
@@ -93,14 +95,16 @@ class ProgressSyncControllerTest {
             return cloud[documentId]
         }
         override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
+            writtenFields = fields
             pushed += ProgressSyncCodec.fromDocument(
                 fields + mapOf(ProgressSyncCodec.FIELD_UPDATED_AT to (pushStamp ?: 0L))
             )!!
             return true
         }
-        override suspend fun readServerUpdatedAtMs(documentId: String): Long? {
+        override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? {
             beforeStamp()
-            return pushStamp
+            val stamp = pushStamp ?: return null
+            return confirmedListeningWriteStamp(overwriteBeforeStamp ?: (writtenFields + (ProgressSyncCodec.FIELD_UPDATED_AT to stamp)), expectedFields)
         }
     }
 
@@ -553,6 +557,30 @@ class ProgressSyncControllerTest {
             beforeStamp = { ledger.recordSyncedServerMs("account-a", "ed-1", 12_000L) }
         }
         ProgressSyncController(identity, mirror, store, ledger).pushAfterSave(bookId, immediate = true)
+        assertEquals(12_000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
+    }
+
+    @Test
+    fun `remote B between write A and acknowledgement remains eligible for next pull`() = runBlocking {
+        val identity = SwitchingIdentity()
+        val (mirror, bookId) = seededMirror()
+        val ledger = FakeLedger()
+        val b = RemoteListeningState("ed-1", 3, 900L, false, 1.5f, 12_000L)
+        val cloudB = ProgressSyncCodec.toDocument("account-a", b) +
+            (ProgressSyncCodec.FIELD_UPDATED_AT to b.updatedAtServerMs)
+        val store = FakeStore().apply {
+            beforeStamp = {
+                overwriteBeforeStamp = cloudB
+                cloud = mapOf(keyFor(identity) to cloudB)
+                pushStamp = b.updatedAtServerMs
+            }
+        }
+        val controller = ProgressSyncController(identity, mirror, store, ledger)
+        controller.pushAfterSave(bookId, immediate = true)
+        assertNull(ledger.lastSyncedServerMs("account-a", "ed-1"))
+        assertEquals(10L, mirror.rows.getValue("ed-1").currentPositionSeconds)
+        controller.pullBeforeResume(bookId)
+        assertEquals(900L, mirror.rows.getValue("ed-1").currentPositionSeconds)
         assertEquals(12_000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
     }
 

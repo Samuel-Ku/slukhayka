@@ -15,26 +15,17 @@ package com.slukhayka.audiobooks.data.downloads
  * temp is consumed at chapter start and deleted on every chapterOk path,
  * so leftovers are exactly the resumable set — never garbage.
  *
- * The temp is keyed by the TRACK url (not the resolved stream url): a
- * re-resolved 4read page yields a new track url, so its stale partial is
- * simply never adopted — otherwise a Range slice of NEW content appended
- * to an OLD prefix would still pass the length check (kept + (total-kept)
- * == total) and silently splice two different audios. YouTube watch urls
- * are stable across signed-url refreshes, so the issue's own 80 MB case
- * resumes normally.
-
- * Soundness rule (the whole point): a 206 resumes ONLY when its
- * `Content-Range: bytes S-E/T` verbatim header says the slice starts
- * exactly where the partial ends (S == kept) — anything else (200 that
- * ignored the Range, a mismatched start, a missing/invalid header, any
- * other status) restarts from zero or fails WITHOUT touching the partial,
- * so a corrupt or stale partial can never poison the download. The final
- * verification stays the existing one: exact total match when the total is
- * known. A zombie tail from a previous generation can at worst append one
- * unchecked chunk — the length check then fails closed and the temp is
- * dropped, exactly like any other verification failure.
+ * A partial is adopted only with a persisted strong ETag. Range retries send
+ * If-Range and require the same strong ETag on the 206 response, in addition
+ * to an exact slice offset. URL identity and total length alone cannot prove
+ * that a server has not replaced the audio in place.
  */
 object DownloadResumePolicy {
+
+    fun strongEtag(value: String?): String? = value?.trim()?.takeIf {
+        it.length >= 2 && it.first() == '"' && it.last() == '"' &&
+            it.substring(1, it.lastIndex).all { char -> char.code == 0x21 || char.code in 0x23..0x7e || char.code in 0x80..0xff }
+    }
 
     /** Stable per-chapter partial name. No `.tmp` suffix by design (see above). */
     fun resumeTempName(chapterId: String, trackUrl: String): String =
@@ -92,7 +83,9 @@ object DownloadResumePolicy {
      * The resume decision for a Range request sent from [existingBytes].
      * Pure: status + the server's own Content-Range, nothing else.
      */
-    fun decide(existingBytes: Long, status: Int, contentRange: String?): Decision {
+    fun decide(existingBytes: Long, status: Int, contentRange: String?, savedEtag: String? = null, responseEtag: String? = null): Decision {
+        val validator = strongEtag(savedEtag) ?: return Decision.Restart
+        if (strongEtag(responseEtag) != validator) return Decision.Restart
         if (existingBytes <= 0) return Decision.Restart
         if (status != HTTP_PARTIAL) return Decision.Restart
         val range = parseContentRange(contentRange) ?: return Decision.Restart

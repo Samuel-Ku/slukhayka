@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.data.listening
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * #581 W0.3 (R-W3, R-W13, ADR-0034) — the Android mirror of the web's
  * `web/src/sync/workRelationships.ts`: one row per (listener, Work) in the
@@ -101,16 +103,20 @@ object WorkRelationshipsPolicy {
 /**
  * The seam: the policy lives in these default methods over a minimal
  * transport, exactly like [ListenerProgressSyncStore]. Every failure
- * degrades to null / an empty list / false — never an exception.
+ * degrades to null / an empty list / false; cancellation propagates.
  */
 interface WorkRelationshipsStore {
 
     /** The cloud row for one Work of one listener, or null when absent/failed/corrupt. */
     suspend fun pull(uid: String, mergeKey: String): WorkRelationshipRow? {
-        val document = runCatching { fetchDocument(WorkRelationshipsCodec.documentId(uid, mergeKey)) }
-            .getOrNull()
-            ?: return null
-        return WorkRelationshipsCodec.fromDocument(document)
+        return try {
+            val document = fetchDocument(WorkRelationshipsCodec.documentId(uid, mergeKey)) ?: return null
+            WorkRelationshipsCodec.fromDocument(document)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -120,10 +126,15 @@ interface WorkRelationshipsStore {
      */
     suspend fun push(uid: String, row: WorkRelationshipRow): Long? {
         val id = WorkRelationshipsCodec.documentId(uid, row.mergeKey)
-        val accepted = runCatching { writeDocument(id, WorkRelationshipsCodec.toDocument(uid, row)) }
-            .getOrDefault(false)
-        if (!accepted) return null
-        return runCatching { readServerUpdatedAtMs(id) }.getOrNull()
+        return try {
+            val fields = WorkRelationshipsCodec.toDocument(uid, row)
+            if (!writeDocument(id, fields)) return null
+            readServerUpdatedAtMs(id, fields)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -138,5 +149,6 @@ interface WorkRelationshipsStore {
     suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean
 
     /** The SERVER timestamp of the newest accepted write, from the server source. */
-    suspend fun readServerUpdatedAtMs(documentId: String): Long?
+    /** One server read; a later writer's different payload cannot acknowledge this write. */
+    suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long?
 }

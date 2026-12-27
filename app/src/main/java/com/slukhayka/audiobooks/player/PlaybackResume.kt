@@ -86,7 +86,8 @@ object PlaybackResume {
 
         // ExoPlayer is driven from the application thread; every other
         // loadAndPlayBook caller (MainViewModel, the widget) does the same.
-        withContext(playerDispatcher) {
+        return withContext(playerDispatcher) {
+            if (playerManager.playerState.value.currentBook != null) return@withContext false
             playerManager.loadAndPlayBook(
                 book = book,
                 chapters = playable.map { it.chapter },
@@ -98,8 +99,8 @@ object PlaybackResume {
                 expectedChapterStructureVersion = chapterStructureVersion,
                 resumePausedAtEpochMs = latest.lastPausedAtEpochMs
             )
+            true
         }
-        return true
     }
 
     /** How long a restore may take to materialise on the player. */

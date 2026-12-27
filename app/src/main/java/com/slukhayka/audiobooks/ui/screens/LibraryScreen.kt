@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -653,7 +654,11 @@ fun LibraryScreen(
                         LibraryResultsSummary(
                             filter = filter,
                             count = libraryProjection.shownBooks.size,
-                            onResetFilter = { filter = LibraryFilter.ALL }
+                            query = query,
+                            onResetFilter = {
+                                filter = LibraryFilter.ALL
+                                query = ""
+                            }
                         )
                     }
                     when {
@@ -862,7 +867,7 @@ fun LibraryScreen(
                             }
                         }
                         item {
-                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryBooks.size)
+                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryHeaderBookCount(libraryBooks))
                         }
                     }
                 }
@@ -899,19 +904,23 @@ fun LibraryScreen(
                     // links whose origin the data does not recover, not a second
                     // library. Two explicit actions per row, and the subsection
                     // empties once every row is decided.
-                    val importedEntries by viewModel.importedEntries.collectAsState()
+                    val importedState by viewModel.importedEntriesState.collectAsState()
+                    val importedEntries = importedState.items
                     if (importedEntries.isEmpty()) {
                         EmptyState(
                             icon = Icons.Outlined.Inbox,
                             title = stringResource(R.string.lib_imported_empty_title),
-                            body = stringResource(R.string.lib_imported_empty_body)
+                            body = stringResource(R.string.lib_imported_empty_body),
+                            modifier = Modifier.testTag("library_imported_empty")
+                                .importedEntriesStatus(importedState, viewModel::refreshImportedEntries)
                         )
                     } else {
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .testTag("library_imported_list"),
+                                .testTag("library_imported_list")
+                                .importedEntriesStatus(importedState, viewModel::refreshImportedEntries),
                             contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
                         ) {
                             item {
@@ -1534,12 +1543,43 @@ internal fun LibrarySearchField(
     )
 }
 
+/** Status only: the existing empty/list drawing and child controls keep their geometry. */
+@Composable
+internal fun Modifier.importedEntriesStatus(
+    state: com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State,
+    onRetry: () -> Unit
+): Modifier {
+    val loading = state is com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.Loading ||
+        state == com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.NotLoaded
+    val failed = state is com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.Failed
+    if (!loading && !failed) return this
+    val title = stringResource(R.string.lib_section_imported)
+    val status = stringResource(if (loading) R.string.secondary_loading else R.string.secondary_state_error)
+    val retry = stringResource(R.string.home_search_retry)
+    val describe: androidx.compose.ui.semantics.SemanticsPropertyReceiver.() -> Unit = {
+        stateDescription = status
+        liveRegion = LiveRegionMode.Polite
+        if (loading) {
+            progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate
+        }
+        if (failed) customActions = listOf(CustomAccessibilityAction(retry) { onRetry(); true })
+    }
+    return if (state.items.isEmpty()) clearAndSetSemantics {
+        // The visible empty placeholder is retained during the visual pause,
+        // but must never announce a successful empty read while pending/failed.
+        contentDescription = title
+        describe()
+    } else semantics(properties = describe)
+}
+
 @Composable
 internal fun LibraryResultsSummary(
     filter: LibraryFilter,
     count: Int,
+    query: String = "",
     onResetFilter: () -> Unit,
 ) {
+    val clearSearchLabel = stringResource(R.string.a11y_library_clear_search)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage).padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1549,7 +1589,14 @@ internal fun LibraryResultsSummary(
             text = stringResource(R.string.lib_filtered_results, stringResource(filter.labelRes), countLabel),
             style = PaperInkType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).testTag("library_results_summary"),
+            modifier = Modifier.weight(1f).testTag("library_results_summary").semantics {
+                if (filter == LibraryFilter.ALL && query.isNotBlank() && count == 0) {
+                    customActions = listOf(CustomAccessibilityAction(clearSearchLabel) {
+                        onResetFilter()
+                        true
+                    })
+                }
+            },
         )
         if (filter != LibraryFilter.ALL) {
             TextButton(onClick = onResetFilter, modifier = Modifier.testTag("library_reset_filter")) {
@@ -2107,6 +2154,7 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
         book.book.title
     )
+    val listenNowLabel = stringResource(R.string.submission_listen_now)
     val recheck = if (availabilitySupportsRecheck(availability)) onRecheck else null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
@@ -2177,13 +2225,19 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
-                        if (recheck != null) {
-                            customActions = listOf(
-                                CustomAccessibilityAction(recheckLabel) {
+                        customActions = buildList {
+                            if (recheck != null) {
+                                add(CustomAccessibilityAction(recheckLabel) {
                                     recheck()
                                     true
-                                }
-                            )
+                                })
+                            }
+                            if (awaitingPlayback && onListenNow != null) {
+                                add(CustomAccessibilityAction(listenNowLabel) {
+                                    onListenNow()
+                                    true
+                                })
+                            }
                         }
                     }
             ) {

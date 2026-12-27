@@ -259,7 +259,6 @@ fun BookDetailScreen(
         .collectAsState(initial = emptyList())
 
     var activeTab by remember { mutableStateOf(0) } // 0 = Chapters, 1 = Bookmarks
-    var showAddBookmarkDialog by remember { mutableStateOf(false) }
     // Spec-51 (#689) — the listener's own collections, read from the local store.
     var showAddToCollection by remember { mutableStateOf(false) }
     val listenerCollections by viewModel.listenerCollections.collectAsState()
@@ -301,6 +300,7 @@ fun BookDetailScreen(
     val narrationRatingDeleteFocusRequester = remember { FocusRequester() }
 
     val currentBook = book ?: return
+    var bookmarkPosition by remember(currentBook.id) { mutableStateOf<BookDetailBookmarkPosition?>(null) }
     // #396 — price only the selected chapters, cancelably.
     LaunchedEffect(selectionMode, selectedChapterIds.toList()) {
         if (selectionMode) {
@@ -686,7 +686,7 @@ fun BookDetailScreen(
     PaperInkThemedContent {
     Scaffold(
         modifier = Modifier.horizonBackground(artworkAccent ?: horizonCoverAccent(currentBook.title)).accessibilityModalBackground(
-            modalVisible = showAddToCollection || showAddBookmarkDialog || showDeleteSheet || showDeleteDialog ||
+            modalVisible = showAddToCollection || bookmarkPosition != null || showDeleteSheet || showDeleteDialog ||
                 showReviewForm || bookmarkToDelete != null || reviewToDelete != null ||
                 showNarrationRatingDeleteConfirm || chapterOrderSnapshot != null || showMetadataDialog
         ),
@@ -1012,7 +1012,16 @@ fun BookDetailScreen(
                                     }
                                 },
                                 onDownload = onDownloadClick,
-                                onAddBookmark = { showAddBookmarkDialog = true },
+                                onAddBookmark = {
+                                    bookmarkPosition = bookDetailBookmarkPosition(
+                                        bookId = currentBook.id,
+                                        chapters = chapters,
+                                        playerBookId = playerState.currentBook?.id,
+                                        playerChapterIndex = playerState.currentChapterIndex,
+                                        playerPositionMs = playerState.currentPositionMs,
+                                        progress = progress
+                                    )
+                                },
                                 editionBook = currentBook,
                                 heroEditionId = currentBook.id,
                                 resumeChapterLabel = if (playState is BookPlayState.InProgress) {
@@ -1695,14 +1704,11 @@ fun BookDetailScreen(
         )
     }
 
-    if (showAddBookmarkDialog) {
-        val currentChapterIndex = playerState.currentChapterIndex
-        val currentChapterTitle = if (chapters.isNotEmpty() && currentChapterIndex in chapters.indices) {
-            chapters[currentChapterIndex].title
-        } else {
-            stringResource(R.string.book_detail_chapter_fallback, currentChapterIndex + 1)
-        }
-        val timestampSeconds = playerState.currentPositionMs / 1000L
+    val selectedBookmarkPosition = bookmarkPosition?.takeIf { it.chapter.bookId == currentBook.id }
+    if (selectedBookmarkPosition != null) {
+        val currentChapterIndex = selectedBookmarkPosition.chapterIndex
+        val currentChapterTitle = selectedBookmarkPosition.chapter.title
+        val timestampSeconds = selectedBookmarkPosition.timestampSeconds
         val timestampLabel = MainViewModel.formatTime(timestampSeconds)
         val bookmarkSavedMessage = stringResource(
             R.string.book_detail_bookmark_saved,
@@ -1718,7 +1724,7 @@ fun BookDetailScreen(
         BookmarkDialog(
             timestampSeconds = timestampSeconds,
             chapterTitle = currentChapterTitle,
-            onDismiss = { showAddBookmarkDialog = false },
+            onDismiss = { bookmarkPosition = null },
             onSave = { note ->
                 scope.launch {
                     runCatching {
@@ -1729,7 +1735,8 @@ fun BookDetailScreen(
                                 chapterTitle = currentChapterTitle,
                                 timestampSeconds = timestampSeconds,
                                 note = note.trim().ifBlank { defaultBookmarkNote }
-                            )
+                            ),
+                            chapterId = selectedBookmarkPosition.chapter.id
                         )
                     }.onSuccess {
                         snackbarHostState.showSnackbar(bookmarkSavedMessage)

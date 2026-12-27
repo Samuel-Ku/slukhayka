@@ -1,5 +1,10 @@
 package com.slukhayka.audiobooks.data.listening
 
+import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
@@ -23,6 +28,37 @@ class ListeningStateStoreTest {
         chapters = TestDataFactory.dataChapters()
     )
     private val store = ListeningStateStore(dao)
+
+    @Test
+    fun `pause during a pending checkpoint survives the checkpoint write`() = runTest {
+        store.updateProgress(book.id, chapterIndex = 0, positionSeconds = 10L)
+        val checkpointRead = CompletableDeferred<Unit>()
+        val finishCheckpointRead = CompletableDeferred<Unit>()
+        var holdRead = true
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getPlaybackProgressSyncByEdition(editionId: String): PlaybackProgressEntity? {
+                val snapshot = dao.getPlaybackProgressSyncByEdition(editionId)
+                if (holdRead) {
+                    holdRead = false
+                    checkpointRead.complete(Unit)
+                    finishCheckpointRead.await()
+                }
+                return snapshot
+            }
+        }
+        val concurrentStore = ListeningStateStore(delayedDao)
+        val checkpoint = launch { concurrentStore.updateProgress(book.id, 0, 15L) }
+        checkpointRead.await()
+        val pause = launch { concurrentStore.updatePausedAt(book.id, 123_000L) }
+        runCurrent()
+        finishCheckpointRead.complete(Unit)
+        checkpoint.join()
+        pause.join()
+
+        val saved = dao.getPlaybackProgressSync(book.id)!!
+        assertEquals(15L, saved.currentPositionSeconds)
+        assertEquals(123_000L, saved.lastPausedAtEpochMs)
+    }
 
     @Test
     fun `saving progress preserves the book's preferred speed`() = runTest {

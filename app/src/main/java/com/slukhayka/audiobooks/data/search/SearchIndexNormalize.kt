@@ -1,15 +1,15 @@
 package com.slukhayka.audiobooks.data.search
 
 import com.slukhayka.audiobooks.data.collections.CollectionMatcher
+import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
 
 /**
  * Normalization for the local search index (#822, #823).
  *
- * Both sides of the index use the SAME fold — the [CollectionMatcher] fold
- * (MergeKey rule + trailing-parenthetical trim, Cyrillic-preserving
- * diacritics): the write side folds every field before the FTS insert, the
- * read side folds the raw query before building the MATCH expression. One
- * fold, never two, so «Шевченко (Кобзар)» and «шевченко» meet in the index.
+ * Both sides retain the searchable title, including volume names after a
+ * colon or dash. The collection person fold supplies punctuation, diacritics
+ * and trailing-parenthetical trimming without the legacy title identity cut.
+ * The write side and MATCH query share this fold.
  *
  * Pure JVM: no Android, no Room — unit-tested without Robolectric.
  */
@@ -17,7 +17,7 @@ object SearchIndexNormalize {
 
     /** Fold of a title-like field (Work title, series title). */
     fun titleField(text: String?): String =
-        if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeTitle(text)
+        if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(MetadataAssertions.normalizeTitle(text))
 
     /** Fold of a person-like field (author, narrator). */
     fun personField(text: String?): String =
@@ -41,7 +41,7 @@ object SearchIndexNormalize {
      * index then).
      */
     fun matchQuery(query: String, maxTokens: Int = 10): String? {
-        val tokens = CollectionMatcher.normalizeTitle(query)
+        val tokens = titleField(query)
             .split(' ')
             .filter { it.isNotBlank() }
             .take(maxTokens.coerceIn(1, 10))

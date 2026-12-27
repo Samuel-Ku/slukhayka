@@ -789,6 +789,52 @@ class LocalSearchRoomTest {
     }
 
     @Test
+    fun `correction pages agree on distinct voices and keep library entry collisions out of the projection`() = runBlocking {
+        val sql = db.openHelper.writableDatabase
+        fun edition(id: String, work: String, name: String) {
+            sql.execSQL(
+                "INSERT INTO editions(id, workId, language, narrator, totalChapters, totalDurationSeconds) VALUES(?, ?, 'uk', ?, 1, 1)",
+                arrayOf(id, work, name)
+            )
+        }
+        fun facet(id: String, work: String, name: String?) {
+            sql.execSQL("INSERT INTO edition_facets(editionId, workId, narratorId, updatedAt) VALUES(?, ?, ?, 0)",
+                arrayOf(id, work, name))
+        }
+        // Leave a rowid gap so the second query starts beyond the initial range.
+        repeat(5) { dao.insertWorkSearchRow("gap", "", "", "", "") }
+        for (id in listOf("anchor", "same", "split", "editions", "facets", "collision")) {
+            dao.insertWorkSearchRow(id, id, "", "", "")
+        }
+        dao.deleteWorkSearchRows("gap")
+        edition("a", "same", "Іван")
+        edition("b", "same", "")
+        facet("a", "same", "Іван")
+        facet("b", "same", null)
+        facet("c", "same", "")
+        edition("d", "split", "Іван")
+        facet("d", "split", "Олег")
+        edition("e", "editions", "Іван")
+        edition("f", "editions", "Олег")
+        facet("g", "facets", "Іван")
+        facet("h", "facets", "Олег")
+        dao.upsertLibraryEntry("collision", "split", false, 0L, 0f)
+        edition("i", "collision", "Марія")
+        edition("j", "collision", "Анна")
+
+        suspend fun page(after: Long, size: Int) =
+            dao.workSearchCorrectionCandidates("%anchor%", "%missing%", "%absent%", size, after)
+        val all = page(0, 10)
+        assertEquals(listOf("anchor", "split", "editions", "facets", "collision"), all.map { it.workId })
+        assertEquals(setOf("Іван", "Олег", "Марія", "Анна"), all[1].narrator.trim().split(" ").toSet())
+        assertTrue(all.last().narrator.isBlank())
+        val first = page(0, 1)
+        val rest = page(first.single().rowId, 4)
+        assertEquals(all, first + rest)
+        assertTrue(page(rest.last().rowId, 4).isEmpty())
+    }
+
+    @Test
     fun `legacy first narrator projection discovers the other confirmed rendition`() = runBlocking {
         val repository = catalog()
         val work = repository.writeWorkEdition("t1", "Кобзар", "Тарас Шевченко", "Іван Перший",

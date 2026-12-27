@@ -9,6 +9,66 @@ class LocalRecommendationRankerTest {
     private fun signal(id: String, genre: String = "", author: String = id, weight: Double = 1.0) =
         RecommendationEngine.Signal(id, id, author, genre, weight = weight)
 
+    @Test fun `cover updates reuse indexes but return the current first candidate for each id`() {
+        val ranker = LocalRecommendationRanker()
+        val signals = listOf(signal("like", "історія"), signal("avoid", "жахи", weight = -1.2))
+        val first = book("one", "історія")
+        val other = book("two", "поезія")
+        val original = listOf(first, other)
+        fun checkRank(catalog: List<RecommendationEngine.Candidate>) {
+            val expected = LocalRecommendationRanker().rank(catalog, signals, nowEpochMs = 0)
+            val actual = ranker.rank(catalog, signals, nowEpochMs = 0)
+            assertEquals(expected, actual)
+            assertEquals(catalog.first(), actual.single { it.candidate.id == catalog.first().id }.candidate)
+        }
+        // Equal results alone cannot tell whether we rebuilt the corpus and dislike index.
+        fun indexes() = listOf("documents", "features", "negativeIndex").map { name ->
+            requireNotNull(ranker.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(ranker))
+        }
+        checkRank(original)
+        val initial = indexes()
+        for (cover in listOf("a", "b", null)) {
+            checkRank(listOf(first.copy(coverImageUrl = cover), other, first.copy(coverImageUrl = "ignored")))
+            initial.zip(indexes()).forEach { (before, after) -> assertSame(before, after) }
+        }
+
+        for (catalog in listOf(
+            first.copy(id = "new"), first.copy(title = "Назва"), first.copy(author = "Автор"),
+            first.copy(genre = "поезія"), first.copy(series = "Цикл"),
+            first.copy(description = "Мандрівка"), first.copy(publishedAtEpochMs = 1)
+        ).map { listOf(it.copy(coverImageUrl = "new"), other) } + listOf(original.reversed(), listOf(first))) {
+            val previous = indexes()
+            checkRank(catalog)
+            previous.zip(indexes()).forEach { (before, after) -> assertNotSame(before, after) }
+            checkRank(original)
+        }
+    }
+
+    @Test fun `cache keys follow single and bulk cover changes without retaining the caller list`() {
+        val ranker = LocalRecommendationRanker()
+        val signals = listOf(signal("like", "історія"), signal("avoid", "жахи", weight = -1.2))
+        val catalog = MutableList(20) { book("book$it", "історія") }
+        fun checkSnapshot() {
+            val expected = LocalRecommendationRanker().rank(catalog, signals, nowEpochMs = 0)
+            repeat(3) {
+                assertEquals(expected, ranker.rank(catalog, signals, nowEpochMs = 0))
+                // Stale covers would send every subsequent call through the copy fallback.
+                for (name in listOf("indexedCandidates", "featuredCandidates")) {
+                    val key = ranker.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(ranker)
+                    assertEquals(name, catalog, key)
+                    assertNotSame(name, catalog, key)
+                }
+            }
+        }
+        checkSnapshot()
+        catalog[0] = catalog[0].copy(coverImageUrl = "one")
+        checkSnapshot()
+        catalog.indices.forEach { catalog[it] = catalog[it].copy(coverImageUrl = "all/$it") }
+        checkSnapshot()
+        catalog[0] = catalog[0].copy(genre = "жахи", coverImageUrl = null)
+        checkSnapshot()
+    }
+
     @Test fun `separate interests beat unrelated source bestseller`() {
         val result = LocalRecommendationRanker().rank(
             listOf(book("history", "історія"), book("fantasy", "фентезі"), book("cook", "кулінарія")),

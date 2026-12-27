@@ -634,7 +634,8 @@ interface AudiobookDao {
     @Query("SELECT * FROM works WHERE mergeKey = :mergeKey AND mergeKey != '' LIMIT 1")
     suspend fun findWorkByMergeKey(mergeKey: String): WorkEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE deletes the parent first, cascading to every known source.
+    @androidx.room.Upsert
     suspend fun upsertWork(work: WorkEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -751,13 +752,16 @@ interface AudiobookDao {
                 com.slukhayka.audiobooks.data.merge.MergeKey.catalogKeyFor(book.title, book.author, work.seriesTitle) == work.mergeKey
         }
         val knownUrls = owned.map { it.sourceUrl }.filter(String::isNotBlank).toSet()
+        val targetIds = getWorkSourcesForWorkSync(work.id).mapTo(mutableSetOf()) { it.id }
         for (claim in getWorkSourcesForWorkSync(legacy.id)) {
             if (!(claim.sourceUrl in knownUrls || (claim.sourceId == sourceId && claim.sourceUrl == sourceUrl))) continue
-            safeUpsertWorkSource(claim.copy(
-                id = "${work.id}|${claim.sourceId}|${Integer.toHexString(claim.sourceUrl.hashCode())}",
-                workId = work.id
-            ))
-            deleteWorkSourceClaim(claim.id)
+            val targetId = "${work.id}|${claim.sourceId}|${Integer.toHexString(claim.sourceUrl.hashCode())}"
+            // The observing writer may already have saved newer claim metadata.
+            // A failed transfer must roll back before the old claim is removed.
+            if (targetIds.add(targetId)) {
+                upsertWorkSource(claim.copy(id = targetId, workId = work.id))
+            }
+            if (claim.id != targetId) deleteWorkSourceClaim(claim.id)
         }
         for (book in owned) {
             val entry = libraryEntryById(book.id) ?: continue

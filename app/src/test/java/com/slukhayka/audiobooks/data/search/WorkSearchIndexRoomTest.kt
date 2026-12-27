@@ -84,7 +84,10 @@ class WorkSearchIndexRoomTest {
         // itself match «світанок» because FTS4 also indexes the workId column.
         val legacyWorkId = write.work.id
         val workId = MergeKey.catalogKeyFor(write.work.title, write.work.author, "Сторожі")
+        val claims = dao.getWorkSourcesForWorkSync(legacyWorkId)
+        assertEquals(1, claims.size)
         dao.upsertWork(write.work.copy(seriesTitle = "Сторожі"))
+        assertEquals("metadata refresh must retain source links", claims, dao.getWorkSourcesForWorkSync(legacyWorkId))
         assertEquals(1, dao.countWorks())
         assertTrue(legacyWorkId != workId)
         val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(

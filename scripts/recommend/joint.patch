@@ -20,17 +20,16 @@
              return (.5 * content + features.getValue(candidate.id).affinity(signalFeatures.getValue(signal.id)))
                  .coerceIn(0.0, 1.0)
          }
-@@ -149,11 +151,13 @@
-         val personalSlots = (topN - minOf(2, topN / 3)).coerceAtLeast(0)
-         // Give each matching interest its strongest eligible representative,
-         // then fill the remaining places by relevance.
--        val represented = mutableSetOf<String>()
+@@ -158,10 +160,13 @@
+                 if (add(item, item.isExploration)) interest[id]?.let(represented::add)
+             }
+         }
 -        for (item in personal) {
 -            if (selected.size >= personalSlots) break
 -            val seed = interest.getValue(item.candidate.id)
 -            if (seed !in represented && add(item, false)) represented += seed
 +        repeat(if (balanced) 3 else 1) {
-+            val represented = mutableSetOf<String>()
++            if (it > 0) represented.clear()
 +            for (item in personal) {
 +                if (selected.size >= personalSlots) break
 +                val seed = interest.getValue(item.candidate.id)

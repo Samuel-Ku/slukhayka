@@ -870,6 +870,30 @@ class AudioPlayerManager(
         }
     }
 
+    /**
+     * Read synchronously during Played, before the UI ticker publishes its next
+     * position and before a seek changes the engine. Zero keeps elapsed time
+     * but claims no coverage when this interval has no matching position.
+     */
+    internal fun listeningEndMs(edition: String): Long {
+        val state = _playerState.value
+        if (edition != listeningBookId || edition != state.currentBook?.id) return 0L
+        val index = state.currentChapterIndex
+        val chapter = state.chapters.getOrNull(index) ?: return 0L
+        val position = if (listeningCast) {
+            actualCastTerminal?.takeIf {
+                it.bookId == edition && it.chapterIndex == index && it.loadRequest == loadRequestSequence
+            }?.positionMs ?: actualCastPosition?.takeIf {
+                it.bookId == edition && it.chapterIndex == index && it.loadRequest == loadRequestSequence
+            }?.positionMs
+        } else {
+            if (chapter.id != currentChapter?.id) return 0L
+            runCatching { mediaPlayer?.currentPosition }.getOrNull()
+        }
+        if (position == null || position <= 0L) return 0L
+        return state.chapters.asSequence().take(index).sumOf { it.durationSeconds } * 1000L + position
+    }
+
     /** #1173 — the engine stopped (not paused): the open session is over. */
     private fun reportListeningStopped() = reportListeningObservation(ListeningObservation.Stopped)
 

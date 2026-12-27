@@ -1814,9 +1814,8 @@ class App : Application() {
                     val state = playerManager.playerState.value
                     val edition = observation.bookId
                     if (edition != null && edition == state.currentBook?.id && recommendationJournal.tracks(edition)) {
-                        val offset = state.chapters.asSequence().take(state.currentChapterIndex.coerceAtLeast(0)).sumOf { it.durationSeconds } * 1000L
                         if (recommendationJournal.played(edition, observation.millis,
-                                offset + state.currentPositionMs, state.playbackSpeed)) {
+                                playerManager.listeningEndMs(edition), state.playbackSpeed)) {
                             recommendationSettings.recordRecommendationPlaybackStart()
                         }
                     }

@@ -9,6 +9,20 @@ class LocalRecommendationRankerTest {
     private fun signal(id: String, genre: String = "", author: String = id, weight: Double = 1.0) =
         RecommendationEngine.Signal(id, id, author, genre, weight = weight)
 
+    @Test fun `open shelf keeps eligible cards in order and fills only vacancies until reopened`() {
+        val catalog = listOf(book("a"), book("b", "Жахи"), book("c", "Новела"))
+        val ranker = LocalRecommendationRanker()
+        val likes = listOf(signal("seed", "Новела"))
+        fun shelf(ids: List<String>, hidden: Set<String> = emptySet(), signals: List<RecommendationEngine.Signal> = likes) =
+            ranker.rank(catalog, signals, excludedWorkIds = hidden, topN = 2, retainedIds = ids)
+                .map { it.candidate.id }
+        val visible = listOf("b", "a")
+        assertEquals(visible, shelf(visible))
+        assertEquals(listOf("a", "c"), shelf(visible, setOf("b")))
+        assertEquals(listOf("a", "c"), shelf(visible, signals = likes + signal("bad", "Жахи", weight = -1.0)))
+        assertEquals("c", shelf(emptyList()).first())
+    }
+
     @Test fun `folk tales are not capped as one author and hiding them leaves other works visible`() {
         val catalog = (1..5).map { book("story-$it", "Казка", "Казка") } + book("other")
         val ranker = LocalRecommendationRanker()

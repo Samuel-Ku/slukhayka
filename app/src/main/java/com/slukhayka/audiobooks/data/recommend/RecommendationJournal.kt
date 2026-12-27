@@ -10,11 +10,15 @@ import java.time.ZoneId
 
 internal const val DAY_MS = 86_400_000L
 private const val START_WINDOW = 30 * 60_000L
+private const val CHECKPOINT_MS = 60_000L
 private const val RETURN_GAP = 6 * 3_600_000L
 private fun localDay(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
 
 /** Only verified clock intervals count. Replaying a range cannot complete a book twice as fast. */
-private class ListeningProof(val edition: String, val chosen: Long, val began: Long, val duration: Long) {
+private class ListeningProof(
+    val edition: String, val chosen: Long, val returning: Boolean, val duration: Long
+) {
+    var lastPlayedAt: Long? = null
     var heard = 0L
     private val ranges = mutableListOf<LongRange>()
     fun add(millis: Long, end: Long, speed: Float) {
@@ -52,7 +56,7 @@ internal data class ShelfDay(
 internal data class ShelfChoice(
     val id: String, val chosen: Long, val position: Int, val revision: String,
     val started: Long? = null, val edition: String? = null, val succeededAt: Long? = null,
-    val qualifiedAt: Long? = null
+    val qualifiedAt: Long? = null, val lastPlayedBy: Long? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -144,11 +148,11 @@ internal class RecommendationJournal(
             .flatMapTo(hashSetOf()) { it.seen }
     }
 
-    /** Opening another edition of the same work preserves the original choice and its deadline. */
-    @Synchronized fun bind(recommendationId: String?, work: String) {
+    /** Only an explicit switch to another edition of the same work preserves the original choice and its deadline. */
+    @Synchronized fun bind(recommendationId: String?, work: String, changingEdition: Boolean = false) {
         if (recommendationId != null && recommendationId == work) {
             choose(work)
-        } else if (state(clock())?.choices?.any { it.started == null && it.id != work } == true) {
+        } else if (!changingEdition || state(clock())?.choices?.any { it.started == null && it.id != work } == true) {
             cancelChoice()
         }
     }
@@ -173,7 +177,7 @@ internal class RecommendationJournal(
     /** Only the player's confirmed start (including Cast) may consume a choice. */
     @Synchronized fun started(work: String, edition: String, duration: Long = 0): Boolean {
         val now = clock()
-        val state = state(now) ?: return false
+        val state = state(now)?.withLastPlayback() ?: return false
         val choice = state.choices.lastOrNull { it.id == work && it.succeededAt == null }
         val remaining = state.choices.filter { it.started != null && it != choice }
         val shown = state.days.lastOrNull {
@@ -186,19 +190,33 @@ internal class RecommendationJournal(
             return false
         }
         val previous = proof
-        if (previous == null || previous.edition != edition || previous.chosen != choice.chosen ||
-            (now - previous.began >= RETURN_GAP && localDay(now) != localDay(previous.began))) {
-            proof = ListeningProof(edition, choice.chosen, now, duration)
+        val last = choice.lastPlayedBy ?: choice.qualifiedAt
+        val returning = choice.qualifiedAt != null && last != null &&
+            now - last >= RETURN_GAP && localDay(now) != localDay(last)
+        if (previous == null || previous.edition != edition || previous.chosen != choice.chosen || returning) {
+            proof = ListeningProof(edition, choice.chosen, returning, duration)
         }
         save(state.copy(choices = remaining + choice.copy(started = choice.started ?: now, edition = edition)))
         return choice.started == null
     }
 
-    @Synchronized fun stopped() { proof = null }
+    private fun ShelfState.withLastPlayback(): ShelfState {
+        val active = proof ?: return this
+        val last = active.lastPlayedAt ?: return this
+        return copy(choices = choices.map {
+            if (it.chosen == active.chosen && it.edition == active.edition && it.succeededAt == null)
+                it.copy(lastPlayedBy = last) else it
+        })
+    }
+
+    @Synchronized fun stopped() {
+        if (proof != null) state(clock())?.let { save(it.withLastPlayback()) }
+        proof = null
+    }
 
     @Synchronized fun tracks(edition: String) = proof?.edition == edition
 
-    /** Clock ticks stay in memory. Persist only the qualification and success transitions. */
+    /** Bound the last tick from above in case of process death. Normal stops save the exact time. */
     @Synchronized fun played(edition: String, millis: Long, end: Long, speed: Float = 1f): Boolean {
         val active = proof?.takeIf { it.edition == edition && millis > 0 } ?: return false
         val now = clock()
@@ -207,12 +225,13 @@ internal class RecommendationJournal(
         val choice = state.choices.lastOrNull { it.chosen == active.chosen && it.edition == edition } ?: return false
         if (choice.succeededAt != null || now - choice.chosen >= 7 * DAY_MS) return false
         active.add(millis, end, speed)
-        if (!active.qualified()) return false
+        active.lastPlayedAt = now
         val first = choice.qualifiedAt
         val updated = when {
-            first == null -> choice.copy(qualifiedAt = now)
-            active.began - first >= RETURN_GAP && localDay(active.began) != localDay(first) ->
-                choice.copy(succeededAt = now)
+            first == null && active.qualified() -> choice.copy(qualifiedAt = now, lastPlayedBy = now + CHECKPOINT_MS)
+            first == null -> return false
+            active.returning && active.qualified() -> choice.copy(succeededAt = now)
+            now > (choice.lastPlayedBy ?: first) -> choice.copy(lastPlayedBy = now + CHECKPOINT_MS)
             else -> return false
         }
         save(state.copy(choices = state.choices.map { if (it == choice) updated else it }))

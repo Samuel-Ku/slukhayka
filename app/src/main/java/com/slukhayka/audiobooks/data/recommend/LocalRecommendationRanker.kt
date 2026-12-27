@@ -52,6 +52,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         topN: Int = 10,
         contentGraph: PrecomputedRecommendationGraph? = null,
         recentlyShown: Set<String> = emptySet(),
+        retainedIds: List<String> = emptyList(),
         checkActive: () -> Unit = {}
     ): List<RecommendationEngine.Recommendation> {
         if (topN <= 0) return emptyList()
@@ -150,6 +151,15 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         // Give each matching interest its strongest eligible representative,
         // then fill the remaining places by relevance.
         val represented = mutableSetOf<String>()
+        // Keep only still-eligible cards in place while the shelf is open.
+        if (retainedIds.isNotEmpty()) {
+            val eligible = scored.associateBy { it.candidate.id }
+            for (id in retainedIds) {
+                if (selected.size >= topN) break
+                val item = eligible[id] ?: continue
+                if (add(item, item.isExploration)) interest[id]?.let(represented::add)
+            }
+        }
         for (item in personal) {
             if (selected.size >= personalSlots) break
             val seed = interest.getValue(item.candidate.id)

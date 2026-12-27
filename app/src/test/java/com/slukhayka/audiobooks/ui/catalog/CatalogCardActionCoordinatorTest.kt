@@ -220,7 +220,7 @@ class CatalogCardActionCoordinatorTest {
         val work = Candidate("книга|автор", "Книга")
         val pick = CatalogCardTarget("work-1", work.title, mergeKey = work.id,
             selectedEditionId = "edition-1", recommendationId = work.id)
-        val alternate = pick.copy(selectedEditionId = "edition-2", recommendationId = null)
+        val alternate = pick.copy(selectedEditionId = "edition-2", recommendationId = null, changingEdition = true)
         val other = CatalogCardTarget("work-2", "Інша", mergeKey = "інша|автор", selectedEditionId = "edition-3")
         val journal = RecommendationJournal({ null }, {}, { "listener" }, { true }, { 100 * DAY_MS })
         journal.store("shelf", listOf(Recommendation(work, .8, "")), "listener")
@@ -232,7 +232,7 @@ class CatalogCardActionCoordinatorTest {
             override suspend fun import(target: CatalogCardTarget, source: SourceEntity) = error("Already saved")
             override suspend fun open(book: CatalogCardTarget): Boolean {
                 val checking = coordinator.state.value as CatalogCardActionState.Checking
-                journal.bind(checking.target.recommendationId, book.mergeKey)
+                journal.bind(checking.target.recommendationId, book.mergeKey, changingEdition = checking.target.changingEdition)
                 return true
             }
             override suspend fun play(book: CatalogCardTarget, source: SourceEntity?) = error("Open must not play")
@@ -243,6 +243,10 @@ class CatalogCardActionCoordinatorTest {
             advanceUntilIdle()
             assertEquals(CatalogCardActionState.Completed(target, CatalogCardAction.OPEN), coordinator.state.value)
         }
+
+        open(pick)
+        open(pick.copy(recommendationId = null, fromGlobalSearch = true))
+        assertFalse(journal.started(work.id, "edition-1"))
 
         open(pick)
         open(alternate)

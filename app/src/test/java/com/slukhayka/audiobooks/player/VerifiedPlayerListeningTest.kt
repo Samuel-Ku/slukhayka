@@ -23,6 +23,47 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class VerifiedPlayerListeningTest {
+    @Test fun `coverage reads the playing engine at each tick and before seek and pause`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val books = TestDataFactory.dataBooks()
+        val book = books.first()
+        val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
+        val tracks = TestDataFactory.tracksFor(book, "4read")
+        val playable = chapters.mapIndexed { index, chapter -> SourceCatalog.PlayableChapter(chapter, tracks[index]) }
+        val factory = RecordingPlayerFactory()
+        val ends = mutableListOf<Long>()
+        lateinit var manager: AudioPlayerManager
+        manager = AudioPlayerManager(ApplicationProvider.getApplicationContext<Context>(),
+            ListeningStateStore(FakeAudiobookDao(books, chapters), dispatcher), { playable },
+            injectedPlayerFactory = factory, ioDispatcher = dispatcher, widgetSyncEnabled = false,
+            monotonicNow = { testScheduler.currentTime },
+            onListeningObservation = {
+                if (it is ListeningObservation.Played) ends += manager.listeningEndMs(book.id)
+            })
+        try {
+            manager.loadAndPlayBook(book, chapters, playable)
+            runCurrent()
+            factory.current.simulateReady(chapters.first().durationSeconds * 1000L)
+            runCurrent()
+            factory.current.notifyIsPlayingChanged(true)
+            advanceTimeBy(1000L)
+            factory.current.simulatePlayback(1000L)
+            runCurrent()
+            advanceTimeBy(250L)
+            factory.current.simulatePlayback(1250L)
+            manager.seekTo(20000L)
+            advanceTimeBy(150L)
+            factory.current.simulatePlayback(20150L)
+            manager.pause()
+            assertEquals(listOf(1000L, 1250L, 20150L), ends)
+            assertEquals(0L, manager.listeningEndMs(book.id))
+        } finally {
+            manager.release()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun `engine callbacks pause seek and release account wall time exactly once`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)

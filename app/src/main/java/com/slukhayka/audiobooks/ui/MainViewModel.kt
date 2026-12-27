@@ -3669,7 +3669,7 @@ class MainViewModel @JvmOverloads constructor(
     fun openCollectionEdition(result: GlobalSearchResult, editionId: String) {
         if (editionId.isBlank()) return
         withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
-            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(selectedEditionId = editionId), CatalogCardAction.OPEN)
+            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(selectedEditionId = editionId, changingEdition = true), CatalogCardAction.OPEN)
         }
     }
 
@@ -4418,14 +4418,18 @@ class MainViewModel @JvmOverloads constructor(
             if (!enabled) flowOf(emptyList())
             else channelFlow {
                 var previous: String? = null
+                val visibleIds = MutableStateFlow<List<String>>(emptyList())
                 ownWorkRatings.collectLatest { (account, ratings) ->
                     if (previous != account) {
+                        visibleIds.value = emptyList()
                         dislikedRecommendationKeys = emptySet()
                         send(emptyList())
                     }
                     previous = account
-                    rankedBooks(account, ratings).collect { picks ->
-                        send(if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList())
+                    rankedBooks(account, ratings) { visibleIds.value }.collect { picks ->
+                        val current = if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList()
+                        visibleIds.value = current.map { it.candidate.id }
+                        send(current)
                     }
                 }
             }.buffer(0)
@@ -4433,7 +4437,11 @@ class MainViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), emptyList())
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    private fun rankedBooks(account: String?, ratings: Map<String, Int>) = combine(
+    private fun rankedBooks(
+        account: String?,
+        ratings: Map<String, Int>,
+        visibleIds: () -> List<String>
+    ) = combine(
         combine(recommendationLibrarySignals, refusedOnlyWorkKeys) { books, blocked -> books to blocked },
         recommendationWorks,
         recommendationPersonalization.preferences,
@@ -4531,12 +4539,14 @@ class MainViewModel @JvmOverloads constructor(
                 if (ratings[reviewId] in 1..2) add(book.book.mergeKey.ifBlank { reviewId })
             }
         }
-        journal.cached(revision, candidates)?.let {
+        val retained = visibleIds()
+        if (retained.isEmpty()) journal.cached(revision, candidates)?.let {
             return@mapLatest if (App.instance.listenerReviews?.currentListenerId() == account) it else emptyList()
         }
         val picks = localRecommendationRanker.rank(
             nowEpochMs = now,
             recentlyShown = journal.recentlyShown(),
+            retainedIds = retained,
             candidates = candidates,
             signals = allSignals,
             excludedWorkIds = knownIds,
@@ -4548,7 +4558,10 @@ class MainViewModel @JvmOverloads constructor(
             checkActive = { context.ensureActive() }
         )
         context.ensureActive()
-        journal.store(revision, picks, account)
+        if (retained.isEmpty() || retained != picks.map { it.candidate.id }) {
+            // An open shelf may keep a different order than a fresh ranking.
+            journal.store(if (retained.isEmpty()) revision else "open:$revision", picks, account)
+        }
         if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList()
     }.onCompletion {
         localRecommendationRanker.clearPersonalization()
@@ -4635,7 +4648,7 @@ class MainViewModel @JvmOverloads constructor(
     private fun bindRecommendationChoice(book: AudiobookEntity) {
         val checking = catalogCardActionState.value as? CatalogCardActionState.Checking ?: return
         val work = book.mergeKey.ifBlank { book.workId.orEmpty().ifBlank { book.id } }
-        App.instance.recommendationJournal.bind(checking.target.recommendationId, work)
+        App.instance.recommendationJournal.bind(checking.target.recommendationId, work, changingEdition = checking.target.changingEdition)
     }
 
     fun recommendationShown(id: String) = App.instance.recommendationJournal.shown(id)

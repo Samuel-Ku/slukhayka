@@ -4,6 +4,8 @@ import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Candidate
 import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class RecommendationJournalTest {
     private var now = 100 * DAY_MS
@@ -63,6 +65,84 @@ class RecommendationJournalTest {
         journal.store("v", picks, account)
         journal.shown("work")
         journal.choose("work")
+    }
+
+    @Test fun `a fresh catalog or search launch cancels the pending choice even for the same work`() {
+        choose()
+        journal.bind(null, "work")
+        assertFalse(reopen().started("work", "a"))
+    }
+
+    @Test fun `only an explicit edition switch within the chosen work preserves attribution`() {
+        choose()
+        journal.bind(null, "other", changingEdition = true)
+        assertFalse(journal.started("work", "a"))
+        choose()
+        journal.bind(null, "work", changingEdition = true)
+        assertTrue(reopen().started("work", "b"))
+    }
+
+    private fun listenUntilJustBeforeMidnight() {
+        now = LocalDate.of(2026, 1, 15).atTime(17, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        choose()
+        journal.started("work", "a")
+        now += 120_000
+        assertTrue(journal.played("a", 120_000, 120_000))
+        val afterQualification = disk
+        repeat(30) {
+            now += 1000
+            journal.played("a", 1000, 121_000L + it * 1000)
+        }
+        assertEquals(afterQualification, disk)
+        val rest = 7 * 3_600_000L - 180_000
+        now += rest
+        journal.played("a", rest, 150_000 + rest)
+    }
+
+    @Test fun `a chapter callback across midnight cannot turn continuous playback into a return`() {
+        listenUntilJustBeforeMidnight()
+        now += 30_000
+        journal.started("work", "a")
+        journal.played("a", 120_000, 120_000)
+        now += 14 * DAY_MS
+        assertEquals(0, journal.outcomes(emptySet()).successful)
+    }
+
+    @Test fun `a one minute pause after a long listen is not a return even after process death`() {
+        listenUntilJustBeforeMidnight()
+        now += 60_000
+        val resumed = reopen()
+        resumed.started("work", "b")
+        resumed.played("b", 120_000, 120_000)
+        now += 14 * DAY_MS
+        assertEquals(0, resumed.outcomes(emptySet()).successful)
+    }
+
+    @Test fun `a stopped session one millisecond short of the gap cannot qualify as a return`() {
+        listenUntilJustBeforeMidnight()
+        journal.stopped()
+        now += 6 * 3_600_000L - 1
+        val resumed = reopen()
+        resumed.started("work", "a")
+        resumed.played("a", 120_000, 120_000)
+        now += 14 * DAY_MS
+        assertEquals(0, resumed.outcomes(emptySet()).successful)
+    }
+
+    @Test fun `six hours from the last heard interval on the previous day is enough`() {
+        now = LocalDate.of(2026, 1, 15).atTime(21, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        choose()
+        journal.started("work", "a")
+        journal.played("a", 120_000, 120_000)
+        now += 30_000
+        journal.played("a", 30_000, 150_000)
+        journal.stopped()
+        now += 6 * 3_600_000L
+        val resumed = reopen()
+        resumed.started("work", "b")
+        resumed.played("b", 120_000, 120_000)
+        now += 14 * DAY_MS
+        assertEquals(1, resumed.outcomes(emptySet()).successful)
     }
 
     @Test fun `one confirmed start followed by another edition next day counts once after fourteen days`() {

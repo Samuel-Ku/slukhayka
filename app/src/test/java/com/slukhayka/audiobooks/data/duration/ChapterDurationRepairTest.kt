@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.duration
 
+import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
@@ -50,6 +51,35 @@ class ChapterDurationRepairTest {
 
         assertEquals("first pass repairs every poisoned chapter", 15, repair.runOnce())
         assertEquals("second pass is a no-op", 0, repair.runOnce())
+    }
+
+    @Test
+    fun `counts tracks only for candidates and resets only the repeated chapters on distinct files`() = runTest {
+        fun book(id: String, vararg durations: Long) = durations.mapIndexed { index, duration ->
+            ChapterEntity("$id-$index", id, index, "Розділ $index", duration, id)
+        }
+
+        val untouched = book("varied", 300, 301, 302) + book("unknown", 0, 0, 0) +
+            book("twice", 52, 52, 600) + book("shared", 52, 52, 52)
+        val mixed = book("mixed", 52, 3188, 52, 0, 52)
+        val fake = FakeAudiobookDao(chapters = untouched + mixed)
+        val counted = mutableListOf<String>()
+        val dao = object : AudiobookDao by fake {
+            override suspend fun countDistinctTracksForEdition(editionId: String): Int {
+                counted += editionId
+                return if (editionId == "shared") 1 else 3
+            }
+        }
+
+        val repair = ChapterDurationRepair(dao)
+        assertEquals(3, repair.runOnce())
+        assertEquals(listOf("mixed", "shared"), counted.sorted())
+        val expected = untouched + book("mixed", 0, 3188, 0, 0, 0)
+        assertEquals(expected.sortedBy { it.id }, dao.getAllChaptersOnce().sortedBy { it.id })
+
+        counted.clear()
+        assertEquals(0, repair.runOnce())
+        assertEquals(listOf("shared"), counted)
     }
 
     @Test

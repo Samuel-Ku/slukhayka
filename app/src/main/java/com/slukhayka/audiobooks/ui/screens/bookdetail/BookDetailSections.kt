@@ -229,7 +229,10 @@ fun BookDetailIdentityHeader(
                     Column(Modifier.weight(1f)) { identity() }
                 }
                 // Do not constrain the three controls to the narrow accessible text column.
-                if (compact) playbackActions?.invoke()
+                if (compact && playbackActions != null) {
+                    Spacer(Modifier.height(AppDimens.SpaceLg))
+                    playbackActions()
+                }
             }
         } else {
             Column(

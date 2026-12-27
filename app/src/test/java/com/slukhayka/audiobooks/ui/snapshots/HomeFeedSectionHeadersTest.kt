@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -172,7 +173,10 @@ class HomeFeedSectionHeadersTest {
         val door = "overview_see_all_Нобелівські лауреати"
         composeTestRule.onNodeWithTag("home_feed").performScrollToNode(hasTestTag(door))
         composeTestRule.onAllNodesWithTag("collection_book_${canonical.key.hashCode()}").assertCountEquals(0)
-        composeTestRule.onNodeWithTag(door).performClick()
+        val resources = ApplicationProvider.getApplicationContext<Context>().resources
+        composeTestRule.onNodeWithTag(door)
+            .assert(hasText(resources.getQuantityString(R.plurals.book_count, 1, 1)))
+            .performClick()
         assertEquals(listOf("confirmed-work-1826"), openedBooks.map { it.result.catalogWorkId })
     }
 

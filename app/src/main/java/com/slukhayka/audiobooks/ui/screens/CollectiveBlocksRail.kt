@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -38,13 +37,14 @@ fun CollectiveBlockRail(
     block: CollectiveFeedBlock,
     onCardClick: (CollectiveBlockCard) -> Unit,
     onShowAll: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    totalCount: Int = block.cards.size,
 ) {
     Column(modifier = modifier.testTag("collective_block_${block.blockKey}")) {
         // UI: підзаголовок «Джерело: <url>» прибрано — назва джерела вже
         // стоїть у заголовку, а повний URL лише дублював її й займав рядок.
-        OverviewShelfHeader(block.name, onShowAll)
-        LazyRow(
+        OverviewShelfHeader(block.name, onShowAll, collapsedCount = totalCount.takeIf { block.cards.isEmpty() })
+        if (block.cards.isNotEmpty()) LazyRow(
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -53,7 +53,7 @@ fun CollectiveBlockRail(
                 // so the wrapper must not pin the legacy width on it: a fixed
                 // `width(PosterWidth)` squeezed the paper cover to 120×198 and
                 // stretched its 2:3 ratio.
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column {
                     PosterCard(
                         title = card.title,
                         coverUrl = card.coverUrl,
@@ -61,9 +61,7 @@ fun CollectiveBlockRail(
                         onClick = { onCardClick(card) },
                         testTag = "collective_card_${card.sourceId}_${card.sourceUrl.hashCode()}"
                     )
-                    if (card.author.isBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     MetadataChip(source = sourceDisplayName(card.sourceId))
                 }
             }

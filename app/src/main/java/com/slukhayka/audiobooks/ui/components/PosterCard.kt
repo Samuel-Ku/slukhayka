@@ -134,7 +134,7 @@ fun PosterCard(
         paperInk -> 198.dp
         else -> PosterHeight
     }
-    val captionAlignment = if (paperInk) TextAlign.Start else TextAlign.Center
+    val captionAlignment = TextAlign.Start
     Column(modifier = modifier.width(posterWidth)) {
         Column(
             modifier = Modifier
@@ -313,7 +313,7 @@ fun PosterCard(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(if (paperInk) 10.dp else 6.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // v1.4 C4 / #564 — the recommendation reason is the canonical
             // plain MetadataChip, on its OWN slot: `caption` below stays a
             // bare Text so «Частина N» on the Listen shelf is untouched.
@@ -355,6 +355,7 @@ fun PosterCard(
             // UI: рядок автора резервується ЗАВЖДИ (порожній, якщо автора
             // немає). Інакше картка без автора нижча за сусідню, ряд виходить
             // рваним, і відстані між поличками виглядають різними.
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = author.orEmpty(),
                 style = if (paperInk) {

@@ -1,6 +1,5 @@
 package com.slukhayka.audiobooks.ui.snapshots
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -156,7 +155,7 @@ private fun CurrentLibraryFixture(books: List<LibraryBook>) {
         Column(modifier = Modifier.fillMaxSize().padding(insets)) {
             PaperInkTabHeader(
                 title = stringResource(R.string.nav_library),
-                subtitle = pluralStringResource(R.plurals.book_count, books.size, books.size),
+                subtitle = if (query.isBlank()) pluralStringResource(R.plurals.book_count, books.size, books.size) else null,
                 showBrandMark = true,
                 headingTestTag = "library_heading",
                 onSettingsClick = {},
@@ -200,9 +199,7 @@ private fun CurrentLibraryFixture(books: List<LibraryBook>) {
                     onRenamePseudonym = {},
                 )
             }
-            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                LibraryStatusRow(selected = filter, onSelect = { filter = it }, scrollState = stripScroll)
-            }
+            LibraryStatusRow(selected = filter, onSelect = { filter = it }, scrollState = stripScroll)
             LibraryResultsSummary(
                 filter = filter,
                 count = projection.shownBooks.size,

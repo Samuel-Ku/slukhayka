@@ -523,6 +523,7 @@ class OfflineDownloads(
                             ensureCurrentRun()
                             val tempFile = File(audioDir, "${chapter.id}.mp3.${downloadSessionId}.${generation}.tmp")
                             var chapterOk = false
+                            var publishedFreshBytes = false
                             var isReused = false
                             var isShared = false
                             var computedHash: String? = null
@@ -556,13 +557,7 @@ class OfflineDownloads(
                                         try { tempFile.delete() } catch (_: Exception) {}
                                     }
                                     // Ensure hash is stored for future dedup (spec-37 T2).
-                                    if (track.contentHash == null) {
-                                        computedHash = computeHash(targetFile)
-                                        if (computedHash != null) {
-                                            ensureCurrentRun()
-                                            dao.updateTrackContentHash(track.id, computedHash)
-                                        }
-                                    }
+                                    if (track.contentHash == null) computedHash = computeHash(targetFile)
                                 } else {
                                     // Check URL-based reuse before network (spec-37 T2).
                                     var urlReused = false
@@ -739,7 +734,6 @@ class OfflineDownloads(
                                                         computedHash = computeHash(tempFile)
                                                         val duplicateFile = computedHash?.let { hash ->
                                                             ensureCurrentRun()
-                                                            dao.updateTrackContentHash(track.id, hash)
                                                             dao.getTrackByContentHash(hash)
                                                                 ?.takeIf { it.id != track.id }
                                                                 ?.localFilePath?.let(::File)
@@ -760,13 +754,17 @@ class OfflineDownloads(
                                                                 ensureDownloadPermitted(trackSourceId, playableChapter)
                                                                 if (targetFile.exists()) targetFile.delete()
                                                                 if (!tempFile.renameTo(targetFile)) {
-                                                                    tempFile.copyTo(targetFile, overwrite = true)
-                                                                    tempFile.delete()
+                                                                    throw java.io.IOException("Could not publish downloaded audio")
                                                                 }
                                                                 val length = targetFile.length()
                                                                 val ready = length > 100 && (expected == null || expected < 0 || length == expected)
-                                                                if (!ready) targetFile.delete()
-                                                                ready
+                                                                if (!ready || !sourceCatalog.isDownloadContentAllowed(playableChapter)) {
+                                                                    targetFile.delete()
+                                                                    false
+                                                                } else {
+                                                                    publishedFreshBytes = true
+                                                                    true
+                                                                }
                                                             }
                                                         }
                                                     } else {
@@ -838,11 +836,14 @@ class OfflineDownloads(
                                 }
                             }
 
-                            if (chapterOk && !isReused && !isShared &&
+                            if (chapterOk && !isReused && !isShared && !publishedFreshBytes &&
                                 !sourceCatalog.isDownloadContentAllowed(playableChapter)) {
                                 chapterOk = false
                             }
                             ensureCurrentRun()
+                            if (chapterOk && !isReused && track != null) {
+                                computedHash?.let { dao.updateTrackContentHash(track.id, it) }
+                            }
                             // #392 — MB progress: sum actual file lengths for completed chapters
                             if (chapterOk) {
                                 // #387: a refreshed URL can leave several old keys.

@@ -205,6 +205,7 @@ class RefusedSourceDownloadTest {
             assertEquals(0, result.reusedChapters)
             assertEquals(0, result.downloadedChapters)
             assertEquals(0, tracksOnDisk(bookId))
+            dao.getTracksForSourceSync(sourceId).forEach { assertNull(it.contentHash) }
             org.junit.Assert.assertTrue(confirmed.get())
             org.junit.Assert.assertTrue(shared.isFile)
             assertEquals(0, audioRoot.walkTopDown().count { it.isFile && it.extension == "mp3" })

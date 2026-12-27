@@ -453,7 +453,7 @@ class ChapterDurationProbeRepositoryTest {
     }
 
     @Test
-    fun `targeted probe measures a local book and ignores missing ids without loading the library`() = runBlocking {
+    fun `targeted probe measures a local book and still ignores unknown ids`() = runBlocking {
         val prober = FakeProber(emptyMap())
         seed(listOf(book("local", url = "")), listOf(chapter("local", 0, 0L)))
         val reader = FakeLocalDurations(mapOf("/books/local/a.mp3" to 45L))

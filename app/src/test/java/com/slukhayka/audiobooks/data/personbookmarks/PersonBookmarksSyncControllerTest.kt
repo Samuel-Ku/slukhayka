@@ -33,7 +33,7 @@ class PersonBookmarksSyncControllerTest {
         val writes = mutableListOf<Pair<String, Map<String, Any>>>()
         val deletes = mutableListOf<String>()
 
-        override suspend fun fetch(uid: String) = remote.values.toList()
+        override suspend fun fetch(uid: String) = remote.values.filter { it["uid"] == uid }
 
         override suspend fun write(documentId: String, fields: Map<String, Any>): Boolean {
             writes += documentId to fields
@@ -56,6 +56,10 @@ class PersonBookmarksSyncControllerTest {
 
     private class PendingDeletes : PendingPersonBookmarkDeletes {
         private val values = linkedSetOf<Pair<String, String>>()
+        private val scoped = mutableMapOf<String, MutableSet<Pair<String, String>>>()
+        override fun keys(uid: String): Set<Pair<String, String>> = scoped[uid].orEmpty().toSet()
+        override fun add(uid: String, kind: String, personId: String) { scoped.getOrPut(uid) { linkedSetOf() }.add(kind to personId) }
+        override fun remove(uid: String, kind: String, personId: String) { scoped[uid]?.remove(kind to personId) }
         override fun keys(): Set<Pair<String, String>> = values.toSet()
         override fun add(kind: String, personId: String) { values += kind to personId }
         override fun remove(kind: String, personId: String) { values -= kind to personId }
@@ -154,11 +158,83 @@ class PersonBookmarksSyncControllerTest {
         assertFalse(bookmarks.toggle(person, nowMs = 101L))
         assertEquals(null, database.audiobookDao().getPersonBookmark(person.role.storageValue, person.id))
         offlineController.remove(person.role.storageValue, person.id)
-        assertTrue(pending.keys().contains(person.role.storageValue to person.id))
+        assertTrue(pending.keys(uid).contains(person.role.storageValue to person.id))
         controller.sync()
 
         assertEquals(null, database.audiobookDao().getPersonBookmark(person.role.storageValue, person.id))
         assertTrue(store.deletes.contains(documentId))
-        assertTrue(pending.keys().isEmpty())
+        assertTrue(pending.keys(uid).isEmpty())
     }
+    private class SwitchingIdentity : ListenerIdentity by FakeListenerIdentity() {
+        var profile = ListenerProfile("account-a", "A")
+        override suspend fun ensure() = profile
+        override suspend fun current() = profile
+        fun switchAccount() { profile = ListenerProfile("account-b", "B") }
+    }
+
+    @Test
+    fun `account switch during pull cannot import or upload old account bookmarks`() = runBlocking {
+        val identity = SwitchingIdentity()
+        bookmarks.toggleAuthor("Локальний автор", nowMs = 100L)
+        val backing = FakeStore()
+        val remote = object : PersonBookmarksSyncStore by backing {
+            override suspend fun pull(uid: String): List<RemotePersonBookmark> {
+                val person = bookmarks.identity(PersonRole.AUTHOR, "Чужий автор")
+                val row = checkNotNull(PersonBookmarksSyncCodec.fromDocument(mapOf(
+                    "uid" to uid, "kind" to person.role.storageValue, "personId" to person.id,
+                    "displayName" to person.displayName, "notifyEnabled" to true, "updatedAt" to 200L)))
+                identity.switchAccount()
+                return listOf(row)
+            }
+        }
+        PersonBookmarksSyncController(bookmarks, identity, remote).sync()
+        assertEquals(1, bookmarks.allBookmarks().first().size)
+        assertEquals("Локальний автор", bookmarks.allBookmarks().first().single().displayName)
+        assertTrue(backing.writes.isEmpty())
+    }
+
+    @Test
+    fun `account switch during delete retains pending removal and stops later handoffs`() = runBlocking {
+        val identity = SwitchingIdentity()
+        val backing = FakeStore()
+        val pending = PendingDeletes().apply { add("account-a", PersonRole.AUTHOR.storageValue, "first"); add("account-a", PersonRole.AUTHOR.storageValue, "second") }
+        val remote = object : PersonBookmarksSyncStore by backing {
+            override suspend fun remove(uid: String, kind: String, personId: String): Boolean {
+                backing.remove(uid, kind, personId)
+                identity.switchAccount()
+                return true
+            }
+        }
+        PersonBookmarksSyncController(bookmarks, identity, remote, pending).sync()
+        assertEquals(1, backing.deletes.size)
+        assertEquals(2, pending.keys("account-a").size)
+        assertTrue(backing.writes.isEmpty())
+    }
+
+    @Test
+    fun `restart under B never sends A deletes and returning to A resumes only A queue`() = runBlocking {
+        val context: Context = androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("person_bookmark_pending_deletes", Context.MODE_PRIVATE).edit().clear().commit()
+        val identity = SwitchingIdentity()
+        var pending = SharedPreferencesPendingPersonBookmarkDeletes(context)
+        pending.add(PersonRole.AUTHOR.storageValue, "legacy")
+        val store = FakeStore()
+        val offline = object : PersonBookmarksSyncStore by store {
+            override suspend fun remove(uid: String, kind: String, personId: String) = false
+        }
+        PersonBookmarksSyncController(bookmarks, identity, offline, pending).remove(PersonRole.AUTHOR.storageValue, "owned-a")
+        identity.switchAccount()
+        pending = SharedPreferencesPendingPersonBookmarkDeletes(context)
+        PersonBookmarksSyncController(bookmarks, identity, store, pending).sync()
+        assertTrue(store.deletes.isEmpty())
+        assertEquals(setOf(PersonRole.AUTHOR.storageValue to "owned-a"), pending.keys("account-a"))
+        identity.profile = ListenerProfile("account-a", "A")
+        PersonBookmarksSyncController(bookmarks, identity, store, pending).sync()
+        assertEquals(listOf(PersonBookmarksSyncCodec.documentId("account-a", PersonRole.AUTHOR.storageValue, "owned-a")), store.deletes)
+        assertTrue(pending.keys("account-a").isEmpty())
+        assertEquals(setOf(PersonRole.AUTHOR.storageValue to "legacy"), pending.keys())
+        PersonBookmarksSyncController(bookmarks, identity, store, SharedPreferencesPendingPersonBookmarkDeletes(context)).sync()
+        assertEquals(1, store.deletes.size)
+    }
+
 }

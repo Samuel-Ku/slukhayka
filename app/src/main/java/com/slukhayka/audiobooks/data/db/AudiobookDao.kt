@@ -686,9 +686,10 @@ interface AudiobookDao {
     suspend fun workSearchDocuments(ids: List<String>): List<WorkSearchFtsEntity>
 
     /**
-     * Bounded reads of the same index for one-edit recovery. On a miss, grouping once
-     * is cheaper than probing both indexes for every work. On subsequent pages only
-     * probe unanchored works, without regrouping the whole catalogue. Both branches
+     * Bounded reads of the same index for one-edit recovery. Grouping is cheaper on
+     * a miss. Keep it through the first page-sized rowid range: if every initial row
+     * matched an anchor, the first query skipped grouping and the tail may be a miss.
+     * Beyond that range probe both indexes only for unanchored works. Both branches
      * require two distinct nonempty names across editions and facets.
      */
     @Query(
@@ -702,7 +703,7 @@ interface AudiobookDao {
             "author LIKE :a OR author LIKE :b OR author LIKE :c OR " +
             "series LIKE :a OR series LIKE :b OR series LIKE :c OR " +
             "narrator LIKE :a OR narrator LIKE :b OR narrator LIKE :c OR " +
-            "CASE WHEN :afterRowId = 0 THEN workId IN (" +
+            "CASE WHEN :afterRowId <= :limit THEN workId IN (" +
             "SELECT workId FROM (SELECT workId, narrator AS name FROM editions WHERE narrator != '' " +
             "UNION ALL SELECT workId, narratorId AS name FROM edition_facets WHERE narratorId != '') " +
             "GROUP BY workId HAVING MIN(name) != MAX(name)) " +

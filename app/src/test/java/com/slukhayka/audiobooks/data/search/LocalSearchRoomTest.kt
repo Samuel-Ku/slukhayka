@@ -706,9 +706,12 @@ class LocalSearchRoomTest {
             sql.execSQL("INSERT INTO edition_facets(editionId, workId, narratorId, updatedAt) VALUES(?, ?, ?, 0)",
                 arrayOf(id, work, name))
         }
+        // Leave a rowid gap so the second query starts beyond the initial range.
+        repeat(5) { dao.insertWorkSearchRow("gap", "", "", "", "") }
         for (id in listOf("anchor", "same", "split", "editions", "facets", "collision")) {
             dao.insertWorkSearchRow(id, id, "", "", "")
         }
+        dao.deleteWorkSearchRows("gap")
         edition("a", "same", "Іван")
         edition("b", "same", "")
         facet("a", "same", "Іван")

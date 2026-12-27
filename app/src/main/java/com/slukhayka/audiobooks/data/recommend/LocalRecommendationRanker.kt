@@ -69,7 +69,7 @@ class LocalRecommendationRanker {
             inverseFrequency = emptyMap()
             indexedCandidates = emptyList()
         }
-        if (catalog != featuredCandidates) {
+        if (!sameRankingInputs(catalog, featuredCandidates)) {
             features = catalog.associate { it.id to RecommendationFeatures(key(it.author), key(it.series), tokens(it.genre).keys) }
             featuredCandidates = catalog
         }
@@ -157,8 +157,20 @@ class LocalRecommendationRanker {
         return selected
     }
 
+    // Covers belong to the current result. Keep data-class equality for every other field,
+    // including future ones, and only allocate a copy where a cover actually changed.
+    private fun sameRankingInputs(
+        current: List<RecommendationEngine.Candidate>,
+        cached: List<RecommendationEngine.Candidate>
+    ): Boolean = current.size == cached.size && current.indices.all { i ->
+        val book = current[i]
+        val previous = cached[i]
+        if (book.coverImageUrl == previous.coverImageUrl) book == previous
+        else book.copy(coverImageUrl = previous.coverImageUrl) == previous
+    }
+
     private fun index(candidates: List<RecommendationEngine.Candidate>) {
-        if (candidates == indexedCandidates) return
+        if (sameRankingInputs(candidates, indexedCandidates)) return
         val corpus = candidates.associate { it.id to tokens(it.text) }
         val counts = mutableMapOf<String, Int>()
         corpus.values.forEach { words -> words.keys.forEach { counts[it] = counts.getOrDefault(it, 0) + 1 } }

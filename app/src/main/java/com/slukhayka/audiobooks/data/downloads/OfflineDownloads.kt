@@ -1557,9 +1557,39 @@ private fun scanDownloadFiles(
 private val resumeLock = Any()
 private val resumeOwners = java.util.WeakHashMap<File, Any>()
 
+// A writer outside resumeLock can preserve both length and mtime. Compare
+// bounded bytes, not a whole audiobook. An unreadable pair is never consumed.
+private fun resumeSample(file: File, validator: Boolean): ByteArray? {
+    return try {
+        if (!file.exists()) return byteArrayOf()
+        if (!file.isFile) return null
+        java.io.RandomAccessFile(file, "r").use { input ->
+            val length = input.length()
+            if (validator && length > 8192) return null
+            val count = if (validator) length.toInt() else minOf(length, 512L).toInt()
+            val bytes = ByteArray(count)
+            if (length == count.toLong()) {
+                input.readFully(bytes)
+            } else {
+                input.readFully(bytes, 0, 256)
+                input.seek(length - 256)
+                input.readFully(bytes, 256, 256)
+            }
+            bytes
+        }
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+}
+
 private class ResumePartial(val file: File) {
     private val validator = File(file.path + ".etag")
     private val hasData = file.isFile
+    private val hasValidator = validator.isFile
+    private val dataSample = resumeSample(file, validator = false)
+    private val tagBytes = resumeSample(validator, validator = true)
     private val tagSize = validator.length()
     private val tagModified = validator.lastModified()
     private val size = file.length()
@@ -1574,17 +1604,20 @@ private class ResumePartial(val file: File) {
 
     private fun unchanged() = resumeOwners[file] === token && file.isFile == hasData &&
         file.length() == size && file.lastModified() == modified &&
-        validator.length() == tagSize && validator.lastModified() == tagModified
+        validator.isFile == hasValidator && validator.length() == tagSize && validator.lastModified() == tagModified &&
+        dataSample != null && dataSample.contentEquals(resumeSample(file, validator = false)) &&
+        tagBytes != null && tagBytes.contentEquals(resumeSample(validator, validator = true))
 
     fun adopt(temp: File, current: () -> Boolean): Pair<Long, String>? = synchronized(resumeLock) {
         if (!current() || !unchanged()) return null
-        val tag = runCatching { DownloadResumePolicy.strongEtag(validator.readText()) }.getOrNull()
+        val tag = DownloadResumePolicy.strongEtag(tagBytes?.decodeToString())
         resumeOwners.remove(file)
-        if (!hasData || size == 0L || tag == null || !file.renameTo(temp)) {
+        if (!hasData || size == 0L || tag == null) {
             if (hasData) file.delete()
             validator.delete()
             return null
         }
+        if (!file.renameTo(temp)) return null
         validator.delete()
         size to tag
     }

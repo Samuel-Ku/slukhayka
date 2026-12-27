@@ -237,4 +237,33 @@ class PersonBookmarksSyncControllerTest {
         assertEquals(1, store.deletes.size)
     }
 
+    @Test
+    fun `cancelled identity lookup preserves unowned removal across restart without dispatching it`() = runBlocking {
+        val context: Context = androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("person_bookmark_pending_deletes", Context.MODE_PRIVATE).edit().clear().commit()
+        val owner = SwitchingIdentity()
+        val person = bookmarks.identity(PersonRole.AUTHOR, "Видалений автор")
+        val pending = SharedPreferencesPendingPersonBookmarkDeletes(context)
+        val cancelled = object : ListenerIdentity by owner {
+            override suspend fun ensure(): ListenerProfile = throw kotlinx.coroutines.CancellationException("lookup cancelled")
+        }
+        try {
+            PersonBookmarksSyncController(bookmarks, cancelled, FakeStore(), pending)
+                .remove(person.role.storageValue, person.id)
+            org.junit.Assert.fail("Expected cancellation")
+        } catch (_: kotlinx.coroutines.CancellationException) { }
+        val restarted = SharedPreferencesPendingPersonBookmarkDeletes(context)
+        assertEquals(setOf(person.role.storageValue to person.id), restarted.keys())
+        assertTrue(restarted.keys("account-a").isEmpty())
+        val remote = FakeStore()
+        remote.remote[PersonBookmarksSyncCodec.documentId("account-a", person.role.storageValue, person.id)] = mapOf(
+            "uid" to "account-a", "kind" to person.role.storageValue, "personId" to person.id,
+            "displayName" to person.displayName, "notifyEnabled" to true, "updatedAt" to 200L)
+        PersonBookmarksSyncController(bookmarks, owner, remote, restarted).sync()
+        assertTrue(bookmarks.allBookmarks().first().isEmpty())
+        assertTrue(remote.deletes.isEmpty())
+        assertTrue(remote.writes.isEmpty())
+        assertEquals(setOf(person.role.storageValue to person.id), restarted.keys())
+    }
+
 }

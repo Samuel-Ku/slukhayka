@@ -16,12 +16,12 @@ class PersonBookmarksSyncController(
     suspend fun remove(kind: String, personId: String) {
         // Persist before the best-effort network call: a remote document must
         // not resurrect after an offline local removal and later sync.
-        val uid = cloudUid()
-        if (uid == null) {
-            pendingDeletes.add(kind, personId)
-            return
-        }
+        val alreadyUnowned = (kind to personId) in pendingDeletes.keys()
+        pendingDeletes.add(kind, personId)
+        val uid = cloudUid() ?: return
         pendingDeletes.add(uid, kind, personId)
+        // Transfer this new intent only; older unowned records have no proven owner.
+        if (!alreadyUnowned) pendingDeletes.remove(kind, personId)
         val remote = store ?: return
         flushPendingDelete(remote, uid, kind, personId)
     }

@@ -244,6 +244,71 @@ class WorkSearchIndexRoomTest {
      * a blanket refusal would fail this test from the other side.
      */
     @Test
+    fun `removing source claims immediately updates search and preserves listener state`() = runBlocking {
+        for (door in listOf("claim", "url", "sourceTypes", "work")) {
+            val title = "Сад видалення $door"
+            val first = catalog().writeWorkEdition("t1", title, "Орися Лугова", "Голос",
+                "https://t1.example/$door", language = "uk")
+            catalog().writeWorkEdition("t2", title, "Орися Лугова", "Голос",
+                "https://t2.example/$door", language = "uk")
+            val workId = first.work.id
+            val edition = dao.getEditionForWork(workId)!!
+            val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(
+                id = workId, title = title, author = "Орися Лугова", narrator = "Голос",
+                description = "", coverDrawableRes = 0, genre = "", sourceUrl = "https://t1.example/$door")
+            dao.insertAudiobooks(listOf(book))
+            val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+                editionId = edition.id, bookId = workId, currentPositionSeconds = 73L,
+                lastPausedAtEpochMs = 9000L, preferredSpeed = 1.5f)
+            val bookmark = com.slukhayka.audiobooks.data.db.BookmarkEntity(
+                id = 2000L + listOf("claim", "url", "sourceTypes", "work").indexOf(door),
+                bookId = workId, editionId = edition.id, chapterIndex = 0,
+                chapterTitle = "Розділ", timestampSeconds = 70L, note = "Локальна нотатка", createdAt = 1L)
+            dao.savePlaybackProgress(progress)
+            dao.insertBookmark(bookmark)
+            val claims = dao.getWorkSourcesForWorkSync(workId).associateBy { it.sourceId }
+            assertEquals(door, listOf(workId), matchIds(title))
+            suspend fun remove(sourceId: String) {
+                val claim = claims.getValue(sourceId)
+                when (door) {
+                    "claim" -> dao.deleteWorkSourceClaim(claim.id)
+                    "url" -> dao.deleteWorkSourceForUrl(workId, claim.sourceUrl)
+                    "sourceTypes" -> dao.deleteWorkSourcesBySourceIds(listOf(sourceId))
+                    "work" -> dao.deleteWorkSourcesForWork(workId)
+                }
+            }
+            remove("t1")
+            if (door != "work") {
+                assertEquals("$door must retain sibling discoverability", listOf(workId), matchIds(title))
+                assertEquals(listOf(claims.getValue("t2")), dao.getWorkSourcesForWorkSync(workId))
+                remove("t2")
+            }
+            assertTrue("$door must purge stale FTS without explicit refresh or repair", matchIds(title).isEmpty())
+            assertTrue(dao.workSearchDocuments(listOf(workId)).isEmpty())
+            assertTrue(dao.getWorkSourcesForWorkSync(workId).isEmpty())
+            assertEquals(first.work, dao.getWorkById(workId))
+            assertEquals(edition, dao.getEditionById(edition.id))
+            assertEquals(progress, dao.getPlaybackProgressSync(workId))
+            assertEquals(bookmark, dao.getBookmarkById(bookmark.id))
+        }
+    }
+
+    @Test
+    fun `bulk removal crosses page boundary and excludes works with only blocked sources left`() = runBlocking {
+        val catalog = catalog()
+        repeat(101) { index ->
+            catalog.writeWorkEdition("gone", "Сузір’я $index", "Автор", "", "https://gone.example/$index")
+        }
+        catalog.writeWorkEdition("4read", "Сузір’я 0", "Автор", "", "https://4read.org/0")
+        val kept = catalog.writeWorkEdition("keep", "Сузір’я 9", "Автор", "", "https://keep.example/9")
+        assertEquals(101, dao.workSearchRowCount())
+        dao.deleteWorkSourcesBySourceIds(listOf("gone"))
+        assertEquals(1, dao.workSearchRowCount())
+        assertEquals(listOf(kept.work.id), matchIds("Сузір’я"))
+        assertTrue(dao.workIdsForSourceTypesPage(listOf("gone"), "", 1).isEmpty())
+    }
+
+    @Test
     fun `scam-only work never reaches works_fts through any write door`() = runBlocking {
         val catalog = catalog()
         catalog.writeWorkEdition(

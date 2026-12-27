@@ -1,7 +1,7 @@
 """Known rankings for the offline evaluator, independent of the Android algorithm."""
 import unittest
 
-from scripts.recommend.evaluate_replay import score
+from scripts.recommend.evaluate_replay import compare, e5, paired_start, potion, score
 
 
 class ReplayTest(unittest.TestCase):
@@ -43,3 +43,25 @@ class ReplayTest(unittest.TestCase):
         for key in ("a", "c", "z"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 score([dict(seed="a", expected=[key], avoid=["c"])], self.rows, self.catalog, 2)
+
+    def test_graphs_must_cover_the_same_seven_daily_snapshots(self):
+        day = 86_400_000
+        base = dict(model=potion.MODEL, generatedAt=0, expiresAt=7 * day,
+                    catalogSha256="a" * 64, workKeys=["a", "b"], neighbors=[[[1, 0.9]], []])
+        trial = dict(base, model=e5.MODEL, revision=e5.REVISION, generatedAt=day - 1,
+                     expiresAt=8 * day - 1)
+        self.assertEqual(day - 1, paired_start(base, trial))
+        for change in (dict(generatedAt=day), dict(catalogSha256="b" * 64),
+                       dict(workKeys=["a", "c"]), dict(neighbors=[[], []]),
+                       dict(revision="0" * 40), dict(model=potion.MODEL)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                paired_start(base, dict(trial, **change))
+
+    def test_controls_preserve_order_but_membership_ignores_reordering(self):
+        reordered = {index: row[::-1] for index, row in self.rows.items()}
+        base = dict(light=self.rows, local=self.rows, hybrid=reordered)
+        trial = dict(base, hybrid={**self.rows, ("a", 1): list("ulmnopqrst")})
+        self.assertEqual(dict(vs_local=1, vs_potion=1), compare(base, trial))
+        for control in ("light", "local"):
+            with self.subTest(control=control), self.assertRaises(ValueError):
+                compare(base, {**trial, control: reordered})

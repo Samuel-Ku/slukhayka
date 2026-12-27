@@ -9,6 +9,12 @@ import statistics
 import subprocess
 import tempfile
 
+if __package__:
+    from . import build_e5_experiment as e5, build_graph as potion
+else:
+    import build_e5_experiment as e5
+    import build_graph as potion
+
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[1] / "app/src/main/java/com/slukhayka/audiobooks/data/recommend"
 UNITS = ("LocalRecommendationRanker", "NegativeRecommendationIndex", "PrecomputedRecommendationGraph",
@@ -61,15 +67,48 @@ def score(profiles, shelves, catalog, days):
                 median_repeats=statistics.median(repeats) if repeats else None, distinct_by_seed=by_seed)
 
 
-def replay(args, profiles, start):
+def paired_start(graph, experiment):
+    if (graph["model"] != potion.MODEL or experiment["model"] != e5.MODEL
+            or experiment["revision"] != e5.REVISION):
+        raise ValueError("expected Potion and pinned E5")
+    if (graph["catalogSha256"] != experiment["catalogSha256"]
+            or graph["workKeys"] != experiment["workKeys"]
+            or max(map(len, graph["neighbors"])) != max(map(len, experiment["neighbors"]))):
+        raise ValueError("different texts, keys or neighbour limits")
+    start = max(graph["generatedAt"], experiment["generatedAt"])
+    if start + 6 * 86_400_000 >= min(graph["expiresAt"], experiment["expiresAt"]):
+        raise ValueError("no shared week of daily rankings")
+    return start
+
+
+def compare(modes, trial):
+    if any(modes[k] != trial[k] for k in ("local", "light")):
+        raise ValueError("control rankings changed")
+    shelves = trial["hybrid"]
+    return {name: sum(set(row) != set(modes[mode][index]) for index, row in shelves.items())
+            for name, mode in (("vs_local", "local"), ("vs_potion", "hybrid"))}
+
+
+def replay(args, profiles, start, experiment=False):
     with tempfile.TemporaryDirectory() as tmp:
         jar = Path(tmp) / "replay.jar"
+        sources = [SOURCE / f"{name}.kt" for name in UNITS]
+        if experiment:
+            # Compile an isolated reader. Do not relabel graphs or enable E5 in Android.
+            reader = SOURCE / "PrecomputedRecommendationGraph.kt"
+            code = reader.read_text()
+            guard = f'require(json["model"] == "{potion.MODEL}")'
+            if code.count(guard) != 1:
+                raise ValueError("review the graph reader before running E5")
+            copy = Path(tmp) / reader.name
+            copy.write_text(code.replace(guard, f'require(json["model"] == "{e5.MODEL}")'))
+            sources[sources.index(reader)] = copy
         subprocess.run(["java", "-cp", args.classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                         "-no-stdlib", "-no-reflect", "-cp", args.classpath,
-                        *(SOURCE / f"{name}.kt" for name in UNITS), HERE / "Replay.kt", "-d", jar], check=True)
+                        *sources, HERE / "Replay.kt", "-d", jar], check=True)
         result = subprocess.run(["java", "-cp", f"{jar}{os.pathsep}{args.classpath}",
                                  "com.slukhayka.audiobooks.data.recommend.ReplayKt",
-                                 args.books, args.graph, str(start)], check=True, text=True,
+                                 args.books, args.e5 if experiment else args.graph, str(start)], check=True, text=True,
                                 input="".join(p["seed"] + "\n" for p in profiles), stdout=subprocess.PIPE)
     modes = {key: {} for key in ("light", "local", "hybrid")}
     for line in result.stdout.splitlines():
@@ -85,6 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--books", type=Path, required=True)
     parser.add_argument("--graph", type=Path, required=True)
+    parser.add_argument("--e5", type=Path, help="Paired offline E5 graph for the same public texts")
     parser.add_argument("--profiles", type=Path, default=HERE / "blind-profiles.json")
     parser.add_argument("--classpath", required=True, help="Local K2 compiler, stdlib, Moshi and Okio jars")
     parser.add_argument("--retrieval", nargs="*", type=Path, default=[])
@@ -100,8 +140,16 @@ def main():
     graph = json.loads(args.graph.read_bytes())
     if set(graph["workKeys"]) != catalog:
         raise ValueError("graph and catalogue keys differ")
-    modes = replay(args, profiles, graph["generatedAt"])
-    report = dict(books_sha256=hashlib.sha256(raw).hexdigest(),
+    start = paired_start(graph, json.loads(args.e5.read_bytes())) if args.e5 else graph["generatedAt"]
+    modes = replay(args, profiles, start)
+    extra = {}
+    if args.e5:
+        trial = replay(args, profiles, start, experiment=True)
+        extra = dict(start=start, e5_sha256=hashlib.sha256(args.e5.read_bytes()).hexdigest(),
+                     changed_membership=compare(modes, trial), catalog_sha256=graph["catalogSha256"],
+                     max_neighbors=max(map(len, graph["neighbors"])))
+        modes["e5"] = trial["hybrid"]
+    report = dict(**extra, books_sha256=hashlib.sha256(raw).hexdigest(),
                   profiles_sha256=hashlib.sha256(args.profiles.read_bytes()).hexdigest(),
                   graph_sha256=hashlib.sha256(args.graph.read_bytes()).hexdigest(),
                   modes={name: score(profiles, rows, catalog, 7) for name, rows in modes.items()})

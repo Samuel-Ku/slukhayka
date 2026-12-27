@@ -1,6 +1,13 @@
 package com.slukhayka.audiobooks.ui
 
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.ui.screens.bookDetailPresentation
+import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailCanonicalSummary
+import kotlinx.coroutines.cancel
+import org.junit.Assert.assertEquals
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -105,6 +112,72 @@ class WorkFeedFilterWiringTest {
                 if (byTitle) catalog.pagedWorkFeedByTitle(filter) else catalog.pagedWorkFeedRecent(filter)
             }.flow
         }.cachedIn(scope)
+
+    @Test
+    fun detailGenreLabelsSelectTheSameCrossSourceFeedAndKeepScienceFictionSeparate() = runBlocking {
+        val labels = listOf("Фентезі", "Наукова фантастика", "Фантазія", "Fantasy")
+        val facts = labels.mapIndexed { i, label ->
+            val source = if (i % 2 == 0) "4read" else "sluhay"
+            val url = "https://$source.example/$i"
+            val title = "Твір $i"
+            val written = catalog.writeWorkEdition(source, title, "Автор", "", url,
+                genreTexts = if (i == 0) listOf(label, "Пригоди") else listOf(label))
+            val book = AudiobookEntity(id = written.work.id, title = title, author = "Автор",
+                narrator = "", description = "", coverDrawableRes = 0, genre = label, sourceUrl = url)
+            bookDetailPresentation(book, emptyList(), emptyList()) to catalog.genresForWork(written.work.id).first()
+        }
+        catalog.writeWorkEdition("4read", "Без жанру", "Автор", "", "https://4read.example/unknown")
+        val filters = MutableStateFlow<Set<String>>(emptySet())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val index = mutableIntStateOf(0)
+        lateinit var feed: LazyPagingItems<WorkFeedRow>
+        try {
+            compose.setContent {
+                val (presentation, facets) = facts[index.intValue]
+                feed = remember { feedChain(filters, MutableStateFlow(false), scope) }.collectAsLazyPagingItems()
+                AudiobookTheme(darkTheme = true) {
+                    androidx.compose.foundation.layout.Column {
+                        BookDetailCanonicalSummary(
+                            presentation = presentation, genreFacets = facets, requestInitialFocus = false,
+                            onGenreClick = { filters.value = setOf(it) }
+                        )
+                        LazyColumn {
+                            items(feed.itemCount) { row ->
+                                feed[row]?.let { androidx.compose.material3.Text(it.title) }
+                            }
+                        }
+                    }
+                }
+            }
+            fun awaitTitles(expected: Set<String>) {
+                try {
+                    compose.waitUntil(20_000) {
+                        val rendered = expected.all { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+                        rendered && feed.itemCount == expected.size
+                    }
+                } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                    throw AssertionError("Filter ${filters.value}, wanted $expected, got " +
+                        "${feed.itemSnapshotList.items.map { it.title }}, refresh=${feed.loadState.refresh}", e)
+                }
+                assertEquals(expected, feed.itemSnapshotList.items.map { it.title }.toSet())
+            }
+            val all = labels.indices.map { "Твір $it" }.toSet() + "Без жанру"
+            awaitTitles(all)
+            for (i in labels.indices) {
+                compose.runOnIdle { index.intValue = i }
+                val id = if (i == 1) "science-fiction" else "fantasy"
+                val expected = if (i == 1) setOf("Твір 1") else setOf("Твір 0", "Твір 2", "Твір 3")
+                compose.onNodeWithText(labels[i]).assertIsDisplayed().performClick()
+                assertEquals(setOf(id), filters.value)
+                assertEquals(labels[i], expected.size, catalog.filteredWorkCount(WorkFacetFilter(genreIds = filters.value)).first())
+                awaitTitles(expected)
+                filters.value = emptySet()
+                awaitTitles(all)
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
 
     // #915 secondary hypothesis — RECORDED, not proven, and deliberately NOT
     // "fixed" here. Every test builds `CoroutineScope(SupervisorJob() +

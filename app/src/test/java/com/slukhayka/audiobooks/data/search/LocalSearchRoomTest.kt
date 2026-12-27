@@ -1033,4 +1033,61 @@ class LocalSearchRoomTest {
         assertEquals(2, calls.get())
     }
 
+    @Test
+    fun `catalog only Latin phrase recovers a silent soft sign through another full word anchor`() = runBlocking {
+        val repository = catalog(selection = setOf("uk"))
+        val expected = listOf(
+            "pekelnyi fonohraf" to "Пекельний фонограф",
+            "z avstraliiskykh pryhod" to "З австралійських пригод",
+            // Independent fixture, absent from the replay corpus.
+            "silskyi teleskop" to "Сільський телескоп",
+        )
+        // Force anchor pagination past wrong-word candidates before the right cards.
+        repeat(60) { index ->
+            for (anchor in listOf("фонограф", "пригод", "телескоп")) {
+                repository.writeWorkEdition("t1", "Зелений $anchor $index", "Інший автор $index", "",
+                    "https://t1.example/anchor/$anchor/$index", language = "uk")
+            }
+        }
+        expected.forEachIndexed { index, (_, title) ->
+            repository.writeWorkEdition("t1", title, "Контрольний автор", "",
+                "https://t1.example/soft/$index", seriesTitle = "Архів", seriesIndex = 7, language = "uk")
+        }
+        repository.writeWorkEdition("t1", "Зелений телескоп", "Чужий автор", "",
+            "https://t1.example/wrong-number", seriesTitle = "Архів", seriesIndex = 8, language = "uk")
+        assertTrue("these are mirror Works, not owned library fallback candidates", dao.getAllAudiobooksOnce().isEmpty())
+        repeat(2) {
+            for ((query, title) in expected) {
+                assertEquals(query, listOf(title), repository.searchAllSources(query).map { it.title })
+            }
+            assertEquals(listOf("Сільський телескоп"),
+                repository.searchAllSources("silskyi teleskop 7").map { it.title })
+            assertTrue("wrong part number must not pass anchor-only retrieval",
+                repository.searchAllSources("silskyi teleskop 8").isEmpty())
+            assertTrue("the full phrase remains mandatory",
+                repository.searchAllSources("silskyi fonohraf").isEmpty())
+        }
+    }
+
+    @Test
+    fun `token fallback does not reload documents already read by full phrase`() = runBlocking {
+        write("t1", "Garden of Stars", "Author", "https://t1.example/hydration/exact")
+        write("t1", "Garden of Clouds", "Author", "https://t1.example/hydration/other")
+        val loadedIds = mutableListOf<String>()
+        val trackedDao = object : AudiobookDao by dao {
+            override suspend fun workSearchDocuments(ids: List<String>) =
+                dao.workSearchDocuments(ids).also { loadedIds.addAll(ids) }
+        }
+        val repository = SourceCatalog(trackedDao, emptyList(), LibraryImport(trackedDao, context, emptyList()))
+        repeat(2) {
+            loadedIds.clear()
+            val result = repository.searchAllSources("garden of stars")
+            assertEquals(listOf("Garden of Stars"), result.map { it.title })
+            val targetIds = dao.matchWorkSearch(SearchIndexNormalize.matchQuery("garden of stars")!!, 50)
+            assertEquals(1, targetIds.size)
+            assertEquals("the direct FTS document is hydrated once despite two token fallback hits",
+                1, loadedIds.count { it == targetIds.single() })
+        }
+    }
+
 }

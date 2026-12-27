@@ -1439,6 +1439,32 @@ class SourceCatalog(
                 offset += count
             }
         }
+        if (!completeTitleWindow() && queryTokens.size > 1) {
+            // The inverse spelling may omit a silent letter. Use two long words
+            // as retrieval hints only. consider() still verifies the entire phrase.
+            val tokenExpressions = queryTokens.distinct()
+                .filter { SearchMatch.latinTransliterationToken(it) }
+                .sortedByDescending { it.length }
+                .take(2)
+                .filter { SearchMatch.cyrillicCandidates(it).isNotEmpty() }
+                .mapNotNull { SearchIndexNormalize.matchQuery(it) }
+                .distinct()
+                .filterNot { it in firstPages }
+            // These bounded first-page IDs were already evaluated from the same
+            // documents. Later correction paths may add narrator text, so keep them separate.
+            val alreadyRead = if (tokenExpressions.isEmpty()) emptySet() else directIds.toHashSet()
+            for (expression in tokenExpressions) {
+                var offset = 0
+                do {
+                    currentCoroutineContext().ensureActive()
+                    val page = dao.matchWorkSearch(expression, localSearchLimit, offset)
+                    val unseen = page.filterNot { it in alreadyRead }
+                    if (unseen.isNotEmpty()) consider(dao.workSearchDocuments(unseen))
+                    offset += page.size
+                } while (page.size == localSearchLimit && !completeTitleWindow())
+                if (completeTitleWindow()) break
+            }
+        }
         val anchors = SearchMatch.anchors(query) ?: queryTokens.firstOrNull()?.let { token -> List(3) { "%$token%" } }
         if (!completeTitleWindow() && anchors != null) {
             var afterRowId = 0L

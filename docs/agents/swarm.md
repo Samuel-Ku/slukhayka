@@ -248,7 +248,7 @@ scripts/swarm/remote-run.sh user@host --dir … --dry-run -- <команда>  #
 
 | Машина | Адреса | Роль | Стан |
 |---|---|---|---|
-| omarchy | `192.168.2.166` | hub | `/etc/ssh/ssh_config.d/*` має власника `nobody:nobody`, тому ssh і git-по-ssh тут падають; обхід — `ssh -F /dev/null` (у скриптах) |
+| omarchy | `192.168.2.166` | hub | SSH-профіль `dragonborn` працює з хаба. Раннер `run-issue.sh` читає параметри з командного рядка через `-F /dev/null`. |
 | openclaw-home | `192.168.2.223` / tailnet `100.122.55.28` | воркер | 4 ядра, 19G, 36G вільно, KVM є, 17 контейнерів (~2G RAM) | → **виведено з використання 2026-10-25**
 | dragonborn | [SSH-профіль на хабі й виняток для run-issue.sh](machines.md#коли-адреса-воркера-змінилася) | воркер | Linux, 12 ядер / 31 ГБ, живий у LAN; sshd працює, вхід `viktoriyayastremska` з ключем hub-а (перевірено) |
 

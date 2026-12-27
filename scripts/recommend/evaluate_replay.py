@@ -89,23 +89,34 @@ def compare(modes, trial):
             for name, mode in (("vs_local", "local"), ("vs_potion", "hybrid"))}
 
 
+def compile_replay(tmp, classpath, experiment, joint=False):
+    jar = Path(tmp) / "replay.jar"
+    sources = [SOURCE / f"{name}.kt" for name in UNITS]
+    if experiment:
+        # Compile an isolated reader. Do not relabel graphs or enable E5 in Android.
+        reader = SOURCE / "PrecomputedRecommendationGraph.kt"
+        code = reader.read_text()
+        guard = f'require(json["model"] == "{potion.MODEL}")'
+        if code.count(guard) != 1:
+            raise ValueError("review the graph reader before running E5")
+        copy = Path(tmp) / reader.name
+        copy.write_text(code.replace(guard, f'require(json["model"] == "{e5.MODEL}")'))
+        sources[sources.index(reader)] = copy
+    if joint:
+        ranker = SOURCE / "LocalRecommendationRanker.kt"
+        copy = Path(tmp) / ranker.name
+        copy.write_bytes(ranker.read_bytes())
+        subprocess.run(["git", "apply", "--no-index", "-p0", HERE / "joint.patch"], cwd=tmp, check=True)
+        sources[sources.index(ranker)] = copy
+    subprocess.run(["java", "-cp", classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+                    "-no-stdlib", "-no-reflect", "-cp", classpath,
+                    *sources, HERE / ("Joint.kt" if joint else "Replay.kt"), "-d", jar], check=True)
+    return jar
+
+
 def replay(args, profiles, start, experiment=False):
     with tempfile.TemporaryDirectory() as tmp:
-        jar = Path(tmp) / "replay.jar"
-        sources = [SOURCE / f"{name}.kt" for name in UNITS]
-        if experiment:
-            # Compile an isolated reader. Do not relabel graphs or enable E5 in Android.
-            reader = SOURCE / "PrecomputedRecommendationGraph.kt"
-            code = reader.read_text()
-            guard = f'require(json["model"] == "{potion.MODEL}")'
-            if code.count(guard) != 1:
-                raise ValueError("review the graph reader before running E5")
-            copy = Path(tmp) / reader.name
-            copy.write_text(code.replace(guard, f'require(json["model"] == "{e5.MODEL}")'))
-            sources[sources.index(reader)] = copy
-        subprocess.run(["java", "-cp", args.classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
-                        "-no-stdlib", "-no-reflect", "-cp", args.classpath,
-                        *sources, HERE / "Replay.kt", "-d", jar], check=True)
+        jar = compile_replay(tmp, args.classpath, experiment)
         result = subprocess.run(["java", "-cp", f"{jar}{os.pathsep}{args.classpath}",
                                  "com.slukhayka.audiobooks.data.recommend.ReplayKt",
                                  args.books, args.e5 if experiment else args.graph, str(start)], check=True, text=True,

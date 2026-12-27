@@ -1,38 +1,54 @@
 # Джерела — повний список сайтів
 
-Канонічна таблиця всіх сайтів, які Слухайка знає або розглядала.
-Факти впроваджених джерел живуть у кореневому `sources.json` (ADR-0038) і
-припінаються `SourceRegistryConformanceTest`; цей файл — людський перелік.
+Тут перелічено джерела реєстру та розглянуті сайти.
+Параметри джерел задає `sources.json` у корені проєкту (ADR-0038).
+Відповідність реєстру перевіряє `SourceRegistryConformanceTest`.
 
 **Дата появи джерела** (`appearedOn`) — календарна дата ISO-8601
 (`YYYY-MM-DD`), коли джерело вперше з'явилося в реєстрі. Її пише той, хто
-додає джерело, тим самим рядком `sources.json`; у наявних 15 джерел поле
+додає джерело, тим самим рядком `sources.json`, у наявних 15 джерел поле
 порожнє, бо їхньої дати появи ніхто не записав, а сьогоднішня дата
 стверджувала б те, чого не було (ADR-0014). Порожнє поле (або відсутній
-ключ) читається як «невідомо» й ніколи не підміняється поточною датою:
+ключ) читається як «невідомо» й ніколи не підміняється поточною датою.
 `SourceRegistry.appearedOn(id)` віддає рівно записане значення або нічого.
 
-## Впроваджені (доступні на Android)
+## Джерела в реєстрі Android
 
-| id | Сайт | Режим доступу | Мова | Примітки |
-|---|---|---|---|---|
-| `soundbooks` | sound-books.net | DIRECT | uk | m3u → mp3 на `arch.sound-books.net` |
-| `sluhayua` | sluhay.com.ua | DIRECT | uk | SPA, playlist-XHR; `/find` пошук |
-| `sluhay` | sluhay.com | BROWSER | uk | WebView-сесія (Cloudflare); playerjs |
-| `sluhayknigi` | sluhayknigi.com | BROWSER | uk | WebView-сесія; той самий DLE/playerjs, окремий Referer |
-| `audiobookmp3` | audiobook-mp3.com/uk | DIRECT | uk | playerjs + Referer |
-| `lihtar` | lihtar.in.ua | DIRECT | uk | пряме `<audio>`; стрім-онлі (ToS) |
-| `librivox` | librivox.org | DIRECT | en | англомовний каталог; аудіо з archive.org |
-| `audiobookcoua` | audiobook.co.ua | DIRECT | uk | WordPress/sitemap; аудіо з archive.org |
-| `chytaylo` | chytaylo.com.ua | DIRECT | uk | Next.js SSR; лише аудіо (текстові книги — поза каталогом) |
-| `ukrainianaudiobooks` | ukrainianaudiobooks.com | BROWSER | uk | WebView-сесія (Cloudflare); стрім-онлі |
-| `telegram` | t.me (публічне превʼю) | UNKNOWN | uk | лише надходження від слухачів, metadata-only (ADR-0035) |
-| `local` | — | DIRECT | — | локальні файли/папки користувача |
-| `4read` | 4read.org | BROWSER | uk | метадані/каталог; аудіо може бути відмовлене (ADR-0037/0035) |
+Режим доступу описує спосіб підключення. Справність джерела перевіряємо окремо.
+Порожня мова означає, що реєстр не задає одну мову всьому джерелу.
+У стовпці прапорців показано `streamOnly=true`, `scam=true` та
+`liveDownloadPermission=true`, коли вони задані. Для решти рядків ці
+прапорці мають значення `false`. `releaseBrowserDoor` наведено лише там,
+де його явно задає браузерний профіль. Прапорці аудіо не дають дозволу
+на незалежний імпорт метаданих.
 
-Не-сайтові канали: надходження YouTube-посилань (YouTube-відео/плейлисти,
+| id | Сайт | Режим доступу | Мова | Прапорці | Примітки |
+|---|---|---|---|---|---|
+| `soundbooks` | sound-books.net | DIRECT | uk | — | m3u → mp3 на `arch.sound-books.net` |
+| `sluhayua` | sluhay.com.ua | DIRECT | uk | — | SPA, playlist-XHR, `/find` пошук |
+| `sluhay` | sluhay.com | BROWSER | uk | — | Власна WebView-сесія (Cloudflare), playerjs |
+| `sluhayknigi` | sluhayknigi.com | BROWSER | uk | — | Окрема WebView-сесія й Referer для цього домену |
+| `audiobookmp3` | audiobook-mp3.com/uk | DIRECT | uk | `liveDownloadPermission=true` | playerjs + Referer, прапорець стосується аудіо |
+| `lihtar` | lihtar.in.ua | DIRECT | uk | `streamOnly=true` | Стрім без завантаження |
+| `librivox` | librivox.org | DIRECT | — | — | API каталогу, мова береться з окремої книжки, аудіо з archive.org |
+| `audiobookcoua` | audiobook.co.ua | DIRECT | uk | — | WordPress/sitemap, аудіо з archive.org |
+| `chytaylo` | chytaylo.com.ua | DIRECT | uk | — | Next.js SSR, лише аудіокнижки |
+| `ukrainianaudiobooks` | ukrainianaudiobooks.com | BROWSER | uk | `streamOnly=true`, `releaseBrowserDoor=false` | Власна WebView-сесія, релізний браузерний шлях не підтверджено |
+| `telegram` | t.me/slukhayka | TELEGRAM | uk | — | Явно надіслане посилання, аудіо потребує власного акаунта й членства |
+| `local` | — | DIRECT | — | — | Явно вибрана тека або локальні файли, приватні метадані не публікуються |
+| `knigionline` | knigi-online.com.ua | DIRECT | uk | — | Каталог аудіокнижок, sitemap і WordPress-пошук `/?s=` |
+| `chitaka` | chitaka.com.ua | DIRECT | uk | — | Сторінки аудіокнижок, перша сторінка новинок не є повним каталогом |
+| `4read` | 4read.org | BROWSER | uk | `streamOnly=true`, `scam=true`, `releaseBrowserDoor=false` | Виключено з каталогу й запасних джерел, імпорт заборонений |
+
+Надходження YouTube-посилань (YouTube-відео/плейлисти,
 ADR-0035) входять локальним Source `youtube` через «+ Додати → Надіслати
-посилання», окремим каталогом не є.
+посилання», окремим каталогом не є. У `sources.json` цього id немає.
+
+Незалежне поповнення описано в [пропозиції #2050 до ADR-0028](adr/0028-collective-feed-and-metadata-channel.md#запропоноване-доповнення-2050-незалежне-поповнення-метаданих).
+Доповнення ще не прийнято і не реалізовано. Дозволені незалежні канали
+не підтверджені, тому їхній бюджет становить нуль запитів. Наявність
+API, sitemap або адаптера не змінює цього статусу. Явні дії слухача,
+приватна сесія й незалежний імпорт мають окремі межі.
 
 ## Жанрові заяви джерел
 

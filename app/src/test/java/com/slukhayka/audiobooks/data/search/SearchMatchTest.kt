@@ -141,6 +141,8 @@ class SearchMatchTest {
     }
     @Test fun `short transliteration needs a proven long Cyrillic anchor in the phrase`() {
         assertNotNull(title("nich u lisakh", "Ніч у лісах"))
+        assertNull(title("nich u lisakh", "Ніч уява лісах"))
+        assertNull(title("dim za richkoiu", "Дім завжди річкою"))
         assertNotNull(title("dim za richkoiu", "Дім за річкою"))
         assertNotNull(title("my i zorianyi sad", "Ми і зоряний сад"))
         assertNull(title("dim", "Дім"))

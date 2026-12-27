@@ -61,7 +61,9 @@ object SearchIndexNormalize {
             else {
                 val candidates = shortCandidates[token] ?: candidatesByToken.getValue(token)
                 if (candidates.isEmpty()) "$token*"
-                else (listOf(token) + candidates).joinToString(" OR ", "(", ")") { "$it*" }
+                else (listOf(token) + candidates).joinToString(" OR ", "(", ")") {
+                    if (token.length < 4 && it != token) it else "$it*"
+                }
             }
         }
     }

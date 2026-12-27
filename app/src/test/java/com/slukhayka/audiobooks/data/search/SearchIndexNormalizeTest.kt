@@ -81,15 +81,18 @@ class SearchIndexNormalizeTest {
     @Test fun `phrase index expansion includes short transliteration but preserves standalone and special tokens`() {
         val phrase = SearchIndexNormalize.matchQuery("nich u lisakh")!!
         assertTrue("ніч*" in phrase)
-        assertTrue("у*" in phrase)
+        assertTrue("у" in phrase.split(' ', '(', ')'))
+        assertFalse("у*" in phrase)
         assertEquals("lis*", SearchIndexNormalize.matchQuery("lis"))
         val guarded = SearchIndexNormalize.matchQuery("richkoiu OR 12")!!
         assertTrue("\"or\"" in guarded)
         assertTrue(guarded.endsWith("12*"))
         assertFalse("ор*" in guarded)
         val unseen = SearchIndexNormalize.matchQuery("dim za richkoiu")!!
-        assertTrue("дім*" in unseen)
-        assertTrue("за*" in unseen)
+        assertTrue("дім" in unseen)
+        assertFalse("дім*" in unseen)
+        assertTrue("за" in unseen)
+        assertFalse("за*" in unseen)
     }
 
 }

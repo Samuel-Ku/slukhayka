@@ -55,10 +55,11 @@ internal object SearchMatch {
         var substitutions = false
         // A short Latin word is meaningful only beside a proven Cyrillic transliteration.
         val phraseTransliteration = queryTokens.size > 1 &&
-            queryTokens.any { it.length in 1..3 && latinTransliterationToken(it, 1) } && queryTokens.any { anchor ->
-            latinTransliterationToken(anchor) && !words.any { it.startsWith(anchor) } &&
-                words.any { transliteratedPrefix(anchor, it) }
-        }
+            queryTokens.any { it.length in 1..3 && latinTransliterationToken(it, 1) } &&
+            queryTokens.any { anchor ->
+                latinTransliterationToken(anchor) && !words.any { it.startsWith(anchor) } &&
+                    words.any { transliteratedPrefix(anchor, it) }
+            }
         for ((i, token) in queryTokens.withIndex()) {
             if (words.any { it.startsWith(token) }) continue
             if (token.length >= 4 && token.none(Char::isDigit) && words.any { token in it }) {
@@ -108,7 +109,7 @@ internal object SearchMatch {
 
     private fun transliteratedPrefix(token: String, word: String, phrase: Boolean = false): Boolean =
         latinTransliterationToken(token, if (phrase) 1 else 4) && word.any { it in 'а'..'я' || it in "іїєґ" } &&
-            SlugMatch.variants(word).any { it.startsWith(token) }
+            SlugMatch.variants(word).any { if (token.length < 4) it == token else it.startsWith(token) }
 
     internal fun latinTransliterationToken(token: String, minimumLength: Int = 4): Boolean =
         token.length in minimumLength..128 && token !in latinOperators && token.all { it in 'a'..'z' }

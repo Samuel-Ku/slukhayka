@@ -286,6 +286,7 @@ jobs:
         if: needs.classify.outputs.android != 'true'
         run: echo "Нога lint не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
           # HEAD^ is the baseline-growth comparison base on push and
@@ -566,6 +567,7 @@ jobs:
         if: needs.classify.outputs.android != 'true'
         run: echo "Нога jvm-partitions не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
 
       - name: Setup JDK 21 (Temurin)
@@ -763,6 +765,7 @@ jobs:
         if: needs.classify.outputs.android != 'true'
         run: echo "Нога coverage не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
 
       - name: Setup JDK 21 (Temurin)
@@ -874,6 +877,7 @@ jobs:
         if: needs.classify.outputs.android != 'true'
         run: echo "Нога recommendation-eval не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
 
       - name: Setup JDK 21 (Temurin)
@@ -932,6 +936,7 @@ jobs:
         if: needs.classify.outputs.web != 'true'
         run: echo "Нога web не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.web == 'true'
         uses: actions/checkout@v5
 
       - name: Setup Node 22
@@ -1000,6 +1005,7 @@ jobs:
         if: needs.classify.outputs.android != 'true'
         run: echo "Нога accessibility-api35 не потрібна для цієї зміни"
       - name: Checkout
+        if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
 
       - name: Setup JDK 21 (Temurin)

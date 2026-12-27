@@ -647,6 +647,11 @@ class AudioPlayerManager(
         if (isCasting && ownChapter && receiverPositionMs != null && receiverPositionMs >= 0L) {
             actualCastPosition = CastPositionEvidence(receiverBookId!!, receiverChapterIndex!!,
                 loadRequestSequence, receiverPositionMs)
+            if (!isBuffering && pendingRewind?.let {
+                    it.bookId == receiverBookId && it.load == loadRequestSequence
+                } == true) {
+                saveCurrentProgressToDb(confirmedCastPosition = actualCastPosition)
+            }
             val checkpoint = pendingManualProgressCheckpoint
             if (!isBuffering && checkpoint != null && checkpoint.requestId == prepareRequestId &&
                 receiverChapterIndex == checkpoint.chapterIndex) {
@@ -870,6 +875,30 @@ class AudioPlayerManager(
         }
     }
 
+    /**
+     * Read synchronously during Played, before the UI ticker publishes its next
+     * position and before a seek changes the engine. Zero keeps elapsed time
+     * but claims no coverage when this interval has no matching position.
+     */
+    internal fun listeningEndMs(edition: String): Long {
+        val state = _playerState.value
+        if (edition != listeningBookId || edition != state.currentBook?.id) return 0L
+        val index = state.currentChapterIndex
+        val chapter = state.chapters.getOrNull(index) ?: return 0L
+        val position = if (listeningCast) {
+            actualCastTerminal?.takeIf {
+                it.bookId == edition && it.chapterIndex == index && it.loadRequest == loadRequestSequence
+            }?.positionMs ?: actualCastPosition?.takeIf {
+                it.bookId == edition && it.chapterIndex == index && it.loadRequest == loadRequestSequence
+            }?.positionMs
+        } else {
+            if (chapter.id != currentChapter?.id) return 0L
+            runCatching { mediaPlayer?.currentPosition }.getOrNull()
+        }
+        if (position == null || position <= 0L) return 0L
+        return state.chapters.asSequence().take(index).sumOf { it.durationSeconds } * 1000L + position
+    }
+
     /** #1173 — the engine stopped (not paused): the open session is over. */
     private fun reportListeningStopped() = reportListeningObservation(ListeningObservation.Stopped)
 
@@ -961,6 +990,22 @@ class AudioPlayerManager(
 
     /** Wall-clock epoch of the last in-session pause (wayfinder #25). */
     private var pausedAtEpochMs: Long? = null
+    // ADR-0003: while the seek is in flight, the in-memory pause belongs to
+    // this token. Only a confirmed checkpoint retires it with the stored pause.
+    private data class PendingRewind(
+        val bookId: String,
+        val load: Long,
+        val pausedAt: Long,
+        val targetMs: Long,
+        val fromMs: Long,
+        val chapterId: String?,
+        val prepare: Long,
+        var checkpointConfirmed: Boolean = false,
+        var seekLanded: Boolean = false,
+        var lastActiveSampleMs: Long? = null
+    )
+
+    private var pendingRewind: PendingRewind? = null
 
     // --- Spec-16 T2: listening-segment bookkeeping for the capture filter ---
     // The player asks PlaybackEventFilter before recording a transition; these
@@ -1089,6 +1134,20 @@ class AudioPlayerManager(
             applyAudioEffects()
         }
 
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            val pending = pendingRewind ?: return
+            if (isCasting || (reason != Player.DISCONTINUITY_REASON_SEEK &&
+                reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)) return
+            val state = _playerState.value
+            if (pending.bookId == state.currentBook?.id && pending.load == loadRequestSequence &&
+                pending.prepare == prepareRequestId && pending.chapterId == state.chapters.getOrNull(state.currentChapterIndex)?.id &&
+                newPosition.positionMs >= 0L && mediaPlayer?.currentMediaItem != null &&
+                newPosition.mediaItem == mediaPlayer?.currentMediaItem &&
+                (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT || newPosition.positionMs == pending.targetMs)) {
+                pending.seekLanded = true
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState != Player.STATE_READY && !isCasting) stopActualListening()
             // READY only ends the current wait. A resume seek or a depleted
@@ -1147,7 +1206,7 @@ class AudioPlayerManager(
                     }
                     if (pendingManualProgressCheckpoint?.requestId == prepareRequestId && !_playerState.value.isBuffering) {
                         pendingManualProgressCheckpoint = null
-                        saveCurrentProgressToDb(expectedPrepareRequestId = prepareRequestId)
+                        saveCurrentProgressToDb(expectedPrepareRequestId = prepareRequestId, confirmedLocal = true)
                     }
                 }
             } else if (playbackState == Player.STATE_ENDED) {
@@ -1632,9 +1691,18 @@ class AudioPlayerManager(
             castSessionOutcome = null
         )
         applyAudioEffects()
-        // Clear the incoming book's marker; another book keeps its own history.
+        // A restart may prepare the book before playback actually begins.
         pausedAtEpochMs = null
-        persistPausedAt(null)
+        pendingRewind = if (!isCasting && resumePausedAtEpochMs != null &&
+            !relisten && positionSeconds != initialPositionSeconds
+        ) {
+            PendingRewind(
+                book.id, loadRequestSequence, resumePausedAtEpochMs,
+                positionSeconds * 1000L, initialPositionSeconds * 1000L,
+                loadChapters.getOrNull(chapterIdx)?.id, prepareRequestId
+            )
+        } else null
+        if (pendingRewind == null) persistPausedAt(null)
         // A fresh load starts a new listening cycle: the sleep timer belongs to
         // the previous listening session and does not follow the new book.
         sleepTimerModule.clear()
@@ -1883,6 +1951,15 @@ class AudioPlayerManager(
         actualCastTerminal = null
         stopActualListening()
         val requestId = ++prepareRequestId
+        pendingRewind?.let { pending ->
+            if (pending.bookId == _playerState.value.currentBook?.id && pending.load == loadRequestSequence) {
+                val chapterId = _playerState.value.chapters.getOrNull(chapterIndex)?.id
+                pendingRewind = if (pending.chapterId == chapterId)
+                    pending.copy(prepare = requestId, seekLanded = false, lastActiveSampleMs = null)
+                else pending.copy(chapterId = chapterId, prepare = requestId, targetMs = startPositionMs,
+                    fromMs = startPositionMs, checkpointConfirmed = false, seekLanded = false, lastActiveSampleMs = null)
+            }
+        }
         pendingManualProgressCheckpoint = if (checkpointOnReady) ManualProgressCheckpoint(requestId, chapterIndex) else null
         if (resetHealBudget) {
             healAttemptsForChapter = 0
@@ -2337,6 +2414,20 @@ class AudioPlayerManager(
         // Record the pause moment (wayfinder #25): the resume rewind depends on
         // how long the listener has been away. Also persisted so a later app
         // restart can rewind too.
+        // The optimistic seek target is not a new listening position. Keep the
+        // last anchor on a quick second pause, including when seekTo failed.
+        pendingRewind?.let { rewind ->
+            val state = _playerState.value
+            if (!isCasting && !rewind.checkpointConfirmed &&
+                pendingManualProgressCheckpoint?.requestId != prepareRequestId &&
+                rewind.bookId == state.currentBook?.id &&
+                rewind.load == loadRequestSequence && rewind.prepare == prepareRequestId &&
+                rewind.chapterId == state.chapters.getOrNull(state.currentChapterIndex)?.id) {
+                _playerState.value = state.copy(currentPositionMs = rewind.fromMs)
+                if (pendingResumeSeekMs == rewind.targetMs) pendingResumeSeekMs = rewind.fromMs
+            }
+        }
+        pendingRewind = null
         pausedAtEpochMs = now()
         persistPausedAt(pausedAtEpochMs)
         // Spec-16 T2: record the pause only after a listening segment of at
@@ -2413,11 +2504,14 @@ class AudioPlayerManager(
         // Zero also replaces any pending nonzero resume or rebuffer position.
         if (_playerState.value.isBuffering) {
             pendingResumeSeekMs = targetMs
+            if (!isCasting && pendingRewind != null) {
+                pendingManualProgressCheckpoint = ManualProgressCheckpoint(prepareRequestId, chapterIdx)
+            }
             return
         }
 
-        // A ready local or Cast seek is an explicit progress checkpoint.
-        saveCurrentProgressToDb()
+        // Cast keeps its existing receiver protocol; local confirmation follows accepted seek.
+        if (isCasting) saveCurrentProgressToDb()
 
         // ADR-0024 (#362): a remote seek rides the same history bookkeeping
         // above; only the engine command routes to the receiver.
@@ -2429,6 +2523,7 @@ class AudioPlayerManager(
         mediaPlayer?.let { mp ->
             try {
                 mp.seekTo(targetMs)
+                saveCurrentProgressToDb(confirmedLocal = true)
             } catch (e: Exception) {
                 Log.e("AudioPlayer", "Error seeking", e)
             }
@@ -2585,14 +2680,22 @@ class AudioPlayerManager(
      */
     private fun applySmartRewindIfNeeded() {
         val pausedAt = pausedAtEpochMs ?: return
-        // The pause has been consumed either way — keep the in-memory marker and
-        // the persisted one in lockstep so a restart never rewinds the same
-        // pause twice (code-review: the two markers must not diverge).
+        // Consume once in this process. Persisted consumption waits for the
+        // matching seek witness and an actual local sample, atomically with position.
         pausedAtEpochMs = null
-        persistPausedAt(null)
         val currentPos = _playerState.value.currentPositionMs
         val targetMs = SmartRewind.rewoundPositionMs(currentPos, now() - pausedAt)
-        if (targetMs == currentPos) return
+        if (targetMs == currentPos || isCasting) {
+            persistPausedAt(null)
+            if (targetMs == currentPos) return
+        } else {
+            val state = _playerState.value
+            val bookId = state.currentBook?.id ?: return
+            pendingRewind = PendingRewind(
+                bookId, loadRequestSequence, pausedAt, targetMs, currentPos,
+                state.chapters.getOrNull(state.currentChapterIndex)?.id, prepareRequestId
+            )
+        }
         _playerState.value = _playerState.value.copy(currentPositionMs = targetMs)
         // ADR-0024 (#362): the rewind rule is player-agnostic (ADR-0003) — a
         // pause that happened on the receiver rewinds the receiver too.
@@ -2839,8 +2942,8 @@ class AudioPlayerManager(
                     positionSeconds = finalPosition / 1000L
                  )
              }
-            // ADR-0051 (spec-43 T6): completion is an honest moment too.
-            saveCurrentProgressToDb(immediateSync = true)
+            // A short final chapter may end before the first sampled checkpoint.
+            saveCurrentProgressToDb(immediateSync = true, confirmedLocal = !isCasting)
         }
     }
 
@@ -2863,6 +2966,7 @@ class AudioPlayerManager(
                 actualListeningClock.flush()
                 if (state.isPlaying && !state.isBuffering) {
                     var newPos = state.currentPositionMs
+                    var observedLocalMotion = false
                     // #1750: while the receiver owns playback, the local engine
                     // is stopped and its position is stale. Only the mirror may
                     // feed the tracker (and therefore the database).
@@ -2873,6 +2977,18 @@ class AudioPlayerManager(
                             try {
                                 if (mp.isPlaying) {
                                     newPos = mp.currentPosition
+                                    observedLocalMotion = pendingRewind?.let {
+                                        val sameSession = it.prepare == prepareRequestId && it.load == loadRequestSequence &&
+                                            it.bookId == state.currentBook?.id &&
+                                            it.chapterId == state.chapters.getOrNull(state.currentChapterIndex)?.id
+                                        val previousActive = it.lastActiveSampleMs
+                                        val insideRewind = newPos > it.targetMs && newPos < it.fromMs
+                                        val resumedBeyondOld = previousActive != null && previousActive >= it.fromMs &&
+                                            newPos > previousActive
+                                        if (sameSession) it.lastActiveSampleMs = newPos
+                                        sameSession && newPos != it.fromMs &&
+                                            ((it.seekLanded && newPos > it.targetMs) || insideRewind || resumedBeyondOld)
+                                    } ?: true
                                 }
                             } catch (e: Exception) {
                                 // Ignore get position errors
@@ -2887,6 +3003,8 @@ class AudioPlayerManager(
                         _playerState.value = state.copy(currentPositionMs = newPos)
                         // A fast player can skip every fifth second between samples.
                         // Leave room for the next tick and the DB's whole-second precision.
+                        // An unconfirmed rewind sample is not a scheduled persistence checkpoint.
+                        if (!remote && pendingRewind != null && !observedLocalMotion) continue
                         val second = newPos / 1000L
                         val chapterId = state.chapters.getOrNull(state.currentChapterIndex)?.id
                         val previous = lastSavedSecond.takeIf { chapterId == lastSavedChapter }
@@ -2894,7 +3012,7 @@ class AudioPlayerManager(
                         if (previous == null || second < previous || ticksSinceSave >= 5 ||
                             newPos - previous * 1000L + state.playbackSpeed * 1000 >= 5000
                         ) {
-                            if (previous != second) saveCurrentProgressToDb(periodic = true)
+                            if (previous != second) saveCurrentProgressToDb(periodic = true, confirmedLocal = observedLocalMotion)
                             lastSavedChapter = chapterId
                             lastSavedSecond = second
                             ticksSinceSave = 0
@@ -2945,11 +3063,15 @@ class AudioPlayerManager(
     }
 
     private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null,
-        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false) {
+        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false, confirmedLocal: Boolean = false) {
         val book = _playerState.value.currentBook ?: return
         val currentChapter = confirmedCastPosition?.chapterIndex ?: _playerState.value.currentChapterIndex
         val chapterId = _playerState.value.chapters.getOrNull(currentChapter)?.id ?: return
         val posSec = (confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs) / 1000L
+        val rewind = pendingRewind?.takeIf { it.bookId == book.id && it.load == loadRequestSequence }
+        if (rewind != null && !confirmedLocal && confirmedCastPosition == null) return
+        // The queued write can still be waiting for IO when pause arrives.
+        rewind?.checkpointConfirmed = true
         enqueueLocalProgress(
             periodicKey = if (periodic) book.id to chapterId else null,
             afterSave = {
@@ -2961,7 +3083,10 @@ class AudioPlayerManager(
                 false
             } else {
                 // Captured book/chapter identity survives a later book switch.
-                listeningState.updateProgressForChapter(book.id, chapterId, posSec)
+                listeningState.updateProgressForChapter(book.id, chapterId, posSec, consumedPauseAt = rewind?.pausedAt)
+                if (rewind != null) withContext(Dispatchers.Main.immediate) {
+                    if (pendingRewind === rewind) pendingRewind = null
+                }
                 true
             }
         }
@@ -3035,6 +3160,7 @@ class AudioPlayerManager(
     fun stopAndClear() {
         audioEffectsEditionId = null
         releaseAudioEffects()
+        pendingRewind = null
         resetActualCastReceiverEvidence()
         loadRequestSequence++
         prepareRequestId++

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -124,12 +125,32 @@ class PlaybackResumeTest {
 
         assertTrue(resume(manager))
         runCurrent()
-        assertNull(listeningState.getProgressSync(book.id)!!.lastPausedAtEpochMs)
+        val beforeReady = listeningState.getProgressSync(book.id)!!
+        assertEquals("unconfirmed prepare retains the crash resume point", 600L, beforeReady.currentPositionSeconds)
+        assertEquals(pausedAtMs, beforeReady.lastPausedAtEpochMs)
         val engine = factory.current
         engine.simulateReady(dao.getChaptersListForBook(book.id).first().durationSeconds * 1000L)
         assertEquals(597_000L, engine.currentPosition)
+        runCurrent()
+        val readyOnly = listeningState.getProgressSync(book.id)!!
+        assertEquals("READY with no playing motion is not durable consumption", 600L, readyOnly.currentPositionSeconds)
+        assertEquals(pausedAtMs, readyOnly.lastPausedAtEpochMs)
         manager.play()
-        assertEquals(597_000L, engine.currentPosition)
+        assertEquals("cold target must not be rewound a second time", 597_000L, engine.currentPosition)
+        runCurrent()
+        assertEquals(pausedAtMs, listeningState.getProgressSync(book.id)!!.lastPausedAtEpochMs)
+        engine.simulatePlayback(598_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        val confirmed = listeningState.getProgressSync(book.id)!!
+        assertEquals(598L, confirmed.currentPositionSeconds)
+        assertNull("playing checkpoint consumes the persisted pause", confirmed.lastPausedAtEpochMs)
+        manager.play()
+        runCurrent()
+        assertEquals("repeated play after consumption must keep the actual position", 598_000L, engine.currentPosition)
+        val repeated = listeningState.getProgressSync(book.id)!!
+        assertEquals(598L, repeated.currentPositionSeconds)
+        assertNull(repeated.lastPausedAtEpochMs)
     }
 
     @Test

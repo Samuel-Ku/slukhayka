@@ -1282,7 +1282,16 @@ class FakeAudiobookDao(
     override fun observeWorks(): Flow<List<WorkEntity>> = worksState
 
     /** #484 — the fake owns no entry facts; the pool honestly has none. */
-    override fun observeWorkFacts(): Flow<List<com.slukhayka.audiobooks.data.db.WorkFacts>> =
+    override fun observeRefusedOnlyWorkKeys(refused: List<String>): Flow<List<String>> =
+        combine(worksState, workSourcesState) { works, sources ->
+            val byWork = sources.groupBy { it.workId }
+            works.mapNotNull { work ->
+                val carriers = byWork[work.id] ?: return@mapNotNull null
+                work.mergeKey.ifBlank { work.id }.takeIf { carriers.all { it.sourceId in refused } }
+            }.distinct()
+        }
+
+    override fun observeWorkFacts(withDescriptions: Boolean): Flow<List<com.slukhayka.audiobooks.data.db.WorkFacts>> =
         kotlinx.coroutines.flow.flowOf(emptyList())
 
     /** ADR-0041 — the discovery pool: only Works with at least one claim. */

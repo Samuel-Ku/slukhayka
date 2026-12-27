@@ -17,6 +17,18 @@ import org.junit.Test
  * ordinary coordinator resolves on tap.
  */
 class RecommendationCandidatesTest {
+    @Test
+    fun `a disliked catalog work stays out of discoveries after library removal`() {
+        val works = listOf(work("review-id", "card-key", "Новела"))
+        val behaviors = catalogRatings(works, mapOf("review-id" to 1), emptyMap())
+        val signals = RecommendationPersonalization.signalsFor(behaviors, 0L)
+        assertEquals("card-key", signals.single().id)
+        assertEquals(-1.2, signals.single().weight, 0.0)
+        val candidates = recommendationCandidates(works)
+        assertEquals(0, LocalRecommendationRanker().rank(candidates, signals).size)
+        assertEquals(1, LocalRecommendationRanker().rank(candidates, emptyList()).size)
+    }
+
 
     private fun work(
         id: String,

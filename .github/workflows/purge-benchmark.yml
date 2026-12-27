@@ -1,0 +1,608 @@
+name: Test purge baseline
+on:
+  push:
+    branches: [perf/test-purge-a9f]
+    paths: [.github/workflows/purge-benchmark.yml]
+permissions:
+  contents: read
+jobs:
+  jvm-partitions:
+    name: ${{ matrix.name }} trial ${{ matrix.trial }}
+    env:
+      JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - trial: 1
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 1
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 1
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 1
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 1
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 1
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 2
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 2
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 2
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 2
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 2
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 2
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 3
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 3
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 3
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 3
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 3
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 3
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 4
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 4
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 4
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 4
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 4
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 4
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 5
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 5
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 5
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 5
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 5
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 5
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 6
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 6
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 6
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 6
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 6
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 6
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 7
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 7
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 7
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 7
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 7
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 7
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 8
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 8
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 8
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 8
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 8
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 8
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 9
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 9
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 9
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 9
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 9
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 9
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+          - trial: 10
+            id: pure-jvm
+            name: Pure JVM
+            tasks: ":app:validateTestPartitions :app:testPureJvm"
+            ic: pure-jvm.ic
+            needs-model: true
+          - trial: 10
+            id: room-native-sdk35
+            name: Room native SDK 35
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk35"
+            ic: native-sdk35.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 10
+            id: room-native-sdk36
+            name: Room native SDK 36
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36.ic
+            needs-robolectric: true
+            uploads-worker-id: true
+          - trial: 10
+            id: room-native-default
+            name: Room native default SDK
+            tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
+            ic: native-default.ic
+            needs-robolectric: true
+          - trial: 10
+            id: room-robolectric-only
+            name: Room Robolectric-only
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only.ic
+            needs-robolectric: true
+          - trial: 10
+            id: compose-roborazzi
+            name: Compose + Roborazzi
+            tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
+            ic: compose-roborazzi.ic
+            needs-robolectric: true
+
+    steps:
+      - name: Пропущено — android-змін немає
+        if: false
+        run: echo "Нога jvm-partitions не потрібна для цієї зміни"
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: a9f03298931508b483375cf16699ad61c5bf4764
+
+      - name: Setup JDK 21 (Temurin)
+        if: true
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: true
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: true
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+
+      - name: Make gradlew executable
+        if: true
+        run: chmod +x ./gradlew
+
+      - name: Cache e5 model
+        if: (matrix.needs-model) && true
+        uses: actions/cache@v6
+        with:
+          path: app/src/main/assets/models/e5
+          key: e5-model-v1
+
+      - name: Cache Robolectric android-all jars
+        if: (matrix.needs-robolectric) && true
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-androidall-v1-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-androidall-v1-
+
+      - name: Run ${{ matrix.name }}
+        run: ./gradlew ${{ matrix.tasks }} --no-daemon --stacktrace --no-build-cache
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit-${{ matrix.id }}-${{ matrix.trial }}
+          path: app/build/test-results/**/*.xml
+          retention-days: 7
+
+  script-tests:
+    name: Script unit tests trial ${{ matrix.trial }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        trial: [1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: a9f03298931508b483375cf16699ad61c5bf4764
+
+      - name: Run the script unit tests
+        run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
+
+  # let a green PR merge into a red main (#769); it runs everywhere now.
+  web:
+    name: Web typecheck and vitest trial ${{ matrix.trial }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        trial: [1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - name: Пропущено — web-змін немає
+        if: false
+        run: echo "Нога web не потрібна для цієї зміни"
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: a9f03298931508b483375cf16699ad61c5bf4764
+
+      - name: Setup Node 22
+        if: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        if: true
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        if: true
+        working-directory: web
+        run: npx tsc --noEmit
+
+      - name: Run vitest
+        if: true
+        working-directory: web
+        run: npx vitest run
+
+  # file.
+  accessibility-api35:
+    name: Accessibility journey (API 35) trial ${{ matrix.trial }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        trial: [1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - name: Пропущено — android-змін немає
+        if: false
+        run: echo "Нога accessibility-api35 не потрібна для цієї зміни"
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: a9f03298931508b483375cf16699ad61c5bf4764
+
+      - name: Setup JDK 21 (Temurin)
+        if: true
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: true
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: true
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+
+      - name: Make gradlew executable
+        if: true
+        run: chmod +x ./gradlew
+
+      - name: Prebuild accessibility APKs
+        if: true
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=1 --stacktrace
+
+      - name: Enable KVM group permissions
+        if: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the seeded MainActivity accessibility journey
+        if: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_atd
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
+          script: bash .github/scripts/run-accessibility-test.sh
+
+      - name: Upload API 35 accessibility results
+        if: (always()) && true
+        uses: actions/upload-artifact@v7
+        with:
+          name: accessibility-api35-results-${{ matrix.trial }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # no edits here.

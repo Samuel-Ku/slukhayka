@@ -75,13 +75,16 @@ class SourceGateFetcherTest {
     }
 
     @Test
-    fun `a deferred budget degrades to the honest empty body`() = runTest {
+    fun `a deferred budget retains the adapter body and marks the walk incomplete`() = runTest {
         val harness = Harness { SourceRequestProfile(SourceRequestClass.BACKGROUND, 0L) }
         harness.store.save("a.example", SourceBucketState(tokens = 0, lastRefillAtMs = harness.now))
 
-        val body = harness.fetcher.getText(url, SourceEndpoint.SEARCH)
+        val observation = SourceRequestStatus.observe {
+            harness.fetcher.getText(url, SourceEndpoint.SEARCH)
+        }
 
-        assertEquals("", body)
+        assertEquals("", observation.value)
+        assertEquals(true, observation.incomplete)
         assertEquals(0, harness.transport.calls)
     }
 

@@ -10,12 +10,22 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
+import com.slukhayka.audiobooks.data.facets.WorkFacetFilter
+import com.slukhayka.audiobooks.data.recommend.recommendationCandidates
+import com.slukhayka.audiobooks.data.recommend.observeRecommendationWorks
+import com.slukhayka.audiobooks.data.db.TombstoneEntity
 import com.slukhayka.audiobooks.data.facets.ContentLanguagePrefs
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.merge.MergeKey
 import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -54,11 +64,13 @@ class ContentLanguageSurfacesTest {
             .allowMainThreadQueries()
             .build()
         dao = db.audiobookDao()
+        context.getSharedPreferences("content_language_prefs", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After
     fun tearDown() {
         db.close()
+        context.getSharedPreferences("content_language_prefs", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     private open class FakeAdapter(
@@ -216,6 +228,72 @@ class ContentLanguageSurfacesTest {
         store.setLanguages(setOf("uk", "en"))
         catalog.refreshUnifiedCatalog()
         assertEquals(setOf("Emma", "Кобзар"), catalog.unifiedCatalog.value.map { it.title }.toSet())
+    }
+
+    @Test
+    fun `persisted languages agree across discovery after live change and store recreation`() = runBlocking {
+        val cards = listOf(
+            book("Кобзар", "Тарас Шевченко", "soundbooks", "uk"),
+            book("Emma", "Jane Austen", "librivox", "en"),
+            book("Faust", "Goethe", "librivox", "de"),
+            book("Тінь", "Автор X", "unclaimed")
+        )
+        val adapters = listOf(
+            FakeAdapter("soundbooks", "uk", catalogBooks = cards.take(1), searchBooks = cards.take(1)),
+            FakeAdapter("librivox", "", catalogBooks = cards.slice(1..2), searchBooks = cards.slice(1..2)),
+            FakeAdapter("unclaimed", "", catalogBooks = cards.takeLast(1), searchBooks = cards.takeLast(1))
+        )
+        val ukrainian = setOf("Кобзар", "Тінь")
+        val bilingual = setOf("Кобзар", "Emma", "Тінь")
+        val all = cards.map { it.title }.toSet()
+        val initialStore = ContentLanguagePrefs(context)
+        initialStore.setLanguages(setOf("uk"))
+
+        suspend fun exercise(store: ContentLanguagePrefs, expected: Set<String>, changeLive: Boolean) = coroutineScope {
+            val catalog = repo(store.languages, adapters)
+            catalog.refreshUnifiedCatalog()
+            val recommendationTitles = MutableStateFlow<Set<String>>(emptySet())
+            // Same production Mirror inputs and predicate as MainViewModel's candidate pool.
+            val recommendationJob = launch {
+                dao.observeRecommendationWorks(store.languages).collect { works ->
+                    recommendationTitles.value = recommendationCandidates(works).map { it.title }.toSet()
+                }
+            }
+            try {
+                suspend fun assertDiscovery(titles: Set<String>) {
+                    withTimeout(5_000) {
+                        catalog.unifiedCatalog.first { it.map { card -> card.title }.toSet() == titles }
+                        recommendationTitles.first { it == titles }
+                    }
+                    assertEquals(titles, catalog.searchAllSources("book").map { it.title }.toSet())
+                    // ADR-0029 #1826: All Books has its own explicit filter.
+                    assertEquals(4, catalog.filteredWorkCount(WorkFacetFilter()).first())
+                    assertEquals(1, catalog.filteredWorkCount(WorkFacetFilter(catalogLanguages = setOf("en"))).first())
+                    assertEquals(setOf("uk", "en", "de"), catalog.catalogLanguages.first().map { it.code }.toSet())
+                }
+                assertDiscovery(expected)
+                if (changeLive) {
+                    store.setLanguages(setOf("uk", "en"))
+                    // No refresh or deterministic reprojection seam. Await the live collectors.
+                    assertDiscovery(bilingual)
+                    val emma = dao.observeCatalogWorks().first().single { it.title == "Emma" }
+                    dao.insertTombstone(TombstoneEntity(emma.id))
+                    withTimeout(5_000) { recommendationTitles.first { it == bilingual - "Emma" } }
+                    dao.deleteTombstone(emma.id)
+                    withTimeout(5_000) { recommendationTitles.first { it == bilingual } }
+                    assertEquals(setOf("uk", "en"), store.languages.value)
+                }
+            } finally {
+                recommendationJob.cancelAndJoin()
+            }
+        }
+
+        exercise(initialStore, ukrainian, changeLive = true)
+        val reopenedStore = ContentLanguagePrefs(context)
+        assertEquals(setOf("uk", "en"), reopenedStore.languages.value)
+        exercise(reopenedStore, bilingual, changeLive = false)
+        reopenedStore.setLanguages(emptySet())
+        exercise(ContentLanguagePrefs(context), all, changeLive = false)
     }
 
     @Test

@@ -108,6 +108,36 @@ class LocalSearchRoomTest {
         SourceBook(title = title, author = author, url = url, sourceId = sourceId, language = "uk")
 
     @Test
+    fun `Latin transliteration reaches real indexed Ukrainian metadata offline`() = runBlocking {
+        write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/uk",
+            narrator = "Іван Начитувач")
+        write("t1", "Shevchenko", "English Author", "https://t1.example/latin")
+        write("t1", "Лісова пісня", "Леся Українка", "https://t1.example/lisova")
+        val repository = catalog()
+        assertEquals(listOf("Shevchenko", "Кобзар"), repository.searchAllSources("shevchenko").map { it.title })
+        assertEquals(listOf("Кобзар"), repository.searchAllSources("kobzar shevch").map { it.title })
+        assertEquals(listOf("Кобзар"), repository.searchAllSources("nachytuvach").map { it.title })
+        assertEquals(listOf("Лісова пісня"), repository.searchAllSources("lisova").map { it.title })
+        assertEquals(listOf("Shevchenko"), repository.searchAllSources("shevchnko").map { it.title })
+        assertEquals(listOf("Лісова пісня"), repository.searchAllSources("ukrainka").map { it.title })
+        assertTrue(repository.searchAllSources("lis").isEmpty())
+    }
+
+    @Test
+    fun `direct and transliterated matches rank above unrelated live results`() = runBlocking {
+        write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/uk")
+        write("t1", "Shevchenko", "English Author", "https://t1.example/latin")
+        val live = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> =
+                listOf(book("Абетка", "Інший автор", "https://t1.example/unrelated"))
+        }
+
+        val cards = catalog(live).searchAllSources("shevchenko")
+
+        assertEquals(listOf("Shevchenko", "Кобзар", "Абетка"), cards.map { it.title })
+    }
+
+    @Test
     fun `three local matches cannot hide books from any live source`() = runBlocking {
         write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/kobzar")
         write("t2", "Кобза", "Автор А", "https://t2.example/kobza")
@@ -516,6 +546,19 @@ class LocalSearchRoomTest {
         }
         assertTrue("missed acceptance queries: $missed", missed.isEmpty())
         assertTrue(repository.searchAllSources("zzzzzz nonexistent").isEmpty())
+    }
+
+    @Test
+    fun `unfinished words with one typo find the indexed title and narrator`() = runBlocking {
+        write("t1", "Кобзареві думи", "Тарас Шевченко", "https://t1.example/prefix",
+            narrator = "Іван Начитувачевський")
+        write("t1", "Лісова пісня", "Леся Українка", "https://t1.example/other")
+        val repository = catalog()
+        for (query in listOf("кобсаре", "кобзааре", "кобаре", "кобзрае", "начитувча")) {
+            val results = repository.searchAllSources(query)
+            assertEquals("query=$query", listOf("Кобзареві думи"), results.map { it.title })
+        }
+        assertTrue(repository.searchAllSources("тобсаре").isEmpty())
     }
 
     @Test

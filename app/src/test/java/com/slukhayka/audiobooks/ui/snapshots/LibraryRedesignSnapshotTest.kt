@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -169,9 +168,7 @@ private fun LibraryRedesignScreen(
                 onGridModeChange = {},
                 onShowFilterSheet = {}
             )
-            androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 4.dp)) {
-                LibraryStatusRow(selected = selected, onSelect = {})
-            }
+            LibraryStatusRow(selected = selected, onSelect = {})
             LazyVerticalGrid(
                 // The SHIPPED column rule (#1205), not a copy of it: a golden
                 // must not be able to document a layout the app does not draw.

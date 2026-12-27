@@ -211,6 +211,7 @@ fun LibraryStatusRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 8.dp)
             // #1165 — the viewport's own origin, so every chip can be read as a
             // position inside the row rather than somewhere in the window.
             .onGloballyPositioned { geometry.recordViewport(it) }

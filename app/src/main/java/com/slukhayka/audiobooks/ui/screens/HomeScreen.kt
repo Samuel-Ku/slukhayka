@@ -1018,8 +1018,9 @@ fun DurationSection(
     Column(modifier = modifier.testTag("duration_section")) {
         if (shortBooks.isNotEmpty()) {
             val shortTitle = stringResource(R.string.home_short_books)
-            OverviewShelfHeader(shortTitle, onShowAll?.let { { it(shortTitle, shortBooks) } })
-            LazyRow(
+            OverviewShelfHeader(shortTitle, onShowAll?.let { { it(shortTitle, shortBooks) } },
+                collapsedCount = shortBooks.size.takeIf { shortPreview?.isEmpty() == true })
+            if (shortPreview?.isEmpty() != true) LazyRow(
                 contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag("duration_short_row")
@@ -1028,6 +1029,7 @@ fun DurationSection(
                     PosterCard(
                         title = book.title,
                         coverUrl = book.coverImageUrl,
+                        author = book.author,
                         onClick = { onOpenClick(book) },
                         duration = if (book.totalDurationSeconds > 0L) {
                             MainViewModel.formatTime(book.totalDurationSeconds)
@@ -1044,8 +1046,9 @@ fun DurationSection(
         }
         if (longBooks.isNotEmpty()) {
             val longTitle = stringResource(R.string.home_long_books)
-            OverviewShelfHeader(longTitle, onShowAll?.let { { it(longTitle, longBooks) } })
-            LazyRow(
+            OverviewShelfHeader(longTitle, onShowAll?.let { { it(longTitle, longBooks) } },
+                collapsedCount = longBooks.size.takeIf { longPreview?.isEmpty() == true })
+            if (longPreview?.isEmpty() != true) LazyRow(
                 contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag("duration_long_row")
@@ -1054,6 +1057,7 @@ fun DurationSection(
                     PosterCard(
                         title = book.title,
                         coverUrl = book.coverImageUrl,
+                        author = book.author,
                         onClick = { onOpenClick(book) },
                         duration = if (book.totalDurationSeconds > 0L) {
                             MainViewModel.formatTime(book.totalDurationSeconds)
@@ -1084,11 +1088,13 @@ fun NewArrivalsRail(
     arrivals: List<LibraryNewArrival>,
     onBookClick: (AudiobookEntity) -> Unit,
     onShowAll: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    totalCount: Int = arrivals.size,
 ) {
     Column(modifier = modifier.testTag("new_arrivals_rail")) {
-        OverviewShelfHeader(stringResource(R.string.home_new_arrivals), onShowAll)
-        LazyRow(
+        OverviewShelfHeader(stringResource(R.string.home_new_arrivals), onShowAll,
+            collapsedCount = totalCount.takeIf { arrivals.isEmpty() })
+        if (arrivals.isNotEmpty()) LazyRow(
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1096,10 +1102,10 @@ fun NewArrivalsRail(
                 // Sized by the card itself: legacy 120 dp, paper shelf 132 dp.
                 // A fixed `width(PosterWidth)` here squeezed the paper cover to
                 // 120×198 (a stretched 2:3) — see #1546.
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column {
                     PosterCard(book = arrival.book, onClick = { onBookClick(arrival.book) })
                     if (arrival.sourceName.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         MetadataChip(source = arrival.sourceName)
                     }
                 }
@@ -1124,6 +1130,7 @@ fun PeopleNewArrivalsRail(
         // badge row (R10), and marking seen rides the header's action slot.
         AppSectionHeader(
             title = stringResource(R.string.home_people_new_arrivals),
+            topPadding = if (results.isEmpty()) AppDimens.SpaceSm else AppDimens.SpaceSection,
             count = pluralStringResource(R.plurals.home_people_new_count, newCount, newCount),
             action = {
                 onShowAll?.let { TextButton(onClick = it) { Text(stringResource(R.string.catalog1826_see_all), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
@@ -1138,7 +1145,7 @@ fun PeopleNewArrivalsRail(
                 }
             }
         )
-        LazyRow(
+        if (results.isNotEmpty()) LazyRow(
             contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

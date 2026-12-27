@@ -279,14 +279,13 @@ private fun AchievementHeroPanel(
                         modifier = Modifier.testTag("achievements_tier"),
                     )
                     Spacer(modifier = Modifier.height(PaperInkDimens.SpaceSm))
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceSm)) {
                         Text(
                             text = hero.earned.toString(),
                             style = PaperInkType.StatXL,
                             color = PaperInkPalette.Chalk,
-                            modifier = Modifier.testTag("achievements_hero_count"),
+                            modifier = Modifier.alignByBaseline().testTag("achievements_hero_count"),
                         )
-                        Spacer(modifier = Modifier.width(PaperInkDimens.SpaceMd))
                         Text(
                             // "із N відзнак" — the count above and this line are ONE
                             // sentence, so the plural is written on the catalogue
@@ -299,7 +298,7 @@ private fun AchievementHeroPanel(
                             style = PaperInkType.Meta,
                             color = PaperInkPalette.DustNight,
                             modifier = Modifier
-                                .padding(bottom = 2.dp)
+                                .alignByBaseline()
                                 .testTag("achievements_hero_caption"),
                         )
                     }

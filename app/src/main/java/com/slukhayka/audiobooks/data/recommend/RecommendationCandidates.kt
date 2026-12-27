@@ -1,7 +1,12 @@
 package com.slukhayka.audiobooks.data.recommend
 
+import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.CatalogEditionMetadata
+import com.slukhayka.audiobooks.data.source.contentLanguageVisible
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkFacts
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /**
  * #732 / ADR-0041 — the recommendation row's candidate pool is the Mirror:
@@ -52,3 +57,28 @@ fun orderedForWarmUp(
 
 /** The stable Work identity the recommendation row keys on. */
 fun recommendationWorkKey(work: WorkEntity): String = work.mergeKey.ifBlank { work.id }
+
+/** Only recommend sourced, non-deleted works that match the listener's languages. */
+internal fun AudiobookDao.observeRecommendationWorks(languages: Flow<Set<String>>): Flow<List<WorkEntity>> =
+    combine(
+        observeCatalogWorks(),
+        observeCatalogEditionMetadata(),
+        languages,
+        ::recommendationWorksInContentLanguages
+    )
+
+/** ADR-0029: hide a Work only when every rendition has a known excluded language. */
+fun recommendationWorksInContentLanguages(
+    works: List<WorkEntity>,
+    editions: List<CatalogEditionMetadata>,
+    selection: Set<String>
+): List<WorkEntity> {
+    if (selection.isEmpty()) return works
+    val byWork = editions.groupBy { it.workId }
+    return works.filter { work ->
+        val renditions = byWork[work.id].orEmpty()
+        renditions.isEmpty() || renditions.any {
+            contentLanguageVisible(it.language.orEmpty(), selection)
+        }
+    }
+}

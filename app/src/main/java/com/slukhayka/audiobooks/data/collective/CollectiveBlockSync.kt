@@ -16,7 +16,7 @@ interface CollectiveBlockStore {
     /** Publishes one observed block; a rejected/invalid block is a no-op. */
     suspend fun putBlock(block: CollectiveFeedBlock) = Unit
 
-    /** Bounded ordered remote delta page of blocks, ordered by the server revision. */
+    /** Bounded page in stable document-id order; revisions are local to each block. */
     suspend fun getBlocksPage(after: CollectiveBlockCursor?, limit: Int): CollectiveBlockPage =
         CollectiveBlockPage(emptyList(), null)
 
@@ -27,7 +27,7 @@ interface CollectiveBlockStore {
 /** The last shared block page fully mirrored locally. */
 interface CollectiveBlockSyncCursorStore {
     fun load(): CollectiveBlockCursor?
-    fun save(cursor: CollectiveBlockCursor)
+    fun save(cursor: CollectiveBlockCursor?)
 }
 
 class InMemoryCollectiveBlockSyncCursorStore(
@@ -37,19 +37,15 @@ class InMemoryCollectiveBlockSyncCursorStore(
 
     override fun load(): CollectiveBlockCursor? = cursor
 
-    override fun save(cursor: CollectiveBlockCursor) {
+    override fun save(cursor: CollectiveBlockCursor?) {
         this.cursor = cursor
     }
 }
 
 /**
- * Durable high-water mark of the shared block lane (own prefs).
- *
- * #1238 — the mark is the SERVER revision of the last applied page, not the
- * observation time. A cursor written by the pre-#1238 code carries only
- * `fetched_at`; it is treated as ABSENT on purpose: re-reading the bounded few
- * pages is cheap and safe (activation is idempotent by revision), while
- * guessing a revision from a device clock would silently skip rows.
+ * Durable position in a repeated document-id scan. The revision is retained
+ * for compatibility with existing cursors, not used as a global high-water mark.
+ * Old fetched_at-only cursors start at the beginning.
  */
 class SharedPreferencesCollectiveBlockSyncCursorStore(context: Context) : CollectiveBlockSyncCursorStore {
     private val prefs = context.applicationContext
@@ -63,7 +59,13 @@ class SharedPreferencesCollectiveBlockSyncCursorStore(context: Context) : Collec
         return CollectiveBlockCursor(revision, documentId)
     }
 
-    override fun save(cursor: CollectiveBlockCursor) {
+    override fun save(cursor: CollectiveBlockCursor?) {
+        if (cursor == null) {
+            check(prefs.edit().remove(KEY_REVISION).remove(KEY_DOCUMENT_ID).commit()) {
+                "Collective block scan cursor was not cleared"
+            }
+            return
+        }
         require(cursor.revision >= 0L && cursor.documentId.isNotBlank())
         check(
             prefs.edit()
@@ -87,13 +89,11 @@ class SharedPreferencesCollectiveBlockSyncCursorStore(context: Context) : Collec
  * local snapshot store, so «Огляд» shows a genre/new-arrivals block WITHOUT
  * repeating the genre or catalogue request.
  *
- * Ordering is the SERVER revision of the shared row ([CollectiveBlockCursor]).
- * [CollectiveFeedBlock.fetchedAt] stays the observation time and is only the
- * tie-breaker for the pre-#1238 rows that all carry revision 0. A shared row
- * that is not newer never replaces a newer local activation; an empty
- * candidate never does. Best-effort by contract: a failing page read leaves
- * the cursor and the local blocks exactly as they were, and a single bad card
- * never aborts the page.
+ * Each publication increments only its own block revision. Scan by immutable
+ * document id and rewind after a confirmed end, so updates and new ids behind
+ * the cursor are reconsidered on the next sweep. This is bounded reconciliation,
+ * not a globally ordered delta log. Revisions still prevent stale activation.
+ * A failed read never confirms the end or clears the durable position.
  */
 class CollectiveBlockSync(
     private val store: CollectiveBlockStore?,
@@ -113,7 +113,10 @@ class CollectiveBlockSync(
         while (pages < maxPages.coerceAtLeast(1)) {
             val page = runCatching { store.getBlocksPage(cursor, bounded) }
                 .getOrElse { return@withContext applied }
-            if (page.blocks.isEmpty() && page.nextCursor == null) return@withContext applied
+            if (page.blocks.isEmpty() && page.nextCursor == null) {
+                if (page.endReached) cursorStore.save(null)
+                return@withContext applied
+            }
             if (cursor != null && page.nextCursor == cursor) return@withContext applied
             for (block in page.blocks) {
                 val mirrored = runCatching {
@@ -122,11 +125,14 @@ class CollectiveBlockSync(
                 }.getOrDefault(false)
                 if (mirrored) applied++
             }
+            if (page.endReached) {
+                cursorStore.save(null)
+                return@withContext applied
+            }
             val next = page.nextCursor ?: return@withContext applied
             cursorStore.save(next)
             cursor = next
             pages++
-            if (page.blocks.size < bounded) return@withContext applied
         }
         applied
     }
@@ -134,7 +140,7 @@ class CollectiveBlockSync(
     companion object {
         const val DEFAULT_PAGE_SIZE: Int = 50
 
-        /** Bounded: a few pages per pass, never the whole collection. */
+        /** A few pages per pass; a complete sweep may span several passes. */
         const val DEFAULT_MAX_PAGES: Int = 3
     }
 }

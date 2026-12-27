@@ -5,7 +5,7 @@ import java.security.MessageDigest
 /**
  * Spec-40 #276 (t2) / #1738 — the `device_bindings` document id for a phone.
  *
- * The collection is publicly readable by design (the fresh-install lookup
+ * Exact document lookup is public by design (the fresh-install lookup
  * runs before any auth exists), so the raw ANDROID_ID must not be the key:
  * it would turn the collection into an enumerable register of device
  * identifiers. The key is instead the lowercase SHA-256 hex of the versioned
@@ -15,7 +15,8 @@ import java.security.MessageDigest
  * Not a secret. ANDROID_ID is a 64-bit value, and anyone who already knows a
  * particular device's raw id can compute its document id — the same input
  * [DeviceBindingCipher] needs for its key. What the derivation removes is the
- * raw identifier from the listable key space (bulk enumeration); it does not
+ * raw identifier from the document key. Rules separately deny collection
+ * listing and access to legacy raw-id documents; the derivation does not
  * make a binding unlinkable to a device whose id is already known.
  *
  * Documents written before this change keep their raw-id key and are not

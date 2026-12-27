@@ -44,6 +44,27 @@ class SeekHistoryTest {
         assertEquals(30 * 60 * 1000L, jump?.fromPositionMs)
     }
 
+    @Test
+    fun `chapter jump preserves the chapter even at identical offsets`() {
+        history.recordChapterJump(fromPositionMs = 0L, fromChapterIndex = 2, toChapterIndex = 3)
+        assertEquals(SeekJump(0L, 0L, 2), history.consumeUndo())
+        assertFalse(history.canUndo())
+    }
+
+    @Test
+    fun `latest chapter jump replaces a previous seek`() {
+        history.recordSeek(1_000L, 900_000L, 0)
+        history.recordChapterJump(42_000L, fromChapterIndex = 1, toChapterIndex = 0)
+        assertEquals(SeekJump(42_000L, 0L, 1), history.consumeUndo())
+    }
+
+    @Test
+    fun `selecting the same chapter leaves history intact`() {
+        history.recordSeek(1_000L, 900_000L, 0)
+        history.recordChapterJump(42_000L, fromChapterIndex = 0, toChapterIndex = 0)
+        assertEquals(SeekJump(1_000L, 900_000L, 0), history.consumeUndo())
+    }
+
     // --- Spec-16 T3: the log facade (restart restores the candidate) -------
 
     @Test

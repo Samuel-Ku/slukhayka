@@ -739,7 +739,11 @@ class OfflineDownloads(
                                                             }
                                                         }
                                                     } else {
-                                                        try { tempFile.delete() } catch (_: Exception) {}
+                                                        if (expected != null && actual in 1 until expected) {
+                                                            stashResumeTemp(tempFile, chapter.id, track.url)
+                                                        } else {
+                                                            try { tempFile.delete() } catch (_: Exception) {}
+                                                        }
                                                         Log.w(
                                                             "OfflineDownloads",
                                                             "Verification failed for ${chapter.id}: expected=$expected actual=$actual"

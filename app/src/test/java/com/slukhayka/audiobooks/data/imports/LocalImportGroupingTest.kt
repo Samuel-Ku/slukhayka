@@ -28,4 +28,18 @@ class LocalImportGroupingTest {
             assertEquals(expected.toList(), LocalImportGrouping.group(entries, mode).toList())
         }
     }
+
+    @Test
+    fun largeScanKeepsNaturalOrderAcrossCacheClearsAndOversizedPaths() {
+        val folder = "Том01/".repeat(30)
+        val chapters = (1..1200).map { number ->
+            LocalAudioEntry("Розділ $number.mp3", folder) { error("Opened audio") }
+        }
+        val longName = LocalAudioEntry("Я".repeat(33_000), folder) { error("Opened audio") }
+        val input = (chapters + longName + chapters.first()).shuffled(Random(42))
+
+        val actual = LocalImportGrouping.group(input, LocalFolderGrouping.ONE_BOOK)
+
+        assertEquals(listOf(chapters.first()) + chapters + longName, actual.values.single())
+    }
 }

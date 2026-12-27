@@ -6,6 +6,7 @@ import com.slukhayka.audiobooks.data.identity.ListenerProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,6 +27,7 @@ class ProgressConditionalSyncTest {
     private class Mirror : ProgressMirror {
         var row = PlaybackProgressEntity("ed-1", "book-1", currentPositionSeconds = 10L)
         var beforeRead: () -> Unit = {}
+        var afterApply: suspend () -> Unit = {}
         override suspend fun editionIdForSync(bookId: String): String = "ed-1"
         override suspend fun progressByEdition(editionId: String): PlaybackProgressEntity {
             beforeRead()
@@ -35,6 +37,7 @@ class ProgressConditionalSyncTest {
             expected: PlaybackProgressEntity?, canApply: () -> Boolean, nowMs: Long): Boolean {
             if (row != expected || !canApply()) return false
             row = row.copy(currentChapterIndex = state.chapterIndex, currentPositionSeconds = state.positionSeconds)
+            afterApply()
             return true
         }
 
@@ -88,6 +91,21 @@ class ProgressConditionalSyncTest {
             expected: ProgressRevision?, stillAllowed: () -> Boolean): Boolean =
             error("controller fixture must use its conditional override")
 
+    }
+
+    @Test
+    fun `a local apply crossing the resume budget still records the exact revision`() = runBlocking {
+        val identity = Identity()
+        val mirror = Mirror().apply { afterApply = { delay(600L) } }
+        val ledger = Ledger()
+        val transport = Transport().apply { cloud[identity.uid] = state(40L, first) }
+        val controller = ProgressSyncController(identity, mirror, transport, ledger, pullBudgetMs = 500L)
+        controller.pullBeforeResume("book-1")
+        assertEquals(40L, mirror.row.currentPositionSeconds)
+        assertEquals(first, ledger.exactRevision(identity.uid, "ed-1"))
+        mirror.row = mirror.row.copy(currentPositionSeconds = 55L)
+        controller.pushAfterSave("book-1", immediate = true)
+        assertEquals(55L, transport.cloud.getValue(identity.uid).positionSeconds)
     }
 
     private fun state(position: Long, revision: ProgressRevision) =

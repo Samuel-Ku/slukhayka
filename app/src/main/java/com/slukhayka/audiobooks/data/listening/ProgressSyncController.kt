@@ -76,7 +76,6 @@ class ProgressSyncController(
         // a Firestore outage — must not hold the resume hostage. Only the
         // network part spends the budget; the local write below stays outside
         // it so an expired pull can never cancel a mirror write halfway.
-        val startedAtNanos = System.nanoTime()
         val result = withTimeoutOrNull(pullBudgetMs) {
             val uid = identityUid() ?: return@withTimeoutOrNull null
             if (!canSync(uid)) return@withTimeoutOrNull null
@@ -113,10 +112,9 @@ class ProgressSyncController(
                 shouldApply(remote, uid, editionId, ledger.lastSyncedServerMs(uid, editionId))
         })
         if (!applied) return@withContext
-        // Identity checks must share the original resume budget, including this
-        // post-apply check. The local write itself is never cancelled halfway.
-        val remainingMs = pullBudgetMs - (System.nanoTime() - startedAtNanos) / 1_000_000L
-        if (remainingMs > 0L && withTimeoutOrNull(remainingMs) { canSync(uid) } == true) {
+        // A committed mirror row needs its revision even if the resume budget
+        // elapsed during the local write. Do not fetch identity again here.
+        if (isEnabled() && remoteStore.isCurrentSession(uid)) {
             val revision = remote.revision
             if (revision != null) recordRevisionIfNewer(uid, editionId, revision, previousRevision)
             else recordSyncedIfNewer(uid, editionId, remote.updatedAtServerMs)

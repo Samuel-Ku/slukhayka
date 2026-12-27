@@ -2095,7 +2095,15 @@ class App : Application() {
         // #1741 — the identity bootstraps anonymous auth and device bindings
         // through Firestore, so it waits for App Check.
         launchAfterAppCheck {
-            runCatching { listenerIdentity.ensure() }
+            try {
+                val identity = listenerIdentity
+                if (identity is FirebaseListenerIdentity) identity.ensureWithStartupBindingMigration()
+                else identity.ensure()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Startup recovery retries on the next launch.
+            }
         }
     }
 

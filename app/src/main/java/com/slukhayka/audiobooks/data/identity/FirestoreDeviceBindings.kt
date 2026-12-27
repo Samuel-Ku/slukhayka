@@ -35,6 +35,8 @@ internal interface DeviceBindingDocuments {
     /** The document's fields, or null when it does not exist. */
     suspend fun read(documentId: String): Map<String, Any?>?
 
+    suspend fun createIfAbsent(documentId: String, values: Map<String, Any?>, stillCurrent: () -> Boolean): Boolean
+
     suspend fun write(documentId: String, values: Map<String, Any?>)
 }
 
@@ -110,6 +112,22 @@ class FirestoreDeviceBindings internal constructor(
         }
     }
 
+    suspend fun ensureBoundIfAbsent(uid: String, recoveryCode: String?, stillCurrent: () -> Boolean): Boolean {
+        if (uid.isBlank() || recoveryCode == null || !stillCurrent()) return false
+        val deviceId = deviceIdProvider() ?: return false
+        val documentId = DeviceBindingDocumentId.of(deviceId) ?: return false
+        return try {
+            documents.createIfAbsent(documentId, mapOf(
+                FIELD_UID to uid, FIELD_CRED to DeviceBindingCipher.seal(deviceId, recoveryCode)
+            ), stillCurrent)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Retry once on the next startup.
+            false
+        }
+    }
+
     /** The derived document id, or null when this device has no usable id. */
     private fun documentId(): String? =
         deviceIdProvider()?.let(DeviceBindingDocumentId::of)
@@ -128,6 +146,19 @@ private class FirestoreBindingDocuments(
     override suspend fun read(documentId: String): Map<String, Any?>? {
         val snapshot = firestore.collection(COLLECTION).document(documentId).get().await()
         return if (snapshot.exists()) snapshot.data else null
+    }
+
+    override suspend fun createIfAbsent(documentId: String, values: Map<String, Any?>, stillCurrent: () -> Boolean): Boolean {
+        val reference = firestore.collection(COLLECTION).document(documentId)
+        return firestore.runTransaction { transaction ->
+            val existing = transaction.get(reference)
+            if (!stillCurrent()) false
+            else if (existing.exists()) true
+            else {
+                transaction.set(reference, values)
+                true
+            }
+        }.await()
     }
 
     override suspend fun write(documentId: String, values: Map<String, Any?>) {

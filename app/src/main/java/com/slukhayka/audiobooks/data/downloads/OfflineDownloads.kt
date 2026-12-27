@@ -814,6 +814,7 @@ class OfflineDownloads(
                                                     }
                                                     if (e is DownloadContentMismatchException) {
                                                         tempFile.delete()
+                                                        if (createdTarget) targetFile.delete()
                                                     } else {
                                                         stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     }

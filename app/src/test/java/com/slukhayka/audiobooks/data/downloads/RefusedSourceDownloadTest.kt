@@ -148,21 +148,34 @@ class RefusedSourceDownloadTest {
         assertMismatchDuringHttp(canonical = false, legacy = false, healthy = true)
 
     @Test
-    fun `a mismatch confirmed during URL lookup keeps the shared file but refuses the new track`() = runBlocking {
-        val bookId = "assessment-url-reuse"
+    fun `a mismatch confirmed during URL lookup refuses reuse`() = assertMismatchDuringReuse(byHash = false)
+
+    @Test
+    fun `a mismatch confirmed during hash lookup removes the new file and keeps the original`() =
+        assertMismatchDuringReuse(byHash = true)
+
+    private fun assertMismatchDuringReuse(byHash: Boolean) = runBlocking {
+        val bookId = "assessment-reuse-$byHash"
         seedBook(bookId)
         val sourceId = "soundbooks-$bookId"
         val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
         val shared = File.createTempFile("shared", ".mp3", context.cacheDir).apply {
             writeBytes(ByteArray(4096))
         }
+        val audioRoot = File(context.cacheDir, "$bookId-audio")
         try {
             val guardedDao = object : AudiobookDao by dao {
-                override suspend fun getDownloadedTrackByUrl(url: String): SourceTrackEntity {
+                private fun sharedTrack(url: String): SourceTrackEntity {
                     confirmed.set(true)
                     return SourceTrackEntity("shared-track", "shared-source", 0, url,
                         localFilePath = shared.absolutePath, contentHash = "fixture", isDownloaded = true)
                 }
+
+                override suspend fun getDownloadedTrackByUrl(url: String): SourceTrackEntity? =
+                    if (byHash) null else sharedTrack(url)
+
+                override suspend fun getTrackByContentHash(hash: String): SourceTrackEntity? =
+                    if (byHash) sharedTrack("https://example.com/audio") else null
             }
             val lookup = com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { source, edition ->
                 if (confirmed.get() && source == sourceId && edition == "ed-$bookId")
@@ -177,10 +190,12 @@ class RefusedSourceDownloadTest {
                 contentAssessments = lookup)
             val fetcher = object : HttpFetcher() {
                 override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? = 4096L
-                override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult =
-                    error("URL reuse must not open the network stream")
+                override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
+                    check(byHash) { "URL reuse must not open the network stream" }
+                    return SizedStreamResult(200, SizedStream(ByteArray(4096).inputStream(), 4096L))
+                }
             }
-            val result = OfflineDownloads(guardedDao, context, catalog, fetcher = fetcher,
+            val result = OfflineDownloads(guardedDao, context, catalog, fetcher = fetcher, filesDirOverride = audioRoot,
                 pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)), pauseFor = {})
                 .downloadAudiobookOffline(bookId)
             assertEquals(0, result.reusedChapters)
@@ -188,7 +203,9 @@ class RefusedSourceDownloadTest {
             assertEquals(0, tracksOnDisk(bookId))
             org.junit.Assert.assertTrue(confirmed.get())
             org.junit.Assert.assertTrue(shared.isFile)
+            assertEquals(0, audioRoot.walkTopDown().count { it.isFile && it.extension == "mp3" })
         } finally {
+            audioRoot.deleteRecursively()
             shared.delete()
         }
     }

@@ -147,6 +147,52 @@ class RefusedSourceDownloadTest {
     fun `same site healthy physical copy is not blocked by another source verdict`() =
         assertMismatchDuringHttp(canonical = false, legacy = false, healthy = true)
 
+    @Test
+    fun `a mismatch confirmed during URL lookup keeps the shared file but refuses the new track`() = runBlocking {
+        val bookId = "assessment-url-reuse"
+        seedBook(bookId)
+        val sourceId = "soundbooks-$bookId"
+        val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val shared = File.createTempFile("shared", ".mp3", context.cacheDir).apply {
+            writeBytes(ByteArray(4096))
+        }
+        try {
+            val guardedDao = object : AudiobookDao by dao {
+                override suspend fun getDownloadedTrackByUrl(url: String): SourceTrackEntity {
+                    confirmed.set(true)
+                    return SourceTrackEntity("shared-track", "shared-source", 0, url,
+                        localFilePath = shared.absolutePath, contentHash = "fixture", isDownloaded = true)
+                }
+            }
+            val lookup = com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { source, edition ->
+                if (confirmed.get() && source == sourceId && edition == "ed-$bookId")
+                    com.slukhayka.audiobooks.data.metadata.SourceContentAssessment(
+                        source, edition,
+                        com.slukhayka.audiobooks.data.metadata.SourceContentFinding.WRONG_WORK,
+                        com.slukhayka.audiobooks.data.metadata.SourceContentConfidence.CONFIRMED,
+                        1000L, "synthetic controlled mismatch")
+                else null
+            }
+            val catalog = SourceCatalog(guardedDao, emptyList(), LibraryImport(guardedDao, context, emptyList()),
+                contentAssessments = lookup)
+            val fetcher = object : HttpFetcher() {
+                override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? = 4096L
+                override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult =
+                    error("URL reuse must not open the network stream")
+            }
+            val result = OfflineDownloads(guardedDao, context, catalog, fetcher = fetcher,
+                pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)), pauseFor = {})
+                .downloadAudiobookOffline(bookId)
+            assertEquals(0, result.reusedChapters)
+            assertEquals(0, result.downloadedChapters)
+            assertEquals(0, tracksOnDisk(bookId))
+            org.junit.Assert.assertTrue(confirmed.get())
+            org.junit.Assert.assertTrue(shared.isFile)
+        } finally {
+            shared.delete()
+        }
+    }
+
     private fun assertMismatchDuringHttp(canonical: Boolean, legacy: Boolean, healthy: Boolean) = runBlocking {
         val bookId = "assessment-mid-flight-$canonical-$legacy-$healthy"
         seedBook(bookId)

@@ -519,6 +519,7 @@ class OfflineDownloads(
                             ensureCurrentRun()
                             val tempFile = File(audioDir, "${chapter.id}.mp3.${downloadSessionId}.${generation}.tmp")
                             var chapterOk = false
+                            var createdTarget = false
                             var isReused = false
                             var isShared = false
                             var computedHash: String? = null
@@ -572,6 +573,7 @@ class OfflineDownloads(
                                             }
                                             // Share the file without network request.
                                             ensureCurrentRun()
+                                            ensureDownloadPermitted(playableChapter.sourceId ?: sourceId, playableChapter)
                                             dao.updateTrackDownloadState(track.id, true, existingFile.absolutePath)
                                             if (existingHash != null) {
                                                 ensureCurrentRun()
@@ -758,6 +760,7 @@ class OfflineDownloads(
                                                             try { tempFile.delete() } catch (_: Exception) {}
                                                         }
                                                         chapterOk = targetFile.exists() && targetFile.length() > 100
+                                                        createdTarget = chapterOk
                                                         if (chapterOk && expected != null && expected >= 0) {
                                                             if (targetFile.length() != expected) {
                                                                 try { targetFile.delete() } catch (_: Exception) {}
@@ -775,6 +778,7 @@ class OfflineDownloads(
                                                                 if (duplicate != null && duplicate.id != track.id && duplicate.localFilePath != null) {
                                                                     val dupFile = File(duplicate.localFilePath)
                                                                     if (dupFile.exists() && dupFile.absolutePath != targetFile.absolutePath) {
+                                                                        ensureDownloadPermitted(trackSourceId, playableChapter)
                                                                         // Share the existing file, delete the duplicate we just created.
                                                                         ensureCurrentRun()
                                                                         try { targetFile.delete() } catch (_: Exception) {}
@@ -849,11 +853,18 @@ class OfflineDownloads(
                                 Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
                                 if (e is DownloadContentMismatchException) {
                                     tempFile.delete()
+                                    chapterOk = false
+                                    if (createdTarget) targetFile.delete()
                                 } else {
                                     stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
                                 }
                             }
 
+                            if (chapterOk && !isReused && !isShared &&
+                                !sourceCatalog.isDownloadContentAllowed(playableChapter)) {
+                                chapterOk = false
+                                if (createdTarget) targetFile.delete()
+                            }
                             ensureCurrentRun()
                             // #392 — MB progress: sum actual file lengths for completed chapters
                             if (chapterOk) {

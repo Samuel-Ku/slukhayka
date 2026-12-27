@@ -103,6 +103,26 @@ describe('collection matcher — author-only fallback + empty', () => {
     expect(matchCollection(c, catalog).books).toHaveLength(0)
   })
 
+  it('matches the single-list scan for overlapping claims, duplicate ids and repeated cards', () => {
+    const first = book('Енеїда (том 1) (аудіо)', 'García')
+    const catalog = [
+      first, book('Енеида', 'Garcia'), book('Інша', 'García'), { ...first }, first,
+      book('!!!', 'Garcia'), book('Інша', ''), book('Енеїда', 'Невідомий'),
+    ]
+    const lists = [
+      collection('x', 'Дві назви', [entry('Garcia', 'Інша'), entry('García', 'Енеїда'), entry('Garcia', 'Енеїда')]),
+      collection('x', 'Порожня', [entry('  ')]),
+      collection('x', 'Усі', [entry('Garcia', 'Енеїда'), entry('García', '  '), entry('Garcia', 'Інша')]),
+      collection('y', 'Знаки', [entry('Garcia', '...')]),
+      collection('z', 'Без назви', [entry('!!!')]),
+    ]
+    const expected = lists.map((list) => matchCollection(list, catalog)).filter((row) => row.books.length)
+    const actual = matchAllCollections(lists, catalog)
+
+    expect(actual).toEqual(expected)
+    expected.forEach((row, i) => row.books.forEach((card, j) => expect(actual[i].books[j]).toBe(card)))
+  })
+
   it('matchAll drops empty collections and keeps asset order', () => {
     const catalog = [book('Старий і море', 'Ернест Гемінґвей')]
     const nobel = collection('nobel', 'Нобелівські лауреати', [entry('Ернест Гемінґвей', 'Старий і море')])

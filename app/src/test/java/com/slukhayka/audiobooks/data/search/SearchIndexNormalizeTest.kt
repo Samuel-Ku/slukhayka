@@ -39,6 +39,7 @@ class SearchIndexNormalizeTest {
         assertEquals("кобзар вибране", SearchIndexNormalize.searchableTitleField(title))
         assertEquals("кобзар", SearchIndexNormalize.titleField(title))
         assertEquals("кобзар* вибр*", SearchIndexNormalize.matchQuery("Кобзар (вибр"))
+        assertEquals("кобзар* вибране*", SearchIndexNormalize.matchQuery(title))
     }
 
     @Test

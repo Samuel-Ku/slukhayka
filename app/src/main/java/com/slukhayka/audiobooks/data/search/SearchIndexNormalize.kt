@@ -47,7 +47,7 @@ object SearchIndexNormalize {
      * index then).
      */
     fun matchQuery(query: String, maxTokens: Int = 10): String? {
-        val tokens = titleField(query)
+        val tokens = searchableTitleField(query)
             .split(' ')
             .filter { it.isNotBlank() }
             .take(maxTokens.coerceIn(1, 10))

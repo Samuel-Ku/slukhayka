@@ -11,13 +11,26 @@ internal object LocalImportGrouping {
     fun fileKey(fileName: String, parentFolder: String?): String =
         "${parentFolder.orEmpty()}/$fileName"
 
-    fun group(entries: List<LocalAudioEntry>, grouping: LocalFolderGrouping): Map<String, List<LocalAudioEntry>> =
-        entries.sortedWith { a, b -> compareNatural(fileKey(a.fileName, a.parentFolder), fileKey(b.fileName, b.parentFolder)) }
-            .groupBy { key(it.fileName, it.parentFolder, grouping) }
+    fun group(entries: List<LocalAudioEntry>, grouping: LocalFolderGrouping): Map<String, List<LocalAudioEntry>> {
+        val keyed = entries.mapTo(ArrayList(entries.size)) { entry ->
+            NaturalKey(fileKey(entry.fileName, entry.parentFolder)) to entry
+        }
+        keyed.sortWith { a, b -> compareKeys(a.first, b.first) }
+        return keyed.groupBy(
+            keySelector = { (_, entry) -> key(entry.fileName, entry.parentFolder, grouping) },
+            valueTransform = { it.second }
+        )
+    }
 
-    fun compareNatural(a: String, b: String): Int {
-        val chunksA = CHUNKS.findAll(a.lowercase()).map { it.value }.toList()
-        val chunksB = CHUNKS.findAll(b.lowercase()).map { it.value }.toList()
+    private class NaturalKey(val path: String) {
+        val chunks = CHUNKS.findAll(path.lowercase()).map { it.value }.toList()
+    }
+
+    fun compareNatural(a: String, b: String): Int = compareKeys(NaturalKey(a), NaturalKey(b))
+
+    private fun compareKeys(a: NaturalKey, b: NaturalKey): Int {
+        val chunksA = a.chunks
+        val chunksB = b.chunks
         for (i in 0 until minOf(chunksA.size, chunksB.size)) {
             val ca = chunksA[i]
             val cb = chunksB[i]
@@ -28,7 +41,7 @@ internal object LocalImportGrouping {
             } else ca.compareTo(cb)
             if (cmp != 0) return cmp
         }
-        return (chunksA.size - chunksB.size).takeIf { it != 0 } ?: a.compareTo(b)
+        return (chunksA.size - chunksB.size).takeIf { it != 0 } ?: a.path.compareTo(b.path)
     }
     private val CHUNKS = Regex("\\d+|\\D+")
 }

@@ -35,15 +35,17 @@ object PersonNewArrivals {
         works: List<WorkEntity>,
         editions: List<EditionEntity>
     ): Result {
+        if (bookmarks.isEmpty()) return Result(emptySet(), emptySet())
+
         val authors = bookmarks.filter { it.kind == PersonRole.AUTHOR.storageValue }
             .associateBy { it.id }
         val narrators = bookmarks.filter { it.kind == PersonRole.NARRATOR.storageValue }
             .associateBy { it.id }
-        val workIds = works.filter { work ->
+        val workIds = if (authors.isEmpty()) emptySet() else works.filter { work ->
             work.author.isNotBlank() && authors[PersonIdentity.from(PersonRole.AUTHOR, work.author).id]
                 ?.let { work.addedAt > it.lastSeenAt } == true
         }.mapTo(linkedSetOf()) { it.id }
-        val editionIds = editions.filter { edition ->
+        val editionIds = if (narrators.isEmpty()) emptySet() else editions.filter { edition ->
             edition.narrator.isNotBlank() && narrators[PersonIdentity.from(PersonRole.NARRATOR, edition.narrator).id]
                 ?.let { edition.addedAt > it.lastSeenAt } == true
         }.mapTo(linkedSetOf()) { it.id }
@@ -58,8 +60,11 @@ object PersonNewArrivals {
         libraryEntries: List<LibraryEntryEntity>
     ): CatalogProjection {
         val detected = detect(bookmarks, works, editions)
+        if (detected.count == 0) return CatalogProjection(emptyList(), emptySet())
+
         val worksById = works.associateBy { it.id }
-        val workIdByBookId = libraryEntries.associate { it.id to it.workId }
+        val workIdByBookId = if (detected.editionIds.isEmpty()) emptyMap() else
+            libraryEntries.associate { it.id to it.workId }
         val keysByWorkMergeKey = linkedMapOf<String, MutableSet<PersonBookmarkKey>>()
 
         fun add(key: String, bookmarkKey: PersonBookmarkKey) {

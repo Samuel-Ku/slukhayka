@@ -10,7 +10,7 @@ ssh_options=(-o BatchMode=yes -o ConnectTimeout=5 -o ConnectionAttempts=1)
 
 for worker in dragonborn openclaw-home; do
   case "$worker" in
-    dragonborn) target=viktoriyayastremska@192.168.2.167 ;;
+    dragonborn) target=dragonborn ;;
     openclaw-home) target=semen@openclaw-home ;;
   esac
 
@@ -29,11 +29,13 @@ jdk="$HOME/swarm/jdk-21"
 slot="$HOME/swarm/slukhayka/.worktrees/.build-slot"
 scratch="$HOME/swarm/room-ci"
 options=()
+gradle_options=()
 if [ "$worker" = openclaw-home ]; then
   mountpoint -q /data || exit 75
   scratch=/data/slukh-room-ci
 else
-  options=(nice -n 10 taskset -c 0-5)
+  options=(nice -n 19 taskset -c 0-3)
+  gradle_options=(-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=false)
 fi
 
 if ! [ -f "$slot" ] || ! [ -x "$jdk/bin/java" ] ||
@@ -64,7 +66,7 @@ git checkout -q --detach FETCH_HEAD
 echo "Running Room native SDK 36 on $worker at $sha"
 # A test failure or connection loss must remain visible to the caller.
 if ! "${options[@]}" python3 scripts/build-slot-guard.py --floor-mb 3500 -- \
-    ./gradlew :app:validateTestPartitions :app:testRoomNativeSdk36 \
+    ./gradlew "${gradle_options[@]}" :app:validateTestPartitions :app:testRoomNativeSdk36 \
     :app:testDebugUnitTest --rerun --no-daemon --stacktrace; then
   exit 1
 fi

@@ -102,7 +102,7 @@ internal object SearchMatch {
 
     private fun transliteratedPrefix(token: String, word: String): Boolean =
         token.length >= 4 && token.all { it in 'a'..'z' } && word.any { it in 'а'..'я' || it in "іїєґ" } &&
-            SlugMatch.variants(word).any { it.startsWith(token) }
+            SlugMatch.hasVariantPrefix(word, token)
 
     /** Bounded inverse of the slug alphabet; acceptance still uses forward variants. */
     fun cyrillicCandidates(token: String): List<String> {

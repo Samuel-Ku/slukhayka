@@ -95,6 +95,22 @@ object SlugMatch {
         return forms.filter { it.isNotEmpty() }.toSet()
     }
 
+    /** Later letters can push an initial out of the four forms, so only reject here. */
+    private fun canStartWith(normalized: String, initial: Char): Boolean {
+        for (char in normalized) {
+            val options = MULTI[char] ?: return char == initial
+            if (options.all { it.isEmpty() }) continue
+            return options.any { it.firstOrNull() == initial }
+        }
+        return false
+    }
+
+    internal fun hasVariantPrefix(word: String, prefix: String): Boolean {
+        val normalized = word.lowercase()
+        if (prefix.isNotEmpty() && !canStartWith(normalized, prefix.first())) return false
+        return variants(normalized).any { it.startsWith(prefix) }
+    }
+
     /** The consonant frame of a Latin token; empty for vowel-only tokens. */
     fun skeleton(token: String): String =
         token.lowercase().filter { it !in VOWELS }

@@ -11,6 +11,19 @@ class SearchMatchTest {
     private fun title(query: String, text: String) = SearchMatch.match(query, text, "", "", "")
 
     @Test
+    fun `Latin prefix keeps silent signs mixed words and the variant limit`() {
+        fun indexed(query: String, word: String) =
+            SearchMatch.matchIndexed(listOf(query), word, "", "", "")
+
+        assertEquals(SearchMatch.Result(12, "ьъгора"), indexed("gora", "ьъгора"))
+        assertEquals(SearchMatch.Result(12, "vідьмак"), indexed("vidmak", "vідьмак"))
+        assertNull(indexed("vidmak", "ьъьъ"))
+        // The last two в already use all four slots for the initial v.
+        assertNull(indexed("wava", "вавав"))
+        assertEquals(SearchMatch.Result(12, "вавав"), indexed("vawa", "вавав"))
+    }
+
+    @Test
     fun `inverse retains ambiguous Ukrainian letters within a fixed budget`() {
         assertTrue("українка" in SearchMatch.cyrillicCandidates("ukrainka"))
         assertTrue("михайло" in SearchMatch.cyrillicCandidates("mykhailo"))

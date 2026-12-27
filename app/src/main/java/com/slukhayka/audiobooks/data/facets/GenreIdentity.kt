@@ -1,6 +1,6 @@
 package com.slukhayka.audiobooks.data.facets
 
-import java.security.MessageDigest
+import com.slukhayka.audiobooks.data.sha256Hex
 import java.text.Normalizer
 import java.util.Locale
 
@@ -152,9 +152,5 @@ object FacetIdentity {
         .takeIf { it.isNotBlank() }
 
     fun boundedId(kind: String, normalized: String): String =
-        "$kind-${sha256(normalized).take(16)}"
-
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+        "$kind-${sha256Hex(normalized.toByteArray(Charsets.UTF_8), 8)}"
 }

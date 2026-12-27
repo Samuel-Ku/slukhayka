@@ -174,8 +174,12 @@ class RefusedSourceDownloadTest {
                 override suspend fun getDownloadedTrackByUrl(url: String): SourceTrackEntity? =
                     if (byHash) null else sharedTrack(url)
 
-                override suspend fun getTrackByContentHash(hash: String): SourceTrackEntity? =
-                    if (byHash) sharedTrack("https://example.com/audio") else null
+                override suspend fun getTrackByContentHash(hash: String): SourceTrackEntity? {
+                    if (!byHash) return null
+                    assertEquals("unverified audio must still have a private temp path", 0,
+                        audioRoot.walkTopDown().count { it.isFile && it.extension == "mp3" })
+                    return sharedTrack("https://example.com/audio")
+                }
             }
             val lookup = com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { source, edition ->
                 if (confirmed.get() && source == sourceId && edition == "ed-$bookId")

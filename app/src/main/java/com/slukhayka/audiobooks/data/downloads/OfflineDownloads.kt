@@ -523,7 +523,6 @@ class OfflineDownloads(
                             ensureCurrentRun()
                             val tempFile = File(audioDir, "${chapter.id}.mp3.${downloadSessionId}.${generation}.tmp")
                             var chapterOk = false
-                            var createdTarget = false
                             var isReused = false
                             var isShared = false
                             var computedHash: String? = null
@@ -735,52 +734,39 @@ class OfflineDownloads(
                                                         actual > 100L
                                                     }
                                                     if (valid) {
-                                                        // Transport may suspend after selection. Recheck before
-                                                        // publishing bytes, without querying for every buffer.
+                                                        // Keep uncommitted audio under this generation's temp
+                                                        // name throughout hashing and database lookups.
+                                                        computedHash = computeHash(tempFile)
+                                                        val duplicateFile = computedHash?.let { hash ->
+                                                            ensureCurrentRun()
+                                                            dao.updateTrackContentHash(track.id, hash)
+                                                            dao.getTrackByContentHash(hash)
+                                                                ?.takeIf { it.id != track.id }
+                                                                ?.localFilePath?.let(::File)
+                                                                ?.takeIf { it.exists() && it.absolutePath != targetFile.absolutePath }
+                                                        }
+                                                        ensureCurrentRun()
                                                         ensureDownloadPermitted(trackSourceId, playableChapter)
-                                                        if (targetFile.exists()) {
-                                                            try { targetFile.delete() } catch (_: Exception) {}
-                                                        }
-                                                        val renamed = tempFile.renameTo(targetFile)
-                                                        if (!renamed) {
-                                                            try {
-                                                                tempFile.copyTo(targetFile, overwrite = true)
-                                                                tempFile.delete()
-                                                            } catch (_: Exception) {
-                                                            }
-                                                        }
-                                                        if (tempFile.exists()) {
-                                                            try { tempFile.delete() } catch (_: Exception) {}
-                                                        }
-                                                        chapterOk = targetFile.exists() && targetFile.length() > 100
-                                                        createdTarget = chapterOk
-                                                        if (chapterOk && expected != null && expected >= 0) {
-                                                            if (targetFile.length() != expected) {
-                                                                try { targetFile.delete() } catch (_: Exception) {}
-                                                                chapterOk = false
-                                                            }
-                                                        }
-                                                        if (chapterOk) {
-                                                            // Spec-37 T2: compute and store hash, then check for hash-based dedup.
-                                                            computedHash = computeHash(targetFile)
-                                                            if (computedHash != null) {
-                                                                ensureCurrentRun()
-                                                                dao.updateTrackContentHash(track.id, computedHash)
-                                                                // Check if another track already has same hash (different content address, same bytes).
-                                                                val duplicate = dao.getTrackByContentHash(computedHash)
-                                                                if (duplicate != null && duplicate.id != track.id && duplicate.localFilePath != null) {
-                                                                    val dupFile = File(duplicate.localFilePath)
-                                                                    if (dupFile.exists() && dupFile.absolutePath != targetFile.absolutePath) {
-                                                                        ensureDownloadPermitted(trackSourceId, playableChapter)
-                                                                        // Share the existing file, delete the duplicate we just created.
-                                                                        ensureCurrentRun()
-                                                                        try { targetFile.delete() } catch (_: Exception) {}
-                                                                        dao.updateTrackDownloadState(track.id, true, dupFile.absolutePath)
-                                                                        // Keep hash already stored
-                                                                        isShared = true
-                                                                        // chapterOk stays true, but file is now shared
-                                                                    }
+                                                        if (duplicateFile != null) {
+                                                            dao.updateTrackDownloadState(track.id, true, duplicateFile.absolutePath)
+                                                            tempFile.delete()
+                                                            isShared = true
+                                                            chapterOk = true
+                                                        } else {
+                                                            chapterOk = synchronized(resumeLock) {
+                                                                if (!isCurrentGeneration(bookId, generation)) {
+                                                                    throw CancellationException("Superseded download")
                                                                 }
+                                                                ensureDownloadPermitted(trackSourceId, playableChapter)
+                                                                if (targetFile.exists()) targetFile.delete()
+                                                                if (!tempFile.renameTo(targetFile)) {
+                                                                    tempFile.copyTo(targetFile, overwrite = true)
+                                                                    tempFile.delete()
+                                                                }
+                                                                val length = targetFile.length()
+                                                                val ready = length > 100 && (expected == null || expected < 0 || length == expected)
+                                                                if (!ready) targetFile.delete()
+                                                                ready
                                                             }
                                                         }
                                                     } else {
@@ -807,7 +793,6 @@ class OfflineDownloads(
                                                     }
                                                     if (e is DownloadContentMismatchException) {
                                                         tempFile.delete()
-                                                        if (createdTarget) targetFile.delete()
                                                     } else {
                                                         stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     }
@@ -848,7 +833,6 @@ class OfflineDownloads(
                                 if (e is DownloadContentMismatchException) {
                                     tempFile.delete()
                                     chapterOk = false
-                                    if (createdTarget) targetFile.delete()
                                 } else {
                                     stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
                                 }
@@ -857,7 +841,6 @@ class OfflineDownloads(
                             if (chapterOk && !isReused && !isShared &&
                                 !sourceCatalog.isDownloadContentAllowed(playableChapter)) {
                                 chapterOk = false
-                                if (createdTarget) targetFile.delete()
                             }
                             ensureCurrentRun()
                             // #392 — MB progress: sum actual file lengths for completed chapters

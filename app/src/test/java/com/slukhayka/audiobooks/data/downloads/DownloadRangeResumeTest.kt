@@ -385,8 +385,26 @@ class DownloadRangeResumeTest {
     }
 
     @Test
+    fun `resume accepts 8192 byte validators and discards oversized legacy pairs`() = runBlocking {
+        val tag = "\"" + "a".repeat(8190) + "\""
+        val fetcher = ScriptedFetcher(ByteArray(200_000) { 1 }, freshDiesAfter = 100_000).apply { etag = tag }
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, trackUrl) = chapterAndTrack(bookId)
+        val partial = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+        val validator = File(partial.path + ".etag")
+        assertEquals(0, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertEquals(tag, validator.readText())
+        validator.writeText("\"" + "a".repeat(8191) + "\"")
+        fetcher.freshDiesAfter = -1
+        assertEquals(1, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertTrue(fetcher.rangeHeaders.isEmpty())
+        assertTrue(!partial.exists() && !validator.exists())
+    }
+
+    @Test
     fun `interrupted body without strong validator is never retained for append`() = runBlocking {
-        for (validator in listOf(null, "W/\"v1\"")) {
+        for (validator in listOf(null, "W/\"v1\"", "\"" + "a".repeat(8191) + "\"")) {
             val fetcher = ScriptedFetcher(ByteArray(200_000) { 1 }, freshDiesAfter = 100_000).apply { etag = validator }
             val (imports, _, downloads) = harness(fetcher)
             val bookId = importOne(imports)

@@ -1172,6 +1172,7 @@ class OfflineDownloads(
             val resumeTemp = File(tempFile.parentFile, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
             val validatorFile = File(resumeTemp.path + ".etag")
             val validator = DownloadResumePolicy.strongEtag(etag)
+                ?.encodeToByteArray()?.takeIf { it.size <= MAX_VALIDATOR_BYTES }
             if (validator == null) {
                 tempFile.delete()
                 return
@@ -1189,7 +1190,7 @@ class OfflineDownloads(
                     return
                 }
                 try {
-                    validatorFile.writeText(validator)
+                    validatorFile.writeBytes(validator)
                 } catch (_: Exception) {
                     resumeTemp.delete()
                     validatorFile.delete()
@@ -1554,6 +1555,7 @@ private fun scanDownloadFiles(
 
 // A name can be reused even with identical size and timestamp. Only the latest
 // snapshot may consume it. Weak keys let abandoned queues release their entries.
+private const val MAX_VALIDATOR_BYTES = 8192
 private val resumeLock = Any()
 private val resumeOwners = java.util.WeakHashMap<File, Any>()
 
@@ -1565,8 +1567,8 @@ private fun resumeSample(file: File, validator: Boolean): ByteArray? {
         if (!file.isFile) return null
         java.io.RandomAccessFile(file, "r").use { input ->
             val length = input.length()
-            if (validator && length > 8192) return null
-            val count = if (validator) length.toInt() else minOf(length, 512L).toInt()
+            // Older versions could stash oversized tags. Sample those for cleanup only.
+            val count = if (validator && length <= MAX_VALIDATOR_BYTES) length.toInt() else minOf(length, 512L).toInt()
             val bytes = ByteArray(count)
             if (length == count.toLong()) {
                 input.readFully(bytes)
@@ -1610,7 +1612,7 @@ private class ResumePartial(val file: File) {
 
     fun adopt(temp: File, current: () -> Boolean): Pair<Long, String>? = synchronized(resumeLock) {
         if (!current() || !unchanged()) return null
-        val tag = DownloadResumePolicy.strongEtag(tagBytes?.decodeToString())
+        val tag = if (tagSize <= MAX_VALIDATOR_BYTES) DownloadResumePolicy.strongEtag(tagBytes?.decodeToString()) else null
         resumeOwners.remove(file)
         if (!hasData || size == 0L || tag == null) {
             if (hasData) file.delete()

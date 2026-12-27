@@ -10,6 +10,11 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+if __package__:
+    from .deliver_graph import MAX_ENVELOPE_BYTES, graph_etag, validate_envelope
+else:
+    from deliver_graph import MAX_ENVELOPE_BYTES, graph_etag, validate_envelope
+
 FILES = {"/graph.json": ("graph.json", "application/json")}
 
 
@@ -29,14 +34,27 @@ class Handler(BaseHTTPRequestHandler):
             return
         name, content_type = entry
         try:
-            body = (self.store / name).read_bytes()
+            with (self.store / name).open("rb") as stream:
+                body = stream.read(MAX_ENVELOPE_BYTES + 1)
         except OSError:
             self.send_error(404)
             return
-        self.send_response(200)
+        try:
+            content = validate_envelope(body)
+        except (ValueError, RecursionError):
+            self.send_error(500)
+            return
+        tag = graph_etag(content)
+        validators = {value.strip() for value in self.headers.get("If-None-Match", "").split(",")}
+        unchanged = bool(validators & {tag, tag[2:], "*"})
+        self.send_response(304 if unchanged else 200)
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "no-store")
+        if unchanged:
+            self.end_headers()
+            return
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if not head:
             self.wfile.write(body)

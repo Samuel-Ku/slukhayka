@@ -82,6 +82,7 @@ class DownloadRangeResumeTest {
     ) : HttpFetcher() {
         enum class RangeMode { SLICE, FULL_200, MISMATCH, NULL }
 
+        var onRange: () -> Unit = {}
         val rangeHeaders = CopyOnWriteArrayList<Map<String, String>>()
         var sizedCalls = 0
         var freshEndsAfter: Int = -1
@@ -126,6 +127,7 @@ class DownloadRangeResumeTest {
 
         override fun getRangeStream(url: String, extraHeaders: Map<String, String>): RangeResponse? {
             rangeHeaders += extraHeaders
+            onRange()
             return when (rangeMode) {
                 RangeMode.NULL -> null
                 RangeMode.FULL_200 -> RangeResponse(
@@ -186,10 +188,15 @@ class DownloadRangeResumeTest {
         val (chapterId, trackUrl) = chapterAndTrack(bookId)
         val resumeName = DownloadResumePolicy.resumeTempName(chapterId, trackUrl)
 
+        val stale = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "https://old.example/a"))
+        audioDir.mkdirs()
+        stale.writeText("previous URL")
+
         // First run dies mid-stream like the 80 MB YouTube chapter did.
         val first = downloads.downloadAudiobookOffline(bookId)
         val dirState = audioDir.listFiles()?.joinToString { it.name + ":" + it.length() }
         assertEquals("total=${first.totalChapters} sized=${fetcher.sizedCalls} dir=[$dirState]", 0, first.downloadedChapters)
+        assertTrue("failure keeps old keys", stale.exists())
         val kept = File(audioDir, resumeName)
         assertTrue("the partial is kept, not deleted", kept.exists())
         val keptBytes = kept.length()
@@ -248,6 +255,37 @@ class DownloadRangeResumeTest {
     }
 
     @Test
+    fun `a reused partial path survives both completion and a late failed stash`() = runBlocking {
+        val full = ByteArray(2048) { it.toByte() }
+        val fetcher = ScriptedFetcher(full)
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, url) = chapterAndTrack(bookId)
+        audioDir.mkdirs()
+        val path = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, url))
+        val replacement = ByteArray(512) { 42 }
+        for (mode in listOf(ScriptedFetcher.RangeMode.NULL, ScriptedFetcher.RangeMode.SLICE)) {
+            fetcher.rangeMode = mode
+            path.writeBytes(full.copyOf(512))
+            val validator = File(path.path + ".etag")
+            validator.writeText("\"v1\"")
+            val modified = path.lastModified()
+            fetcher.onRange = {
+                check(!path.exists())
+                path.writeBytes(replacement)
+                validator.writeText("\"replacement\"")
+                check(path.setLastModified(modified))
+            }
+            val result = downloads.downloadAudiobookOffline(bookId)
+            assertEquals(if (mode == ScriptedFetcher.RangeMode.NULL) 0 else 1, result.downloadedChapters)
+            assertArrayEquals(replacement, path.readBytes())
+            assertEquals("\"replacement\"", validator.readText())
+        }
+        assertEquals(2, fetcher.rangeHeaders.size)
+        assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
+    }
+
+    @Test
     fun `transport failure keeps the partial and spends no fresh request`() = runBlocking {
         val full = ByteArray(2048) { it.toByte() }
         val fetcher = ScriptedFetcher(full, rangeMode = ScriptedFetcher.RangeMode.NULL)
@@ -293,12 +331,22 @@ class DownloadRangeResumeTest {
         val stale = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "https://old.example/a.mp3"))
             .also { audioDir.mkdirs() }
         stale.writeBytes(ByteArray(512) { 0x7F })
+        val older = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "https://older.example/a"))
+        older.writeText("older")
+        val tag = File(older.path + ".etag").apply { writeText("\"v1\"") }
+        val orphan = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "orphan") + ".etag")
+        orphan.writeText("\"v2\"")
+        val sibling = File(audioDir, DownloadResumePolicy.resumeTempName("$chapterId.extra", "https://other.example/a"))
+        sibling.writeText("other chapter")
 
         val result = downloads.downloadAudiobookOffline(bookId)
         assertEquals(1, result.downloadedChapters)
         assertTrue("no Range without an adopted partial", fetcher.rangeHeaders.isEmpty())
         assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
         assertTrue("stale key cleaned on completion", !stale.exists())
+        assertTrue("all stale keys cleaned", !older.exists())
+        assertEquals("other chapter", sibling.readText())
+        assertTrue("old and orphan validators removed", !tag.exists() && !orphan.exists())
     }
     @Test
     fun `changed audio at same URL with equal total restarts instead of splicing`() = runBlocking {
@@ -341,8 +389,26 @@ class DownloadRangeResumeTest {
     }
 
     @Test
+    fun `resume accepts 8192 byte validators and discards oversized legacy pairs`() = runBlocking {
+        val tag = "\"" + "a".repeat(8190) + "\""
+        val fetcher = ScriptedFetcher(ByteArray(200_000) { 1 }, freshDiesAfter = 100_000).apply { etag = tag }
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, trackUrl) = chapterAndTrack(bookId)
+        val partial = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+        val validator = File(partial.path + ".etag")
+        assertEquals(0, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertEquals(tag, validator.readText())
+        validator.writeText("\"" + "a".repeat(8191) + "\"")
+        fetcher.freshDiesAfter = -1
+        assertEquals(1, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertTrue(fetcher.rangeHeaders.isEmpty())
+        assertTrue(!partial.exists() && !validator.exists())
+    }
+
+    @Test
     fun `interrupted body without strong validator is never retained for append`() = runBlocking {
-        for (validator in listOf(null, "W/\"v1\"")) {
+        for (validator in listOf(null, "W/\"v1\"", "\"" + "a".repeat(8191) + "\"")) {
             val fetcher = ScriptedFetcher(ByteArray(200_000) { 1 }, freshDiesAfter = 100_000).apply { etag = validator }
             val (imports, _, downloads) = harness(fetcher)
             val bookId = importOne(imports)

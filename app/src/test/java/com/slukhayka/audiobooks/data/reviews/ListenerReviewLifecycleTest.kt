@@ -18,6 +18,10 @@ import org.junit.Test
 class ListenerReviewLifecycleTest {
 
     private class FakeStore(var failReads: Boolean = false) : ListenerReviewsStore {
+        var cache: ReviewQuerySnapshot? = null
+        override suspend fun queryWorkSnapshot(workId: String): ReviewQuerySnapshot? =
+            cache ?: super<ListenerReviewsStore>.queryWorkSnapshot(workId)
+
         val documents = linkedMapOf<String, Map<String, Any>>()
         val acknowledgements = ArrayDeque<CompletableDeferred<ReviewRemoteResult>>()
 
@@ -464,6 +468,25 @@ class ListenerReviewLifecycleTest {
         assertEquals(documentId, lifecycle.retry("w1"))
         assertTrue(lifecycle.state.value.confirmed.isEmpty())
         assertFalse(lifecycle.state.value.hasFailedMutation)
+    }
+
+    @Test
+    fun `refresh after delete keeps the replacement draft without reviving the deleted review`() = runTest {
+        val store = FakeStore()
+        val old = review("u1", createdAt = 10L)
+        store.seed(old)
+        store.cache = ReviewQuerySnapshot(
+            listOf(ReviewDocumentSnapshot(ListenerReviewCodec.toMap(old), hasPendingWrites = false)),
+            ReviewReadProvenance.CACHE
+        )
+        val lifecycle = ListenerReviewLifecycle(store, now = { 100L })
+        lifecycle.open("w1", "u1")
+        lifecycle.refresh("w1")
+        assertEquals(ReviewDeleteResult.DELETED, lifecycle.delete("w1", "u1"))
+        assertEquals(ReviewSaveResult.QUEUED, lifecycle.enqueueSave("w1", "u1", "Читач", 4, null, null, null))
+        lifecycle.refresh("w1")
+        assertEquals(4, lifecycle.state.value.pending.getValue(documentId).rating)
+        assertTrue(lifecycle.state.value.confirmed.isEmpty())
     }
 
     @Test

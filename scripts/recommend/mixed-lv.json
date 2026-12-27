@@ -1,0 +1,71 @@
+[
+  {
+    "seeds": [
+      "three musketeers|alexandre dumas",
+      "jane eyre|charlotte brontë"
+    ],
+    "expected": [
+      [
+        "twenty years after|alexandre dumas",
+        "last of the mohicans|james fenimore cooper",
+        "winnetou i|karl may"
+      ],
+      [
+        "villette|charlotte brontë",
+        "wives and daughters|elizabeth cleghorn gaskell",
+        "emma|jane austen"
+      ]
+    ],
+    "avoid": [
+      "dream psychology|sigmund freud",
+      "domestic cookery useful receipts and hints to young housekeepers|elizabeth e lea"
+    ],
+    "intent": "Люблю історичні пригоди, де дружба проходить випробування в бою. Ще слухаю романи про жінок, які самі вирішують, кого кохати й як жити попри суспільні умовності."
+  },
+  {
+    "seeds": [
+      "fábulas de esopo vol 1|aesop",
+      "modest proposal|jonathan swift"
+    ],
+    "expected": [
+      [
+        "fábulas de esopo vol 2|aesop",
+        "fábulas de esopo vol 3|aesop",
+        "fables de la fontaine livre 01|jean de la fontaine"
+      ],
+      [
+        "penguin island|anatole france",
+        "foolish dictionary|charles wayland towne",
+        "connecticut yankee in king arthurs court|mark twain"
+      ]
+    ],
+    "avoid": [
+      "bible lsg 1910 nt 04|louis segond bible",
+      "golden mean to 5000 digits|jerry bonnell"
+    ],
+    "intent": "Іспанською й французькою слухаю короткі байки про тварин із мораллю. Англійською люблю гостру сатиру, де автор висміює вади суспільства, вдаючи цілковиту серйозність."
+  },
+  {
+    "seeds": [
+      "around the world in seventytwo days|nellie bly",
+      "mother goose in prose|l frank baum"
+    ],
+    "expected": [
+      [
+        "unbeaten tracks in japan|isabella l bird",
+        "chapters from my autobiography|mark twain",
+        "childhood|leo tolstoy"
+      ],
+      [
+        "american indian fairy tales|william trowbridge larned",
+        "histoires ou contes du temps passé avec des moralités|charles perrault",
+        "andersens fairy tales|hans christian andersen"
+      ]
+    ],
+    "avoid": [
+      "art of war|sun tzu 孙武",
+      "beyond good and evil|friedrich nietzsche"
+    ],
+    "intent": "Цікавлять особисті спогади про мандрівки й дитинство, зокрема автобіографічна проза. Також збираю дитячі збірки казок різних країн англійською й французькою."
+  }
+]

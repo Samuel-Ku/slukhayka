@@ -229,7 +229,8 @@ class ListenerReviewLifecycle(
                         // SDK observations may update a restored draft, never a live submission.
                         val livePending = current.pending.filterKeys { it !in current.sdkRestoredPending }
                         val pending = (current.pending + restored + livePending).filter { (id, review) ->
-                            review.uid == current.uid && id !in blocked && id !in acknowledged &&
+                            review.uid == current.uid && id !in current.deleting &&
+                                (id !in current.deletedDocuments || id in livePending) && id !in acknowledged &&
                                 id !in current.failedSave && id !in current.failedDelete && id !in unconfirmed
                         }
                         // An SDK observation must not acquire ownership of a live save.

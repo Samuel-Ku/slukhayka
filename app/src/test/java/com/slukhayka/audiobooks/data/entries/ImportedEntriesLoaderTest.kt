@@ -15,6 +15,69 @@ class ImportedEntriesLoaderTest {
     private val rows = listOf(TriageRow("book", "A book"))
 
     @Test
+    fun `default failure logging contains only the exception class and no throwable`() = runTest {
+        val logger = java.util.logging.Logger.getLogger("ImportedEntriesLoader")
+        val oldLevel = logger.level
+        val oldParents = logger.useParentHandlers
+        val records = mutableListOf<java.util.logging.LogRecord>()
+        val handler = object : java.util.logging.Handler() {
+            override fun publish(record: java.util.logging.LogRecord) { records += record }
+            override fun flush() {}
+            override fun close() {}
+        }
+        logger.addHandler(handler)
+        logger.level = java.util.logging.Level.ALL
+        logger.useParentHandlers = false
+        try {
+            ImportedEntriesLoader {
+                throw IllegalStateException("private /storage/secret/books.db", java.io.IOException("private cause"))
+            }.refresh()
+            assertEquals(1, records.size)
+            assertEquals("read failed=IllegalStateException", records.single().message)
+            assertEquals(null, records.single().thrown)
+            assertEquals(null, records.single().parameters)
+            val namedCaller = ImportedEntriesLoader(pending = { rows })
+            namedCaller.refresh()
+            assertEquals(ImportedEntriesLoader.State.Ready(rows), namedCaller.state.value)
+        } finally {
+            logger.removeHandler(handler)
+            logger.level = oldLevel
+            logger.useParentHandlers = oldParents
+        }
+    }
+
+    @Test
+    fun `only accepted failures are reported and logging cannot turn a failed read into a thrown error`() = runTest {
+        val failure = IllegalStateException("current failure")
+        val reports = mutableListOf<Exception>()
+        val loader = ImportedEntriesLoader(onFailure = { reports += it; error("logger unavailable") }) {
+            throw failure
+        }
+        loader.refresh()
+        assertEquals(listOf(failure), reports)
+        assertEquals(failure, (loader.state.value as ImportedEntriesLoader.State.Failed).cause)
+    }
+
+    @Test
+    fun `stale failure and cancellation do not report a current read failure`() = runTest {
+        val old = CompletableDeferred<List<TriageRow>>()
+        val reports = mutableListOf<Exception>()
+        var calls = 0
+        val loader = ImportedEntriesLoader(onFailure = { reports += it }) {
+            if (calls++ == 0) old.await() else rows
+        }
+        val first = launch { loader.refresh() }
+        runCurrent()
+        loader.refresh()
+        old.completeExceptionally(IllegalStateException("stale"))
+        first.join()
+        assertTrue(reports.isEmpty())
+        val cancelled = ImportedEntriesLoader(onFailure = { reports += it }) { throw CancellationException("cancelled") }
+        try { cancelled.refresh() } catch (_: CancellationException) {}
+        assertTrue(reports.isEmpty())
+    }
+
+    @Test
     fun `not loaded loading and successfully empty are distinct`() = runTest {
         val response = CompletableDeferred<List<TriageRow>>()
         val loader = ImportedEntriesLoader { response.await() }

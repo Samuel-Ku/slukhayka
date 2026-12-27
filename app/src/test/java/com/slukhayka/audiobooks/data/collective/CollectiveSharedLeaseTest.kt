@@ -209,4 +209,26 @@ class CollectiveSharedLeaseTest {
         assertEquals(oldGrant.fence + 1L, takeover.grant.fence)
         assertFalse(takeover.grant.ownerToken == oldGrant.ownerToken)
     }
+    @Test
+    fun `grants cannot cross collections even with the same owner and fence`() = runBlocking {
+        val store = InMemoryCollectiveSharedLeaseStore()
+        val owner = lease(store, "device-a")
+        val otherKey = key.replace("do-a", "do-b")
+        val a = (owner.acquire(key) as CollectiveLeaseAttempt.Granted).grant
+        val b = (owner.acquire(otherKey) as CollectiveLeaseAttempt.Granted).grant
+        assertEquals(a.fence, b.fence)
+        val other = block("B").copy(blockKey = otherKey,
+            provenanceUrl = "https://sound-books.net/collections/do-b")
+        assertNull(store.publish(other, a, now))
+        assertNull(owner.publish(other, a))
+        assertNull(store.published(key))
+        assertNull(store.published(otherKey))
+        val first = store.publish(block("A"), a, now)!!
+        val second = store.publish(other, b, now)!!
+        assertEquals(1L, first.revision)
+        assertEquals(1L, second.revision)
+        assertEquals(first, store.published(key))
+        assertEquals(second, store.published(otherKey))
+    }
+
 }

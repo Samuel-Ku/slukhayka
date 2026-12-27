@@ -84,6 +84,7 @@ class FirestoreCollectiveSharedLeaseStore(
         grant: CollectiveLeaseGrant,
         now: Long
     ): CollectiveFeedBlock? {
+        if (block.blockKey != grant.blockKey) return null
         val leaseRef = leaseDocument(block.blockKey) ?: return null
         val blockRef = FirestoreCollectiveBlockStore.blockDocument(firestore, block.blockKey) ?: return null
         return try {

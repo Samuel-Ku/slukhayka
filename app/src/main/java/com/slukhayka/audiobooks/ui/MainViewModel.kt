@@ -2460,6 +2460,19 @@ class MainViewModel @JvmOverloads constructor(
 
     private val _catalogSeriesPositions = MutableStateFlow<Map<String, Int>>(emptyMap())
     val catalogSeriesPositions = _catalogSeriesPositions.asStateFlow()
+
+    /** Local Q25 facts. Completion never loads or starts another book. */
+    val selectedSeriesProgress = combine(seriesBooks, seriesNeighbours, catalogSeriesPositions,
+        libraryEntries.finishedWorkIds) { owned, neighbours, positions, finished ->
+        val members = owned.map { book ->
+            val key = book.workId?.takeIf(String::isNotBlank) ?: book.mergeKey.ifBlank { book.id }
+            com.slukhayka.audiobooks.data.entries.SeriesProgressMember(key, positions[key] ?: book.seriesIndex, key in finished)
+        } + neighbours.map { work ->
+            com.slukhayka.audiobooks.data.entries.SeriesProgressMember(work.id, positions[work.id] ?: work.seriesIndex, work.id in finished)
+        }
+        com.slukhayka.audiobooks.data.entries.seriesProgress(members)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.slukhayka.audiobooks.data.entries.SeriesProgress())
+
     private val _catalogSeriesContext = MutableStateFlow(false)
     val catalogSeriesContext = _catalogSeriesContext.asStateFlow()
     private val _seriesShelfTitle = MutableStateFlow<String?>(null)
@@ -2467,41 +2480,52 @@ class MainViewModel @JvmOverloads constructor(
     fun openSeriesShelf(title: String, series: List<CatalogSeries>) {
         _catalogSeriesContext.value = true
         _seriesShelfTitle.value = title
-        _seriesIndex.value = series
+        seriesIndexObservation?.cancel()
+        seriesIndexLoader.showShelf(series)
         _seriesIndexOpen.value = true
     }
-    private val _seriesIndex = MutableStateFlow<List<CatalogSeries>>(emptyList())
-    val seriesIndex: StateFlow<List<CatalogSeries>> = _seriesIndex.asStateFlow()
+    private val seriesIndexLoader = SeriesIndexLoader(viewModelScope) { source ->
+        when (source) {
+            SeriesIndexSource.OWNED -> sourceCatalog.localSeriesIndex()
+            SeriesIndexSource.CATALOG -> sourceCatalog.catalogSeriesIndex()
+        }
+    }
+    val seriesIndexState: StateFlow<SeriesIndexState> = seriesIndexLoader.state
+    val seriesIndex: StateFlow<List<CatalogSeries>> = seriesIndexState.map { it.items }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var seriesIndexObservation: Job? = null
 
     fun openSeriesIndex() {
         _catalogSeriesContext.value = false
         _seriesShelfTitle.value = null
-        // #734 / ADR-0041 — the index lists only cycles the listener has a
-        // book in; a source section never contributes a series.
-        _seriesIndex.value = emptyList()
         _seriesIndexOpen.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            val localSeries = sourceCatalog.localSeriesIndex()
-            if (_seriesIndexOpen.value) _seriesIndex.value = localSeries
-        }
+        seriesIndexObservation?.cancel()
+        seriesIndexLoader.open(SeriesIndexSource.OWNED)
     }
 
     fun openCatalogSeriesIndex() {
         _catalogSeriesContext.value = true
         _seriesShelfTitle.value = null
-        _seriesIndex.value = emptyList()
         _seriesIndexOpen.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            val rows = sourceCatalog.catalogSeriesIndex()
-            if (_seriesIndexOpen.value) _seriesIndex.value = rows
+        seriesIndexLoader.open(SeriesIndexSource.CATALOG)
+        seriesIndexObservation?.cancel()
+        seriesIndexObservation = viewModelScope.launch {
+            combine(sourceCatalog.isUnifiedCatalogLoading, sourceCatalog.unifiedCatalogHasSourceFailures) { loading, failed ->
+                loading to failed
+            }.collect { (loading, failed) -> seriesIndexLoader.catalogChanged(loading, failed) }
         }
     }
+
+    fun retrySeriesIndex() = seriesIndexLoader.retry()
 
     fun closeSeriesIndex() {
         _catalogSeriesContext.value = false
         _seriesShelfTitle.value = null
         _seriesIndexOpen.value = false
-        _seriesIndex.value = emptyList()
+        seriesIndexObservation?.cancel()
+        seriesIndexObservation = null
+        seriesIndexLoader.close()
     }
 
     // spec-28 (#190): the «Колекції» index — every matched smart collection

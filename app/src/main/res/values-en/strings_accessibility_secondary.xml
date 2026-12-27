@@ -14,4 +14,6 @@
     <string name="secondary_people_empty">No one in this list yet.</string>
     <string name="secondary_person_books_error">Couldn\'t load the books. Check the connection.</string>
     <string name="secondary_person_books_empty">No books for this person yet.</string>
+    <string name="series_known_progress">Finished %1$d of %2$d known works in this series</string>
+    <string name="series_number_gaps">Gaps in known numbering: %1$s</string>
 </resources>

@@ -1,13 +1,11 @@
 package com.slukhayka.audiobooks.data.listening
 
 import android.content.Context
-import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 
 /**
  * #581 W0.3 — the Firestore implementation of [WorkRelationshipsStore] over
@@ -23,33 +21,28 @@ class FirestoreWorkRelationshipsStore(private val firestore: FirebaseFirestore) 
 
     override suspend fun fetchDocument(documentId: String): Map<String, Any>? =
         firestore.collection(WorkRelationshipsCodec.COLLECTION).document(documentId)
-            .get().awaitSnapshot()?.data
+            .get().awaitListeningRead()?.let { confirmedListeningDocument(it.data, it.metadata.hasPendingWrites()) }
 
     override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
         val stamped = fields + mapOf(WorkRelationshipsCodec.FIELD_UPDATED_AT to FieldValue.serverTimestamp())
-        return runCatching {
+        return try {
             firestore.collection(WorkRelationshipsCodec.COLLECTION).document(documentId)
-                .set(stamped).awaitUnit() != null
-        }.getOrDefault(false)
+                .set(stamped).awaitListeningWriteCompletion()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
     }
 
-    override suspend fun readServerUpdatedAtMs(documentId: String): Long? {
+    override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? {
         val snapshot = firestore.collection(WorkRelationshipsCodec.COLLECTION).document(documentId)
             .get(Source.SERVER) // the ordering stamp only counts when the server vouches for it
-            .awaitSnapshot()
+            .awaitListeningRead()
             ?: return null
-        return snapshot.getLong(WorkRelationshipsCodec.FIELD_UPDATED_AT)
+        val confirmed = confirmedListeningDocument(snapshot.data, snapshot.metadata.hasPendingWrites())
+        return confirmedListeningWriteStamp(confirmed, expectedFields)
     }
-
-    private suspend fun <T> Task<T>.awaitTask(): T? = suspendCancellableCoroutine { cont ->
-        addOnSuccessListener { cont.resume(it) }
-        addOnFailureListener { cont.resume(null) }
-    }
-
-    private suspend fun Task<com.google.firebase.firestore.DocumentSnapshot>.awaitSnapshot():
-        com.google.firebase.firestore.DocumentSnapshot? = awaitTask()
-
-    private suspend fun Task<Void>.awaitUnit(): Void? = awaitTask()
 
     companion object {
         /** The default Firebase app's Firestore, or null when Firebase is not configured. */

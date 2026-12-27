@@ -36,6 +36,21 @@ class LibraryHeaderCountTest {
     }
 
     @Test
+    fun `shared header and statistics count keeps unknown Works separate`() {
+        val books = listOf(
+            row("first-narration", "known-work"),
+            row("second-narration", "known-work"),
+            row("unknown-a", ""),
+            row("unknown-b", ""),
+            row("unknown-a", "")
+        )
+
+        assertEquals(3, libraryHeaderBookCount(books))
+        assertEquals(3, libraryHeaderBookCount(books.reversed()))
+        assertEquals(0, libraryHeaderBookCount(emptyList()))
+    }
+
+    @Test
     fun `header duration follows the selected narration without counting the Work twice`() {
         val first = row("a", "k", 100L).copy(
             progress = PlaybackProgressEntity(editionId = "edition-a", bookId = "a"),

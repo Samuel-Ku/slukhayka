@@ -35,4 +35,8 @@ object PlaybackFallbackPolicy {
     fun shouldAttempt(responseCode: Int?, fallbackAttempts: Int, blockedNotice: Boolean = false): Boolean =
         (blockedNotice || responseCode == StreamHealPolicy.HTTP_FORBIDDEN || responseCode == StreamHealPolicy.HTTP_NOT_FOUND) &&
             fallbackAttempts < MAX_FALLBACK_ATTEMPTS
+    /** A different Edition needs known matching boundaries, not merely the same file count. */
+    fun sameChapterBoundaries(current: List<Long>, candidate: List<Long>): Boolean =
+        current.isNotEmpty() && current == candidate && current.all { it > 0L }
+
 }

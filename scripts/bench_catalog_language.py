@@ -34,7 +34,8 @@ def query(source, method):
         raise ValueError(method)
     sql = before.rsplit('"""', 2)[1]
     # Expand the same shared predicates Room sees, including the policy limit.
-    for name in ("PLAYABLE_MATCHING_EDITION", "FRESH_EDITION_AVAILABILITY"):
+    for name in ("WORK_FEED_FILTER", "PLAYABLE_MATCHING_EDITION",
+                 "MATCHING_EDITION_FILTER", "FRESH_EDITION_AVAILABILITY"):
         if "$" + name in sql:
             fragment = source.split('const val ' + name + ' = """', 1)[1].split('"""', 1)[0]
             sql = sql.replace("$" + name, fragment)

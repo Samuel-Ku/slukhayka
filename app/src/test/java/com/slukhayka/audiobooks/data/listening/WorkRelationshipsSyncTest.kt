@@ -29,7 +29,8 @@ class WorkRelationshipsSyncTest {
             return true
         }
 
-        override suspend fun readServerUpdatedAtMs(documentId: String): Long? = serverStamp
+        override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? =
+            confirmedListeningWriteStamp(documents[documentId], expectedFields)
     }
 
     private fun identityFor(uid: String): FakeListenerIdentity =

@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.ui
 
 import com.slukhayka.audiobooks.ui.screens.shouldReplaceWebViewErrorPage
 import com.slukhayka.audiobooks.ui.screens.BrowserRecoverySurface
+import com.slukhayka.audiobooks.ui.screens.browserHandlesBack
 import com.slukhayka.audiobooks.ui.screens.browserRecoverySurface
 import com.slukhayka.audiobooks.ui.screens.isCloudflareChallenge
 import org.junit.Assert.assertEquals
@@ -10,6 +11,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebSourceBrowserErrorPolicyTest {
+
+    @Test
+    fun onlyAVisibleBrowserWithHistoryConsumesBackBeforeTheSessionCloses() {
+        assertTrue(browserHandlesBack(BrowserRecoverySurface.FULL_BROWSER, hasHistory = true, playerOpen = false))
+        assertFalse(browserHandlesBack(BrowserRecoverySurface.FULL_BROWSER, hasHistory = false, playerOpen = false))
+        assertFalse(browserHandlesBack(BrowserRecoverySurface.FULL_BROWSER, hasHistory = true, playerOpen = true))
+        assertFalse(browserHandlesBack(BrowserRecoverySurface.HIDDEN, hasHistory = true, playerOpen = false))
+        assertFalse(browserHandlesBack(BrowserRecoverySurface.CLOUDFLARE_ONLY, hasHistory = true, playerOpen = false))
+    }
 
     @Test
     fun everyMainFrameFailureReplacesWebViewsTechnicalErrorPage() {

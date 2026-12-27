@@ -41,6 +41,23 @@ class MergeKeyTest {
     }
 
     @Test
+    fun `explicit series metadata preserves distinct volume titles`() {
+        val titles = listOf("Меч", "Світ", "Доля", "Браслет")
+        val keys = titles.map { MergeKey.catalogKeyFor("Хроніки Корума: $it", "Майкл Муркок", "Хроніки Корума") }
+        assertEquals(4, keys.distinct().size)
+        assertEquals("хроніки корума меч|майкл муркок", keys.first())
+        assertEquals(keys.first(), MergeKey.catalogKeyFor("Хроніки Корума — Меч", "Майкл Муркок", "Хроніки Корума"))
+    }
+
+    @Test
+    fun `absent or unrelated series evidence preserves existing merge identities`() {
+        val key = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
+        assertEquals(key, MergeKey.catalogKeyFor("Кобзар: повна збірка", "Тарас Шевченко", null))
+        assertEquals(key, MergeKey.catalogKeyFor("Кобзар: повна збірка", "Тарас Шевченко", "Українська класика"))
+        assertEquals("", MergeKey.catalogKeyFor("Хроніки Корума: Меч", "", "Хроніки Корума"))
+    }
+
+    @Test
     fun `different narrators of the same text are ONE Work`() {
         // ADR-0010: the narrator is an Edition property — the Work key must
         // NOT split two narrations of the same text.

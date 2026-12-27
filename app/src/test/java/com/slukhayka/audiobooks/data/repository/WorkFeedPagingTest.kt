@@ -1018,6 +1018,48 @@ class WorkFeedPagingTest {
     }
 
     @Test
+    fun `discovery unifies legacy Fantasy labels with current memberships and deduplicates Works`() = runBlocking {
+        val catalog = catalog()
+        val expected = mutableSetOf<String>()
+        for ((index, wording) in listOf("Fantasy", "Фантазія", "Фентезі").withIndex()) {
+            val work = catalog.writeWorkEdition("sluhayua", "Legacy shelf $index", "Автор", "",
+                "https://sluhayua.example/shelf-$index").work
+            expected += work.id
+            val normalized = wording.lowercase(java.util.Locale.ROOT)
+            val oldId = com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", normalized)
+            dao.insertGenreFacets(listOf(com.slukhayka.audiobooks.data.db.GenreFacetEntity(oldId, wording, normalized)))
+            dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(work.id, oldId, "sluhayua")))
+            if (index == 0) {
+                catalog.writeWorkEdition("soundbooks", work.title, work.author, "",
+                    "https://soundbooks.example/shelf-current", genreTexts = listOf("Фентезі"))
+            }
+        }
+        val current = catalog.writeWorkEdition("sluhayua", "Current shelf", "Автор", "",
+            "https://sluhayua.example/shelf-current", genreTexts = listOf("Фентезі")).work
+        expected += current.id
+        val science = catalog.writeWorkEdition("sluhayua", "Science shelf", "Автор", "",
+            "https://sluhayua.example/shelf-science", genreTexts = listOf("Наукова фантастика")).work
+        val unknown = catalog.writeWorkEdition("sluhayua", "Unknown shelf", "Автор", "",
+            "https://sluhayua.example/shelf-unknown").work
+        val unknownId = com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", "міська проза")
+        dao.insertGenreFacets(listOf(com.slukhayka.audiobooks.data.db.GenreFacetEntity(unknownId, "  МІСЬКА   ПРОЗА  ", "міська проза")))
+        dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(unknown.id, unknownId, "sluhayua")))
+        val shelves = kotlinx.coroutines.withTimeout(5000) {
+            catalog.discoveryCollections.first { rows -> rows.any { it.name == "Фентезі" && it.books.size == expected.size } }
+        }.filter { it.id.startsWith("genre:") }
+        assertEquals(3, shelves.size)
+        val fantasy = shelves.single { it.name == "Фентезі" }
+        assertEquals("genre:Фентезі", fantasy.id)
+        assertEquals(expected, fantasy.books.map { it.key }.toSet())
+        assertEquals(expected.size, fantasy.books.size)
+        assertEquals(listOf(science.id), shelves.single { it.name == "Фантастика" }.books.map { it.key })
+        val unknownShelf = shelves.single { it.name == "Міська проза" }
+        assertEquals("genre:Міська проза", unknownShelf.id)
+        assertEquals(listOf(unknown.id), unknownShelf.books.map { it.key })
+        assertTrue(shelves.none { it.name == "Fantasy" || it.name == "Фантазія" })
+    }
+
+    @Test
     fun `distinct blank author catalogue Works sharing a URL keep separate collection identities`() = runBlocking {
         val catalog = catalog()
         val url = "https://example.org/ambiguous-audio-page"
@@ -1197,6 +1239,47 @@ class WorkFeedPagingTest {
             while (cursor.moveToNext()) raw += cursor.getString(0)
             assertEquals(listOf("Fantasy", "Фентезі", "Фантазія"), raw)
         }
+    }
+
+    @Test
+    fun `availability deadlines omit expired negative and invalid assertions`() = runBlocking {
+        val catalog = catalog()
+        val work = catalog.writeWorkEdition("sluhayua", "Межі доступності", "Автор", "", "https://sluhay.com.ua/boundaries").work
+        val assertions = listOf(
+            Triple("expired", 0L, 1L), Triple("future", 5_000L, 1L),
+            Triple("current", 1_000L, 10L), Triple("invalid", 3_000L, 1L),
+            Triple("negative", 3_000L, 1L),
+            Triple("overflow", Long.MAX_VALUE, 1L)
+        ).map { (id, observed, ttl) -> EditionFacetDelta(
+            editionId = id, workId = work.id, availabilityAvailable = id != "negative",
+            availabilityObservedAtMillis = observed, availabilityTtlSeconds = ttl, updatedAt = 1L)
+        }
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = assertions)))
+        // A legacy/corrupt row can bypass today's writer validation.
+        db.openHelper.writableDatabase.execSQL("UPDATE edition_facets SET availabilityTtlSeconds=0 WHERE editionId='invalid'")
+        assertEquals(listOf(5_000L, 6_000L, 11_000L), dao.observeAvailabilityBoundaries(
+            emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+            availabilityNowMillis = 2_000L).first())
+    }
+
+    @Test
+    fun `availability deadlines follow selected genre and Edition language`() = runBlocking {
+        val catalog = catalog()
+        val fantasy = catalog.writeWorkEdition("sluhayua", "Мовні межі", "Автор", "", "https://sluhay.com.ua/filtered-boundaries",
+            genreTexts = listOf("Фентезі")).work
+        val detective = catalog.writeWorkEdition("sluhayua", "Інший жанр", "Автор", "", "https://sluhay.com.ua/other-boundaries",
+            genreTexts = listOf("Детектив")).work
+        for ((id, workId, language) in listOf(Triple("uk", fantasy.id, "uk"), Triple("pl", fantasy.id, "pl"),
+            Triple("detective", detective.id, "uk"))) {
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(workId), editions = listOf(
+                EditionFacetDelta(editionId = id, workId = workId, language = language,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 0L,
+                    availabilityTtlSeconds = if (id == "uk") 10L else 1L, updatedAt = 1L)
+            ))))
+        }
+        assertEquals(listOf(10_000L), dao.observeAvailabilityBoundaries(
+            listOf("fantasy"), 1, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+            catalogLanguages = listOf("uk"), catalogLanguageActive = 1, availabilityNowMillis = 0L).first())
     }
 
 }

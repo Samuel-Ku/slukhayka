@@ -41,6 +41,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -150,6 +152,7 @@ fun HomeScreen(
     val isGlobalSearchLoading by viewModel.isGlobalSearchLoading.collectAsState()
     val authorResults by viewModel.authorSearchResults.collectAsState()
     val globalSearchError by viewModel.globalSearchError.collectAsState()
+    val searchResultGroups = remember(globalResults, searchQuery) { groupSearchResults(globalResults, searchQuery) }
     // Spec-23 T4: the endless merged feed (Paging 3) over the persisted
     // Works/Editions catalogue — pages through the whole catalogue, one card
     // per Work, dedup inherited from merge-on-write. Filter/sort states live
@@ -257,6 +260,19 @@ fun HomeScreen(
     // ADR-0008: the module call is made directly from the composition scope;
     // the embedding pass stays orchestrated by the ViewModel (single-flight).
     val scope = rememberCoroutineScope()
+    val incompleteCatalog by sourceCatalog.unifiedCatalogHasSourceFailures.collectAsState()
+    val refreshingUnion by sourceCatalog.isUnifiedCatalogLoading.collectAsState()
+    val incompleteLabel = stringResource(R.string.search1826_partial_failure)
+    val retryLabel = stringResource(R.string.home_search_retry)
+    val refreshCatalog: () -> Unit = {
+        scope.launch {
+            if (sourceCatalog.unifiedCatalogHasSourceFailures.value) {
+                if (!sourceCatalog.isUnifiedCatalogLoading.value) sourceCatalog.refreshUnifiedCatalog()
+            } else {
+                sourceCatalog.fetchCatalogSections(forceRefresh = true)
+            }
+        }
+    }
     val recommendationSnackbar = remember { SnackbarHostState() }
     // #1822 — the vote/report outcome arrives on a replay-less event flow, so
     // this screen needs its own host for that answer: the feed snackbar above
@@ -318,7 +334,7 @@ fun HomeScreen(
     // the query.
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val filteredBooks = allBooks.matchingLibraryQuery(searchQuery)
+    val filteredBooks = remember(allBooks, searchQuery) { allBooks.matchingLibraryQuery(searchQuery) }
 
     // Text-search mode: genre filtering has one home in the feed sheet.
     val inSearchMode = searchQuery.isNotBlank()
@@ -359,7 +375,7 @@ fun HomeScreen(
                     HomeHeader(
                         onOpenSettings = onOpenSettings,
                         searchQuery = searchQuery,
-                        onRefresh = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
+                        onRefresh = refreshCatalog,
                         onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) }
                     )
                     if (!inSearchMode) {
@@ -383,7 +399,18 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .testTag("home_screen"),
+                    .testTag("home_screen")
+                    .semantics {
+                        if (!inSearchMode && incompleteCatalog) {
+                            stateDescription = incompleteLabel
+                            if (!refreshingUnion) {
+                                customActions = listOf(CustomAccessibilityAction(retryLabel) {
+                                    refreshCatalog()
+                                    true
+                                })
+                            }
+                        }
+                    },
                 state = if (inSearchMode) searchListState else if (catalogMode) catalogListState else collectionListState,
                 contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
             ) {
@@ -419,7 +446,8 @@ fun HomeScreen(
                     onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
                     onPreflightGlobalResult = { viewModel.preflightGlobalSearchResult(it) },
                     onRetrySearch = { viewModel.updateSearchQuery(searchQuery) },
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    resultGroups = searchResultGroups
                 )
             } else {
                 // ---- Netflix feed ---------------------------------------------
@@ -514,7 +542,7 @@ fun HomeScreen(
                     // persisted preference (both on = «Усі»); one tap cycles it.
                     contentLanguages = null,
                     onOpenContentLanguages = viewModel::openContentLanguages,
-                    onRefreshCatalog = { scope.launch { sourceCatalog.fetchCatalogSections(forceRefresh = true) } },
+                    onRefreshCatalog = refreshCatalog,
                     onGoToLibrary = { viewModel.selectTab(com.slukhayka.audiobooks.ui.SelectedTab.LIBRARY) },
                     onOpenTop100 = { viewModel.openTop100() },
                     onOpenPeople = openPeople,

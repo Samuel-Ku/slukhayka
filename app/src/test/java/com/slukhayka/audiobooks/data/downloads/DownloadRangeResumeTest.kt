@@ -85,6 +85,9 @@ class DownloadRangeResumeTest {
         val rangeHeaders = CopyOnWriteArrayList<Map<String, String>>()
         var sizedCalls = 0
         var freshEndsAfter: Int = -1
+        var rejectFresh = false
+        var rangeHeaderOverride: String? = null
+        var rangeBodyLength: Int? = null
         var etag: String? = "\"v1\""
 
         private fun dyingStream(dieAfter: Int): InputStream {
@@ -110,6 +113,7 @@ class DownloadRangeResumeTest {
 
         override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
             sizedCalls++
+            if (rejectFresh) throw IOException("Fresh recovery unavailable")
             val stream = if (freshDiesAfter in 1 until full.size) {
                 dyingStream(freshDiesAfter)
             } else if (freshEndsAfter in 1 until full.size) {
@@ -136,10 +140,10 @@ class DownloadRangeResumeTest {
                         ?.substringAfter("bytes=")?.substringBefore("-")?.toIntOrNull()
                         ?: return null
                     if (start <= 0 || start >= full.size) return null
-                    val slice = full.copyOfRange(start, full.size)
+                    val slice = full.copyOfRange(start, rangeBodyLength?.let { start + it } ?: full.size)
                     RangeResponse(
                         ByteArrayInputStream(slice), 206, slice.size.toLong(),
-                        "bytes $start-${full.size - 1}/${full.size}", "audio/mpeg", etag
+                        rangeHeaderOverride ?: "bytes $start-${full.size - 1}/${full.size}", "audio/mpeg", etag
                     )
                 }
             }
@@ -368,4 +372,84 @@ class DownloadRangeResumeTest {
         assertTrue(!File(partial.path + ".etag").exists())
     }
 
+    @Test
+    fun `unknown total resumed slice stays partial until known total proves completion`() = runBlocking {
+        val full = ByteArray(200_000) { (it % 251).toByte() }
+        val fetcher = ScriptedFetcher(full).apply {
+            rangeHeaderOverride = "bytes 100000-100099/*"
+            rangeBodyLength = 100
+        }
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, trackUrl) = chapterAndTrack(bookId)
+        audioDir.mkdirs()
+        val partial = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+        partial.writeBytes(full.copyOfRange(0, 100_000))
+        File(partial.path + ".etag").writeText("\"v1\"")
+        assertEquals(0, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertTrue(!File(audioDir, "$chapterId.mp3").exists())
+        assertTrue(dao.getTracksForBookSync(bookId).first().localFilePath.isNullOrBlank())
+        assertArrayEquals(full.copyOfRange(0, 100_100), partial.readBytes())
+        assertEquals(1, fetcher.rangeHeaders.size)
+        assertEquals(0, fetcher.sizedCalls)
+        fetcher.rangeHeaderOverride = null
+        fetcher.rangeBodyLength = null
+        assertEquals(1, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertEquals("bytes=100100-", fetcher.rangeHeaders.last()["Range"])
+        assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
+        assertEquals(0, fetcher.sizedCalls)
+    }
+
+    @Test
+    fun `known total with complete short range body cannot publish incomplete audio`() = runBlocking {
+        val full = ByteArray(200_000) { (it % 251).toByte() }
+        val fetcher = ScriptedFetcher(full).apply {
+            rangeHeaderOverride = "bytes 100000-100099/200000"
+            rangeBodyLength = 100
+        }
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, trackUrl) = chapterAndTrack(bookId)
+        audioDir.mkdirs()
+        val partial = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+        partial.writeBytes(full.copyOfRange(0, 100_000))
+        File(partial.path + ".etag").writeText("\"v1\"")
+        assertEquals(0, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertTrue(!File(audioDir, "$chapterId.mp3").exists())
+        assertTrue(dao.getTracksForBookSync(bookId).first().localFilePath.isNullOrBlank())
+        assertEquals(1, fetcher.rangeHeaders.size)
+        assertEquals(0, fetcher.sizedCalls)
+    }
+
+    @Test
+    fun `numeric total overflow cannot become an unknown total`() = runBlocking {
+        rejectSlice("bytes 100000-100099/999999999999999999999999", expectKept = false)
+    }
+
+    @Test
+    fun `oversized body matching total cannot contradict the slice end`() = runBlocking {
+        rejectSlice("bytes 100000-100098/100100", expectKept = true)
+    }
+
+    private suspend fun rejectSlice(header: String, expectKept: Boolean) {
+        val full = ByteArray(100_100) { (it % 251).toByte() }
+        val fetcher = ScriptedFetcher(full).apply {
+            rangeHeaderOverride = header
+            rangeBodyLength = 100
+            rejectFresh = true
+        }
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, trackUrl) = chapterAndTrack(bookId)
+        audioDir.mkdirs()
+        val partial = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+        partial.writeBytes(full.copyOfRange(0, 100_000))
+        File(partial.path + ".etag").writeText("\"v1\"")
+        assertEquals(header, 0, downloads.downloadAudiobookOffline(bookId).downloadedChapters)
+        assertTrue(header, !File(audioDir, "$chapterId.mp3").exists())
+        assertTrue(header, dao.getTracksForBookSync(bookId).first().localFilePath.isNullOrBlank())
+        assertEquals(header, 1, fetcher.rangeHeaders.size)
+        if (expectKept) assertArrayEquals(full.copyOfRange(0, 100_000), partial.readBytes())
+        assertEquals(if (expectKept) 0 else 1, fetcher.sizedCalls)
+    }
 }

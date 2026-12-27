@@ -4,6 +4,7 @@ Input: {"works": [{"workKey": <existing canonical key>, "text": <public metadata
 No publishing or scheduling side effects. Model and revision are part of every cache key.
 """
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import math
@@ -69,7 +70,7 @@ def cached_vectors(catalog, database, model_id, revision, factory):
     import numpy as np
     database = Path(database)
     database.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS vectors (key TEXT PRIMARY KEY, vector BLOB NOT NULL)")
         hashes = [hashlib.sha256((model_id + "@" + revision + "\0" + text).encode()).hexdigest()
                   for _, text in catalog]

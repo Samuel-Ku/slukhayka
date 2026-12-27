@@ -110,6 +110,23 @@ class LibraryModelTest {
     }
 
     @Test
+    fun `refresh tier and recommendation weight change together at exact playback boundaries`() {
+        fun signal(position: Long, duration: Long = 100L): Pair<Int, Double> {
+            val entry = LibraryBook(book("a", "Книга"), progress("a", position = position), position, duration)
+            val behavior = entry.recommendationBehavior(emptyMap(), emptyMap())
+            val weight = RecommendationPersonalization.signalsFor(listOf(behavior), 0).singleOrNull()?.weight
+            return entry.recommendationProgressTier to (weight ?: 0.0)
+        }
+
+        assertEquals(0 to 0.0, signal(70, 0))
+        assertEquals(0 to 0.0, signal(29))
+        assertEquals(1 to 0.25, signal(30))
+        assertEquals(1 to 0.25, signal(69))
+        assertEquals(2 to 0.5, signal(70))
+        assertEquals(2 to 0.5, signal(71))
+    }
+
+    @Test
     fun `only a rating for the work can suppress similar suggestions after completion`() {
         val work = book("edition", "Intermezzo", mergeKey = "canonical").also { it.workId = "work" }
         val completed = LibraryBook(work, progress("edition", isCompleted = true), 100, 100)

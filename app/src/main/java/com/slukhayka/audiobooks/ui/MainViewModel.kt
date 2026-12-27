@@ -54,6 +54,7 @@ import com.slukhayka.audiobooks.data.privacy.NetworkPrivacy
 import com.slukhayka.audiobooks.data.privacy.PrivacyPrefs
 import com.slukhayka.audiobooks.data.privacy.RouteResolution
 import com.slukhayka.audiobooks.ui.library.recommendationBehavior
+import com.slukhayka.audiobooks.ui.library.recommendationProgressTier
 import com.slukhayka.audiobooks.ui.library.excludedRecommendationIds
 import com.slukhayka.audiobooks.data.reviews.ReviewDeleteEvent
 import com.slukhayka.audiobooks.data.reviews.ReviewDeleteResult
@@ -4383,11 +4384,7 @@ class MainViewModel @JvmOverloads constructor(
                             started = !lb.isNew,
                             completed = lb.isCompleted,
                             hasReadableLocalCopy = lb.hasReadableLocalCopy,
-                            progressTier = when {
-                                lb.percent >= .7f -> 2
-                                lb.percent >= .3f -> 1
-                                else -> 0
-                            }
+                            progressTier = lb.recommendationProgressTier
                         )
                     }
                 )

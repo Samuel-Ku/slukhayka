@@ -57,6 +57,28 @@ class LibriVoxAdapterTest {
     }
 
     @Test
+    fun `search and new arrivals get plain descriptions directly from the mirror listing`() = runBlocking {
+        val adapter = LibriVoxAdapter(object : FakeFetcher() {
+            override fun getText(
+                url: String,
+                extraHeaders: Map<String, String>,
+                requestClass: SourceRequestClass,
+                cacheTtlMillis: Long
+            ): String {
+                val request = java.net.URI(url)
+                assertEquals("/advancedsearch.php", request.path)
+                val description = if ("fl[]=description" in request.query.split('&')) {
+                    """ ,"description":"<p>Hope &amp; courage</p>" """
+                } else ""
+                return """{"response":{"docs":[{"identifier":"book","title":"Book"$description}]}}"""
+            }
+        })
+
+        assertEquals("Hope & courage", adapter.search("Book").single().description)
+        assertEquals("Hope & courage", adapter.fetchNew(1).single().description)
+    }
+
+    @Test
     fun `fetchNew preserves the archive addeddate order`() = runBlocking {
         val adapter = LibriVoxAdapter(
             FakeFetcher(fallback = fixture("librivox-archive-new.json"))

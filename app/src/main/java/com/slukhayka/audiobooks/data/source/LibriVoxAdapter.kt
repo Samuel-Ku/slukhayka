@@ -327,7 +327,7 @@ class LibriVoxAdapter(
         return "https://archive.org/advancedsearch.php" +
             "?q=${urlEncode(baseQuery)}" +
             "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=language" +
-            "&rows=$limit&output=json$sort"
+            "&fl%5B%5D=description&rows=$limit&output=json$sort"
     }
 
     private fun urlEncode(s: String): String =

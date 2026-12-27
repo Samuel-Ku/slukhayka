@@ -4,6 +4,21 @@ import com.slukhayka.audiobooks.data.db.WorkFacts
 import com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization.WorkBehavior
 import com.slukhayka.audiobooks.ui.reviewWorkIdFor
 
+// Compute both thresholds from seconds. Widening the UI's 0.7f falls just below 0.7.
+private val LibraryBook.recommendationFraction: Double
+    get() = if (totalDurationSeconds <= 0L) 0.0
+    else (cumulativePositionSeconds.toDouble() / totalDurationSeconds).coerceIn(0.0, 1.0)
+
+internal val LibraryBook.recommendationProgressTier: Int
+    get() {
+        val fraction = recommendationFraction
+        return when {
+            fraction >= 0.7 -> 2
+            fraction >= 0.3 -> 1
+            else -> 0
+        }
+    }
+
 internal fun LibraryBook.recommendationBehavior(
     facts: Map<String, WorkFacts>,
     ratings: Map<String, Int>
@@ -18,7 +33,7 @@ internal fun LibraryBook.recommendationBehavior(
         series = book.seriesTitle.orEmpty(),
         isFavorite = book.isFavorite,
         rating = ratings[reviewId],
-        progressFraction = percent.toDouble(),
+        progressFraction = recommendationFraction,
         progressRecordedAt = progress?.lastListenedAt,
         completed = isCompleted
     )

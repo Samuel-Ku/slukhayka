@@ -339,6 +339,33 @@ class EditionSourceOriginTest {
     }
 
     @Test
+    fun `a deleted edition cannot receive its first source`() = runBlocking {
+        val edition = seedWriterEdition()
+        dao.deleteEditionById(edition.id)
+        try {
+            writePage(edition)
+            throw AssertionError("a stale Edition must not be used")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(dao.getSourcesForBookSync("writer-book").isEmpty())
+            assertTrue(dao.getChaptersListForBook("writer-book").isEmpty())
+        }
+    }
+
+    @Test
+    fun `first source uses the current edition and refresh preserves its downloaded track`() = runBlocking {
+        val edition = seedWriterEdition()
+        val current = edition.copy(narrator = "Current")
+        dao.insertEdition(current)
+        val written = writePage(edition)
+        assertEquals(current, written.edition)
+        val track = written.tracks.single()
+        dao.updateTrackDownloadState(track.id, true, "/offline/chapter.mp3")
+        writePage(edition)
+        assertEquals(track.copy(isDownloaded = true, localFilePath = "/offline/chapter.mp3"),
+            dao.getTracksForSourceSync(written.source.id).single())
+    }
+
+    @Test
     fun `deterministic source collision refuses before modifying any stored graph`() = runBlocking {
         val edition = seedWriterEdition()
         seedChapterlessBook("foreign-book", "https://sound-books.net/foreign")

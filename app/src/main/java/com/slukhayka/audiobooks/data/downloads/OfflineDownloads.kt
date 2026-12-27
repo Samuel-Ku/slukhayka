@@ -121,7 +121,10 @@ class OfflineDownloads(
         sourceId !in sourceAudioRefusal.value &&
             downloadPermittedFor(sourceId, downloadPermissions, nowMillis())
 
-    private fun ensureDownloadPermitted(sourceId: String) {
+    private class DownloadContentMismatchException : java.io.IOException("Download content mismatch")
+
+    private fun ensureDownloadPermitted(sourceId: String, playable: SourceCatalog.PlayableChapter) {
+        if (!sourceCatalog.isDownloadContentAllowed(playable)) throw DownloadContentMismatchException()
         if (!downloadPermittedNow(sourceId)) throw java.io.IOException("Download permission unavailable")
     }
 
@@ -616,7 +619,7 @@ class OfflineDownloads(
                                         // right before the fetch; null = honest
                                         // failed chapter (never a fabricated file).
                                         val trackSourceId = playableChapter.sourceId ?: sourceId
-                                        ensureDownloadPermitted(trackSourceId)
+                                        ensureDownloadPermitted(trackSourceId, playableChapter)
                                         val streamUrl = runCatching { streamUrlResolver(track.url) }
                                             .onFailure { Log.w("OfflineDownloads", "resolve failed for ${track.url}: ${it.message}") }
                                             .getOrNull()
@@ -638,7 +641,7 @@ class OfflineDownloads(
                                             // Consent can expire or be withdrawn while pacing suspends.
                                             // Do not open even a Range request after that point.
                                             ensureCurrentRun()
-                                            ensureDownloadPermitted(trackSourceId)
+                                            ensureDownloadPermitted(trackSourceId, playableChapter)
                                             val headers = headersFor(trackSourceId, streamUrl, cookieProvider())
                                             // #387: a kept partial resumes through Range —
                                             // the 206 slice appends and verifies against
@@ -681,7 +684,7 @@ class OfflineDownloads(
                                                     } else {
                                                         try { tempFile.delete() } catch (_: Exception) {}
                                                         resumeFrom = 0
-                                                        ensureDownloadPermitted(trackSourceId)
+                                                        ensureDownloadPermitted(trackSourceId, playableChapter)
                                                         response = fetcher.getSizedStreamResult(streamUrl, headers)
                                                     }
                                                 }
@@ -737,6 +740,9 @@ class OfflineDownloads(
                                                         actual > 100L
                                                     }
                                                     if (valid) {
+                                                        // Transport may suspend after selection. Recheck before
+                                                        // publishing bytes, without querying for every buffer.
+                                                        ensureDownloadPermitted(trackSourceId, playableChapter)
                                                         if (targetFile.exists()) {
                                                             try { targetFile.delete() } catch (_: Exception) {}
                                                         }
@@ -802,7 +808,11 @@ class OfflineDownloads(
                                                         // The response contradicted its slice. Retain only the prior prefix.
                                                         java.io.RandomAccessFile(tempFile, "rw").use { it.setLength(resumeFrom) }
                                                     }
-                                                    stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
+                                                    if (e is DownloadContentMismatchException) {
+                                                        tempFile.delete()
+                                                    } else {
+                                                        stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
+                                                    }
                                                     if (!streamClosed) {
                                                         try { sized.stream.close() } catch (_: Exception) {}
                                                     }
@@ -837,7 +847,11 @@ class OfflineDownloads(
                                 throw e
                             } catch (e: Exception) {
                                 Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
-                                stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
+                                if (e is DownloadContentMismatchException) {
+                                    tempFile.delete()
+                                } else {
+                                    stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
+                                }
                             }
 
                             ensureCurrentRun()

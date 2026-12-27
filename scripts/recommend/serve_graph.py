@@ -7,10 +7,13 @@ production static host) may put HTTPS in front of it; the model process never
 runs this and never holds the signing key.
 """
 import argparse
-import hashlib
-import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+if __package__:
+    from .deliver_graph import MAX_ENVELOPE_BYTES, graph_etag, validate_envelope
+else:
+    from deliver_graph import MAX_ENVELOPE_BYTES, graph_etag, validate_envelope
 
 FILES = {"/graph.json": ("graph.json", "application/json")}
 
@@ -31,16 +34,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         name, content_type = entry
         try:
-            body = (self.store / name).read_bytes()
+            with (self.store / name).open("rb") as stream:
+                body = stream.read(MAX_ENVELOPE_BYTES + 1)
         except OSError:
             self.send_error(404)
             return
         try:
-            content = json.loads(body)["graph"].encode("utf-8")
-        except (ValueError, KeyError, TypeError, AttributeError):
+            content = validate_envelope(body)
+        except (ValueError, RecursionError):
             self.send_error(500)
             return
-        tag = f'W/"{hashlib.sha256(content).hexdigest()}"'
+        tag = graph_etag(content)
         validators = {value.strip() for value in self.headers.get("If-None-Match", "").split(",")}
         unchanged = bool(validators & {tag, tag[2:], "*"})
         self.send_response(304 if unchanged else 200)

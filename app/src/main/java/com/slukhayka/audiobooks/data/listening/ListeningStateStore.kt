@@ -100,17 +100,19 @@ class ListeningStateStore(
         saveAnchoredProgress(bookId, ChapterOrder.anchorIndex(dao, bookId, chapterIndex), positionSeconds)
 
     /** Capture the stable Chapter before launching an asynchronous player save. */
-    suspend fun updateProgressForChapter(bookId: String, chapterId: String, positionSeconds: Long) {
+    suspend fun updateProgressForChapter(bookId: String, chapterId: String, positionSeconds: Long, consumedPauseAt: Long? = null) {
         val anchor = ChapterOrder.anchorIndexForChapter(dao, bookId, chapterId) ?: return
-        saveAnchoredProgress(bookId, anchor, positionSeconds)
+        saveAnchoredProgress(bookId, anchor, positionSeconds, consumedPauseAt)
     }
 
-    private suspend fun saveAnchoredProgress(bookId: String, anchorIndex: Int, positionSeconds: Long) =
+    private suspend fun saveAnchoredProgress(bookId: String, anchorIndex: Int, positionSeconds: Long, consumedPauseAt: Long? = null) =
         updateRow(bookId) { row ->
             row.copy(
                 currentChapterIndex = anchorIndex,
                 currentPositionSeconds = positionSeconds,
-                lastListenedAt = System.currentTimeMillis()
+                lastListenedAt = System.currentTimeMillis(),
+                lastPausedAtEpochMs = if (consumedPauseAt != null && row.lastPausedAtEpochMs == consumedPauseAt)
+                    null else row.lastPausedAtEpochMs
             )
         }
 

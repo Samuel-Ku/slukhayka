@@ -4,7 +4,8 @@
  * same fake-indexeddb seam as the rest of the listener database.
  */
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openListenerDatabase } from '../../local/idb'
 import { LISTENER_DB_VERSION, LISTENER_STORES, PLAYER_BOOKMARKS_STORE } from '../../local/schema'
 import { parsePlayerBookmarkValue, PlayerBookmarksStore, sortBookmarksNewestFirst } from '../bookmarks'
@@ -86,6 +87,36 @@ describe('PlayerBookmarksStore', () => {
     await store.add({ workId: 'w2', editionId: 'e1', chapterIndex: 0, chapterTitle: '1', timestampSeconds: 1, note: '' })
     expect((await store.forWork('w1')).length).toBe(1)
     expect((await store.forEdition('e1')).length).toBe(2)
+  })
+
+  it.each([true, false])('reads valid bookmarks in order with indexes present: %s', async (indexed) => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const scan = vi.spyOn(IDBObjectStore.prototype, 'getAll')
+    const lookup = vi.spyOn(IDBIndex.prototype, 'getAll')
+    try {
+      const stores = indexed ? LISTENER_STORES : [{ name: PLAYER_BOOKMARKS_STORE, keyPath: 'id' }]
+      const db = (await openListenerDatabase(LISTENER_DB_VERSION, stores))!
+      const store = new PlayerBookmarksStore(async () => db)
+      const row = {
+        workId: 'w', editionId: '', chapterIndex: 0, chapterTitle: '1',
+        timestampSeconds: 1, note: '', createdAt: 1,
+      }
+      for (const fields of [
+        { id: 'b' }, { id: 'a' }, { id: 'c', createdAt: 2 },
+        { id: 'other', workId: 'other', editionId: 'e' },
+        { id: 'bad', chapterIndex: -1 }, { id: 'legacy', editionId: undefined },
+      ]) {
+        await db.put(PLAYER_BOOKMARKS_STORE, { ...row, ...fields })
+      }
+      expect((await store.forWork('w')).map(b => b.id)).toEqual(['c', 'a', 'b'])
+      expect((await store.forEdition('')).map(b => b.id)).toEqual(['c', 'a', 'b'])
+      expect(lookup.mock.calls).toEqual(indexed ? [['w'], ['']] : [])
+      expect(scan).toHaveBeenCalledTimes(indexed ? 0 : 2)
+      db.close()
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('remove deletes exactly the bookmark', async () => {

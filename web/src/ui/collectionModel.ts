@@ -161,5 +161,45 @@ export function matchAllCollections<T extends { title: string; author: string }>
   collections: CollectionList[],
   catalog: T[],
 ): MatchedCollection<T>[] {
-  return collections.map((collection) => matchCollection(collection, catalog)).filter((matched) => matched.books.length > 0)
+  if (!catalog.length || !collections.length) return []
+
+  // Key by result object so repeated collection ids stay independent.
+  // undefined means author-only. A nonblank title can normalize to ''.
+  const byAuthor = new Map<string, Map<MatchedCollection<T>, Set<string | undefined>>>()
+  const results = collections.map(({ id, name, sourceNote, entries }) => {
+    const result: MatchedCollection<T> = { id, name, sourceNote, books: [] }
+    for (const entry of entries) {
+      if (!entry.author.trim()) continue
+      const author = normalizeCollectionAuthor(entry.author)
+      let matches = byAuthor.get(author)
+      if (!matches) {
+        matches = new Map()
+        byAuthor.set(author, matches)
+      }
+      let titles = matches.get(result)
+      if (!titles) {
+        titles = new Set()
+        matches.set(result, titles)
+      }
+      const title = entry.title?.trim()
+      titles.add(title ? normalizeCollectionTitle(title) : undefined)
+    }
+    return result
+  })
+
+  // Visit each catalog occurrence once, even when several entries match it.
+  if (!byAuthor.size) return []
+  catalog.forEach((book) => {
+    const matches = byAuthor.get(normalizeCollectionAuthor(book.author))
+    if (!matches) return
+    let title: string | undefined
+    for (const [result, titles] of matches) {
+      if (!titles.has(undefined)) {
+        title ??= normalizeCollectionTitle(book.title)
+        if (!titles.has(title)) continue
+      }
+      result.books.push(book)
+    }
+  })
+  return results.filter((result) => result.books.length > 0)
 }

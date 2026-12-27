@@ -448,6 +448,12 @@ interface AudiobookDao {
     )
     suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity>
 
+    @Query(
+        "SELECT st.localFilePath FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +
+            "WHERE st.id = :trackId AND s.bookId = :bookId"
+    )
+    suspend fun getTrackLocalFilePath(bookId: String, trackId: String): String?
+
     /** The tracks of every source of a book as a Flow — per-chapter offline state (#397). */
     @Query(
         "SELECT st.* FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +
@@ -761,7 +767,13 @@ interface AudiobookDao {
     @Query("SELECT workId, title, author, series, narrator FROM works_fts WHERE workId IN (:ids)")
     suspend fun workSearchDocuments(ids: List<String>): List<WorkSearchFtsEntity>
 
-    /** Bounded reads of the SAME index for one-edit recovery; no independent vocabulary cache. */
+    /**
+     * Bounded reads of the same index for one-edit recovery. Grouping is cheaper on
+     * a miss. Keep it through the first page-sized rowid range: if every initial row
+     * matched an anchor, the first query skipped grouping and the tail may be a miss.
+     * Beyond that range probe both indexes only for unanchored works. Both branches
+     * require two distinct nonempty names across editions and facets.
+     */
     @Query(
         "SELECT rowid AS rowId, workId, title, author, series, narrator || ' ' || " +
             "COALESCE((SELECT GROUP_CONCAT(e.narrator, ' ') FROM editions e WHERE " +
@@ -773,9 +785,14 @@ interface AudiobookDao {
             "author LIKE :a OR author LIKE :b OR author LIKE :c OR " +
             "series LIKE :a OR series LIKE :b OR series LIKE :c OR " +
             "narrator LIKE :a OR narrator LIKE :b OR narrator LIKE :c OR " +
-            "workId IN (SELECT workId FROM (SELECT workId, narrator AS name FROM editions WHERE narrator != '' " +
-            "UNION SELECT workId, narratorId AS name FROM edition_facets WHERE narratorId IS NOT NULL AND narratorId != '') " +
-            "GROUP BY workId HAVING COUNT(DISTINCT name) > 1) " +
+            "CASE WHEN :afterRowId <= :limit THEN workId IN (" +
+            "SELECT workId FROM (SELECT workId, narrator AS name FROM editions WHERE narrator != '' " +
+            "UNION ALL SELECT workId, narratorId AS name FROM edition_facets WHERE narratorId != '') " +
+            "GROUP BY workId HAVING MIN(name) != MAX(name)) " +
+            "ELSE (SELECT COUNT(DISTINCT name) FROM (" +
+            "SELECT narrator AS name FROM editions WHERE workId = works_fts.workId AND narrator != '' " +
+            "UNION ALL SELECT narratorId AS name FROM edition_facets WHERE workId = works_fts.workId AND narratorId != ''" +
+            ")) > 1 END " +
             ") ORDER BY rowid LIMIT :limit"
     )
     suspend fun workSearchCorrectionCandidates(a: String, b: String, c: String, limit: Int, afterRowId: Long): List<WorkSearchCandidateRow>

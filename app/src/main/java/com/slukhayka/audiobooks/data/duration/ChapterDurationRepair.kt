@@ -28,7 +28,7 @@ class ChapterDurationRepair(
      * that policy accepts unconditionally, so a short interstitial re-poisons it
      * — and a one-shot flag would never repair it again. The rule itself is
      * idempotent (after a reset the durations are no longer a constant), so
-     * running on every start breaks that cycle at the cost of one query.
+     * running on every start breaks that cycle without counting tracks for every book.
      */
     suspend fun runOnce(): Int {
         val chapters = dao.getAllChaptersOnce()
@@ -38,6 +38,9 @@ class ChapterDurationRepair(
         for ((_, bookChapters) in chapters.groupBy { it.bookId }) {
             val editionId = bookChapters.firstNotNullOfOrNull { it.editionId } ?: continue
             val durations = bookChapters.associate { it.id to it.durationSeconds }
+            // This pass has no stream sizes, so only a repeated duration can lead to a reset.
+            if (ConstantChapterDurationDetector.dominantDuration(durations.values.toList()) == null) continue
+
             val distinctTracks = dao.countDistinctTracksForEdition(editionId)
             for (id in ChapterDurationRepairPlan.chaptersToReset(durations, distinctTracks)) {
                 dao.updateChapterDuration(id, 0L)

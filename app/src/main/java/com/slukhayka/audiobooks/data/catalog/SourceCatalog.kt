@@ -218,6 +218,8 @@ class SourceCatalog(
      * constructor/static-list behaviour tests and older callers rely on.
      */
     private val collectionListsProvider: (() -> List<com.slukhayka.audiobooks.data.collections.CollectionList>)? = null,
+    private val contentAssessments: com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup =
+        com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { _, _ -> null },
 ) {
     /** Frozen local-write seam consumed by the later shared delta lane. */
     val facetWriter: LocalFacetWriter = RoomLocalFacetWriter(dao)
@@ -1437,6 +1439,32 @@ class SourceCatalog(
                 offset += count
             }
         }
+        if (!completeTitleWindow() && queryTokens.size > 1) {
+            // The inverse spelling may omit a silent letter. Use two long words
+            // as retrieval hints only. consider() still verifies the entire phrase.
+            val tokenExpressions = queryTokens.distinct()
+                .filter { SearchMatch.latinTransliterationToken(it) }
+                .sortedByDescending { it.length }
+                .take(2)
+                .filter { SearchMatch.cyrillicCandidates(it).isNotEmpty() }
+                .mapNotNull { SearchIndexNormalize.matchQuery(it) }
+                .distinct()
+                .filterNot { it in firstPages }
+            // These bounded first-page IDs were already evaluated from the same
+            // documents. Later correction paths may add narrator text, so keep them separate.
+            val alreadyRead = if (tokenExpressions.isEmpty()) emptySet() else directIds.toHashSet()
+            for (expression in tokenExpressions) {
+                var offset = 0
+                do {
+                    currentCoroutineContext().ensureActive()
+                    val page = dao.matchWorkSearch(expression, localSearchLimit, offset)
+                    val unseen = page.filterNot { it in alreadyRead }
+                    if (unseen.isNotEmpty()) consider(dao.workSearchDocuments(unseen))
+                    offset += page.size
+                } while (page.size == localSearchLimit && !completeTitleWindow())
+                if (completeTitleWindow()) break
+            }
+        }
         val anchors = SearchMatch.anchors(query) ?: queryTokens.firstOrNull()?.let { token -> List(3) { "%$token%" } }
         if (!completeTitleWindow() && anchors != null) {
             var afterRowId = 0L
@@ -1783,6 +1811,20 @@ class SourceCatalog(
         val sourceUrl: String? = null
     )
 
+    private fun confirmedMismatch(sourceId: String, editionId: String?): Boolean {
+        if (sourceId == "local" || editionId == null) return false
+        val assessment = contentAssessments.get(sourceId, editionId) ?: return false
+        return assessment.sourceId == sourceId && assessment.editionId == editionId && assessment.confirmedMismatch
+    }
+
+    private fun confirmedMismatch(source: SourceEntity, editionId: String?): Boolean {
+        if (source.type == "local" || editionId == null) return false
+        // ADR-0007 gives the primary source a deterministic id. Additional copies
+        // (e.g. distinct YouTube uploads) have separate physical source ids.
+        val key = if (source.id == "${source.type}-$editionId") source.type else source.id
+        return confirmedMismatch(key, editionId)
+    }
+
     /** Local alternatives already bound to this Edition; no probing or re-import. */
     suspend fun storedEditionSources(bookId: String): List<List<PlayableChapter>> {
         val snapshot = dao.getChapterPlaybackSnapshot(bookId)
@@ -1790,7 +1832,7 @@ class SourceCatalog(
         val chapters = snapshot.editionChapters
         if (chapters.isEmpty()) return emptyList()
         return snapshot.sources.filter { it.editionId == edition.id }
-            .filter { it.type !in refusedAudioSources() }
+            .filter { it.type !in refusedAudioSources() && !confirmedMismatch(it, edition.id) }
             .map { source ->
                 val tracks = audioTracks(snapshot.tracks.filter { it.sourceId == source.id }).associateBy { it.trackIndex }
                 chapters.map { chapter ->
@@ -1883,7 +1925,8 @@ class SourceCatalog(
             SourceAccessPolicy.modeFor(bookSourceId) != com.slukhayka.audiobooks.data.source.SourceAccessMode.BROWSER &&
             // ADR-0037: a refused source's page is never fetched for audio
             // materialization either — the refusal covers the fallback too.
-            bookSourceId !in refusedAudioSources()
+            bookSourceId !in refusedAudioSources() &&
+            !confirmedMismatch(bookSourceId, dao.getEditionForWork(bookId)?.id)
         ) {
             attemptedOwnSourceFallback = true
             // Spec-14 T5: the adapter owns the page parse; the catalog only
@@ -2018,7 +2061,8 @@ class SourceCatalog(
             // pseudo-source ("local", the listener's own files) is exempt
             // by the refusal store's normalization and stays playable.
             (editionId == null || source.editionId == null || source.editionId == editionId) &&
-                source.type !in refusedAudioSources()
+                source.type !in refusedAudioSources() &&
+                !confirmedMismatch(source, editionId ?: source.editionId)
         }
         val tracksBySource = sources.associateWith { source -> audioTracks(snapshot.tracks.filter { it.sourceId == source.id }) }
         val orderedSources = SourceAccessPolicy.order(

@@ -647,7 +647,7 @@ class OfflineDownloads(
                                             // failure keeps the partial and fails honest.
                                             var appendCopy = false
                                             var expectedOverride: Long? = null
-                                            var lenientMin = 100L
+                                            var rangeEndExclusive: Long? = null
                                             var rangeKeptFailure = false
                                             val response: HttpFetcher.SizedStreamResult
                                             if (resumeFrom > 0) {
@@ -664,7 +664,7 @@ class OfflineDownloads(
                                                         HttpFetcher.SizedStream(ranged.stream, -1, ranged.etag)
                                                     )
                                                     expectedOverride = decision.totalBytes
-                                                    lenientMin = resumeFrom
+                                                    rangeEndExclusive = decision.endBytes + 1
                                                     appendCopy = true
                                                 } else {
                                                     try { ranged?.stream?.close() } catch (_: Exception) {}
@@ -694,20 +694,30 @@ class OfflineDownloads(
                                             if (sized != null) resumeEtag = DownloadResumePolicy.strongEtag(sized.etag)
                                             if (sized != null) {
                                                 var streamClosed = false
+                                                var oversizedRange = false
                                                 try {
-                                                    BufferedInputStream(sized.stream, 65536).use { input ->
+                                                    (if (appendCopy) sized.stream else BufferedInputStream(sized.stream, 65536)).use { input ->
                                                         BufferedOutputStream(
                                                             if (appendCopy) FileOutputStream(tempFile, true)
                                                             else tempFile.outputStream(),
                                                             65536
                                                         ).use { output ->
                                                             val buffer = ByteArray(65536)
-                                                            var read: Int
+                                                            var copiedBytes = if (appendCopy) resumeFrom else 0L
                                                             while (true) {
-                                                                read = input.read(buffer)
+                                                                // Probe at most one byte beyond the declared slice.
+                                                                val limit = rangeEndExclusive?.let {
+                                                                    minOf(buffer.size.toLong(), it - copiedBytes + 1).toInt()
+                                                                } ?: buffer.size
+                                                                val read = input.read(buffer, 0, limit)
                                                                 ensureCurrentRun()
                                                                 if (read == -1) break
+                                                                if (rangeEndExclusive?.let { read.toLong() > it - copiedBytes } == true) {
+                                                                    oversizedRange = true
+                                                                    throw java.io.IOException("Range body exceeds declared end")
+                                                                }
                                                                 output.write(buffer, 0, read)
+                                                                copiedBytes += read
                                                             }
                                                             output.flush()
                                                         }
@@ -717,10 +727,14 @@ class OfflineDownloads(
                                                     ensureCurrentRun()
                                                     val expected = expectedOverride ?: sized.contentLength
                                                     val actual = tempFile.length()
-                                                    val valid = if (expected != null && expected >= 0) {
+                                                    // EOF ends a slice, not necessarily the representation.
+                                                    val unknownResumeTotal = appendCopy && expectedOverride == null
+                                                    val valid = if (unknownResumeTotal) {
+                                                        false
+                                                    } else if (expected != null && expected >= 0) {
                                                         actual == expected
                                                     } else {
-                                                        actual > lenientMin
+                                                        actual > 100L
                                                     }
                                                     if (valid) {
                                                         if (targetFile.exists()) {
@@ -767,7 +781,7 @@ class OfflineDownloads(
                                                             }
                                                         }
                                                     } else {
-                                                        if (expected != null && actual in 1 until expected) {
+                                                        if (unknownResumeTotal || (expected != null && actual in 1 until expected)) {
                                                             stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                         } else {
                                                             try { tempFile.delete() } catch (_: Exception) {}
@@ -784,6 +798,10 @@ class OfflineDownloads(
                                                     throw e
                                                 } catch (e: Exception) {
                                                     Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
+                                                    if (oversizedRange) {
+                                                        // The response contradicted its slice. Retain only the prior prefix.
+                                                        java.io.RandomAccessFile(tempFile, "rw").use { it.setLength(resumeFrom) }
+                                                    }
                                                     stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     if (!streamClosed) {
                                                         try { sized.stream.close() } catch (_: Exception) {}
@@ -842,7 +860,7 @@ class OfflineDownloads(
                                         targetFile.exists() && targetFile.length() > 0 -> targetFile.length()
                                         isReused || isShared -> {
                                             val path = track?.let {
-                                                dao.getTracksForBookSync(bookId).firstOrNull { it.id == track.id }?.localFilePath
+                                                dao.getTrackLocalFilePath(bookId, it.id)
                                             } ?: targetFile.absolutePath
                                             try { File(path).length().takeIf { it > 0 } ?: 0L } catch (_: Exception) { 0L }
                                         }
@@ -916,8 +934,7 @@ class OfflineDownloads(
                             if (chapterOk && targetFile.exists() && track != null) {
                                 // If track was already downloaded but hash missing, we already stored hash.
                                 // Ensure track points to file if it was previously null (e.g., after clear but file remains? Not possible).
-                                val currentTrack = dao.getTracksForBookSync(bookId).firstOrNull { it.id == track.id }
-                                if (currentTrack?.localFilePath == null) {
+                                if (dao.getTrackLocalFilePath(bookId, track.id) == null) {
                                     ensureCurrentRun()
                                     dao.updateTrackDownloadState(track.id, true, targetFile.absolutePath)
                                 }

@@ -813,6 +813,10 @@ class App : Application() {
      * 4read profile. A successful local WebView session is never itself a
      * reason to publish its URLs to another listener.
      */
+    val sourceContentAssessments by lazy {
+        com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentStore(this)
+    }
+
     private val cleanProfileProber: CleanProfileProber by lazy {
         val fetcher = HttpFetcher()
         CleanProfileProber { url, headers ->
@@ -835,11 +839,11 @@ class App : Application() {
     }
 
     internal val verifiedSourceProfilePublisher: VerifiedSourceProfilePublisher by lazy {
-        VerifiedSourceProfilePublisher(sharedMetaStore, cleanProfileProber)
+        VerifiedSourceProfilePublisher(sharedMetaStore, cleanProfileProber, contentAssessments = sourceContentAssessments)
     }
 
     internal val verifiedSourceProfileReader: VerifiedSourceProfileReader by lazy {
-        VerifiedSourceProfileReader(sharedMetaStore, cleanProfileProber)
+        VerifiedSourceProfileReader(sharedMetaStore, cleanProfileProber, contentAssessments = sourceContentAssessments)
     }
 
     /**
@@ -1419,6 +1423,7 @@ class App : Application() {
             database.audiobookDao(),
             sourceAdapters,
             libraryImport,
+            contentAssessments = sourceContentAssessments,
             popularityAssertionStore = PopularityAssertionStore(database.audiobookDao()),
             // #1723 — the curated lists are loaded by the startup batch on IO;
             // the provider is read at match time, so building this module on

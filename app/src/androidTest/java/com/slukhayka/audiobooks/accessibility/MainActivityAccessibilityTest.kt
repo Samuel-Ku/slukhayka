@@ -579,8 +579,8 @@ class MainActivityAccessibilityTest {
         // channel the harness already retrieves.
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
 
-        composeTestRule.onNodeWithTag("book_detail_back_button")
-            .performClick()
+        composeTestRule.onNodeWithTag("book_detail_back_button").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
         composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {
             composeTestRule.onAllNodesWithTag("library_book_item_$fixtureBookId")
                 .fetchSemanticsNodes()

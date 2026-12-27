@@ -1087,16 +1087,6 @@ fun AudiobookApp(
             libraryEntries = viewModel.libraryEntries,
             personBookmarks = viewModel.personBookmarks,
             playerModalVisible = fullPlayerContentPresent || fullPlayerModalActive,
-            onBackClick = {
-                if (shelfDetailOpen) {
-                    returnToPlayer()
-                } else {
-                    bookDetailChildRouteOpen = false
-                    bookDetailChildOrigin = null
-                    bookDetailChildEditionId = null
-                    if (!returnFromCollectionMember()) viewModel.selectBook(null)
-                }
-            },
             returnFocusOrigin = bookDetailChildFocusOrigin
                 ?.takeIf { bookDetailChildEditionId == selectedBookId },
             fullPlayerModalActive = fullPlayerModalActive,

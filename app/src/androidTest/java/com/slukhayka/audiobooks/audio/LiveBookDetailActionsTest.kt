@@ -73,7 +73,8 @@ class LiveBookDetailActionsTest {
             rule.onNodeWithTag("mini_player_play_pause").performTouchInput { click() }
             playing(other)
             val positionBeforeNavigation = vm.playerState.value.currentPositionMs
-            rule.onNodeWithTag("book_detail_back_button").performTouchInput { click() }
+            androidx.test.espresso.Espresso.pressBack()
+            rule.waitForIdle()
             rule.runOnUiThread { vm.selectBook(viewed.id) }
             rule.waitForIdle()
             assertEquals(other.id, vm.playerState.value.currentBook?.id)

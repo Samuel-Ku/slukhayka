@@ -31,6 +31,8 @@ import com.slukhayka.audiobooks.data.db.GenreFacetOption
 import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailCanonicalSummary
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailIdentityHeader
+import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailPrimaryActions
+import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailDownloadAction
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailDescription
 import com.slukhayka.audiobooks.ui.screens.BookDetailPresentation
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailSourceSection
@@ -113,13 +115,7 @@ class BookDetailMetadataSnapshotTest {
         assertTrue("cycle name should remain readable", !layouts.single().hasVisualOverflow)
     }
 
-    /**
-     * Plan 2026-2027 / F31 — the compact paper hero: a 118×177 cover on the
-     * page's ground with the canonical summary BESIDE it (not the legacy
-     * centred 130×202 poster above the title). The old full-bleed 72 % art is
-     * gone; this pins the replacement so a future edit cannot quietly bring
-     * the scrims back.
-     */
+    /** A phone keeps the rating below the controls, clear of the artwork. */
     @Test
     fun compact_hero_renders_on_paper() {
         val presentation = bookDetailPresentation(book, listOf(profile), listOf(source))
@@ -130,6 +126,17 @@ class BookDetailMetadataSnapshotTest {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     BookDetailIdentityHeader(
+                        canRateNarration = true,
+                        playbackActions = {
+                            BookDetailPrimaryActions(
+                                workTitle = book.title,
+                                playLabel = "Слухати",
+                                streamOnly = false,
+                                downloadAction = BookDetailDownloadAction.Start,
+                                downloadProgress = 0f,
+                                onPlay = {}, onDownload = {}, onAddBookmark = {}
+                            )
+                        },
                         book = book,
                         presentation = presentation,
                         requestInitialFocus = false

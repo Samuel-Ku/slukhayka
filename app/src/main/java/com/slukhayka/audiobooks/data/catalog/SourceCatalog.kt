@@ -1266,7 +1266,7 @@ class SourceCatalog(
             return books.mapNotNull { book ->
                 val known = bySourceUrl[book.sourceId to book.url].orEmpty().mapNotNull { works[it.workId] }
                     .filter { work ->
-                        SearchIndexNormalize.titleIdentityField(work.title) == SearchIndexNormalize.titleIdentityField(book.title) &&
+                        SearchIndexNormalize.titleField(work.title) == SearchIndexNormalize.titleField(book.title) &&
                             SearchIndexNormalize.personField(work.author) == SearchIndexNormalize.personField(book.author)
                     }
                 if (known.any { it.id in hidden }) return@mapNotNull null
@@ -1389,7 +1389,7 @@ class SourceCatalog(
         val alternateTokens = alternate?.let(SearchMatch::tokens)
         val expressions = listOfNotNull(match, alternate?.let { SearchIndexNormalize.matchQuery(it) }).distinct()
         val firstPages = expressions.associateWith { dao.matchWorkSearch(it, localSearchLimit) }
-        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.titleField(query), localSearchLimit)
+        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.searchableTitleField(query), localSearchLimit)
         val directIds = (exactIds + firstPages.values.flatten()).distinct()
         val ranked = linkedMapOf<String, Int>()
         val retainedHits = mutableMapOf<String, SearchMatch.Result>()

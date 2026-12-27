@@ -15,14 +15,14 @@ import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
  */
 object SearchIndexNormalize {
 
-    /** Fold of a title-like field (Work title, series title). */
-    fun titleField(text: String?): String =
+    /** Current search fold for Work titles, series and queries. */
+    fun searchableTitleField(text: String?): String =
         if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(
             MetadataAssertions.normalizeTitle(text).replace('(', ' ').replace(')', ' ')
         )
 
-    /** Existing title-claim comparison used by volume identity retention, not search. */
-    internal fun titleIdentityField(text: String?): String =
+    /** Historical title fold for migration 47→48 and volume identity matching. */
+    fun titleField(text: String?): String =
         if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(MetadataAssertions.normalizeTitle(text))
 
     /** Fold of a person-like field (author, narrator). */

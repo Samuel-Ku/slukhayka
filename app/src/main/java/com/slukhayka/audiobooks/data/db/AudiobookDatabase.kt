@@ -1805,11 +1805,9 @@ abstract class AudiobookDatabase : RoomDatabase() {
                          "INSERT INTO works_fts(workId, title, author, series, narrator) VALUES (?, ?, ?, ?, ?)",
                          arrayOf(
                              workId,
-                             // 47→48 keeps its historical fold. The index repair
-                             // rebuilds the projection with the current version.
-                             SearchIndexNormalize.titleIdentityField(cursor.getString(titleIndex)),
+                             SearchIndexNormalize.titleField(cursor.getString(titleIndex)),
                              SearchIndexNormalize.personField(cursor.getString(authorIndex)),
-                             SearchIndexNormalize.titleIdentityField(cursor.getString(seriesIndex)),
+                             SearchIndexNormalize.titleField(cursor.getString(seriesIndex)),
                              SearchIndexNormalize.personField(narrator)
                          )
                      )

@@ -15,11 +15,11 @@ class SearchIndexNormalizeTest {
 
     @Test
     fun `title and query preserve meaningful post separator words`() {
-        assertEquals("ґенкі глаз шторму", SearchIndexNormalize.titleField("Ґенкі: Глаз шторму"))
+        assertEquals("ґенкі глаз шторму", SearchIndexNormalize.searchableTitleField("Ґенкі: Глаз шторму"))
         assertEquals("ґенкі* глаз* шторму*", SearchIndexNormalize.matchQuery("Ґенкі: Глаз шторму"))
-        assertEquals("хроніки корума меч", SearchIndexNormalize.titleField("Хроніки Корума — Меч"))
+        assertEquals("хроніки корума меч", SearchIndexNormalize.searchableTitleField("Хроніки Корума — Меч"))
         assertEquals("хроніки* корума* меч*", SearchIndexNormalize.matchQuery("Хроніки Корума: Меч"))
-        assertEquals("пасажир", SearchIndexNormalize.titleField("Пасажир - аудіокнига слухати онлайн"))
+        assertEquals("пасажир", SearchIndexNormalize.searchableTitleField("Пасажир - аудіокнига слухати онлайн"))
     }
 
     @Test
@@ -36,8 +36,8 @@ class SearchIndexNormalizeTest {
     @Test
     fun `titles keep annotations for search while title identity still ignores them`() {
         val title = "Кобзар (вибране)"
-        assertEquals("кобзар вибране", SearchIndexNormalize.titleField(title))
-        assertEquals("кобзар", SearchIndexNormalize.titleIdentityField(title))
+        assertEquals("кобзар вибране", SearchIndexNormalize.searchableTitleField(title))
+        assertEquals("кобзар", SearchIndexNormalize.titleField(title))
         assertEquals("кобзар* вибр*", SearchIndexNormalize.matchQuery("Кобзар (вибр"))
     }
 
@@ -48,8 +48,8 @@ class SearchIndexNormalizeTest {
 
     @Test
     fun `blank fields fold to empty, never null`() {
-        assertEquals("", SearchIndexNormalize.titleField(null))
-        assertEquals("", SearchIndexNormalize.titleField("   "))
+        assertEquals("", SearchIndexNormalize.searchableTitleField(null))
+        assertEquals("", SearchIndexNormalize.searchableTitleField("   "))
         assertEquals("", SearchIndexNormalize.personField(null))
     }
 

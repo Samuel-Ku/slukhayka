@@ -940,9 +940,9 @@ interface AudiobookDao {
         deleteWorkSearchRows(workId)
         insertWorkSearchRow(
             workId = workId,
-            title = SearchIndexNormalize.titleField(work.title),
+            title = SearchIndexNormalize.searchableTitleField(work.title),
             author = SearchIndexNormalize.personField(work.author),
-            series = SearchIndexNormalize.titleField(secondary),
+            series = SearchIndexNormalize.searchableTitleField(secondary),
             narrator = SearchIndexNormalize.personField(narrator)
         )
     }

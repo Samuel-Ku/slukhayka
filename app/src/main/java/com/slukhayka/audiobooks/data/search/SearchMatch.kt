@@ -7,7 +7,7 @@ internal object SearchMatch {
     data class Result(val rank: Int, val correction: String? = null)
 
     // Only the FTS candidate expression is capped. Validate every token before hydration.
-    fun tokens(query: String): List<String> = SearchIndexNormalize.titleField(query)
+    fun tokens(query: String): List<String> = SearchIndexNormalize.searchableTitleField(query)
         .split(' ').filter { it.isNotBlank() }
 
     private val keyboard = "qwertyuiop[]asdfghjkl;'zxcvbnm,.".zip("йцукенгшщзхїфівапролджєячсмитьбю").toMap()
@@ -21,8 +21,8 @@ internal object SearchMatch {
 
     fun match(query: String, title: String, author: String, series: String, narrator: String): Result? {
         val fields = listOf(
-            SearchIndexNormalize.titleField(title), SearchIndexNormalize.personField(author),
-            SearchIndexNormalize.titleField(series), SearchIndexNormalize.personField(narrator)
+            SearchIndexNormalize.searchableTitleField(title), SearchIndexNormalize.personField(author),
+            SearchIndexNormalize.searchableTitleField(series), SearchIndexNormalize.personField(narrator)
         )
         return matchNormalized(tokens(query), fields) ?: alternate(query)?.let { mapped ->
             alternativeMatch(tokens(mapped), fields)

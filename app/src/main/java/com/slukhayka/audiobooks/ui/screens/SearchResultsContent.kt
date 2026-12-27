@@ -44,7 +44,7 @@ internal fun groupSearchResults(
     results: List<GlobalSearchResult>,
     query: String
 ): Map<Pair<Int, String>, List<GlobalSearchResult>> {
-    val emptyQuery = SearchIndexNormalize.titleField(query).isBlank()
+    val emptyQuery = SearchIndexNormalize.searchableTitleField(query).isBlank()
     val fieldMatches = mutableMapOf<Pair<String, Int>, Boolean>()
     fun matches(field: String, position: Int = 0): Boolean = field.isNotBlank() &&
         fieldMatches.getOrPut(field to position) {

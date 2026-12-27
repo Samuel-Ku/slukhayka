@@ -126,7 +126,9 @@ class OfflineDownloads(
     private val downloadGenerations = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun nextGeneration(bookId: String): Long =
-        downloadGenerations.compute(bookId) { _, previous -> (previous ?: 0L) + 1L }!!
+        synchronized(resumeLock) {
+            downloadGenerations.compute(bookId) { _, previous -> (previous ?: 0L) + 1L }!!
+        }
 
     private fun isCurrentGeneration(bookId: String, generation: Long): Boolean =
         downloadGenerations[bookId] == generation
@@ -495,6 +497,8 @@ class OfflineDownloads(
                     scheduled += async(downloadDispatcher) {
                         previous?.await()
                         semaphore.withPermit {
+                            val job = currentCoroutineContext()[Job]
+                            fun currentAttempt() = job?.isActive != false && isCurrentGeneration(bookId, generation)
                             val chapter = playableChapter.chapter
                             val track = playableChapter.track
                             val targetFile = File(audioDir, "${chapter.id}.mp3")
@@ -579,19 +583,10 @@ class OfflineDownloads(
                                         // under this run's session temp. The resume temp
                                         // is keyed by chapter AND track url, never ends
                                         // with `.tmp` (pause/cancel cleanup untouched),
-                                        // and dies here when empty or unmovable.
-                                        var resumeFrom = 0L
-                                        val resumeTemp = File(
-                                            audioDir,
-                                            DownloadResumePolicy.resumeTempName(chapter.id, track.url)
-                                        )
-                                        if (resumeTemp.exists() && resumeTemp.length() > 0 &&
-                                            resumeTemp.renameTo(tempFile)
-                                        ) {
-                                            resumeFrom = tempFile.length()
-                                        } else if (resumeTemp.exists()) {
-                                            try { resumeTemp.delete() } catch (_: Exception) {}
-                                        }
+                                        // and can be claimed only by its snapshot.
+                                        val resumeName = DownloadResumePolicy.resumeTempName(chapter.id, track.url)
+                                        val partial = resumeFiles[chapter.id]?.find { it.file.name == resumeName }
+                                        var resumeFrom = partial?.adopt(tempFile, ::currentAttempt) ?: 0L
                                         // Spec 2026-08-26: YouTube watch URLs resolve
                                         // right before the fetch; null = honest
                                         // failed chapter (never a fabricated file).
@@ -794,8 +789,8 @@ class OfflineDownloads(
                             // #392 — MB progress: sum actual file lengths for completed chapters
                             if (chapterOk) {
                                 // #387: a refreshed URL can leave several old keys.
-                                resumeFiles[chapter.id]?.forEach { file ->
-                                    try { file.delete() } catch (_: Exception) {}
+                                resumeFiles[chapter.id]?.forEach { partial ->
+                                    partial.delete(::currentAttempt)
                                 }
                                 val bytesForChapter = try {
                                     when {
@@ -1168,9 +1163,12 @@ class OfflineDownloads(
             if (!tempFile.exists() || tempFile.length() <= 0) return
             val resumeTemp = File(tempFile.parentFile, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
             if (tempFile.absolutePath == resumeTemp.absolutePath) return
-            try { resumeTemp.delete() } catch (_: Exception) {}
-            if (!tempFile.renameTo(resumeTemp)) {
-                try { tempFile.delete() } catch (_: Exception) {}
+            synchronized(resumeLock) {
+                // A late cancellation must never overwrite another attempt's stash.
+                resumeOwners.remove(resumeTemp)
+                if (resumeTemp.exists() || !tempFile.renameTo(resumeTemp)) {
+                    try { tempFile.delete() } catch (_: Exception) {}
+                }
             }
         } catch (_: Exception) {
             try { tempFile.delete() } catch (_: Exception) {}
@@ -1182,12 +1180,14 @@ class OfflineDownloads(
         bookId: String,
         beforeGeneration: Long,
         collectResumeFiles: Boolean = false,
-    ): Map<String, List<File>> {
+    ): Map<String, List<ResumePartial>> {
         val chapterIds = dao.getChaptersListForBook(bookId).mapTo(mutableSetOf()) { it.id }
         if (chapterIds.isEmpty()) return emptyMap()
         val baseDir = resolveBaseDir() ?: return emptyMap()
         val audioDir = File(baseDir, OFFLINE_AUDIO_DIR)
-        return scanDownloadFiles(audioDir, chapterIds, downloadSessionId, beforeGeneration, collectResumeFiles)
+        return scanDownloadFiles(audioDir, chapterIds, downloadSessionId, beforeGeneration, collectResumeFiles) {
+            isCurrentGeneration(bookId, beforeGeneration)
+        }
     }
 
     /**
@@ -1492,14 +1492,21 @@ private fun scanDownloadFiles(
     downloadSessionId: String,
     beforeGeneration: Long,
     collectResumeFiles: Boolean,
-): Map<String, List<File>> {
-    val resumeFiles = mutableMapOf<String, MutableList<File>>()
+    current: () -> Boolean,
+): Map<String, List<ResumePartial>> {
+    val resumeFiles = mutableMapOf<String, MutableList<ResumePartial>>()
     audioDir.list()?.forEach { name ->
         if (collectResumeFiles && name.endsWith(".mp3.resume")) {
             // Strip only the final URL key, since a chapter ID can contain dots.
-            val chapterId = name.removeSuffix(".mp3.resume").substringBeforeLast('.', "")
+            val stem = name.removeSuffix(".mp3.resume")
+            val key = stem.substringAfterLast('.', "")
+            if (key.length != 16 || !key.all { it in '0'..'9' || it in 'a'..'f' }) return@forEach
+            val chapterId = stem.substringBeforeLast('.', "")
             if (chapterId in chapterIds) {
-                resumeFiles.getOrPut(chapterId) { mutableListOf() }.add(File(audioDir, name))
+                val file = File(audioDir, name)
+                synchronized(resumeLock) {
+                    if (current() && file.isFile) resumeFiles.getOrPut(chapterId) { mutableListOf() }.add(ResumePartial(file))
+                }
             }
         }
         if (!name.endsWith(".tmp")) return@forEach
@@ -1514,4 +1521,41 @@ private fun scanDownloadFiles(
         }
     }
     return resumeFiles
+}
+
+// A name can be reused even with identical size and timestamp. Only the latest
+// snapshot may consume it. Weak keys let abandoned queues release their entries.
+private val resumeLock = Any()
+private val resumeOwners = java.util.WeakHashMap<File, Any>()
+
+private class ResumePartial(val file: File) {
+    private val size = file.length()
+    private val modified = file.lastModified()
+    private val token = Any()
+
+    init {
+        // Replace the weak key itself, not just its value.
+        resumeOwners.remove(file)
+        resumeOwners[file] = token
+    }
+
+    private fun unchanged() = resumeOwners[file] === token && file.isFile &&
+        file.length() == size && file.lastModified() == modified
+
+    fun adopt(temp: File, current: () -> Boolean): Long = synchronized(resumeLock) {
+        if (!current() || !unchanged() || size == 0L || !file.renameTo(temp)) return 0L
+        resumeOwners.remove(file)
+        size
+    }
+
+    fun delete(current: () -> Boolean) = synchronized(resumeLock) {
+        try {
+            if (unchanged() && current()) {
+                resumeOwners.remove(file)
+                file.delete()
+            }
+        } catch (_: SecurityException) {
+            // Best-effort cleanup must not fail a completed chapter.
+        }
+    }
 }

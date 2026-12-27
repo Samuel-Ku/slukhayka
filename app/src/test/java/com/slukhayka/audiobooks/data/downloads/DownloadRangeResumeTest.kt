@@ -84,6 +84,7 @@ class DownloadRangeResumeTest {
 
         val rangeHeaders = CopyOnWriteArrayList<Map<String, String>>()
         var sizedCalls = 0
+        var onRange: () -> Unit = {}
 
         private fun dyingStream(dieAfter: Int): InputStream {
             var delivered = 0
@@ -118,6 +119,7 @@ class DownloadRangeResumeTest {
 
         override fun getRangeStream(url: String, extraHeaders: Map<String, String>): RangeResponse? {
             rangeHeaders += extraHeaders
+            onRange()
             return when (rangeMode) {
                 RangeMode.NULL -> null
                 RangeMode.FULL_200 -> RangeResponse(
@@ -219,6 +221,33 @@ class DownloadRangeResumeTest {
 
         val result = downloads.downloadAudiobookOffline(bookId)
         assertEquals(1, result.downloadedChapters)
+        assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
+    }
+
+    @Test
+    fun `a reused partial path survives both completion and a late failed stash`() = runBlocking {
+        val full = ByteArray(2048) { it.toByte() }
+        val fetcher = ScriptedFetcher(full)
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, url) = chapterAndTrack(bookId)
+        audioDir.mkdirs()
+        val path = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, url))
+        val replacement = ByteArray(512) { 42 }
+        for (mode in listOf(ScriptedFetcher.RangeMode.NULL, ScriptedFetcher.RangeMode.SLICE)) {
+            fetcher.rangeMode = mode
+            path.writeBytes(full.copyOf(512))
+            val modified = path.lastModified()
+            fetcher.onRange = {
+                check(!path.exists())
+                path.writeBytes(replacement)
+                check(path.setLastModified(modified))
+            }
+            val result = downloads.downloadAudiobookOffline(bookId)
+            assertEquals(if (mode == ScriptedFetcher.RangeMode.NULL) 0 else 1, result.downloadedChapters)
+            assertArrayEquals(replacement, path.readBytes())
+        }
+        assertEquals(2, fetcher.rangeHeaders.size)
         assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
     }
 

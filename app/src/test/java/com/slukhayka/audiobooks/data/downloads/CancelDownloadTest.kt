@@ -36,6 +36,36 @@ class CancelDownloadTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test
+    fun `completion cleans only unchanged URL keys of the exact dotted chapter`() = runTest {
+        val dao = FakeAudiobookDao()
+        val base = "https://sound-books.net/dotted"
+        seedBook(dao, "b.1", 2, base)
+        audioDir().mkdirs()
+        fun partial(id: String, url: String) =
+            File(audioDir(), DownloadResumePolicy.resumeTempName(id, url)).apply { writeText("old") }
+        val stale = partial("b.1-ch1", "stale")
+        val replaced = partial("b.1-ch1", "replaced")
+        val other = partial("b.1-ch1.extra", "other")
+        val malformed = File(audioDir(), "b.1-ch1.bad.mp3.resume").apply { writeText("keep") }
+        val gate = CompletableDeferred<Unit>()
+        val pauses = mutableListOf<Int>()
+        val streams = (0..1).associate { "$base/$it.mp3" to (ByteArray(2048) { i -> i.toByte() } to 2048L) }
+        val downloads = downloader(dao, CountingFetcher(streams), gate, pauses)
+        val run = async { downloads.downloadAudiobookOffline("b.1") }
+        runCurrent()
+        assertEquals(2, pauses.size)
+        replaced.writeText("a later attempt")
+        val late = partial("b.1-ch1", "late")
+        gate.complete(Unit)
+        run.await()
+        assertFalse(stale.exists())
+        assertEquals("a later attempt", replaced.readText())
+        assertEquals("old", late.readText())
+        assertEquals("old", other.readText())
+        assertEquals("keep", malformed.readText())
+    }
+
     @Test fun `cancel removes orphan temps from a previous process regardless of generation`() = runTest {
         val dao = FakeAudiobookDao()
         seedBook(dao, "b1", 1, "https://sound-books.net/b1")
@@ -91,6 +121,8 @@ class CancelDownloadTest {
             try { downloads.downloadAudiobookOffline("b1") }
             finally { downloads.unregisterDownloadJob("b1", owner) }
         }
+        val stale = File(audioDir(), DownloadResumePolicy.resumeTempName("b1-ch1", "old"))
+        stale.writeText("retain until success")
         val old = start()
         try {
             assertTrue(entered[0].await(10, java.util.concurrent.TimeUnit.SECONDS))
@@ -102,11 +134,13 @@ class CancelDownloadTest {
                 val replacementTemp = audioDir().listFiles()!!.single { it.name.endsWith(".tmp") }
                 release[0].countDown()
                 old.join()
+                assertEquals("retain until success", stale.readText())
                 assertTrue("Old finally must not unregister replacement", downloads.isDownloading("b1"))
                 assertTrue("Old cleanup must not delete replacement temp", replacementTemp.exists())
                 assertEquals(DownloadState.DOWNLOADING, dao.getAudiobookById("b1")?.downloadState)
                 release[1].countDown()
                 replacement.await()
+                assertFalse(stale.exists())
                 assertTrue(File(audioDir(), "b1-ch1.mp3").readBytes().contentEquals(ByteArray(1024) { 21 }))
                 assertTrue(File(audioDir(), "b1-ch0.mp3").readBytes().contentEquals(ByteArray(1024) { 7 }))
             } finally { release[1].countDown(); replacement.cancel(); replacement.join() }

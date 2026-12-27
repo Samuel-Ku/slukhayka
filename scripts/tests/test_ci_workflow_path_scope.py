@@ -56,3 +56,30 @@ class CIPathScopeTest(unittest.TestCase):
         (self.root / ".github/workflows").mkdir(parents=True)
         (self.root / "app/AndroidManifest.xml").rename(self.root / RELEASE)
         self.assertEqual("true", self.classify(self.commit())["android"])
+
+    def test_web_frontend_keeps_web_checks_and_skips_android(self):
+        self.write("web/src/App.tsx", "ui")
+        self.write("docs/change.md", "notes")
+        self.assertEqual({"android": "false", "web": "true"}, self.classify(self.commit()))
+        self.write("app/build.gradle.kts", "android")
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))
+
+    def test_worker_fixtures_are_inputs_to_android_tests(self):
+        self.write("web/src/worker/fixtures/soundbooks-categories.html", "genres")
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))
+
+    def test_move_from_android_to_web_still_checks_both(self):
+        (self.root / "web").mkdir()
+        (self.root / "app/AndroidManifest.xml").rename(self.root / "web/index.html")
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))
+
+    def test_empty_diff_fails_open_to_both_suites(self):
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.base))
+
+    def test_unicode_frontend_path_runs_web(self):
+        self.write("web/src/книга.ts", "book")
+        self.assertEqual({"android": "false", "web": "true"}, self.classify(self.commit()))
+
+    def test_quoted_path_keeps_both_checks(self):
+        self.write("web/src/tab\tname.ts", "book")
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))

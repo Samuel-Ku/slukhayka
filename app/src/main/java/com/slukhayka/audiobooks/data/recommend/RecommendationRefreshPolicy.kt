@@ -23,7 +23,8 @@ object RecommendationRefreshPolicy {
         val isFavorite: Boolean,
         val started: Boolean,
         val completed: Boolean,
-        val progressTier: Int = 0
+        val progressTier: Int = 0,
+        val hasReadableLocalCopy: Boolean = false
     )
 
     /**
@@ -40,8 +41,9 @@ object RecommendationRefreshPolicy {
                     append(if (signal.isFavorite) '1' else '0')
                     append(if (signal.started) '1' else '0')
                     append(if (signal.completed) '1' else '0')
-                append(':')
-                append(signal.progressTier)
+                    append(if (signal.hasReadableLocalCopy) '1' else '0')
+                    append(':')
+                    append(signal.progressTier)
                 }
             }
 }

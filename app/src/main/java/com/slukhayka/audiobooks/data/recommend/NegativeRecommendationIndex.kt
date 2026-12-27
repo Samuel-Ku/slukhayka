@@ -43,8 +43,7 @@ internal class NegativeRecommendationIndex(
     private val graphScores = mutableMapOf<String, Double>()
     private val scores = mutableMapOf<String, Score>()
     private val lexicalVectors: Map<String, Map<String, Double>>
-    private val allWords: Map<String, List<String>>
-    private val uncoveredWords: Map<String, List<String>>
+    private val words: Map<String, List<String>>
 
     init {
         for ((id, feature) in features) {
@@ -64,22 +63,16 @@ internal class NegativeRecommendationIndex(
             addGraphScore(from, to, similarity, candidateFeatures)
             addGraphScore(to, from, similarity, candidateFeatures)
         }
-        val uncoveredCandidates = graph == null || candidateFeatures.keys.any { !graph.containsWork(it) }
-        val coveredNegatives = if (graph == null) emptySet() else weights.keys.filterTo(HashSet()) { graph.containsWork(it) }
-        lexicalVectors = vectors.filterKeys { it in weights && (uncoveredCandidates || it !in coveredNegatives) }
-        allWords = wordIndex(lexicalVectors)
-        uncoveredWords = if (coveredNegatives.isEmpty()) allWords else
-            wordIndex(lexicalVectors.filterKeys { it !in coveredNegatives })
+        lexicalVectors = vectors.filterKeys { it in weights }
+        words = wordIndex(lexicalVectors)
     }
 
     fun aversion(
         id: String,
         candidate: RecommendationFeatures,
         vector: Map<String, Double>,
-        graphCovered: Boolean,
         positiveAffinity: Double
     ): Double {
-        val words = if (graphCovered) uncoveredWords else allWords
         val score = scores.getOrPut(id) {
             Score(maxOf(metadataScore(candidate), graphScores[id] ?: 0.0), words.isEmpty() || vector.isEmpty())
         }

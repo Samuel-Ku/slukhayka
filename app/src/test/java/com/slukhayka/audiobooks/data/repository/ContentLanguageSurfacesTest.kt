@@ -12,7 +12,8 @@ import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.facets.WorkFacetFilter
 import com.slukhayka.audiobooks.data.recommend.recommendationCandidates
-import com.slukhayka.audiobooks.data.recommend.recommendationWorksInContentLanguages
+import com.slukhayka.audiobooks.data.recommend.observeRecommendationWorks
+import com.slukhayka.audiobooks.data.db.TombstoneEntity
 import com.slukhayka.audiobooks.data.facets.ContentLanguagePrefs
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.merge.MergeKey
@@ -23,7 +24,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -255,12 +255,7 @@ class ContentLanguageSurfacesTest {
             val recommendationTitles = MutableStateFlow<Set<String>>(emptySet())
             // Same production Mirror inputs and predicate as MainViewModel's candidate pool.
             val recommendationJob = launch {
-                combine(
-                    catalog.discoverableWorks,
-                    dao.observeCatalogEditionMetadata(),
-                    store.languages,
-                    ::recommendationWorksInContentLanguages
-                ).collect { works ->
+                dao.observeRecommendationWorks(store.languages).collect { works ->
                     recommendationTitles.value = recommendationCandidates(works).map { it.title }.toSet()
                 }
             }
@@ -281,6 +276,11 @@ class ContentLanguageSurfacesTest {
                     store.setLanguages(setOf("uk", "en"))
                     // No refresh or deterministic reprojection seam. Await the live collectors.
                     assertDiscovery(bilingual)
+                    val emma = dao.observeCatalogWorks().first().single { it.title == "Emma" }
+                    dao.insertTombstone(TombstoneEntity(emma.id))
+                    withTimeout(5_000) { recommendationTitles.first { it == bilingual - "Emma" } }
+                    dao.deleteTombstone(emma.id)
+                    withTimeout(5_000) { recommendationTitles.first { it == bilingual } }
                     assertEquals(setOf("uk", "en"), store.languages.value)
                 }
             } finally {

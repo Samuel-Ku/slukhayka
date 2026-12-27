@@ -455,6 +455,11 @@ CASES = (
         programs=(Program("FAKE_SSH", "FAKE_SSH_LOG"),),
     ),
     StandIn(
+        name="підставний dsh фікстури test_factory_review_benchmark",
+        where=("scripts/tests/test_factory_review_benchmark.py",),
+        programs=(Program("FactoryReviewBenchmarkTest.run_benchmark: dsh", "--patch"),),
+    ),
+    StandIn(
         name="підставний gh фікстури test_issue_premise",
         where=("scripts/tests/test_issue_premise.py",),
         programs=(
@@ -899,6 +904,7 @@ class RegistryTest(unittest.TestCase):
              "scripts/tests/test_branch_hygiene.py",
              "scripts/tests/test_ci_job_time.py",
              "scripts/tests/test_empty_shape_mutants.py",
+             "scripts/tests/test_factory_review_benchmark.py",
              "scripts/tests/test_issue_premise.py",
              "scripts/tests/test_merge_pr.py",
              "scripts/tests/test_mutate.py",

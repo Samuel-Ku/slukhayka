@@ -75,3 +75,11 @@ class CIPathScopeTest(unittest.TestCase):
 
     def test_empty_diff_fails_open_to_both_suites(self):
         self.assertEqual({"android": "true", "web": "true"}, self.classify(self.base))
+
+    def test_unicode_frontend_path_runs_web(self):
+        self.write("web/src/книга.ts", "book")
+        self.assertEqual({"android": "false", "web": "true"}, self.classify(self.commit()))
+
+    def test_quoted_path_keeps_both_checks(self):
+        self.write("web/src/tab\tname.ts", "book")
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))

@@ -16,6 +16,8 @@ import com.slukhayka.audiobooks.data.db.PlaybackEventKind
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
+import kotlinx.coroutines.CompletableDeferred
+import com.slukhayka.audiobooks.data.db.ChapterOrderRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineStart
@@ -241,6 +243,174 @@ class AudioPlayerManagerTest {
                     position - savedMillis + (speed * 1000).toLong() <= 5000L
                 )
             }
+        }
+    }
+
+    @Test
+    fun `late periodic anchor cannot overwrite newer backward seek and pause`() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var blockNextAnchor = false
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getChapterOrderRows(bookId: String): List<ChapterOrderRow> {
+                if (blockNextAnchor) {
+                    blockNextAnchor = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                return dao.getChapterOrderRows(bookId)
+            }
+        }
+        listeningState = ListeningStateStore(delayedDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            runCurrent()
+            blockNextAnchor = true
+            engine.simulatePlayback(9_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertTrue("periodic snapshot is suspended before the store mutation lock", entered.isCompleted)
+            try {
+                manager.seekTo(42_000L)
+                manager.seekTo(1_000L)
+                manager.pause()
+                runCurrent()
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals(0, saved.currentChapterIndex)
+            assertEquals("the old 9s snapshot must not overwrite the explicit rewind", 1L, saved.currentPositionSeconds)
+            assertNotNull("pause marker survives the progress writes", saved.lastPausedAtEpochMs)
+            assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `late periodic anchor cannot overwrite a confirmed chapter transition`() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var blockNextAnchor = false
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getChapterOrderRows(bookId: String): List<ChapterOrderRow> {
+                if (blockNextAnchor) {
+                    blockNextAnchor = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                return dao.getChapterOrderRows(bookId)
+            }
+        }
+        listeningState = ListeningStateStore(delayedDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            blockNextAnchor = true
+            factory.current.simulatePlayback(9_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertTrue(entered.isCompleted)
+            try {
+                manager.nextChapter()
+                factory.current.simulateReady(90_000L)
+                manager.pause()
+                runCurrent()
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals("old chapter snapshot must not replace the ready landing", 1, saved.currentChapterIndex)
+            assertEquals(0L, saved.currentPositionSeconds)
+            assertNotNull(saved.lastPausedAtEpochMs)
+            assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `failed local save does not stop a later explicit checkpoint`() {
+        var failNext = false
+        val attempted = mutableListOf<Long>()
+        val failingDao = object : AudiobookDao by dao {
+            override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                attempted += progress.currentPositionSeconds
+                if (failNext) {
+                    failNext = false
+                    throw IllegalStateException("controlled first checkpoint failure")
+                }
+                dao.savePlaybackProgress(progress)
+            }
+        }
+        listeningState = ListeningStateStore(failingDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            attempted.clear()
+            failNext = true
+            manager.seekTo(42_000L)
+            runCurrent()
+            manager.seekTo(1_000L)
+            runCurrent()
+            assertEquals(listOf(42L, 1L), attempted)
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals(1L, saved.currentPositionSeconds)
+            assertEquals(0, saved.currentChapterIndex)
+        }
+    }
+
+    @Test
+    fun `pending periodic saves coalesce without consuming a manual rewind barrier`() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var blockNext = false
+        val committed = mutableListOf<Long>()
+        val blockedDao = object : AudiobookDao by dao {
+            override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                if (blockNext) {
+                    blockNext = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                dao.savePlaybackProgress(progress)
+                committed += progress.currentPositionSeconds
+            }
+        }
+        listeningState = ListeningStateStore(blockedDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            runCurrent()
+            committed.clear()
+            blockNext = true
+            suspend fun heartbeat(seconds: Long) {
+                engine.simulatePlayback(seconds * 1000L)
+                advanceTimeBy(1000)
+                runCurrent()
+            }
+            heartbeat(9)
+            assertTrue("first save must be active before filling the queue", entered.isCompleted)
+            try {
+                heartbeat(18)
+                heartbeat(27)
+                manager.seekTo(1_000L)
+                runCurrent()
+                heartbeat(10)
+                heartbeat(19)
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            assertEquals("keep active save, latest heartbeat on each side, and manual rewind",
+                listOf(9L, 27L, 1L, 19L), committed)
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals(19L, saved.currentPositionSeconds)
+            assertEquals(0, saved.currentChapterIndex)
         }
     }
 

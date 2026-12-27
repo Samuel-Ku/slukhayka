@@ -1,0 +1,104 @@
+name: Web verification
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'sources.json'
+      - 'scripts/factory/web-qa/**'
+      - 'scripts/factory/web-quality/**'
+      - '.github/workflows/web-verification.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'sources.json'
+      - 'scripts/factory/web-qa/**'
+      - 'scripts/factory/web-quality/**'
+      - '.github/workflows/web-verification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  PULL_REQUEST: ${{ github.event.pull_request.number }}
+
+jobs:
+  browser:
+    name: Web browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            scripts/factory/web-qa/package-lock.json
+            web/package-lock.json
+      - name: Install Chromium
+        working-directory: scripts/factory/web-qa
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Verify the catalog search
+        run: |
+          args=(--repo "$GITHUB_WORKSPACE" --head-sha "$TESTED_SHA"
+                --scenario catalog-search-focus --output "$RUNNER_TEMP/web-qa")
+          if [[ -n "$PULL_REQUEST" ]]; then args+=(--pr "$PULL_REQUEST"); fi
+          node scripts/factory/web-qa/verify.mjs "${args[@]}"
+      - name: Upload QA proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-qa-${{ env.TESTED_SHA }}
+          path: ${{ runner.temp }}/web-qa
+          retention-days: 14
+
+  diagnostics:
+    name: Web diagnostics report
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            scripts/factory/web-quality/package-lock.json
+            web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install report tools
+        working-directory: scripts/factory/web-quality
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          python -m venv "$RUNNER_TEMP/web-semgrep"
+          "$RUNNER_TEMP/web-semgrep/bin/pip" install --disable-pip-version-check semgrep==1.189.0
+      - name: Verify the Semgrep rule
+        run: |
+          "$RUNNER_TEMP/web-semgrep/bin/semgrep" --test --metrics=off --disable-version-check \
+            --config scripts/factory/web-quality/semgrep.yml scripts/factory/web-quality/semgrep.js
+      - name: Collect diagnostics for this SHA
+        run: |
+          python scripts/factory/web-quality/report.py \
+            --repo "$GITHUB_WORKSPACE" --head "$TESTED_SHA" \
+            --semgrep "$RUNNER_TEMP/web-semgrep/bin/semgrep" --output "$RUNNER_TEMP/web-quality"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-quality-${{ env.TESTED_SHA }}
+          path: ${{ runner.temp }}/web-quality
+          retention-days: 14

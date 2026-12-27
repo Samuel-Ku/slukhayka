@@ -14,6 +14,20 @@ import org.junit.Test
 class GlobalSearchMergeTest {
 
     @Test
+    fun `series volumes remain four cards while narration duplicates share a card`() {
+        val series = "Хроніки Корума"
+        val volumes = listOf("Меч", "Світ", "Доля", "Браслет").map { volume ->
+            book("$series: $volume", "Майкл Муркок", "soundbooks").copy(seriesTitle = series)
+        }
+        val duplicate = volumes.first().copy(sourceId = "lihtar", url = "https://lihtar.example/mech", narrator = "Інший голос")
+        val merged = mergeGlobalSearchResults(volumes + duplicate)
+        assertEquals(4, merged.size)
+        assertEquals(4, merged.map { it.mergeKey }.distinct().size)
+        assertEquals(2, merged.single { it.title.endsWith("Меч") }.sources.size)
+        assertEquals(5, merged.flatMap { it.sources }.map { it.editionId }.distinct().size)
+    }
+
+    @Test
     fun `sources expose shared Edition only when narrator identity matches`() {
         val merged = mergeGlobalSearchResults(
             listOf(

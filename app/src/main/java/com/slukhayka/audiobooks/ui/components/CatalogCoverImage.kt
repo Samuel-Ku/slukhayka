@@ -33,13 +33,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.slukhayka.audiobooks.ui.theme.AppDimens
+import com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign
+import com.slukhayka.audiobooks.ui.components.paperink.HorizonCover
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 /**
- * Remote-cover image with the same genre-tinted typographic fallback as
- * BookCoverImage (spec-22 T3). [genre] is optional — catalogue rows usually
- * carry no genre, so they keep the brand-accent gradient unchanged.
+ * Use the same illustrated fallback as the library. Legacy surfaces retain their genre tint.
  */
 @Composable
 fun CatalogCoverImage(
@@ -72,6 +71,13 @@ fun CatalogCoverImage(
             modifier = modifier,
             contentScale = ContentScale.Crop,
             onError = { isError = true }
+        )
+    } else if (LocalPaperInkDesign.current) {
+        HorizonCover(
+            title = title,
+            modifier = modifier.clearAndSetSemantics {
+                resolvedContentDescription?.let { contentDescription = it }
+            },
         )
     } else {
         val fallbackAccent = genreAccentColor(genre)

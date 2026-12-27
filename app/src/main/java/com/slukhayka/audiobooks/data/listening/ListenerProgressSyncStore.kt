@@ -1,10 +1,12 @@
 package com.slukhayka.audiobooks.data.listening
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * ADR-0051 (spec-43 T6) — the Progress Sync store behind a pure JVM seam,
  * shaped exactly like [com.slukhayka.audiobooks.data.reviews.ListenerReviewsStore]'s
  * philosophy: best-effort and silent by contract — a miss, a failure or a
- * corrupt document yields null / false, never an exception. The read/write
+ * corrupt document yields null / false; cancellation propagates. The read/write
  * POLICY lives in the seam's default methods over a minimal document
  * transport, so it is fixture-testable on an in-memory fake; only the
  * transport is Android glue ([FirestoreListenerProgressSyncStore]).
@@ -20,10 +22,14 @@ interface ListenerProgressSyncStore {
      * when it does not exist yet / failed / did not decode.
      */
     suspend fun pull(uid: String, editionId: String): RemoteListeningState? {
-        val document = runCatching { fetchDocument(ProgressSyncPolicy.documentId(uid, editionId)) }
-            .getOrNull()
-            ?: return null
-        return ProgressSyncCodec.fromDocument(document)
+        return try {
+            val document = fetchDocument(ProgressSyncPolicy.documentId(uid, editionId)) ?: return null
+            ProgressSyncCodec.fromDocument(document)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -35,10 +41,15 @@ interface ListenerProgressSyncStore {
      */
     suspend fun push(uid: String, state: RemoteListeningState): Long? {
         val id = ProgressSyncPolicy.documentId(uid, state.editionId)
-        val accepted = runCatching { writeDocument(id, ProgressSyncCodec.toDocument(uid, state)) }
-            .getOrDefault(false)
-        if (!accepted) return null
-        return runCatching { readServerUpdatedAtMs(id) }.getOrNull()
+        return try {
+            val fields = ProgressSyncCodec.toDocument(uid, state)
+            if (!writeDocument(id, fields)) return null
+            readServerUpdatedAtMs(id, fields)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -52,6 +63,6 @@ interface ListenerProgressSyncStore {
     /** One idempotent server-stamped write (`set`); true when durably queued/committed. */
     suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean
 
-    /** The SERVER timestamp of the newest accepted write, from the server source. */
-    suspend fun readServerUpdatedAtMs(documentId: String): Long?
+    /** One server read; return its stamp only when its payload still equals [expectedFields]. */
+    suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long?
 }

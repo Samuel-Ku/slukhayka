@@ -1,0 +1,17 @@
+<resources>
+    <string name="settings_glass">Прозорість</string>
+    <string name="settings_glass_desc">Підсвічувати тло й робити панелі напівпрозорими</string>
+    <string name="social_feed">Стрічка</string>
+    <string name="social_contacts">Контакти</string>
+    <string name="social_requests">Запити</string>
+    <string name="social_no_requests">Запитів немає</string>
+    <string name="social_incoming">Вхідні</string>
+    <string name="social_sent">Надіслані</string>
+    <string name="social_accept">Прийняти</string>
+    <string name="social_decline">Відхилити</string>
+    <string name="profile_ratings">Мої оцінки на пристрої</string>
+    <string name="profile_ratings_empty">На пристрої ще немає збережених оцінок.</string>
+    <string name="player_expand">На весь екран</string>
+    <string name="horizon_wordmark">Слухайка</string>
+    <string name="listening_last_week">За останні 7 днів</string>
+</resources>

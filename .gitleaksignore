@@ -1,0 +1,42 @@
+# Бейзлайн gitleaks: fingerprint'и відомих хибних спрацювань у історії main.
+# Формат: <commit>:<file>:<rule>:<startLine> — гаситься лише конкретний
+# коміт; той самий вміст у новому коміті спрацює знову й вимагатиме
+# повторного тріажу. Як додавати нові — docs/runbooks/secret-scan.md.
+# !!! Справжній секрет сюди НЕ додавати: спочатку ротуй/відклич ключ.
+# Згенеровано gitleaks 8.24.3 (версія запінена у workflow) зі скану
+# origin/main@87155404b636e52c9c2dd464dd0cbcc3dc72a8a2; 13 знахідок.
+# Попередній бейзлайн під 8.18.2 перегенеровано після огляду PR #2010:
+# правила 8.24.3 не відтворюють 7 старих знахідок і додають 2 нові
+# (scripts/tests/test_ui_ux_patrol.py) — версію пінити завжди під бейзлайн.
+
+# ХИБНІ спрацювання: scripts/diagnostics/r1-one-call тримає SHA-256 піни
+# (64 hex-символи) діагностичного харнесу — не секрети.
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/R1OneCall.java:generic-api-key:13
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/backend-class-pins.json:generic-api-key:14
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/backend-class-pins.json:generic-api-key:17
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/backend-class-pins.json:generic-api-key:22
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/mac-input-pins.json:generic-api-key:5
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/mac-input-pins.json:generic-api-key:8
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/source-pins.json:generic-api-key:4
+
+bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/source-pins.json:generic-api-key:6
+
+# ХИБНІ спрацювання: вербатим-фікстури тестів парсера (свідомо збережено
+# як є, коміт 987c395f6); токени вбудовано сторінками-джерелами.
+987c395f6adfde8d39588249252e4b184c9ac036:app/src/test/resources/fixtures/4read-book-7589-2026-09-03.html:generic-api-key:2819
+
+987c395f6adfde8d39588249252e4b184c9ac036:app/src/test/resources/fixtures/4read-book-7810-2026-09-03.html:generic-api-key:1033
+
+987c395f6adfde8d39588249252e4b184c9ac036:app/src/test/resources/fixtures/4read-book-7832-2026-09-03.html:generic-api-key:1294
+
+# ХИБНІ спрацювання: ідентифікатор open_keys і статусний рядок "OPEN"
+# у тестовій утиліті — літералів ключів на цих рядках немає.
+764e7611e57eb4e9f2ae9fc3021a3f01b4c9e051:scripts/tests/test_ui_ux_patrol.py:generic-api-key:161
+
+764e7611e57eb4e9f2ae9fc3021a3f01b4c9e051:scripts/tests/test_ui_ux_patrol.py:generic-api-key:172

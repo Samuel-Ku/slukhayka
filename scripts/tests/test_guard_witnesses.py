@@ -230,6 +230,8 @@ GUARD_TESTS = (
     ".test_removing_a_test_without_a_declared_removal_fails",
     "test_full_functional_gate.ValidatorTest"
     ".test_one_fail_verdict_blocks_the_gate",
+    "test_renovate_activation_doc.RenovateActivationDocTest"
+    ".test_runbook_names_the_dated_activation_verdict",
 )
 EXPECTED_GUARDS = len(GUARD_TESTS)
 

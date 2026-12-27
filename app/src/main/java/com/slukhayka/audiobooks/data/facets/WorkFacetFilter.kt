@@ -26,7 +26,9 @@ data class WorkFacetFilter(
     val sharedLibraryOnly: Boolean = false,
     val hideFinished: Boolean = false,
     val catalogLanguages: Set<String> = emptySet(),
-    val includeUnknown: Boolean = false
+    val includeUnknown: Boolean = false,
+    /** Require a fresh positive availability assertion on the same matching Edition. */
+    val playableNow: Boolean = false
 ) {
     init {
         require(genreIds.size <= MAX_VALUES_PER_DIMENSION)

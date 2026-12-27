@@ -64,6 +64,8 @@ FAKE_GH = r'''#!/usr/bin/env python3
   FAKE_GH_PR_MODE=empty    — `pr view` віддає порожньо;
   FAKE_GH_PR_MODE=garbage  — `pr view` віддає не-JSON;
   FAKE_GH_PR_MODE=shape    — `pr view` віддає валідний JSON не тієї форми;
+  FAKE_GH_PR_MODE=head-before-remove — HEAD змінився перед зняттям мітки;
+  FAKE_GH_PR_MODE=draft-before-add   — PR став чернеткою після зняття мітки;
   FAKE_GH_TIMELINE_MODE=garbage — таймлайн віддає не-JSON;
   FAKE_GH_TIMELINE_MODE=object  — таймлайн віддає об'єкт замість списку сторінок;
   FAKE_GH_ADD_MODE=noop    — додавання мітки «вдається», але події не створює;
@@ -143,6 +145,12 @@ if arguments[:2] == ["pr", "view"]:
         print("[]")
         sys.exit(0)
     payload = load("pr.json", {})
+    if mode in ("head-before-remove", "draft-before-add"):
+        reads = sum(line.startswith("pr view ") for line in log.read_text().splitlines())
+        if mode == "head-before-remove" and reads >= 2:
+            payload["headRefOid"] = "0" * 40
+        if mode == "draft-before-add" and reads >= 3:
+            payload["isDraft"] = True
     payload["labels"] = [{"name": name} for name in load("labels.json", [])]
     print(json.dumps(payload))
     sys.exit(0)
@@ -415,7 +423,7 @@ class ReviewPassTest(unittest.TestCase):
         """
         self.write_fixtures(labels=(LABEL,), timeline=[labeled(STALE_VERDICT_AT)])
 
-        result = self.review_pass("1215")
+        result = self.review_pass("1215", "--expect-head", HEAD)
 
         self.assertEqual(0, result.returncode, result.stderr)
         events = self.labeled_events()
@@ -471,6 +479,77 @@ class ReviewPassTest(unittest.TestCase):
         self.assertIn("не вдалося перевірити, чи існує мітка", result.stderr)
         self.assertNotIn("немає в репозиторії", result.stderr)
         self.assertEqual([], self.mutating_calls())
+
+    def test_refuses_a_draft_or_closed_pr_before_mutating_its_label(self):
+        cases = (
+            (dict(pr_payload(), isDraft=True), "чернетка"),
+            (pr_payload(state="CLOSED"), "не відкритий"),
+        )
+        for pr, expected in cases:
+            with self.subTest(pr=pr):
+                self.write_fixtures(pr=pr)
+                self.log.unlink(missing_ok=True)
+
+                result = self.review_pass("1215")
+
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertIn(expected, result.stderr)
+                self.assertEqual([], self.mutating_calls())
+                self.assertIn(LABEL, self.labels_on_pr())
+
+    def test_fails_closed_without_explicit_readiness_and_a_full_revision(self):
+        pr_without_draft = pr_payload()
+        del pr_without_draft["isDraft"]
+        cases = (
+            (pr_without_draft, "невідомий стан чернетки"),
+            (dict(pr_payload(), isDraft="false"), "невідомий стан чернетки"),
+            (dict(pr_payload(), state=None), "невідомий стан PR"),
+            (pr_payload(head=HEAD_SHORT), "повний head SHA"),
+            (pr_payload(head_ref=""), "гілку HEAD"),
+        )
+        for pr, expected in cases:
+            with self.subTest(pr=pr):
+                self.write_fixtures(pr=pr)
+                self.log.unlink(missing_ok=True)
+
+                result = self.review_pass("1215")
+
+                self.assertEqual(2, result.returncode, result.stdout)
+                self.assertIn(expected, result.stderr)
+                self.assertEqual([], self.mutating_calls())
+
+    def test_rechecks_head_after_reading_the_timeline_before_removing_the_label(self):
+        self.write_fixtures()
+
+        result = self.review_pass("1215", env_extra={"FAKE_GH_PR_MODE": "head-before-remove"})
+
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn("змінив HEAD", result.stderr)
+        self.assertEqual([], self.mutating_calls())
+
+    def test_refuses_a_stale_approved_head_before_mutating_its_label(self):
+        current = "0" * 40
+        self.write_fixtures(pr=pr_payload(head=current))
+
+        result = self.review_pass("1215", "--expect-head", HEAD)
+
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn(current, result.stderr)
+        self.assertIn(HEAD, result.stderr)
+        self.assertEqual([], self.mutating_calls())
+        self.assertIn(LABEL, self.labels_on_pr())
+
+    def test_rechecks_readiness_between_removing_and_adding_the_label(self):
+        self.write_fixtures()
+
+        result = self.review_pass("1215", env_extra={"FAKE_GH_PR_MODE": "draft-before-add"})
+
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn("чернетка", result.stderr)
+        self.assertEqual(1, len(self.mutating_calls()))
+        self.assertIn("-X DELETE", self.mutating_calls()[0])
+        self.assertNotIn(LABEL, self.labels_on_pr())
+        self.assertEqual(1, len(self.labeled_events()))
 
     def test_refuses_when_the_add_creates_no_event(self):
         """Тиша, заради якої скрипт і написано: мітка є, події немає.
@@ -571,6 +650,10 @@ class ReviewPassTest(unittest.TestCase):
             ({}, ["abc"]),
             ({}, ["12", "13"]),
             ({}, ["12", "--bogus"]),
+            ({}, ["12", "--expect-head"]),
+            ({}, ["12", "--expect-head", HEAD_SHORT]),
+            ({}, ["12", "--expect-head", "g" * 40]),
+            ({}, ["12", "--expect-head", HEAD, "--expect-head", HEAD]),
             # Мітка йде в шлях REST-запиту: складне ім'я не підтримуємо свідомо.
             ({"REVIEW_PASS_LABEL": "review pass"}, ["12"]),
         )

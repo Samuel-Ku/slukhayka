@@ -107,6 +107,17 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.systemBarAppearanceFor
 import com.slukhayka.audiobooks.ui.theme.systemBarsDarkTheme
 
+// Both rendering and system Back must honour the same overlay order.
+internal fun shelfDetailOnTop(
+    detailId: String?,
+    selectedId: String?,
+    underlyingBrowser: String?,
+    browser: String?,
+    underlyingChild: Boolean,
+    childOpen: Boolean,
+): Boolean = detailId != null && selectedId == detailId &&
+    (browser == null || browser == underlyingBrowser) && (!childOpen || underlyingChild)
+
 internal enum class SecondaryBookParent {
     SERIES,
     GENRE,
@@ -332,6 +343,7 @@ class MainActivity : FragmentActivity() {
             val appearance = remember { AppearancePreferencesStore(this) }
             val themeMode by appearance.themeMode.collectAsState()
             val density by appearance.density.collectAsState()
+            val glass by appearance.glass.collectAsState()
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 AppThemeMode.AUTO -> systemDark
@@ -339,7 +351,8 @@ class MainActivity : FragmentActivity() {
                 AppThemeMode.INK -> true
             }
             androidx.compose.runtime.CompositionLocalProvider(
-                com.slukhayka.audiobooks.ui.theme.LocalContentDensity provides density
+                com.slukhayka.audiobooks.ui.theme.LocalContentDensity provides density,
+                com.slukhayka.audiobooks.ui.theme.LocalHorizonGlass provides (glass && android.os.Build.VERSION.SDK_INT >= 31)
             ) {
                 AudiobookTheme(darkTheme = darkTheme) {
                     AudiobookApp(appearance = appearance)
@@ -380,6 +393,24 @@ fun AudiobookApp(
     val windowLayout = rememberWindowLayout()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val selectedBookId by viewModel.selectedBookId.collectAsState()
+    // A shelf tap opens details over the current route without changing the
+    // player session. System Back and the toolbar must restore the same route.
+    var shelfDetailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfOriginId by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfBrowser by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfOverChild by rememberSaveable { mutableStateOf(false) }
+    fun clearShelfRoute() {
+        shelfDetailId = null
+        shelfOriginId = null
+        shelfBrowser = null
+        shelfOverChild = false
+    }
+    fun returnToPlayer() {
+        val origin = shelfOriginId
+        clearShelfRoute()
+        if (selectedBookId != origin) viewModel.selectBook(origin)
+        viewModel.setShowFullPlayer(true)
+    }
     var libraryImportOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selectedTab) {
         if (selectedTab != SelectedTab.LIBRARY) libraryImportOpen = false
@@ -391,7 +422,9 @@ fun AudiobookApp(
     var settingsReturnTab by rememberSaveable { mutableStateOf(SelectedTab.EXPLORE) }
     // #1812 — a gear is a FRESH entry: clear the row to restore, so the
     // one-shot return focus cannot steal the heading from the next visit.
+    var settingsViaProfile by rememberSaveable { mutableStateOf(false) }
     val openSettings: (SelectedTab) -> Unit = { tab ->
+        settingsViaProfile = false
         settingsReturnTab = tab
         settingsReturnDestination = null
         viewModel.selectTab(SelectedTab.SETTINGS)
@@ -425,10 +458,9 @@ fun AudiobookApp(
     val top100BookListState = rememberLazyListState()
     val personBookListState = rememberLazyListState()
     val showFullPlayer by viewModel.showFullPlayer.collectAsState()
-    // #1205 — from 840 dp the player stands BESIDE the content it was opened
-    // from instead of covering it; the width alone answers, with no height
-    // condition (the owner's decision 3), and the answer follows a resize.
-    val playerPaneOpen = rememberShowsPlayerPane(showFullPlayer)
+    // Start beside the current page. Expansion lasts for this player visit.
+    var playerExpanded by rememberSaveable(showFullPlayer) { mutableStateOf(false) }
+    val playerPaneOpen = rememberShowsPlayerPane(showFullPlayer) && !playerExpanded
     // The AnimatedVisibility further down is the MODAL, so it is visible only
     // where the player is not a pane. On a window with room the content beside
     // the player stays visible and reachable, and the Scaffold must not hide it
@@ -469,11 +501,7 @@ fun AudiobookApp(
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
     val miniPlayerVisible = !miniPlayerDismissed &&
-        selectedTab != SelectedTab.LISTEN &&
-        // #1857 — the book page already owns the play CTA; a floating bar there
-        // duplicates it, and the spec hides the bar on BOTH surfaces regardless
-        // of which tab opened the page.
-        selectedBookId == null
+        selectedTab != SelectedTab.LISTEN && selectedBookId == null
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit
@@ -515,6 +543,10 @@ fun AudiobookApp(
         }
     }
     LaunchedEffect(selectedBookId) {
+        val shelfBook = shelfDetailId
+        if (selectedBookId == null || (shelfBook != null && selectedBookId != shelfBook &&
+                shelfBook !in collectionBookReturns && collectionMemberOrigin != shelfBook)
+        ) clearShelfRoute()
         val origin = collectionMemberOrigin
         if (origin != null && selectedBookId != null && selectedBookId != origin) {
             collectionBookReturns = collectionBookReturns + origin
@@ -523,7 +555,7 @@ fun AudiobookApp(
             bookDetailChildOrigin = null
             bookDetailChildEditionId = null
         }
-        lastDisplayedBook?.takeIf { it != selectedBookId && it !in collectionBookReturns }?.let {
+        lastDisplayedBook?.takeIf { it != selectedBookId && it !in collectionBookReturns && it != shelfOriginId }?.let {
             rootTabStateHolder.removeState("book_detail_$it")
         }
         lastDisplayedBook = selectedBookId
@@ -679,6 +711,10 @@ fun AudiobookApp(
     }
 
     val selectedWebSource by viewModel.selectedWebSource.collectAsState()
+    val shelfDetailOpen = shelfDetailOnTop(
+        shelfDetailId, selectedBookId, shelfBrowser, selectedWebSource?.sourceId,
+        shelfOverChild, bookDetailChildRouteOpen,
+    )
     val hiddenAutomaticRecovery = selectedWebSource?.let {
         it.automaticRecovery && !it.cloudflareChallenge
     } == true
@@ -707,6 +743,7 @@ fun AudiobookApp(
     val showcasePublishable by viewModel.showcasePublishable.collectAsState()
     val showcasePreview by viewModel.showcasePreview.collectAsState()
     val profileOpen by viewModel.profileOpen.collectAsState()
+    val profileState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val selectedTop100 by viewModel.selectedTop100.collectAsState()
     val selectedPeopleKind by viewModel.selectedPeopleKind.collectAsState()
@@ -793,11 +830,25 @@ fun AudiobookApp(
         }
     }
 
+    var profileOrigin by rememberSaveable { mutableStateOf(SelectedTab.LISTEN) }
+    val returnToProfile: () -> Unit = {
+        viewModel.selectTab(profileOrigin)
+        viewModel.openProfileSettings()
+    }
+    val leaveSettings: () -> Unit = {
+        if (settingsViaProfile) {
+            settingsViaProfile = false
+            returnToProfile()
+        } else viewModel.selectTab(settingsReturnTab)
+    }
+    BackHandler(enabled = selectedTab == SelectedTab.FRIENDS && selectedBookId == null) {
+        returnToProfile()
+    }
     // #860 — from Settings, BACK returns to the root the gear was tapped on.
     // It is enabled only while Settings is the visible root, so it never
     // competes with the detail/player handler below.
     BackHandler(enabled = selectedTab == SelectedTab.SETTINGS && selectedBookId == null) {
-        viewModel.selectTab(settingsReturnTab)
+        leaveSettings()
     }
 
     // Handle system back press
@@ -810,6 +861,8 @@ fun AudiobookApp(
         if (showFullPlayer) {
             if (hiddenAutomaticRecovery) viewModel.closeWebSource()
             viewModel.setShowFullPlayer(false)
+        } else if (shelfDetailOpen) {
+            returnToPlayer()
         } else if (selectedWebSource != null) {
             viewModel.closeWebSource()
         } else if (bookDetailChildRouteOpen) {
@@ -1035,10 +1088,14 @@ fun AudiobookApp(
             personBookmarks = viewModel.personBookmarks,
             playerModalVisible = fullPlayerContentPresent || fullPlayerModalActive,
             onBackClick = {
-                bookDetailChildRouteOpen = false
-                bookDetailChildOrigin = null
-                bookDetailChildEditionId = null
-                if (!returnFromCollectionMember()) viewModel.selectBook(null)
+                if (shelfDetailOpen) {
+                    returnToPlayer()
+                } else {
+                    bookDetailChildRouteOpen = false
+                    bookDetailChildOrigin = null
+                    bookDetailChildEditionId = null
+                    if (!returnFromCollectionMember()) viewModel.selectBook(null)
+                }
             },
             returnFocusOrigin = bookDetailChildFocusOrigin
                 ?.takeIf { bookDetailChildEditionId == selectedBookId },
@@ -1053,6 +1110,7 @@ fun AudiobookApp(
                 recoveryFolderLauncher.launch(null)
             },
             onChildRouteOpened = { origin ->
+                shelfOverChild = false
                 bookDetailChildRouteOpen = true
                 bookDetailChildOrigin = origin.name
                 bookDetailChildEditionId = selectedBookId
@@ -1072,10 +1130,28 @@ fun AudiobookApp(
     // with it. Two placements, one surface — the same rule #900 wrote for the
     // library («лише інша розкладка тих самих»), so the two routes cannot drift
     // into two players.
+    val listeningSummary: @Composable () -> Unit = {
+        val stats by remember(viewModel) { viewModel.listeningState.getAllListeningStats() }
+            .collectAsState(initial = emptyList())
+        val books by viewModel.libraryBooks.collectAsState()
+        if (stats.isNotEmpty()) {
+            com.slukhayka.audiobooks.ui.screens.ListeningStatsCard(stats, books.size, compact = true)
+        }
+    }
+
     val playerContent: @Composable () -> Unit = {
         PlayerScreen(
             viewModel = viewModel,
             alwaysInk = playerAlwaysInk,
+            onExpand = if (playerPaneOpen) ({ playerExpanded = true }) else null,
+            onOpenBook = { id ->
+                if (!shelfDetailOpen) shelfOriginId = selectedBookId
+                shelfDetailId = id
+                shelfBrowser = selectedWebSource?.sourceId
+                shelfOverChild = bookDetailChildRouteOpen
+                if (selectedBookId != id) viewModel.selectBook(id)
+                viewModel.setShowFullPlayer(false)
+            },
             // ADR-0008 batch 4 (#159): the module comes in as a parameter from
             // the composition root.
             libraryEntries = viewModel.libraryEntries,
@@ -1108,6 +1184,7 @@ fun AudiobookApp(
                     )
                 }
             },
+            onRewind = { viewModel.playerManager.skipBackward(15) },
             onCloseClick = { viewModel.dismissMiniPlayer() },
             onBarClick = { viewModel.setShowFullPlayer(true) }
         )
@@ -1319,7 +1396,9 @@ fun AudiobookApp(
                 // bar, so the Scaffold itself must hand the content the
                 // navigation-bar inset.
                 if (windowLayout == WindowLayout.COMPACT || bottomMiniPlayer) {
-                    Column {
+                    com.slukhayka.audiobooks.ui.components.paperink.ListeningDock(
+                        joined = windowLayout == WindowLayout.COMPACT && bottomMiniPlayer,
+                    ) {
                         // #1205 — the phone's slot for the bar. A window with
                         // room draws the same [miniPlayerContent] in its leading
                         // column instead (see AdaptiveNavigationLayout below),
@@ -1346,8 +1425,7 @@ fun AudiobookApp(
                             }
                         }
 
-                        // Four primary destinations, including the settings
-                        // home (#547). #900 — on a wide window the rail leads
+                        // On a wide window the rail leads
                         // instead, so this slot draws nothing (see
                         // AdaptiveNavigationLayout).
                         AppBottomBarSlot(
@@ -1355,6 +1433,7 @@ fun AudiobookApp(
                             selectedTab = selectedTab,
                             bookDetailOpen = selectedBookId != null,
                             onSelect = { tab ->
+                                clearShelfRoute()
                                 secondaryBookRoute = SecondaryBookRouteFrame()
                                 bookDetailChildRouteOpen = false
                                 bookDetailChildOrigin = null
@@ -1371,6 +1450,7 @@ fun AudiobookApp(
                 selectedTab = selectedTab,
                 bookDetailOpen = selectedBookId != null,
                 onSelect = { tab ->
+                    clearShelfRoute()
                     secondaryBookRoute = SecondaryBookRouteFrame()
                     bookDetailChildRouteOpen = false
                     bookDetailChildOrigin = null
@@ -1406,6 +1486,8 @@ fun AudiobookApp(
                 // bookDetailContent).
                 val appContent: @Composable () -> Unit = {
                     when {
+                        shelfDetailOpen -> bookDetailContent()
+
                         // Spec-13 T3: a WebView-pattern source's browser surface
                         // (4read + sluhay). Fullscreen pushed destination; 4read
                         // remains available in release for session recovery.
@@ -1640,17 +1722,56 @@ fun AudiobookApp(
                         // spec-40 #275 (t1): the «Профіль» destination — the
                         // silent listener identity's visible surface, reached
                         // from Settings.
-                        profileOpen -> ProfileScreen(
-                            identity = viewModel.listenerIdentityModule,
-                            onBackClick = {
-                                viewModel.closeProfileSettings()
-                            },
-                            hiddenAuthors = hiddenAuthors,
-                            onUnhideAuthor = { viewModel.unhideAuthor(it) },
-                            progressSyncSettings = viewModel.progressSyncSettingsModule,
-                            crashReporting = App.instance.crashReporting,
-                            onClearSourceSession = SourceWebViewSession::clear
-                        )
+                        profileOpen -> profileState.SaveableStateProvider("profile") {
+                            ProfileScreen(
+                                identity = viewModel.listenerIdentityModule,
+                                onNicknameSaved = { viewModel.attachListenerIdentity(viewModel.listenerIdentityModule) },
+                                summary = {
+                                    com.slukhayka.audiobooks.ui.screens.ProfileDestinations(
+                                        onFriends = {
+                                            profileOrigin = when (selectedTab) {
+                                                SelectedTab.SETTINGS -> settingsReturnTab
+                                                SelectedTab.FRIENDS -> profileOrigin
+                                                else -> selectedTab
+                                            }
+                                            viewModel.selectTab(SelectedTab.FRIENDS)
+                                        },
+                                        onAchievements = viewModel::openAchievements,
+                                        onSettings = {
+                                            if (selectedTab == SelectedTab.SETTINGS) viewModel.closeProfileSettings()
+                                            else {
+                                                profileOrigin = selectedTab
+                                                openSettings(selectedTab)
+                                                settingsViaProfile = true
+                                            }
+                                        },
+                                    )
+                                    listeningSummary()
+                                    val uid = listenerProfile?.uid.orEmpty()
+                                    val reviews by androidx.compose.runtime.produceState(
+                                        initialValue = emptyList<com.slukhayka.audiobooks.data.reviews.ListenerReview>(),
+                                        key1 = uid,
+                                    ) {
+                                        value = App.instance.listenerReviews?.cachedRatings(uid).orEmpty()
+                                    }
+                                    val books by viewModel.libraryEntries.allBooks.collectAsState(initial = emptyList())
+                                    val titles = remember(books) {
+                                        books.associate { com.slukhayka.audiobooks.ui.reviewWorkIdFor(it.id, it.workId) to it.title }
+                                    }
+                                    com.slukhayka.audiobooks.ui.screens.ProfileRatings(
+                                        reviews.filter { it.uid == uid }, titles,
+                                    )
+                                },
+                                onBackClick = {
+                                    viewModel.closeProfileSettings()
+                                },
+                                hiddenAuthors = hiddenAuthors,
+                                onUnhideAuthor = { viewModel.unhideAuthor(it) },
+                                progressSyncSettings = viewModel.progressSyncSettingsModule,
+                                crashReporting = App.instance.crashReporting,
+                                onClearSourceSession = SourceWebViewSession::clear
+                            )
+                        }
 
                         // Genre (category) page ("Аудіокниги жанру:").
                         selectedGenre != null -> genreListContent()
@@ -1808,20 +1929,31 @@ fun AudiobookApp(
                                 feed = FriendsFeedState(
                                     friendsNow = socialSnapshot.friendsNow,
                                     posts = emptyList(),
-                                    blocks = socialSnapshot.blocks
+                                    blocks = socialSnapshot.blocks,
+                                    incoming = socialSnapshot.incomingRequests,
+                                    outgoing = socialSnapshot.outgoingRequests,
                                 ),
                                 viewerPseudonym = listenerProfile?.nickname.orEmpty(),
+                                playerOpen = showFullPlayer,
+                                onAnswer = { name, accepted ->
+                                    rootScope.launch {
+                                        App.instance.socialStore.answerRequest(name, accepted)
+                                    }
+                                },
                                 // A post's `sourceId` points at a Work/review; the
                                 // book page opens by that same id.
                                 onOpenBook = { id -> viewModel.selectBook(id) },
                                 // ADR-0049 — the gear sits in the SAME place on
                                 // every root.
-                                onOpenSettings = { openSettings(SelectedTab.FRIENDS) }
+                                onOpenSettings = { openSettings(SelectedTab.FRIENDS) },
+                                onBack = returnToProfile,
                             )
                             SelectedTab.SETTINGS -> SettingsScreen(
                                 returnDestination = settingsReturnDestination,
                                 themeMode = appearanceStore.themeMode.collectAsState().value,
                                 onThemeModeChange = appearanceStore::setThemeMode,
+                                glass = appearanceStore.glass.collectAsState().value,
+                                onGlassChange = appearanceStore::setGlass,
                                 playerAlwaysInk = playerAlwaysInk,
                                 onPlayerAlwaysInkChange = appearanceStore::setPlayerAlwaysInk,
                                 notificationSourceAppearance = notificationSourceAppearance,
@@ -1836,7 +1968,7 @@ fun AudiobookApp(
                                 },
                                 density = appearanceStore.density.collectAsState().value,
                                 onDensityChange = appearanceStore::setDensity,
-                                onBackClick = { viewModel.selectTab(settingsReturnTab) },
+                                onBackClick = leaveSettings,
                                 onOpen = { destination ->
                                     settingsReturnDestination = destination
                                     when (destination) {
@@ -1862,6 +1994,12 @@ fun AudiobookApp(
                 // сторінки книги»). Below the line there is no pane: the same
                 // content fills the window and the player is the full-screen
                 // surface this file has always drawn over it.
+                val profile = com.slukhayka.audiobooks.ui.components.paperink.HeaderProfile(
+                    listenerProfile?.nickname.orEmpty(), viewModel::openProfileSettings,
+                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.slukhayka.audiobooks.ui.components.paperink.LocalHeaderProfile provides profile,
+                ) {
                 if (playerPaneOpen) {
                     PlayerPane(
                         playerPaneTitle = stringResource(R.string.pane_player),
@@ -1870,6 +2008,7 @@ fun AudiobookApp(
                     )
                 } else {
                     appContent()
+                }
                 }
             }
             }
@@ -1987,7 +2126,6 @@ fun AppBottomBar(
         SelectedTab.LISTEN,
         SelectedTab.EXPLORE,
         SelectedTab.LIBRARY,
-        SelectedTab.FRIENDS,
     )
     // A full-screen book page is not one of the root destinations; nothing is
     // selected there, exactly as the old bar behaved.
@@ -2008,15 +2146,11 @@ fun AppBottomBar(
             icon = PaperInkIcons.Library,
             testTag = "tab_library",
         ),
-        PaperInkNavItem(
-            label = stringResource(R.string.nav_friends),
-            icon = PaperInkIcons.Friends,
-            testTag = "tab_friends",
-        ),
     )
     Box(
         modifier = Modifier
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .then(if (com.slukhayka.audiobooks.ui.components.paperink.LocalJoinedDock.current) Modifier
+                else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
             .testTag("bottom_navigation_bar")
     ) {
         // The bar follows whichever scheme the window shows (it is chrome, not

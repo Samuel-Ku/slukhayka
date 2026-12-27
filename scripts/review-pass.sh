@@ -13,7 +13,7 @@
 #
 # Що робить, у цьому порядку:
 #   1) перевіряє, що мітка існує в репозиторії (інакше — відмова з командою
-#      `gh label create`), і читає HEAD PR — ревізію, яку вердикт засвідчить;
+#      `gh label create`), готовність PR і точну ревізію, яку вердикт засвідчить;
 #   2) читає таймлайн ДО: скільки `labeled`-подій цієї мітки вже було;
 #   3) знімає мітку (REST DELETE). 404 — не помилка: у PR мітки могло й не бути
 #      (перший вердикт), і цей стан скрипт теж мусить обслуговувати;
@@ -31,10 +31,8 @@
 # ними; якщо POST не вдався, скрипт каже це прямо (код 2) і називає стан, у
 # якому PR лишився, — мовчазного «ніби все гаразд» тут немає.
 #
-# Межі, названі прямо. HEAD читається ДО мутацій: push у вікні між читанням і
-# POST у надрукований рядок не потрапить — наслідків для мерджу це не має, бо
-# гейт судить за часом події та `--match-head-commit` і новий коміт побачить
-# сам. Перевірка (5) читає таймлайн ОДРАЗУ після POST: якщо GitHub віддає
+# Готовність і HEAD звіряються перед DELETE і POST. GitHub обробляє читання
+# і кожен запис окремими запитами. Перевірка (5) читає таймлайн після POST: якщо GitHub віддає
 # таймлайн із затримкою, скрипт відмовить (код 1), хоч подію й створено;
 # повторний запуск безпечний — він знову зніме й поставить мітку, а подія, якої
 # не побачив перший прогін, уже в таймлайні. Повторів із паузою тут немає
@@ -43,7 +41,7 @@
 # Вердикт ставить оглядач, а не автор PR (docs/agents/work-coordination.md,
 # «Вердикт огляду і мердж»); скрипт лише робить це перепроставлення машинним.
 #
-# Виклик: scripts/review-pass.sh <номер-PR>
+# Виклик: scripts/review-pass.sh <номер-PR> [--expect-head <повний-SHA>]
 # Змінні: REVIEW_PASS_GH — шлях до gh (типово `gh`; потрібен для тестів),
 #         REVIEW_PASS_LABEL — назва мітки вердикту (типово `review:pass`).
 # Коди виходу: 0 — вердикт перепроставлено; 1 — відмова (мітки немає в
@@ -53,22 +51,35 @@ set -euo pipefail
 
 GH="${REVIEW_PASS_GH:-gh}"
 LABEL="${REVIEW_PASS_LABEL:-review:pass}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
-  printf 'usage: scripts/review-pass.sh <номер-PR>\n'
+  printf 'usage: scripts/review-pass.sh <номер-PR> [--expect-head <повний-SHA>]\n'
   printf '\n'
   printf "Перепроставляє вердикт огляду: знімає мітку '%s' і ставить назад,\n" "$LABEL"
   printf 'щоб подія `labeled` створилася завжди, і друкує нову позначку часу\n'
   printf 'разом із HEAD-ревізією, яку вона засвідчує.\n'
+  printf 'Передай --expect-head з повним SHA, перевіреним під час огляду.\n'
   printf 'Іншу назву мітки дає REVIEW_PASS_LABEL.\n'
   printf 'Коди виходу: 0 — вердикт перепроставлено; 1 — відмова;\n'
   printf '             2 — зробити не вдалося (аргументи, gh, мережа).\n'
 }
 
 PR_NUMBER=""
-for argument in "$@"; do
+EXPECTED_HEAD=""
+while [ "$#" -gt 0 ]; do
+  argument="$1"
+  shift
   case "$argument" in
     -h | --help) usage; exit 0 ;;
+    --expect-head)
+      if [[ -n "$EXPECTED_HEAD" || ! ${1:-} =~ ^[0-9a-f]{40}$ ]]; then
+        printf 'FAIL  --expect-head приймає один повний SHA коміту.\n' >&2
+        exit 2
+      fi
+      EXPECTED_HEAD="$1"
+      shift
+      ;;
     -*) printf 'FAIL  невідомий прапорець: %s\n' "$argument" >&2; usage >&2; exit 2 ;;
     *)
       if [ -n "$PR_NUMBER" ]; then
@@ -109,26 +120,25 @@ ok() { printf 'OK    %s\n' "$*"; }
 note() { printf '      %s\n' "$*" >&2; }
 refuse() { printf 'FAIL  %s\n' "$1" >&2; printf 'Далі: %s\n' "$2" >&2; exit 1; }
 
-# Розбір JSON gh окремою програмою: дані з GitHub не стають кодом, а невдача
-# розбору — це код 2, а не «порожньо». Нечитабельний JSON і не та форма
-# відповіді називаються людською мовою: сирий python-трейсбек у stderr ПЕРЕД
-# рядком FAIL ховав би причину (зауваження огляду PR #1262).
-pr_facts() { # pr_facts <файл pr view> → head_sha=… head_ref=…
-  python3 - "$1" <<'PY'
-import json
-import sys
+# Штатний Review gate звіряє готовність тією самою перевіркою.
+read_ready_pr() {
+  if ! "$GH" pr view "$PR_NUMBER" --json state,isDraft,headRefOid,headRefName \
+      >"$TMP/pr.json" 2>"$TMP/pr.err"; then
+    printf 'FAIL  не вдалося прочитати PR #%s через gh:\n' "$PR_NUMBER" >&2
+    sed 's/^/      /' "$TMP/pr.err" >&2 || true
+    printf 'Далі: перевір номер PR і автентифікацію (`gh auth status`).\n' >&2
+    return 2
+  fi
+  python3 "$SCRIPT_DIR/review_gate.py" --preflight "$TMP/pr.json"
+}
 
-with open(sys.argv[1], encoding="utf-8") as handle:
-    text = handle.read().strip()
-try:
-    pr = json.loads(text) if text else {}
-except ValueError as error:
-    sys.exit("відповідь gh про PR — не JSON: %s" % error)
-if not isinstance(pr, dict):
-    sys.exit("відповідь gh про PR — не об'єкт JSON, а %s" % type(pr).__name__)
-print("head_sha=%s" % (pr.get("headRefOid") or ""))
-print("head_ref=%s" % (pr.get("headRefName") or ""))
-PY
+confirm_ready_revision() {
+  local current
+  current="$(read_ready_pr)" || return "$?"
+  if [ "$current" != "$PR_FACTS" ]; then
+    refuse "PR #$PR_NUMBER змінив HEAD або гілку під час видачі вердикту." \
+      "звір нову ревізію і повтори незалежний огляд."
+  fi
 }
 
 # Таймлайн — єдине місце, де видно, чи подія СПРАВДІ створилася. Рахуємо лише
@@ -216,21 +226,8 @@ if [ "$probe_status" -eq 2 ]; then
   exit 2
 fi
 
-# --- 2) HEAD PR: ревізія, яку вердикт засвідчить ----------------------------
-if ! "$GH" pr view "$PR_NUMBER" --json headRefOid,headRefName >"$TMP/pr.json" 2>"$TMP/pr.err"; then
-  printf 'FAIL  не вдалося прочитати PR #%s через gh:\n' "$PR_NUMBER" >&2
-  sed 's/^/      /' "$TMP/pr.err" >&2 || true
-  printf 'Далі: перевір номер PR і автентифікацію (`gh auth status`); PR не змінено.\n' >&2
-  exit 2
-fi
-
-if ! PR_FACTS="$(pr_facts "$TMP/pr.json")"; then
-  printf 'FAIL  не вдалося розібрати відповідь gh про PR #%s — це невідомість, а не «порожньо».\n' \
-    "$PR_NUMBER" >&2
-  printf 'Далі: повтори scripts/review-pass.sh %s; якщо повторюється — глянь `gh pr view %s --json headRefOid,headRefName`.\n' \
-    "$PR_NUMBER" "$PR_NUMBER" >&2
-  exit 2
-fi
+# --- 2) Готовий PR і ревізія, яку вердикт засвідчить ------------------------
+PR_FACTS="$(read_ready_pr)"
 
 HEAD_SHA="" HEAD_REF=""
 while IFS='=' read -r key value; do
@@ -240,15 +237,11 @@ while IFS='=' read -r key value; do
   esac
 done <<<"$PR_FACTS"
 
-# Порожня відповідь gh — це не «PR без HEAD», а відсутність даних: без ревізії
-# вердикт засвідчував би невідомо що, а вгадувати заборонено.
-if [ -z "$HEAD_SHA" ] || [ -z "$HEAD_REF" ]; then
-  printf 'FAIL  gh не повернув HEAD PR #%s (порожня відповідь) — невідомо, яку ревізію вердикт засвідчить.\n' \
-    "$PR_NUMBER" >&2
-  printf 'Далі: повтори; якщо повторюється — подивись `gh pr view %s --json headRefOid,headRefName`; PR не змінено.\n' \
-    "$PR_NUMBER" >&2
-  exit 2
+if [ -n "$EXPECTED_HEAD" ] && [ "$HEAD_SHA" != "$EXPECTED_HEAD" ]; then
+  refuse "PR #$PR_NUMBER має HEAD $HEAD_SHA. Огляд погоджено для $EXPECTED_HEAD." \
+    "звір нову ревізію і повтори незалежний огляд."
 fi
+
 HEAD_SHORT="${HEAD_SHA:0:7}"
 
 # --- 3) Таймлайн ДО: скільки вердиктів уже було -----------------------------
@@ -288,6 +281,7 @@ remove_label() {
   return 2
 }
 
+confirm_ready_revision
 REMOVED=0
 remove_label || REMOVED=$?
 case "$REMOVED" in
@@ -304,6 +298,7 @@ esac
 
 # --- 5) Поставити мітку заново ----------------------------------------------
 # Саме цей POST створює подію `labeled`: мітки на PR уже немає.
+confirm_ready_revision
 if ! "$GH" api -X POST "repos/{owner}/{repo}/issues/$PR_NUMBER/labels" \
   -f "labels[]=$LABEL" >"$TMP/add.json" 2>"$TMP/add.err"; then
   printf "FAIL  мітку '%s' знято, але поставити не вдалося — PR #%s лишився БЕЗ вердикту.\n" \

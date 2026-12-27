@@ -1,0 +1,8 @@
+{
+  "name": "slukhayka-factory-web-qa",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.65.1"
+  }
+}

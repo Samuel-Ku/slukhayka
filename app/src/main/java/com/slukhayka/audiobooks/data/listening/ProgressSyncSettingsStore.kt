@@ -7,14 +7,13 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * ADR-0051 (spec-43 T6) — the visible Progress Sync switch (⚙️ Профіль):
- * on by default, because the sync carries nothing until the listener's own
- * devices share one profile — and the switch turns it off for good, keeping
- * the local Listening State untouched.
+ * Q24 requires explicit consent before personal progress leaves this device.
+ * An absent choice is off; existing saved choices and local progress survive.
  */
 class ProgressSyncSettingsStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, true))
+    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
     fun setEnabled(value: Boolean) {

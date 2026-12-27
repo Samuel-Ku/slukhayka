@@ -28,6 +28,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -35,7 +37,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import com.slukhayka.audiobooks.ui.adaptive.rememberIsLandscapePhoneWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -102,14 +105,7 @@ import com.slukhayka.audiobooks.ui.library.bookPlayState
 import com.slukhayka.audiobooks.ui.library.bookPositionAndTotal
 import com.slukhayka.audiobooks.ui.theme.*
 
-/**
- * ПРОТОТИП: hero-обкладинка (у стилі сторінки серіалу в HBO Max).
- *
- * Обкладинка займає верхню частину екрана на всю ширину, а назва, автор,
- * начитка й рейтинг лягають на неї знизу — поверх градієнта, що зливає
- * арт із фоном сторінки. Оригінальна версія була карткою 180×240 dp
- * по центру; тут її замінено на full-bleed.
- */
+/** Keep playback in the identity block, before secondary metadata on phones. */
 @Composable
 fun BookDetailIdentityHeader(
     book: AudiobookEntity,
@@ -136,69 +132,116 @@ fun BookDetailIdentityHeader(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
+    artworkAccent: Color? = null,
+    onArtworkLoaded: ((android.graphics.drawable.Drawable) -> Unit)? = null,
+    playbackActions: (@Composable () -> Unit)? = null,
 ) {
-    // Plan 2026-2027 / F31 — the compact paper hero: a 118×177 cover with the
-    // canonical summary BESIDE it. The full-bleed 72 % art with gradient
-    // scrims belongs to the old direction and is deliberately gone.
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("book_detail_cover")
             .padding(horizontal = PaperInkDimens.SpacePage)
-            // The transparent toolbar floats above the page; leave it its room.
-            .padding(top = 64.dp, bottom = 8.dp),
-        horizontalAlignment = Alignment.Start
+            .padding(top = 16.dp, bottom = 8.dp),
     ) {
-        // F31 — the prototype's compact hero: a 118×177 cover with the title
-        // and identity BESIDE it, not a centred 130×202 poster above them.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
+        // Keep the compact summary on short windows and at accessibility scales.
+        val compact = LocalDensity.current.fontScale >= 1.5f || rememberIsLandscapePhoneWindow()
+        val sideBySide = compact || maxWidth >= 560.dp
+        val coverWidth = when {
+            compact -> PaperInkDimens.CoverPageWidth
+            sideBySide -> (maxWidth * 0.36f).coerceAtMost(335.dp)
+            else -> (maxWidth * 0.55f).coerceAtMost(204.dp)
+        }
+        var aspect by remember(book.id, book.coverImageUrl) { mutableStateOf(2f / 3f) }
+        val cover: @Composable () -> Unit = {
+            val shape = RoundedCornerShape(12.dp)
+            val glow = if (LocalHorizonGlass.current && !compact) artworkAccent else null
+            val intensity = if (LocalPaperInkDarkTheme.current) .74f else .24f
             BookCoverImage(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
                 modifier = Modifier
-                    .width(PaperInkDimens.CoverPageWidth)
-                    .height(PaperInkDimens.CoverPageHeight)
-                    .clip(RoundedCornerShape(PaperInkDimens.RadiusMedium))
+                    .width(coverWidth)
+                    .aspectRatio(aspect)
+                    .drawBehind {
+                        if (glow != null) {
+                            val radius = size.maxDimension * .83f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to glow.copy(alpha = intensity),
+                                    .42f to glow.copy(alpha = intensity * .72f),
+                                    1f to glow.copy(alpha = 0f),
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                            )
+                        }
+                    }
+                    .shadow(18.dp, shape)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), shape)
                     .testTag("book_detail_cover_art"),
-                contentScale = ContentScale.Crop,
-                // The summary beside it states the title and the author; the
-                // fallback ground stays, its duplicate identity does not.
+                contentScale = ContentScale.Fit,
+                onImageLoaded = { image ->
+                    if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
+                        aspect = (image.intrinsicWidth.toFloat() / image.intrinsicHeight).coerceIn(.6f, 1.6f)
+                    }
+                    onArtworkLoaded?.invoke(image)
+                },
                 typographicFallback = false,
             )
-            Spacer(modifier = Modifier.width(PaperInkDimens.SpacePage))
+        }
+        val identity: @Composable () -> Unit = {
+            BookDetailCanonicalSummary(
+                presentation = presentation,
+                startAligned = true,
+                entryFocusKey = book.id,
+                universeName = universeName,
+                narrationAverage = narrationAverage,
+                narrationVoteCount = narrationVoteCount,
+                ownNarrationRating = ownNarrationRating,
+                canRateNarration = canRateNarration,
+                narrationRateUnavailableReason = narrationRateUnavailableReason,
+                onRateNarration = onRateNarration,
+                onDeleteNarrationRating = onDeleteNarrationRating,
+                narrationRatingDeleteFocusRequester = narrationRatingDeleteFocusRequester,
+                onAuthorClick = onAuthorClick,
+                onNarratorClick = onNarratorClick,
+                onSeriesClick = onSeriesClick,
+                requestInitialFocus = requestInitialFocus,
+                onInitialFocusHandled = onInitialFocusHandled,
+                returnFocusOrigin = returnFocusOrigin,
+                onChildRouteOpened = onChildRouteOpened,
+                onReturnFocusRestored = onReturnFocusRestored,
+                authorBookmark = authorBookmark,
+                narratorBookmark = narratorBookmark,
+                genreFacets = genreFacets,
+                onGenreClick = onGenreClick,
+                playbackActions = if (compact) null else playbackActions,
+            )
+        }
+        if (sideBySide) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpacePage),
+                    verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
+                ) {
+                    cover()
+                    Column(Modifier.weight(1f)) { identity() }
+                }
+                // Do not constrain the three controls to the narrow accessible text column.
+                if (compact && playbackActions != null) {
+                    Spacer(Modifier.height(AppDimens.SpaceLg))
+                    playbackActions()
+                }
+            }
+        } else {
             Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.Start,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BookDetailCanonicalSummary(
-                    presentation = presentation,
-                    startAligned = true,
-            entryFocusKey = book.id,
-            universeName = universeName,
-            narrationAverage = narrationAverage,
-            narrationVoteCount = narrationVoteCount,
-            ownNarrationRating = ownNarrationRating,
-            canRateNarration = canRateNarration,
-            narrationRateUnavailableReason = narrationRateUnavailableReason,
-            onRateNarration = onRateNarration,
-            onDeleteNarrationRating = onDeleteNarrationRating,
-            narrationRatingDeleteFocusRequester = narrationRatingDeleteFocusRequester,
-            onAuthorClick = onAuthorClick,
-            onNarratorClick = onNarratorClick,
-            onSeriesClick = onSeriesClick,
-            requestInitialFocus = requestInitialFocus,
-            onInitialFocusHandled = onInitialFocusHandled,
-            returnFocusOrigin = returnFocusOrigin,
-            onChildRouteOpened = onChildRouteOpened,
-            onReturnFocusRestored = onReturnFocusRestored,
-                    authorBookmark = authorBookmark,
-                    narratorBookmark = narratorBookmark,
-                    genreFacets = genreFacets,
-                    onGenreClick = onGenreClick,
-                )
+                cover()
+                Spacer(Modifier.height(PaperInkDimens.SpaceLg))
+                Column(Modifier.fillMaxWidth()) { identity() }
             }
         }
     }
@@ -236,6 +279,7 @@ fun BookDetailCanonicalSummary(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
+    playbackActions: (@Composable () -> Unit)? = null,
 ) {
     val currentEditionState = stringResource(R.string.book_detail_current_edition)
     val titleFocusRequester = remember(entryFocusKey) { FocusRequester() }
@@ -267,7 +311,9 @@ fun BookDetailCanonicalSummary(
         // (`literata_semibold.ttf`), so `FontWeight.Bold` only asked the
         // renderer to fake a second one. A book title stays the serif's own
         // weight, never a synthetic one.
-        style = MaterialTheme.typography.headlineMedium,
+        style = if (startAligned && LocalDensity.current.fontScale < 1.5f) {
+            PaperInkType.BookTitlePlayer.copy(fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-.7).sp)
+        } else MaterialTheme.typography.headlineMedium,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = if (startAligned) 3 else 2,
         overflow = TextOverflow.Ellipsis,
@@ -288,11 +334,11 @@ fun BookDetailCanonicalSummary(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.book_detail_author_label, presentation.author),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = if (startAligned) PaperInkType.Body else PaperInkType.SectionTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier
-                        .widthIn(max = textMaxWidth)
+                        .then(if (startAligned) Modifier.width(textMaxWidth) else Modifier.widthIn(max = textMaxWidth))
                         .focusRequester(authorFocusRequester)
                         .focusProperties { canFocus = true }
                         // #766 B — ORDER MATTERS: with heightIn applied BEFORE
@@ -340,7 +386,7 @@ fun BookDetailCanonicalSummary(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier
-                        .widthIn(max = textMaxWidth)
+                        .then(if (startAligned) Modifier.width(textMaxWidth) else Modifier.widthIn(max = textMaxWidth))
                         .focusRequester(narratorFocusRequester)
                         .focusProperties { canFocus = true }
                         // #766 B — ORDER MATTERS: with heightIn applied BEFORE
@@ -368,6 +414,11 @@ fun BookDetailCanonicalSummary(
             }
         }
     }
+    playbackActions?.let { actions ->
+        Box(Modifier.fillMaxWidth().padding(vertical = PaperInkDimens.SpaceSm)) {
+            actions()
+        }
+    }
     // ADR-0023 (#348): the narration rating lives beside the narrator's name —
     // crowd average + this listener's stars, never in the book headline.
     Box(
@@ -391,8 +442,30 @@ fun BookDetailCanonicalSummary(
         )
     }
     Spacer(modifier = Modifier.height(AppDimens.SpaceSm))
+    val chaptersKnown = presentation.totalChapters > 0
+    val durationKnown = presentation.totalDurationSeconds > 0L
+    if (chaptersKnown || durationKnown) {
+        val chaptersLabel = pluralStringResource(
+            R.plurals.chapter_count,
+            presentation.totalChapters,
+            presentation.totalChapters
+        )
+        // F31 — `chapter_count` already carries the number («%1$d
+        // розділів»); prefixing the count again produced «15 15 розділів».
+        Text(
+            text = when {
+                chaptersKnown && durationKnown ->
+                    "$chaptersLabel • ${MainViewModel.formatTime(presentation.totalDurationSeconds)}"
+                chaptersKnown -> chaptersLabel
+                else -> MainViewModel.formatTime(presentation.totalDurationSeconds)
+            },
+            style = PaperInkType.Meta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     FlowRow(
         modifier = Modifier.testTag("book_detail_metadata_chips"),
+        itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(
             8.dp,
             if (startAligned) Alignment.Start else Alignment.CenterHorizontally,
@@ -405,36 +478,23 @@ fun BookDetailCanonicalSummary(
             com.slukhayka.audiobooks.ui.components.sourceGenreLabels(presentation.genre)
         }
         genres.forEach { genre ->
-            MetadataChip(
-                text = genre.label,
+            // The whole target stays at least 48 dp; the visual label hugs its text.
+            Box(
                 modifier = Modifier
                     .testTag("book_detail_genre_${genre.id}")
                     .then(if (onGenreClick != null) Modifier
-                        .heightIn(min = AppDimens.TouchTarget)
                         .clickable(role = Role.Button) { onGenreClick(genre.id) }
+                        .sizeIn(minWidth = AppDimens.TouchTarget, minHeight = AppDimens.TouchTarget)
                     else Modifier),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            )
-        }
-        val chaptersKnown = presentation.totalChapters > 0
-        val durationKnown = presentation.totalDurationSeconds > 0L
-        if (chaptersKnown || durationKnown) {
-            val chaptersLabel = pluralStringResource(
-                R.plurals.chapter_count,
-                presentation.totalChapters,
-                presentation.totalChapters
-            )
-            // F31 — `chapter_count` already carries the number («%1$d
-            // розділів»); prefixing the count again produced «15 15 розділів».
-            MetadataChip(
-                text = when {
-                    chaptersKnown && durationKnown ->
-                        "$chaptersLabel • ${MainViewModel.formatTime(presentation.totalDurationSeconds)}"
-                    chaptersKnown -> chaptersLabel
-                    else -> MainViewModel.formatTime(presentation.totalDurationSeconds)
-                },
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = genre.label,
+                    style = PaperInkType.Meta,
+                    color = if (onGenreClick != null) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     universeName?.takeIf(String::isNotBlank)?.let { name ->
@@ -473,7 +533,7 @@ fun BookDetailDescription(presentation: BookDetailPresentation) {
             text = presentation.description,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp).testTag("book_detail_description")
+            modifier = Modifier.testTag("book_detail_description")
         )
     }
 }

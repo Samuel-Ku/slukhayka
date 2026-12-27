@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.entries.matchingLibraryRows
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.data.listening.bookProgress
@@ -26,9 +27,7 @@ import kotlin.math.roundToInt
  */
 
 /**
- * The library filters (spec-28 #193). The five one-tap statuses live in the
- * visible segmented row (Усі / Нові / Слухаю / Завершені / На пристрої); the
- * three rare filters (Обрані / Локальні / Онлайн) live in the filter sheet.
+ * The three quick filters fit the phone row. The filter sheet holds the rest.
  *
  * #1163 — the fourth status is «На пристрої» («On device»), not
  * «Завантажені»: it holds the books whose audio is readable on this device —
@@ -60,13 +59,13 @@ enum class LibraryFilter(@StringRes val labelRes: Int) {
 val STATUS_FILTERS: List<LibraryFilter> = listOf(
     LibraryFilter.ALL,
     LibraryFilter.NEW,
-    LibraryFilter.LISTENING,
-    LibraryFilter.COMPLETED,
-    LibraryFilter.DOWNLOADED
+    LibraryFilter.LISTENING
 )
 
-/** The rare filters hosted in the filter sheet (Обрані / Локальні / Онлайн). */
+/** Additional filters available from the button beside search. */
 val SHEET_FILTERS: List<LibraryFilter> = listOf(
+    LibraryFilter.COMPLETED,
+    LibraryFilter.DOWNLOADED,
     LibraryFilter.FAVORITE,
     LibraryFilter.LOCAL,
     LibraryFilter.ONLINE
@@ -236,8 +235,7 @@ fun buildLibraryBooks(
 }
 
 /**
- * Applies the quick filter, then the sort, then the search query. The query
- * matches title, author, narrator and series (case-insensitive, trimmed).
+ * Applies the quick filter, then the sort, then the search query. Both library surfaces use the same fields and relevance groups.
  * Sorts are deterministic: every rule ends with a title tie-break.
  */
 fun filterAndSortLibrary(
@@ -247,9 +245,7 @@ fun filterAndSortLibrary(
     query: String
 ): List<LibraryBook> {
     val filtered = items.filter { book -> matchesFilter(book, filter) }
-    val trimmed = query.trim()
-    val searched = if (trimmed.isEmpty()) filtered else filtered.filter { matchesQuery(it, trimmed) }
-    return searched.sortedWith(comparatorFor(sort))
+    return filtered.sortedWith(comparatorFor(sort)).matchingLibraryRows(query) { it.book }
 }
 
 private fun matchesFilter(book: LibraryBook, filter: LibraryFilter): Boolean = when (filter) {
@@ -266,13 +262,6 @@ private fun matchesFilter(book: LibraryBook, filter: LibraryFilter): Boolean = w
     LibraryFilter.LOCAL -> book.isLocal
     LibraryFilter.ONLINE -> !book.isLocal
     LibraryFilter.FAVORITE -> book.book.isFavorite
-}
-
-private fun matchesQuery(book: LibraryBook, query: String): Boolean {
-    val q = query.lowercase(Locale.getDefault())
-    fun hit(value: String?) = value?.lowercase(Locale.getDefault())?.contains(q) == true
-    return hit(book.book.title) || hit(book.book.author) || hit(book.book.narrator) ||
-        hit(book.book.seriesTitle)
 }
 
 private fun comparatorFor(sort: LibrarySort): Comparator<LibraryBook> {

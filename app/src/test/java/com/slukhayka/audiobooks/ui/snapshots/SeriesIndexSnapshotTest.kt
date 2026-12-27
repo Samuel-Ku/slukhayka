@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * spec-28 (#189) — snapshot pins for the «Серії» index screen: the browsable
- * grid of [com.slukhayka.audiobooks.ui.components.CycleCard]s and the
+ * single-column directory and the
  * no-series placeholder. Pure `@Composable` inputs ([SeriesIndexContent] is
  * stateless) — no `MainViewModel`.
  *
@@ -98,9 +98,11 @@ class SeriesIndexSnapshotTest {
             }
         }
 
-        // Self-verifying on top of the image: the count subtitle and one card.
+        // Each series owns a full row, including when a short title would fit alongside another.
         composeTestRule.onNodeWithText("4 серії").assertExists()
-        composeTestRule.onNodeWithText("Максим Темний").assertExists()
+        val first = composeTestRule.onNodeWithText("Максим Темний").fetchSemanticsNode().boundsInRoot
+        val second = composeTestRule.onNodeWithText("Перший закон").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("Series rows must not share a line", first.bottom <= second.top)
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/series_index_grid.png"
         )

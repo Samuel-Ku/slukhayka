@@ -58,6 +58,107 @@ class WorkSearchIndexRoomTest {
         }
 
     @Test
+    fun `cancelled projection repair never persists completion`() = runBlocking {
+        var marked = false
+        val cancelledDao = object : AudiobookDao by dao {
+            override suspend fun repairWorkSearchPage(afterWorkId: String, limit: Int): List<String> {
+                throw kotlinx.coroutines.CancellationException("interrupted repair")
+            }
+        }
+        try {
+            cancelledDao.repairWorkSearchIndex(0) { marked = true }
+            org.junit.Assert.fail("Expected cancellation")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(false, marked)
+        }
+    }
+
+    @Test
+    fun `legacy projection repair adds secondary metadata without touching listener state`() = runBlocking {
+        val write = catalog().writeWorkEdition(
+            sourceId = "s1", title = "Сторожі: Світанок", author = "Автор",
+            narrator = "Голос", sourceUrl = "https://s1.example/dawn",
+            seriesIndex = 7
+        )
+        // Legacy identity lost the volume tail. A modern full-title key would
+        // itself match «світанок» because FTS4 also indexes the workId column.
+        val legacyWorkId = write.work.id
+        val workId = MergeKey.catalogKeyFor(write.work.title, write.work.author, "Сторожі")
+        val claims = dao.getWorkSourcesForWorkSync(legacyWorkId)
+        assertEquals(1, claims.size)
+        dao.upsertWork(write.work.copy(seriesTitle = "Сторожі"))
+        assertEquals("metadata refresh must retain source links", claims, dao.getWorkSourcesForWorkSync(legacyWorkId))
+        assertEquals(1, dao.countWorks())
+        assertTrue(legacyWorkId != workId)
+        val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(
+            id = "owned-dawn", title = write.work.title, author = "Автор", narrator = "Голос",
+            description = "Експедиція перетинає полонину", coverDrawableRes = 0,
+            genre = "Пригоди", sourceUrl = "https://s1.example/dawn"
+        )
+        dao.insertAudiobooks(listOf(book))
+        assertEquals("inserting owned metadata must not create another Work", 1, dao.countWorks())
+        org.junit.Assert.assertNull(dao.getWorkById(book.id))
+        org.junit.Assert.assertNull(dao.getWorkById(workId))
+        dao.upsertLibraryEntry(book.id, legacyWorkId, false, 1L, 0f)
+        val entry = dao.libraryEntryById(book.id)!!
+        val edition = com.slukhayka.audiobooks.data.db.EditionEntity(
+            id = "owned-edition", workId = book.id, language = "uk", narrator = "Голос",
+            totalChapters = 1, totalDurationSeconds = 300L, addedAt = 1L
+        )
+        val chapter = com.slukhayka.audiobooks.data.db.ChapterEntity(
+            id = "owned-chapter", bookId = book.id, chapterIndex = 0,
+            title = "Розділ", durationSeconds = 300L, editionId = edition.id
+        )
+        dao.insertEdition(edition)
+        dao.insertChapters(listOf(chapter))
+        val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+            editionId = "owned-edition", bookId = book.id, currentChapterIndex = 0,
+            currentPositionSeconds = 120L, lastListenedAt = 10L
+        )
+        val bookmark = com.slukhayka.audiobooks.data.db.BookmarkEntity(
+            id = 987L, bookId = book.id, editionId = "owned-edition", chapterIndex = 0,
+            chapterTitle = "Розділ", timestampSeconds = 100L, note = "Зберегти", createdAt = 1L
+        )
+        dao.savePlaybackProgress(progress)
+        dao.insertBookmark(bookmark)
+        dao.deleteWorkSearchRows(legacyWorkId)
+        dao.insertWorkSearchRow(legacyWorkId, "сторожі", "автор", "сторожі", "голос")
+        assertEquals(listOf(legacyWorkId), dao.workSearchDocuments(listOf(legacyWorkId, workId, book.id)).map { it.workId })
+        assertTrue(matchIds("світанок").isEmpty())
+        assertTrue(matchIds("пригоди").isEmpty())
+        var version = 0
+        dao.repairWorkSearchIndex(version) { version = it }
+        assertEquals(WORK_SEARCH_PROJECTION_VERSION, version)
+        assertEquals(entry.copy(workId = workId), dao.libraryEntryById(book.id))
+        assertEquals(edition, dao.getEditionForWork(book.id))
+        assertEquals(listOf(chapter), dao.getChaptersListForBook(book.id))
+        assertEquals(1, dao.workSearchRowCount())
+        assertTrue(dao.getWorkSourcesForWorkSync(legacyWorkId).isEmpty())
+        assertEquals(listOf(workId), dao.getWorkSourcesForUrlsSync(listOf(book.sourceUrl)).map { it.workId })
+        org.junit.Assert.assertNull(dao.getWorkById(book.id))
+        for (query in listOf("світанок", "сторожі 7", "пригоди", "полонину")) {
+            assertEquals(listOf(workId), matchIds(query))
+        }
+        assertEquals("Сторожі", dao.getWorkById(workId)?.seriesTitle)
+        assertEquals(7, dao.getWorkById(workId)?.seriesIndex)
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+        assertEquals(bookmark, dao.getBookmarkById(bookmark.id))
+        dao.updateBookDescription(book.id, "Мандрівка до обсерваторії")
+        assertTrue(matchIds("полонину").isEmpty())
+        assertEquals(listOf(workId), matchIds("обсерваторії"))
+        dao.updateSeriesFields(book.id, "Сторожі", null, 8)
+        assertTrue(matchIds("сторожі 7").isEmpty())
+        assertEquals(listOf(workId), matchIds("сторожі 8"))
+        var markedAgain = false
+        dao.repairWorkSearchIndex(version) { markedAgain = true }
+        assertEquals(false, markedAgain)
+        assertEquals(1, dao.workSearchRowCount())
+        assertEquals(listOf(workId), dao.getWorkSourcesForUrlsSync(listOf(book.sourceUrl)).map { it.workId })
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+        assertEquals(bookmark, dao.getBookmarkById(bookmark.id))
+    }
+
+    @Test
     fun `catalog write indexes title author series and narrator`() = runBlocking {
         catalog().writeWorkEdition(
             sourceId = "s1",

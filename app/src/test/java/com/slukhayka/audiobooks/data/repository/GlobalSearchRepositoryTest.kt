@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.data.repository
 
 import android.content.Context
+import okhttp3.ResponseBody.Companion.toResponseBody
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
@@ -27,6 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -86,6 +88,131 @@ class GlobalSearchRepositoryTest {
 
     private fun imports(vararg adapters: SourceAdapter) =
         LibraryImport(dao, context, adapters.toList())
+
+    private fun deferredAdapter(sourceId: String): SourceAdapter {
+        val store = com.slukhayka.audiobooks.data.source.InMemorySourceGateBudgetStore()
+        store.save("deferred.example", com.slukhayka.audiobooks.data.source.SourceBucketState(0, 1000L))
+        val gate = com.slukhayka.audiobooks.data.source.SourceRequestGate(
+            budgetStore = store,
+            clock = { 1000L }
+        )
+        val fetcher = com.slukhayka.audiobooks.data.source.SourceGateFetcher(
+            object : com.slukhayka.audiobooks.data.source.HttpFetcher() {
+                override fun getText(url: String): String = error("dry gate must not fetch")
+            }, gate,
+            { com.slukhayka.audiobooks.data.source.SourceRequestProfile(
+                com.slukhayka.audiobooks.data.source.SourceRequestClass.BACKGROUND, 0L
+            ) }
+        )
+        return object : SourceAdapter by FakeAdapter(sourceId) {
+            override suspend fun search(query: String): List<SourceBook> {
+                fetcher.getText("https://deferred.example/search", com.slukhayka.audiobooks.data.source.SourceEndpoint.SEARCH)
+                return emptyList()
+            }
+        }
+    }
+
+    @Test
+    fun `retry bypasses fresh snapshot only for failed source and leaves healthy HTTP untouched`() = runBlocking {
+        var failSecondPage = false
+        val attempts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+        val transport = object : com.slukhayka.audiobooks.data.source.HttpFetcher() {
+            public override fun executeRequest(url: String, extraHeaders: Map<String, String>): okhttp3.Response {
+                val uri = java.net.URI(url)
+                attempts.getOrPut(uri.host) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+                val status = if (failSecondPage && uri.host == "retry.example" && uri.path == "/catalog/2") 503 else 200
+                return okhttp3.Response.Builder().request(okhttp3.Request.Builder().url(url).build())
+                    .protocol(okhttp3.Protocol.HTTP_1_1).code(status).message("fixture")
+                    .body((if (status == 200) "ok" else "").toResponseBody()).build()
+            }
+        }
+        val healthyBook = book("Кобзар", "Шевченко", "soundbooks")
+        val prefix = book("Енеїда", "Котляревський", "sluhayua")
+        val rest = book("Місто", "Підмогильний", "sluhayua")
+        val healthy = object : SourceAdapter by FakeAdapter("soundbooks") {
+            override suspend fun fetchCatalog(limit: Int): List<SourceBook> =
+                if (transport.getText("https://healthy.example/catalog").isNotEmpty()) listOf(healthyBook) else emptyList()
+        }
+        val retrying = object : SourceAdapter by FakeAdapter("sluhayua") {
+            override suspend fun fetchCatalog(limit: Int): List<SourceBook> = buildList {
+                if (transport.getText("https://retry.example/catalog").isNotEmpty()) add(prefix)
+                if (transport.getText("https://retry.example/catalog/2").isNotEmpty()) add(rest)
+            }
+        }
+        val repository = repo(healthy, retrying)
+        assertEquals(3, repository.refreshUnifiedCatalog().size)
+        assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+        assertEquals(1, attempts.getValue("healthy.example").get())
+        assertEquals(2, attempts.getValue("retry.example").get())
+        failSecondPage = true
+        assertEquals(2, repository.refreshUnifiedCatalog(forceRefresh = true).size)
+        assertTrue(repository.unifiedCatalogHasSourceFailures.value)
+        assertEquals(2, attempts.getValue("healthy.example").get())
+        assertEquals(4, attempts.getValue("retry.example").get())
+        failSecondPage = false
+        val recovered = repository.refreshUnifiedCatalog()
+        assertEquals(setOf("Кобзар", "Енеїда", "Місто"), recovered.map { it.title }.toSet())
+        assertEquals(3, recovered.size)
+        assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+        assertEquals("healthy fresh snapshot is reused", 2, attempts.getValue("healthy.example").get())
+        assertEquals("failed fresh snapshot is bypassed", 6, attempts.getValue("retry.example").get())
+        assertEquals(3, repository.refreshUnifiedCatalog().size)
+        assertEquals(2, attempts.getValue("healthy.example").get())
+        assertEquals(6, attempts.getValue("retry.example").get())
+    }
+
+    @Test
+    fun `catalogue exposes partial status and a retry fills the list without duplicate cards`() = runBlocking<Unit> {
+        var deferred = true
+        val prefix = book("Кобзар", "Шевченко", "sluhayua")
+        val rest = book("Енеїда", "Котляревський", "sluhayua")
+        val adapter = object : SourceAdapter by FakeAdapter("sluhayua") {
+            override suspend fun fetchCatalog(limit: Int): List<SourceBook> {
+                if (deferred) {
+                    com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                        com.slukhayka.audiobooks.data.source.GateOutcome.Deferred(1000L)
+                    )
+                    return listOf(prefix)
+                }
+                return listOf(prefix, prefix, rest)
+            }
+        }
+        val repository = repo(adapter)
+        assertEquals(1, repository.refreshUnifiedCatalog().size)
+        assertTrue(repository.unifiedCatalogHasSourceFailures.value)
+        deferred = false
+        assertEquals(2, repository.refreshUnifiedCatalog().size)
+        assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+    }
+
+    @Test
+    fun `deferred sources settle as partial failure instead of an honest zero`() = runBlocking<Unit> {
+        val repository = repo(deferredAdapter("sluhayua"), deferredAdapter("soundbooks"))
+        val updates = mutableListOf<com.slukhayka.audiobooks.data.search.GlobalSearchUpdate>()
+        assertTrue(repository.searchAllSources("кобзар", onUpdate = { updates += it }).isEmpty())
+        assertTrue(updates.last().hasSourceFailures)
+        assertFalse(updates.last().isSearchingSources)
+    }
+
+    @Test
+    fun `one deferred source keeps the successful books and the retry signal`() = runBlocking {
+        val repository = repo(
+            deferredAdapter("sluhayua"),
+            FakeAdapter("soundbooks", searchBooks = listOf(book("Кобзар", "Шевченко", "soundbooks")))
+        )
+        val updates = mutableListOf<com.slukhayka.audiobooks.data.search.GlobalSearchUpdate>()
+        val results = repository.searchAllSources("кобзар", onUpdate = { updates += it })
+        assertEquals(1, results.size)
+        assertTrue(updates.last().hasSourceFailures)
+    }
+
+    @Test
+    fun `successful empty sources settle without the partial failure signal`() = runBlocking<Unit> {
+        val repository = repo(FakeAdapter("sluhayua"), FakeAdapter("soundbooks"))
+        val updates = mutableListOf<com.slukhayka.audiobooks.data.search.GlobalSearchUpdate>()
+        assertTrue(repository.searchAllSources("без збігів", onUpdate = { updates += it }).isEmpty())
+        assertFalse(updates.last().hasSourceFailures)
+    }
 
     @Test
     fun `sluhayua urls map to the sluhayua source`() {

@@ -141,6 +141,7 @@ fun LazyListScope.homeFeedContent(
     // emitted below the first curated shelf, never above the search row.
     updateBanner: (@Composable () -> Unit)? = null,
     showCollections: Boolean = true,
+    navigationPinned: Boolean = false,
     showCatalog: Boolean = true,
     catalogLanguages: Set<String> = emptySet(),
     hideFinished: Boolean = false,
@@ -270,7 +271,7 @@ fun LazyListScope.homeFeedContent(
     // never filter-shaped chips. They follow the search row directly: a
     // separate «Швидкі переходи» caption above five self-describing chips was
     // pure chrome (F5), so it is gone.
-    item {
+    if (!navigationPinned) item {
         CatalogNavRow(
             onTop100Click = onOpenTop100,
             onPeopleClick = onOpenPeople,
@@ -385,22 +386,36 @@ fun LazyListScope.homeFeedContent(
                     memberKey = rec.candidate.id,
                     genres = rec.candidate.genre.split(" · ", ",", ";").filter { it.isNotBlank() }.toSet())
                 }) { member -> onOpenRecommendedBook(member.key) }
-            } })
+            } }, collapsedCount = recommendedBooks.size.takeIf { recommendedPreview.isEmpty() })
         }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(recommendedPreview, key = { it.candidate.id }) { rec ->
-                    RecommendedBookCard(
-                        rec = rec,
-                        onClick = { onOpenRecommendedBook(rec.candidate.id) },
-                        actionState = catalogCardActionState,
-                        onOpenBrowser = onOpenCatalogBrowser,
-                        onPreflight = { onPreflightRecommendedBook(rec.candidate.id) },
-                        onFeedback = { kind -> onRecommendationFeedback(rec, kind) }
-                    )
+        if (recommendedPreview.isNotEmpty()) item {
+            // One featured recommendation at a time. Leave the leading edge of
+            // the next jacket visible to signal horizontal navigation.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val inset = PaperInkDimens.SpacePage
+                val peek = if (recommendedPreview.size > 1 && maxWidth >= 350.dp) 28.dp else 0.dp
+                val width = (maxWidth - inset * 2 - peek).coerceIn(1.dp, 420.dp)
+                val rail = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyRow(
+                    state = rail,
+                    flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
+                        lazyListState = rail,
+                        snapPosition = androidx.compose.foundation.gestures.snapping.SnapPosition.Start,
+                    ),
+                    contentPadding = PaddingValues(horizontal = inset),
+                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpaceLg),
+                ) {
+                    items(recommendedPreview, key = { it.candidate.id }) { rec ->
+                        RecommendedBookCard(
+                            rec = rec,
+                            modifier = Modifier.width(width),
+                            onClick = { onOpenRecommendedBook(rec.candidate.id) },
+                            actionState = catalogCardActionState,
+                            onOpenBrowser = onOpenCatalogBrowser,
+                            onPreflight = { onPreflightRecommendedBook(rec.candidate.id) },
+                            onFeedback = { kind -> onRecommendationFeedback(rec, kind) }
+                        )
+                    }
                 }
             }
         }
@@ -480,6 +495,7 @@ fun LazyListScope.homeFeedContent(
         item {
             NewArrivalsRail(
                 arrivals = arrivalsPreview,
+                totalCount = newArrivals.size,
                 onBookClick = { book -> onBookClick(book.id) },
                 onShowAll = onOpenDiscoveryCollection?.let { open ->
                     val title = stringResource(R.string.home_new_arrivals);
@@ -497,8 +513,9 @@ fun LazyListScope.homeFeedContent(
     // one page; everyone else reads the last good snapshot).
     collectiveBlocks.forEach { block ->
         val blockPreview = preview(block.cards) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.title, it.author).ifBlank { it.sourceUrl } }
+        if (!hasEligible(block.cards) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.title, it.author).ifBlank { it.sourceUrl } }) return@forEach
         item(key = "collective_block_${block.blockKey}") {
-            CollectiveBlockRail(block = block.copy(cards = blockPreview), onCardClick = onOpenCollectiveCard,
+            CollectiveBlockRail(block = block.copy(cards = blockPreview), totalCount = block.cards.size, onCardClick = onOpenCollectiveCard,
                 onShowAll = onOpenDiscoveryCollection?.let { open -> {
                     open(block.name, block.cards.map { card -> DiscoveryCollectionBook(GlobalSearchResult(
                         title = card.title, author = card.author,
@@ -517,10 +534,12 @@ fun LazyListScope.homeFeedContent(
     // has a known duration yet; the rows grow as durations arrive.
     val shortPreview = preview(shortBooks) { it.discoveryResult().key }
     val longPreview = preview(longBooks) { it.discoveryResult().key }
-    item {
+    val hasShort = hasEligible(shortBooks) { it.discoveryResult().key }
+    val hasLong = hasEligible(longBooks) { it.discoveryResult().key }
+    if (hasShort || hasLong) item {
         DurationSection(
-            shortBooks = shortBooks,
-            longBooks = longBooks,
+            shortBooks = if (hasShort) shortBooks else emptyList(),
+            longBooks = if (hasLong) longBooks else emptyList(),
             shortPreview = shortPreview,
             longPreview = longPreview,
             onBookClick = onBookClick,
@@ -552,9 +571,9 @@ fun LazyListScope.homeFeedContent(
             item {
                 OverviewShelfHeader(section.title, onOpenDiscoveryCollection?.let { open -> {
                     open(section.title, section.books.map { DiscoveryCollectionBook(it.discoveryResult()) }, { member -> onOpenGlobalSearchResult(member.result) })
-                } })
+                } }, collapsedCount = section.books.size.takeIf { sectionPreview.isEmpty() })
             }
-            item {
+            if (sectionPreview.isNotEmpty()) item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -564,6 +583,7 @@ fun LazyListScope.homeFeedContent(
                         // per-surface action host.
                         PosterCard(
                             title = book.title,
+                            author = book.author.takeIf { it.isNotBlank() },
                             coverUrl = book.coverImageUrl,
                             onClick = { onOpenCatalogBook(book) },
                             duration = if (book.totalDurationSeconds > 0L) {
@@ -623,9 +643,9 @@ fun LazyListScope.homeFeedContent(
             item {
                 OverviewShelfHeader(collection.name, onOpenDiscoveryCollection?.let { open -> {
                     open(collection.name, collection.books.map { DiscoveryCollectionBook(it) }, { member -> onOpenGlobalSearchResult(member.result) })
-                } })
+                } }, collapsedCount = collection.books.size.takeIf { collectionPreview.isEmpty() })
             }
-            item {
+            if (collectionPreview.isNotEmpty()) item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)

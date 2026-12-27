@@ -101,6 +101,28 @@ class DurationSectionSnapshotTest {
     }
 
     @Test
+    fun fully_previewed_short_books_keep_the_full_list_action_without_a_scroll_row() {
+        val books = listOf(card("s1"), card("s2"))
+        var opened = emptyList<CatalogBook>()
+        composeTestRule.setContent {
+            PaperInkTheme(darkTheme = true) {
+                DurationSection(
+                    shortBooks = books,
+                    longBooks = emptyList(),
+                    shortPreview = emptyList(),
+                    onBookClick = {},
+                    onShowAll = { _, members -> opened = members },
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("duration_short_row").assertDoesNotExist()
+        val title = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getString(com.slukhayka.audiobooks.R.string.home_short_books)
+        composeTestRule.onNodeWithTag("overview_see_all_$title").performClick()
+        assertEquals(books, opened)
+    }
+
+    @Test
     fun tapping_a_card_opens_that_book() {
         var clickedId: String? = null
         composeTestRule.setContent {

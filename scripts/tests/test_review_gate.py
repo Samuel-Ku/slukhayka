@@ -245,6 +245,17 @@ class ReviewGateTest(unittest.TestCase):
         self.assertEqual(1, code, out)
         self.assertIn("не відкритий", out)
 
+    def test_missing_draft_state_is_unknown(self):
+        payload = json.loads(pr_json(labels=["review:pass"]))
+        del payload["isDraft"]
+        code, out, err = self.run_gate(
+            "1492",
+            FAKE_PR_JSON=json.dumps(payload),
+            FAKE_TIMELINE_JSON=timeline(("labeled", "review:pass", "2026-10-27T11:00:00Z")),
+        )
+        self.assertEqual(2, code, out + err)
+        self.assertIn("невідомий стан чернетки", err)
+
     def test_a_failing_gh_is_unknown_not_a_pass(self):
         code, out, err = self.run_gate("1492", FAKE_FAIL="pr view")
         self.assertEqual(2, code, out + err)

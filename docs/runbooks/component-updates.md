@@ -11,8 +11,9 @@
 
 ## Що оновлюється само
 
-`renovate.json` у корені керує Renovate. Раз на тиждень (`before 6am on
-monday`, Europe/Kyiv) він відкриває PR на:
+`renovate.json` у корені налаштовує Renovate. Раз на тиждень
+(`before 6am on monday`, Europe/Kyiv) встановлений застосунок має
+відкривати PR на:
 
 - звичайні залежності з `gradle/libs.versions.toml`; AndroidX, Google і
   Firebase згруповані в один PR, щоб диф лишався читабельним;
@@ -21,10 +22,31 @@ monday`, Europe/Kyiv) він відкриває PR на:
   артефакт живе на JitPack, а не в Maven Central. Вбудований Maven-lookup
   для цього пакета вимкнено, щоб не було другого PR.
 
-Одноразова дія: поставити застосунок [Mend
-Renovate](https://github.com/apps/renovate) на репозиторій і дати йому
-доступ до `Samuel-Ku/slukhayka`. Без цього файл конфігурації лежить
-незадіяним. Dependency Dashboard з'явиться окремою issue.
+### Перевірка активації: стан на 2026-12-14
+
+Активація станом на 2026-12-14 НЕ доведена, хоча `renovate.json` лежить
+на `main` із 2026-09-13. Перевірка власником-аутентифікованою сесією
+(`gh`, обліковий запис Samuel-Ku, `viewerCanAdminister: true`) того дня
+дала нуль bot-PR (`author:app/renovate`, `author:renovate-bot`), нуль
+issue з лейблом `dependency-dashboard` і нуль гілок `renovate/*`.
+Запит про встановлення користувацьким токеном REST не відповідає:
+`GET /repos/Samuel-Ku/slukhayka/installation` повертає 401
+«A JSON web token could not be decoded» (потрібен App-JWT), а
+`GET /user/installations` — 403 «You must authenticate with an access
+token authorized to a GitHub App». Наявність конфігурації — не доказ
+активації, і неаутентифікована відповідь — теж не доказ у жоден бік.
+
+Єдиний крок власника репозиторію Samuel-Ku: у браузері під обліковим
+записом власника встановити/авторизувати застосунок [Mend
+Renovate](https://github.com/apps/renovate) на `Samuel-Ku/slukhayka`
+(або підтвердити там же, що він уже встановлений) і зафіксувати
+результат у #2025. Після цього наступний запланований — або вручну
+запущений у Mend Developer Portal — запуск має створити Dependency
+Dashboard окремою issue або перший PR; шукаємо їх тими самими пошуками
+вище з новою датою. Доти тижневі PR не вважаються такими, що вже
+відбуваються. Бот-PR проходить ті самі CI й той самий merge-gate, що й
+людські: `automerge` у конфігурації немає, і окремого шляху злиття для
+бота не заводити.
 
 `rangeStrategy` — `pin`: версії фіксуються точні, як у репозиторії вже
 заведено.
@@ -48,8 +70,9 @@ Workflow `youtube-contract.yml` запускає його щодня о 06:31 UT
   -Dyoutube.canary=1 -Dyoutube.canary.video=<watch-url>
 ```
 
-Червоний канарок — час оновити рушій (Renovate уже відкрив PR на нову
-версію).
+Червоний канарок — час оновити рушій; якщо Renovate активний (див.
+перевірку активації вище), його PR на нову версію вже чекатиме, якщо ні —
+оновлення доведеться відкрити вручну.
 
 ## Гейт перед тегом
 

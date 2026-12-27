@@ -85,6 +85,24 @@ class CatalogSeedTest {
     }
 
     @Test
+    fun `an exceptional entry does not prevent the rest of the bundled seed importing`() = kotlinx.coroutines.runBlocking {
+        val seed = bundledSeed()
+        val applied = mutableListOf<String>()
+        val importer = CatalogSeedImporter { entry ->
+            applied += entry.sourceUrl
+            if (entry == seed.first()) throw IllegalStateException("database unavailable")
+            entry != seed.last()
+        }
+
+        val result = importer.importResult(seed)
+
+        assertEquals("every bundled entry is attempted", seed.map { it.sourceUrl }, applied)
+        assertEquals(seed.size - 2, result.imported)
+        assertEquals("a refusal is not an exceptional failure", 1, result.failed)
+        assertEquals("the count-only API still tolerates per-entry exceptions", seed.size - 2, importer.importOnce(seed))
+    }
+
+    @Test
     fun `a malformed seed document is empty, never a crash`() {
         assertTrue(CatalogSeedCodec.parse("").isEmpty())
         assertTrue(CatalogSeedCodec.parse("[]").isEmpty())

@@ -32,13 +32,15 @@ object ListeningStatsSummary {
     /**
      * The three numbers the card prints.
      *
-     * @param todayMillis verified time of today itself;
-     * @param weekMillis verified time inside the last [WEEK_DAYS] calendar days;
+     * @param dailyMillis verified time for each of the last [WEEK_DAYS] dates, oldest first;
      * @param streakDays the run of ADJACENT days ending at the newest day that
      *   reached the threshold (never the longest run ever) — a missing date
      *   ends the run instead of being skipped over.
      */
-    data class Card(val todayMillis: Long, val weekMillis: Long, val streakDays: Int)
+    data class Card(val dailyMillis: List<Long>, val streakDays: Int) {
+        val todayMillis = dailyMillis.last()
+        val weekMillis = dailyMillis.sum()
+    }
 
     /** The three numbers for the [rows] the DAO handed over, read at [today]. */
     fun of(rows: List<ListeningStatEntity>, today: LocalDate): Card {
@@ -50,10 +52,9 @@ object ListeningStatsSummary {
             .mapValues { (_, millis) -> millis.sum() }
         val weekStart = today.minusDays(WEEK_DAYS - 1)
         return Card(
-            todayMillis = verifiedByDate[today] ?: 0L,
-            // Hours listened are counted honestly: every verified millisecond
-            // inside the window, including a day too short to hold a streak.
-            weekMillis = verifiedByDate.filterKeys { it in weekStart..today }.values.sum(),
+            dailyMillis = List(WEEK_DAYS.toInt()) { offset ->
+                verifiedByDate[weekStart.plusDays(offset.toLong())] ?: 0L
+            },
             streakDays = streakEndingAtNewest(verifiedByDate, today)
         )
     }

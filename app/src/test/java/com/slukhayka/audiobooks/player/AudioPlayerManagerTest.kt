@@ -9,11 +9,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.catalog.PlaybackFallbackResolver
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.PlaybackEventKind
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
+import kotlinx.coroutines.CompletableDeferred
+import com.slukhayka.audiobooks.data.db.ChapterOrderRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineStart
@@ -100,6 +104,335 @@ class AudioPlayerManagerTest {
     // ---------------------------------------------------------------------
     // Ticket #4 representative cases
     // ---------------------------------------------------------------------
+
+    @Test
+    fun `selecting current chapter keeps pause and position while another starts at zero`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = false)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        manager.seekTo(42_000L)
+        val paused = manager.playerState.value
+        assertEquals(42_000L, paused.currentPositionMs)
+        assertFalse(paused.isPlaying)
+        manager.selectChapter(0)
+        assertEquals(paused, manager.playerState.value)
+        assertEquals(1, engine.prepareCount)
+        manager.selectChapter(1)
+        factory.current.simulateReady()
+        assertEquals(1, manager.playerState.value.currentChapterIndex)
+        assertEquals(0L, manager.playerState.value.currentPositionMs)
+        assertTrue(factory.current.isPlaying)
+    }
+
+    @Test
+    fun `fast playback saves even when ticks skip five second boundaries`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        manager.setPlaybackSpeed(3f)
+        for (second in 3L..12L step 3) {
+            engine.simulatePlayback(second * 1000)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals(second, dao.savedProgress.single().currentPositionSeconds)
+        }
+    }
+
+    @Test
+    fun `selecting the playing chapter is a no op including engine and persisted anchor`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(18_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        val before = manager.playerState.value
+        val progress = dao.savedProgress.single()
+        val prepares = engine.prepareCount
+        manager.selectChapter(before.currentChapterIndex)
+        manager.selectChapter(-1)
+        manager.selectChapter(chapters.size)
+        runCurrent()
+        assertEquals(before, manager.playerState.value)
+        assertEquals(prepares, engine.prepareCount)
+        assertTrue(engine.isPlaying)
+        assertEquals(progress, dao.savedProgress.single())
+    }
+
+    @Test
+    fun `new chapter preparation and failure preserve the last successful anchor`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(27_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        val saved = dao.savedProgress.single()
+        manager.selectChapter(1)
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals("buffering is not a successful new listening position", saved, dao.savedProgress.single())
+        engine.simulateError(PlaybackException("decoder failed", null, PlaybackException.ERROR_CODE_DECODING_FAILED))
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals("failed chapter never replaces the successful anchor", saved, dao.savedProgress.single())
+        engine.simulateReady(90_000L)
+        runCurrent()
+        assertEquals("late READY after failure cannot revive the manual checkpoint", saved, dao.savedProgress.single())
+    }
+
+    @Test
+    fun `selecting the pending bookmark chapter preserves its nonzero seek and pause`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        manager.seekTo(7_000L)
+        runCurrent()
+        val saved = dao.savedProgress.single()
+        manager.prepareChapter(1, startPositionMs = 42_000L, autoPlay = false)
+        val preparing = manager.playerState.value
+        val prepares = engine.prepareCount
+        manager.selectChapter(1)
+        runCurrent()
+        assertEquals(preparing, manager.playerState.value)
+        assertEquals(prepares, engine.prepareCount)
+        assertEquals(saved, dao.savedProgress.single())
+        engine.simulateReady(90_000L)
+        assertEquals(42_000L, engine.currentPosition)
+        assertFalse(engine.isPlaying)
+        assertEquals(42_000L, manager.playerState.value.currentPositionMs)
+    }
+
+    @Test
+    fun `tracker saves a new chapter even when its second equals the old chapter`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(3_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals(0, dao.savedProgress.single().currentChapterIndex)
+        manager.selectChapter(1)
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(3_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        val saved = dao.savedProgress.single()
+        assertEquals(1, saved.currentChapterIndex)
+        assertEquals(3L, saved.currentPositionSeconds)
+    }
+
+    @Test
+    fun `tracker keeps the five second loss budget at fractional and maximum speeds`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        for (speed in listOf(0.5f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f)) {
+            manager.seekTo(0L)
+            manager.setPlaybackSpeed(speed)
+            runCurrent()
+            for (tick in 1..12) {
+                val position = (tick * speed * 1000).toLong()
+                engine.simulatePlayback(position)
+                advanceTimeBy(1000)
+                runCurrent()
+                val savedMillis = dao.savedProgress.single().currentPositionSeconds * 1000
+                assertTrue("saved position cannot exceed the engine at $speed", savedMillis <= position)
+                assertTrue(
+                    "loss before the next heartbeat must stay within 5s at $speed, tick $tick",
+                    position - savedMillis + (speed * 1000).toLong() <= 5000L
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `late periodic anchor cannot overwrite newer backward seek and pause`() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var blockNextAnchor = false
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getChapterOrderRows(bookId: String): List<ChapterOrderRow> {
+                if (blockNextAnchor) {
+                    blockNextAnchor = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                return dao.getChapterOrderRows(bookId)
+            }
+        }
+        listeningState = ListeningStateStore(delayedDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            runCurrent()
+            blockNextAnchor = true
+            engine.simulatePlayback(9_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertTrue("periodic snapshot is suspended before the store mutation lock", entered.isCompleted)
+            try {
+                manager.seekTo(42_000L)
+                manager.seekTo(1_000L)
+                manager.pause()
+                runCurrent()
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals(0, saved.currentChapterIndex)
+            assertEquals("the old 9s snapshot must not overwrite the explicit rewind", 1L, saved.currentPositionSeconds)
+            assertNotNull("pause marker survives the progress writes", saved.lastPausedAtEpochMs)
+            assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `late periodic anchor cannot overwrite a confirmed chapter transition`() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var blockNextAnchor = false
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getChapterOrderRows(bookId: String): List<ChapterOrderRow> {
+                if (blockNextAnchor) {
+                    blockNextAnchor = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                return dao.getChapterOrderRows(bookId)
+            }
+        }
+        listeningState = ListeningStateStore(delayedDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            blockNextAnchor = true
+            factory.current.simulatePlayback(9_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertTrue(entered.isCompleted)
+            try {
+                manager.nextChapter()
+                factory.current.simulateReady(90_000L)
+                manager.pause()
+                runCurrent()
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals("old chapter snapshot must not replace the ready landing", 1, saved.currentChapterIndex)
+            assertEquals(0L, saved.currentPositionSeconds)
+            assertNotNull(saved.lastPausedAtEpochMs)
+            assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `failed local save does not stop a later explicit checkpoint`() {
+        var failNext = false
+        val attempted = mutableListOf<Long>()
+        val failingDao = object : AudiobookDao by dao {
+            override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                attempted += progress.currentPositionSeconds
+                if (failNext) {
+                    failNext = false
+                    throw IllegalStateException("controlled first checkpoint failure")
+                }
+                dao.savePlaybackProgress(progress)
+            }
+        }
+        listeningState = ListeningStateStore(failingDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            attempted.clear()
+            failNext = true
+            manager.seekTo(42_000L)
+            runCurrent()
+            manager.seekTo(1_000L)
+            runCurrent()
+            assertEquals(listOf(42L, 1L), attempted)
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals(1L, saved.currentPositionSeconds)
+            assertEquals(0, saved.currentChapterIndex)
+        }
+    }
+
+    @Test
+    fun `pending periodic saves coalesce without consuming a manual rewind barrier`() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var blockNext = false
+        val committed = mutableListOf<Long>()
+        val blockedDao = object : AudiobookDao by dao {
+            override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                if (blockNext) {
+                    blockNext = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                dao.savePlaybackProgress(progress)
+                committed += progress.currentPositionSeconds
+            }
+        }
+        listeningState = ListeningStateStore(blockedDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            runCurrent()
+            committed.clear()
+            blockNext = true
+            suspend fun heartbeat(seconds: Long) {
+                engine.simulatePlayback(seconds * 1000L)
+                advanceTimeBy(1000)
+                runCurrent()
+            }
+            heartbeat(9)
+            assertTrue("first save must be active before filling the queue", entered.isCompleted)
+            try {
+                heartbeat(18)
+                heartbeat(27)
+                manager.seekTo(1_000L)
+                runCurrent()
+                heartbeat(10)
+                heartbeat(19)
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+            assertEquals("keep active save, latest heartbeat on each side, and manual rewind",
+                listOf(9L, 27L, 1L, 19L), committed)
+            val saved = dao.savedProgress.single { it.bookId == book.id }
+            assertEquals(19L, saved.currentPositionSeconds)
+            assertEquals(0, saved.currentChapterIndex)
+        }
+    }
+
+    @Test
+    fun `forward and backward seeks stay persisted while periodic playback continues`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(9_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        for (target in listOf(42_000L, 1_000L)) {
+            manager.seekTo(target)
+            runCurrent()
+            assertEquals(target / 1000, dao.savedProgress.single().currentPositionSeconds)
+            engine.simulatePlayback(target + 1000)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals((target + 1000) / 1000, manager.playerState.value.currentPositionMs / 1000)
+            assertTrue(dao.savedProgress.single().currentPositionSeconds >= target / 1000)
+        }
+    }
 
     @Test
     fun `prepareChapter prepares the engine and notifies ready`() = playerTest { manager, factory ->
@@ -219,6 +552,52 @@ class AudioPlayerManagerTest {
     }
 
     @Test
+    fun `retry resume buffering after READY has a bounded wait`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(
+            book, chapters, playable = playable, initialChapterIndex = 0,
+            initialPositionSeconds = 452L, autoPlay = true
+        )
+        val engine = factory.current
+        engine.simulateError(PlaybackException("source failed", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+        manager.play()
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        assertEquals(listOf(452_000L), engine.seekTargetsMs)
+
+        engine.simulateTimeout()
+        assertTrue(manager.playerState.value.isBuffering)
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2)
+        // A duplicate callback must not buy another 45 seconds.
+        engine.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2 + 1L)
+
+        assertFalse(manager.playerState.value.isBuffering)
+        assertFalse(manager.playerState.value.isPlaying)
+        assertEquals("Playback error", manager.playerState.value.audioEngineMode)
+        assertTrue(manager.playerState.value.lastErrorMsg.isNotBlank())
+        assertEquals(452_000L, manager.playerState.value.currentPositionMs)
+        assertTrue(manager.playbackMetrics.failureByCode().containsKey("PREPARE_TIMEOUT"))
+        assertEquals(Player.STATE_IDLE, engine.getPlaybackState())
+    }
+
+    @Test
+    fun `rebuffer READY cancels its deadline and a later rebuffer gets a new one`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        engine.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2)
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS + 1L)
+        assertEquals(0, manager.playbackMetrics.failures())
+        assertFalse(manager.playerState.value.isBuffering)
+
+        engine.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS + 1L)
+        assertEquals(1, manager.playbackMetrics.failures())
+        assertFalse(manager.playerState.value.isBuffering)
+    }
+
+    @Test
     fun `automatic recovery replaces the error with bounded loading state`() = playerTest { manager, factory ->
         manager.loadAndPlayBook(
             book,
@@ -326,6 +705,26 @@ class AudioPlayerManagerTest {
         }
 
     @Test
+    fun `resume at the resolved chapter end seeks once but a stale resume beyond it is ignored`() {
+        for (positionSeconds in listOf(10L, 11L)) {
+            playerTest { manager, factory ->
+                manager.loadAndPlayBook(
+                    book, chapters, playable = playable,
+                    initialPositionSeconds = positionSeconds,
+                    autoPlay = false
+                )
+                val engine = factory.current
+                engine.simulateReady(10_000L)
+                assertEquals(if (positionSeconds == 10L) 10_000L else 0L, engine.currentPosition)
+                val expectedSeeks = if (positionSeconds == 10L) listOf(10_000L) else emptyList()
+                assertEquals(expectedSeeks, engine.seekTargetsMs)
+                engine.simulateReady(10_000L)
+                assertEquals(expectedSeeks, engine.seekTargetsMs)
+            }
+        }
+    }
+
+    @Test
     fun `seekTo while buffering arms the one-shot seek for the next READY`() =
         playerTest { manager, factory ->
             // Arrange -- prepare starts, engine stays BUFFERING (slow stream).
@@ -370,6 +769,37 @@ class AudioPlayerManagerTest {
 
         assertFalse(manager.playerState.value.isPlaying)
         assertEquals(0, engine.playCount)
+    }
+
+    @Test
+    fun `output interruption while buffering cancels ready auto play until explicit play`() = playerTest { manager, factory ->
+        for (reason in listOf(
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
+        )) {
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            val engine = factory.current
+            engine.emitPlayWhenReadyChanged(false, reason)
+            engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+            assertFalse(manager.playerState.value.isPlaying)
+            assertFalse(engine.isPlaying)
+            manager.play()
+            assertTrue(engine.isPlaying)
+            manager.pause()
+        }
+    }
+
+    @Test
+    fun `pause during rebuffer disarms the engine before ready`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        engine.simulateTimeout()
+        manager.pause()
+        assertFalse(engine.isPlaying)
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        assertFalse(engine.isPlaying)
+        assertFalse(manager.playerState.value.isPlaying)
     }
 
     @Test
@@ -883,6 +1313,252 @@ class AudioPlayerManagerTest {
         }
     }
 
+    @Test
+    fun `paused load cancels playback from the previous load`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        factory.current.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        assertTrue(factory.current.isPlaying)
+
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+        assertFalse(factory.current.isPlaying)
+        assertFalse(manager.playerState.value.isPlaying)
+        factory.current.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        assertFalse(factory.current.isPlaying)
+        assertFalse(manager.playerState.value.isPlaying)
+    }
+
+    @Test
+    fun `all skip intervals carry their remainder across chapters in both directions`() = playerTest { manager, factory ->
+        val timedChapters = chapters.map { it.copy(durationSeconds = 120L) }
+        val timedPlayable = playable.mapIndexed { index, item -> item.copy(chapter = timedChapters[index]) }
+        for (seconds in listOf(10, 15, 30, 60)) {
+            for (playing in listOf(false, true)) {
+                manager.loadAndPlayBook(book, timedChapters, playable = timedPlayable,
+                    initialChapterIndex = 0, initialPositionSeconds = 115L, autoPlay = playing)
+                factory.current.simulateReady(120_000L)
+                manager.skipForward(seconds)
+                assertEquals(1, manager.playerState.value.currentChapterIndex)
+                assertEquals((seconds - 5) * 1000L, manager.playerState.value.currentPositionMs)
+                factory.current.simulateReady(120_000L)
+                assertEquals(playing, factory.current.isPlaying)
+                manager.undoLastSeek()
+                assertEquals(0, manager.playerState.value.currentChapterIndex)
+                assertEquals(115_000L, manager.playerState.value.currentPositionMs)
+                assertFalse(manager.playerState.value.canUndoSeek)
+
+                manager.loadAndPlayBook(book, timedChapters, playable = timedPlayable,
+                    initialChapterIndex = 1, initialPositionSeconds = 5L, autoPlay = playing)
+                factory.current.simulateReady(120_000L)
+                manager.skipBackward(seconds)
+                assertEquals(0, manager.playerState.value.currentChapterIndex)
+                assertEquals((125 - seconds) * 1000L, manager.playerState.value.currentPositionMs)
+                factory.current.simulateReady(120_000L)
+                assertEquals(playing, factory.current.isPlaying)
+                manager.undoLastSeek()
+                assertEquals(1, manager.playerState.value.currentChapterIndex)
+                assertEquals(5_000L, manager.playerState.value.currentPositionMs)
+            }
+        }
+    }
+
+    @Test
+    fun `cross chapter skip saves the landing anchor after ready`() = playerTest { manager, factory ->
+        val timedChapters = chapters.map { it.copy(durationSeconds = 120L) }
+        val timedPlayable = playable.mapIndexed { index, item -> item.copy(chapter = timedChapters[index]) }
+        manager.loadAndPlayBook(book, timedChapters, playable = timedPlayable,
+            initialPositionSeconds = 115L, autoPlay = false)
+        factory.current.simulateReady(120_000L)
+        manager.skipForward(30)
+        factory.current.simulateReady(120_000L)
+        runCurrent()
+        assertEquals(1, dao.savedProgress.single().currentChapterIndex)
+        assertEquals(25L, dao.savedProgress.single().currentPositionSeconds)
+        assertFalse(factory.current.isPlaying)
+        manager.undoLastSeek()
+        factory.current.simulateReady(120_000L)
+        runCurrent()
+        assertEquals(0, dao.savedProgress.single().currentChapterIndex)
+        assertEquals(115L, dao.savedProgress.single().currentPositionSeconds)
+        assertFalse(factory.current.isPlaying)
+    }
+
+    @Test
+    fun `paused chapter navigation checkpoints once at ready and undo persists without play or pause`() {
+        var writes = 0
+        val recordingDao = object : AudiobookDao by dao {
+            override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                writes++
+                dao.savePlaybackProgress(progress)
+            }
+        }
+        listeningState = ListeningStateStore(recordingDao, dispatcher)
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            assertEquals("initial load is not a manual checkpoint", 0, writes)
+            manager.seekTo(42_000L)
+            runCurrent()
+            assertEquals(1, writes)
+            manager.nextChapter()
+            runCurrent()
+            assertEquals(1, writes)
+            assertEquals(0, dao.savedProgress.single().currentChapterIndex)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            assertEquals(2, writes)
+            assertEquals(1, dao.savedProgress.single().currentChapterIndex)
+            assertEquals(0L, dao.savedProgress.single().currentPositionSeconds)
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            assertEquals("repeated READY does not rewrite the checkpoint", 2, writes)
+            manager.undoLastSeek()
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            assertEquals(3, writes)
+            assertEquals(0, dao.savedProgress.single().currentChapterIndex)
+            assertEquals(42L, dao.savedProgress.single().currentPositionSeconds)
+            manager.nextChapter()
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            manager.previousChapter()
+            factory.current.simulateReady(90_000L)
+            runCurrent()
+            assertEquals(5, writes)
+            assertEquals(0, dao.savedProgress.single().currentChapterIndex)
+            assertEquals(0L, dao.savedProgress.single().currentPositionSeconds)
+            assertFalse(factory.current.isPlaying)
+        }
+    }
+
+    @Test
+    fun `replaced prepare and rejected seek cannot checkpoint a manual target`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+        factory.current.simulateReady(90_000L)
+        manager.seekTo(42_000L)
+        runCurrent()
+        val saved = dao.savedProgress.single()
+        manager.nextChapter()
+        manager.prepareChapter(0, startPositionMs = 20_000L, autoPlay = false)
+        factory.current.simulateReady(90_000L)
+        runCurrent()
+        assertEquals(saved, dao.savedProgress.single())
+        manager.nextChapter()
+        factory.current.simulateReady(90_000L)
+        manager.prepareChapter(0, startPositionMs = 20_000L, autoPlay = false)
+        factory.current.simulateReady(90_000L)
+        runCurrent()
+        assertEquals("a queued old checkpoint cannot save after its prepare was replaced", saved, dao.savedProgress.single())
+        manager.nextChapter()
+        factory.current.simulateReady(90_000L)
+        runCurrent()
+        manager.undoLastSeek()
+        factory.current.simulateReady(10_000L)
+        runCurrent()
+        assertEquals("undo beyond resolved duration is not applied or persisted", 1,
+            dao.savedProgress.single().currentChapterIndex)
+        assertEquals(0L, dao.savedProgress.single().currentPositionSeconds)
+    }
+
+    @Test
+    fun `skip with unknown current duration preserves the existing anchor`() = playerTest { manager, factory ->
+        val timedChapters = chapters.map { it.copy(durationSeconds = 0L) }
+        val timedPlayable = playable.mapIndexed { index, item -> item.copy(chapter = timedChapters[index]) }
+        manager.loadAndPlayBook(book, timedChapters, playable = timedPlayable,
+            initialPositionSeconds = 42L, autoPlay = false)
+        factory.current.simulateReady(0L)
+        manager.skipForward(30)
+        manager.skipBackward(15)
+        assertEquals(0, manager.playerState.value.currentChapterIndex)
+        assertEquals(42_000L, manager.playerState.value.currentPositionMs)
+    }
+
+    @Test
+    fun `skip traverses short chapters and clamps only at edition ends`() = playerTest { manager, factory ->
+        val timedChapters = chapters.map { it.copy(durationSeconds = 10L) }
+        val timedPlayable = playable.mapIndexed { index, item -> item.copy(chapter = timedChapters[index]) }
+        manager.loadAndPlayBook(book, timedChapters, playable = timedPlayable, autoPlay = false)
+        factory.current.simulateReady(10_000L)
+        manager.skipForward(60)
+        val expectedIndex = minOf(6, timedChapters.lastIndex)
+        assertEquals(expectedIndex, manager.playerState.value.currentChapterIndex)
+        assertEquals(if (timedChapters.size > 6) 0L else 10_000L,
+            manager.playerState.value.currentPositionMs)
+        factory.current.simulateReady(10_000L)
+        assertEquals(10_000L, factory.current.currentPosition)
+        manager.skipBackward(60)
+        assertEquals(0, manager.playerState.value.currentChapterIndex)
+        assertEquals(0L, manager.playerState.value.currentPositionMs)
+        manager.skipBackward(10)
+        assertEquals(0L, manager.playerState.value.currentPositionMs)
+    }
+
+    @Test
+    fun `skip stops before unknown chapter durations and explicit seek stays chapter local`() = playerTest { manager, factory ->
+        val timedChapters = chapters.mapIndexed { index, chapter ->
+            chapter.copy(durationSeconds = if (index == 1) 0L else 120L)
+        }
+        val timedPlayable = playable.mapIndexed { index, item -> item.copy(chapter = timedChapters[index]) }
+        manager.loadAndPlayBook(book, timedChapters, playable = timedPlayable,
+            initialPositionSeconds = 115L, autoPlay = false)
+        factory.current.simulateReady(120_000L)
+        manager.skipForward(30)
+        assertEquals(0, manager.playerState.value.currentChapterIndex)
+        assertEquals(120_000L, manager.playerState.value.currentPositionMs)
+        manager.seekTo(500_000L)
+        assertEquals(0, manager.playerState.value.currentChapterIndex)
+        assertEquals(120_000L, manager.playerState.value.currentPositionMs)
+    }
+
+    @Test
+    fun `each manual chapter navigation can return to the original anchor once`() {
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable,
+                initialChapterIndex = 0, initialPositionSeconds = 42L, autoPlay = false)
+            factory.current.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+            manager.nextChapter()
+            assertTrue(manager.playerState.value.canUndoSeek)
+            assertEquals(42_000L, manager.playerState.value.undoFromPositionMs)
+            manager.undoLastSeek()
+            assertEquals(0, manager.playerState.value.currentChapterIndex)
+            assertEquals(42_000L, manager.playerState.value.currentPositionMs)
+            assertFalse(manager.playerState.value.canUndoSeek)
+
+            manager.selectChapter(1)
+            manager.previousChapter()
+            assertTrue(manager.playerState.value.canUndoSeek)
+            manager.undoLastSeek()
+            assertEquals(1, manager.playerState.value.currentChapterIndex)
+            assertEquals(0L, manager.playerState.value.currentPositionMs)
+            assertFalse(manager.playerState.value.canUndoSeek)
+            manager.undoLastSeek()
+            assertEquals(1, manager.playerState.value.currentChapterIndex)
+        }
+    }
+
+    @Test
+    fun `automatic chapter advance does not offer a manual jump undo`() {
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            factory.current.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+            factory.current.simulateEnded()
+            assertEquals(1, manager.playerState.value.currentChapterIndex)
+            assertFalse(manager.playerState.value.canUndoSeek)
+        }
+    }
+
+    @Test
+    fun `buffering seek to zero replaces the pending resume anchor`() {
+        playerTest { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable,
+                initialChapterIndex = 0, initialPositionSeconds = 42L, autoPlay = false)
+            manager.seekTo(0L)
+            factory.current.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+            assertEquals(0L, factory.current.currentPosition)
+            assertEquals(0L, manager.playerState.value.currentPositionMs)
+        }
+    }
+
     // ---------------------------------------------------------------------
     // Spec-16 T3: persistent undo — the «Повернутися» offer survives a restart
     // (SeekHistory is a thin facade over the event log)
@@ -1162,6 +1838,29 @@ class AudioPlayerManagerTest {
             assertEquals(HEALED_URL, engine.lastMediaItemUri)
             assertFalse(engine.isPlaying)
             assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `output interruption during heal keeps the replacement stream paused`() {
+        for (reason in listOf(
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
+        )) {
+            val result = kotlinx.coroutines.CompletableDeferred<String?>()
+            playerTest(healer = HealerSeam { _, _, _ -> result.await() }) { manager, factory ->
+                manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+                val engine = factory.current
+                engine.simulateError(streamErrorOf(404))
+                runCurrent()
+                engine.emitPlayWhenReadyChanged(false, reason)
+                result.complete(HEALED_URL)
+                runCurrent()
+                engine.simulateReady()
+                assertEquals(HEALED_URL, engine.lastMediaItemUri)
+                assertFalse(engine.isPlaying)
+                assertFalse(manager.playerState.value.isPlaying)
+            }
         }
     }
 
@@ -1500,6 +2199,123 @@ class AudioPlayerManagerTest {
     // Listening State never forks.
     // ---------------------------------------------------------------------
 
+    private fun soundbooks1972() = book.copy(
+        sourceUrl = "https://sound-books.net/zarubizhna-literatura/1972-model.html",
+        narrator = "Читач"
+    ).also { it.mergeKey = "soundbooks-recovery-1972"; it.language = "uk" }
+
+    private fun recovery1972Tracks(durations: List<Long>, sourceId: String, host: String) = durations.mapIndexed { index, duration ->
+        SourceCatalog.PlayableChapter(
+            chapters.first().copy(id = "$sourceId-1972-$index", bookId = book.id,
+                chapterIndex = index, durationSeconds = duration),
+            playable.first().track!!.copy(id = "$sourceId-1972-track-$index", sourceId = sourceId,
+                trackIndex = index, url = "https://$host/audio/1972-$index.mp3"),
+            sourceId
+        )
+    }
+
+    private fun recovery1972Row(narrator: String = "Читач", count: Int = 2) =
+        com.slukhayka.audiobooks.data.db.BookRow(
+            id = "mirror-1972", title = book.title, author = book.author, narrator = narrator,
+            description = "", coverDrawableRes = 0, genre = "",
+            sourceUrl = "https://sluhay.com.ua/book/1972", totalChapters = count,
+            mergeKey = "soundbooks-recovery-1972", language = "uk"
+        )
+
+    @Test
+    fun `Soundbooks expired URL refresh resumes the same chapter at 34 minutes 15 seconds`() =
+        playerTest(healer = HealerSeam { _, index, _ -> assertEquals(0, index); HEALED_URL }) { manager, factory ->
+            val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+            manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+            factory.current.simulateError(streamErrorOf(403))
+            runCurrent()
+            assertEquals(HEALED_URL, factory.current.lastMediaItemUri)
+            factory.current.simulateReady(2_400_000L)
+            assertEquals(2_055_000L, factory.current.currentPosition)
+            assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+            assertEquals(book.id, manager.playerState.value.currentBook!!.id)
+            assertEquals(0, manager.playerState.value.currentChapterIndex)
+            assertTrue(manager.playerState.value.isPlaying)
+            assertFalse(manager.playerState.value.isBuffering)
+        }
+
+    @Test
+    fun `Soundbooks compatible alternate resumes at 34 minutes 15 seconds after source refresh fails`() {
+        var resolutions = 0
+        val mirror = recovery1972Tracks(listOf(2400L, 1200L), "sluhayua", "sluhay.com.ua")
+        val resolver = PlaybackFallbackResolver(allBooks = { listOf(recovery1972Row()) },
+            chaptersFor = { resolutions++; mirror })
+        playerTest(healer = HealerSeam { _, _, _ -> null },
+            fallback = FallbackSeam { current, count, index, failed -> resolver.resolve(current, count, index, failed) }) { manager, factory ->
+            val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+            manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+            factory.current.simulateError(streamErrorOf(404))
+            runCurrent()
+            assertEquals(1, resolutions)
+            assertEquals(2, factory.current.prepareCount)
+            assertEquals(mirror.first().track!!.url, factory.current.lastMediaItemUri)
+            factory.current.simulateReady(2_400_000L)
+            assertTrue(manager.playerState.value.isPlaying)
+            assertEquals(2_055_000L, factory.current.currentPosition)
+            assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+            assertEquals(book.id, manager.playerState.value.currentBook!!.id)
+            assertEquals(tracks.map { it.chapter }, manager.playerState.value.chapters)
+        }
+    }
+
+    @Test
+    fun `Soundbooks recovery never reuses 34 minutes 15 seconds on unproved alternatives`() {
+        for (case in listOf("different-boundaries", "unknown-duration", "different-count", "different-voice", "unavailable")) {
+            var resolutions = 0
+            val durations = when (case) {
+                "different-boundaries" -> listOf(2100L, 1500L) // Same count and total; different cuts.
+                "unknown-duration" -> listOf(0L, 1200L)
+                "different-count" -> listOf(1200L, 1200L, 1200L)
+                else -> listOf(2400L, 1200L)
+            }
+            val row = recovery1972Row(narrator = if (case == "different-voice") "Інший читач" else "Читач", count = durations.size)
+            val mirror = recovery1972Tracks(durations, "sluhayua", "sluhay.com.ua")
+            val resolver = PlaybackFallbackResolver(allBooks = { listOf(row) }, chaptersFor = {
+                resolutions++
+                if (case == "unavailable") throw java.io.IOException("mirror unavailable")
+                mirror
+            })
+            playerTest(healer = HealerSeam { _, _, _ -> null },
+                fallback = FallbackSeam { current, count, index, failed -> resolver.resolve(current, count, index, failed) }) { manager, factory ->
+                val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+                manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+                factory.current.simulateError(streamErrorOf(403))
+                runCurrent()
+                assertEquals("case=$case never prepares the unproved alternate", 1, factory.current.prepareCount)
+                assertEquals("case=$case", if (case in listOf("different-count", "different-voice")) 0 else 1, resolutions)
+                assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+                assertEquals(book.id, manager.playerState.value.currentBook!!.id)
+                assertEquals(PlaybackErrorKind.UNAVAILABLE, manager.playerState.value.errorKind)
+                assertTrue(manager.playerState.value.lastErrorMsg.isNotBlank())
+                assertFalse(manager.playerState.value.isBuffering)
+                assertFalse(manager.playerState.value.isPlaying)
+            }
+        }
+    }
+
+    @Test
+    fun `Soundbooks retry at 34 minutes 15 seconds cannot buffer forever after network loss`() = playerTest { manager, factory ->
+        val tracks = recovery1972Tracks(listOf(2400L, 1200L), "soundbooks", "arch.sound-books.net")
+        manager.loadAndPlayBook(soundbooks1972(), tracks.map { it.chapter }, tracks, initialPositionSeconds = 2055L)
+        factory.current.simulateError(PlaybackException("network lost", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        manager.play()
+        factory.current.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2)
+        factory.current.simulateTimeout()
+        advanceTimeBy(FakePlayerEngine.PREPARE_TIMEOUT_MS / 2 + 1L)
+        runCurrent()
+        assertEquals(2_055_000L, manager.playerState.value.currentPositionMs)
+        assertFalse(manager.playerState.value.isBuffering)
+        assertFalse(manager.playerState.value.isPlaying)
+        assertTrue(manager.playerState.value.lastErrorMsg.isNotBlank())
+        assertTrue(manager.playbackMetrics.failureByCode().containsKey("PREPARE_TIMEOUT"))
+    }
+
     private fun fallbackSeam(
         url: String? = FALLBACK_URL,
         sourceId: String = "soundbooks",
@@ -1666,6 +2482,13 @@ class AudioPlayerManagerTest {
             manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
             val engine = factory.current
 
+            engine.simulateReady(90_000L)
+            engine.simulatePlayback(27_000L)
+            advanceTimeBy(1000)
+            runCurrent()
+            val positionBeforeFailure = manager.playerState.value.currentPositionMs
+            assertEquals(27_000L, positionBeforeFailure)
+
             engine.simulateError(streamErrorOf(403))
             runCurrent() // the fallback runs on the test dispatcher
 
@@ -1686,8 +2509,47 @@ class AudioPlayerManagerTest {
 
             engine.simulateReady(90_000L)
             assertTrue(manager.playerState.value.isPlaying)
+            assertEquals(positionBeforeFailure, engine.currentPosition)
+            assertEquals(book, manager.playerState.value.currentBook)
+            assertEquals(chapters, manager.playerState.value.chapters)
             assertEquals(FALLBACK_URL, manager.playerState.value.currentStreamUrl)
         }
+
+    @Test
+    fun `late fallback success or miss cannot replace or stop another book`() {
+        for (replacement in listOf(PlaybackFallbackResolver.FallbackChapter(FALLBACK_URL, "sluhayua"), null)) {
+            val result = kotlinx.coroutines.CompletableDeferred<PlaybackFallbackResolver.FallbackChapter?>()
+            playerTest(fallback = FallbackSeam { _, _, _, _ -> result.await() }) { manager, factory ->
+                manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+                factory.current.simulateError(streamErrorOf(403))
+                runCurrent()
+
+                val nextBook = TestDataFactory.dataBooks().first { it.id != book.id }
+                val nextChapters = TestDataFactory.chaptersFor(nextBook)
+                val nextTracks = TestDataFactory.tracksFor(nextBook, "soundbooks")
+                val nextPlayable = nextChapters.mapIndexed { index, chapter ->
+                    SourceCatalog.PlayableChapter(chapter, nextTracks[index], "soundbooks")
+                }
+                manager.loadAndPlayBook(nextBook, nextChapters, playable = nextPlayable, autoPlay = true)
+                val engine = factory.current
+                engine.simulateReady(90_000L)
+                val prepares = engine.prepareCount
+                val uri = engine.lastMediaItemUri
+
+                result.complete(replacement)
+                runCurrent()
+
+                assertEquals(nextBook, manager.playerState.value.currentBook)
+                assertEquals(nextChapters, manager.playerState.value.chapters)
+                assertEquals(0, manager.playerState.value.currentChapterIndex)
+                assertEquals(prepares, engine.prepareCount)
+                assertEquals(uri, engine.lastMediaItemUri)
+                assertTrue(engine.isPlaying)
+                assertEquals(PlaybackErrorKind.NONE, manager.playerState.value.errorKind)
+                assertEquals(0, manager.playbackMetrics.failures())
+            }
+        }
+    }
 
     @Test
     fun `a server error never reaches the fallback seam`() =

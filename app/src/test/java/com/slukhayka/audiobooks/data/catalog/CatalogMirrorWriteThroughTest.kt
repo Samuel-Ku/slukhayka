@@ -79,6 +79,31 @@ class CatalogMirrorWriteThroughTest {
     ) = SourceBook(title = title, author = author, url = url, sourceId = sourceId)
 
     @Test
+    fun `confirmed series volume writes preserve four works and repeated sources`() = runBlocking {
+        val repository = catalog()
+        val series = "Хроніки Корума"
+        val titles = listOf("Меч", "Світ", "Доля", "Браслет").map { "$series: $it" }
+        val firstWrites = titles.mapIndexed { index, title ->
+            repository.writeWorkEdition(
+                sourceId = "soundbooks", title = title, author = "Майкл Муркок",
+                narrator = "Читець", sourceUrl = "https://soundbooks.example/$index",
+                seriesTitle = series, seriesIndex = index + 1, language = "uk"
+            )
+        }
+        assertEquals(4, firstWrites.map { it.work.id }.distinct().size)
+        for ((index, title) in titles.withIndex()) {
+            val again = repository.writeWorkEdition(
+                sourceId = "soundbooks", title = title, author = "Майкл Муркок",
+                narrator = "Читець", sourceUrl = "https://soundbooks.example/$index",
+                seriesTitle = series, seriesIndex = index + 1, language = "uk"
+            )
+            assertEquals(firstWrites[index].work.id, again.work.id)
+            assertEquals(false, again.workCreated)
+            assertEquals(1, dao.getWorkSourcesForWorkSync(again.work.id).size)
+        }
+    }
+
+    @Test
     fun `a union refresh lands enumerated works in the local mirror`() = runBlocking {
         val repository = catalog(
             FakeAdapter("soundbooks", listOf(book("Кобзар", "Тарас Шевченко", "soundbooks")))

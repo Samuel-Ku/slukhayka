@@ -2,3 +2,7 @@ node_modules
 dist
 dev-dist
 *.local
+# Playwright run artifacts (slk-20261214-12ce34): traces live here and in
+# CI uploads only — binary evidence never enters the tree (ADR-0016).
+test-results/
+playwright-report/

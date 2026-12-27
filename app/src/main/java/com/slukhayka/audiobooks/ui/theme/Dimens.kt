@@ -59,14 +59,6 @@ object AppDimens {
     val TouchTarget = 48.dp
     val MinTouchTarget = 24.dp
 
-    // v1.4 C5 (ADR-0033): the ONE clearance above the persistent mini player.
-    // Scrollable content pads its bottom by this token instead of a scattered
-    // hardcoded 120 dp — a mini-player height change edits one line, not a
-    // dozen screens.
-    //
-    // UI: на екрані «Слухати» міні-плеєр сховано (там уже є картка
-    // «Продовжити слухати»), тож той екран НЕ бере цей токен — він ставить
-    // маленький відступ. Решта екранів лишають повний, бо панель у
-    // `bottomBar` перекриває їм останній елемент.
-    val SpaceAboveMiniPlayer = 60.dp
+    // MainActivity already removes the measured dock and system insets from the viewport.
+    val SpaceAboveMiniPlayer = PageSides
 }

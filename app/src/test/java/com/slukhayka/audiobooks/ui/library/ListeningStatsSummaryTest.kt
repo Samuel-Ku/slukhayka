@@ -86,6 +86,10 @@ class ListeningStatsSummaryTest {
             row("2026-09-30"), row("2026-09-10")
         )
         assertEquals(3 * 10 * minute, spread.weekMillis)
+        assertEquals(
+            listOf(10 * minute, 0L, 0L, 0L, 10 * minute, 0L, 10 * minute),
+            spread.dailyMillis,
+        )
 
         // Both edges: today minus six days is inside, today minus seven is not,
         // and neither is a day that has not happened yet.
@@ -154,7 +158,7 @@ class ListeningStatsSummaryTest {
     }
 
     @Test fun `an empty history is an empty card`() {
-        assertEquals(ListeningStatsSummary.Card(0L, 0L, 0), ListeningStatsSummary.of(emptyList(), today))
+        assertEquals(ListeningStatsSummary.Card(List(7) { 0L }, 0), ListeningStatsSummary.of(emptyList(), today))
     }
 
     @Test fun `the threshold is the one the regularity awards use`() {

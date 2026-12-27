@@ -31,6 +31,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocs,
   deleteDoc,
 } from "firebase/firestore";
 import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
@@ -355,10 +356,21 @@ const MATRIX = [
   ["R8", "book_reviews/qa_r8", "delete", "uid-alice", null, "ALLOW", "свій uid, документ існує"],
   ["R9", "book_reviews/qa_r9", "delete", "uid-bob", null, "DENY", "чужий uid, документ існує"],
   ["R10", "book_reviews/qa_r10", "create", "uid-alice", MALFORMED_BODY, "DENY", "rating поза 1..5"],
-  ["D1", "device_bindings/qa_d1", "get", null, null, "ALLOW", "читання публічне (до auth)"],
-  ["D2", "device_bindings/qa_d2", "create", "uid-alice", { uid: "uid-alice", cred: "sealed-bytes" }, "ALLOW", "свій uid"],
-  ["D3", "device_bindings/qa_d3", "create", "uid-bob", { uid: "uid-alice", cred: "sealed-bytes" }, "DENY", "чужий uid"],
-  ["D4", "device_bindings/qa_d4", "create", "uid-alice", { uid: "uid-alice", cred: "sealed-bytes" }, "DENY", "нема AppCheck-токена"],
+  ["D1", "device_bindings/c31fdccc8c3e3502f819f15774dfbe7f617e54b0db6a38c5135dac4631a1ee7b", "get-existing", null, null, "ALLOW", "точкове відновлення до auth"],
+  ["D2", "device_bindings/0000000000000000000000000000000000000000000000000000000000000002", "create", "uid-alice", {"uid": "uid-alice", "cred": "sealed-bytes"}, "ALLOW", "свій uid"],
+  ["D3", "device_bindings/0000000000000000000000000000000000000000000000000000000000000003", "create", "uid-bob", {"uid": "uid-alice", "cred": "sealed-bytes"}, "DENY", "чужий uid"],
+  ["D4", "device_bindings/0000000000000000000000000000000000000000000000000000000000000004", "create", "uid-alice", {"uid": "uid-alice", "cred": "sealed-bytes"}, "DENY", "нема AppCheck-токена"],
+  ["D5", "device_bindings/0123456789abcdef", "get", null, null, "DENY", "старий сирий id недоступний"],
+  ["D6", "device_bindings", "list", null, null, "DENY", "перелік до auth заборонений"],
+  ["D7", "device_bindings", "list", "uid-alice", null, "DENY", "перелік після auth заборонений"],
+  ["D8", "device_bindings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "get", null, null, "DENY", "закороткий id"],
+  ["D9", "device_bindings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "get", null, null, "DENY", "задовгий id"],
+  ["D10", "device_bindings/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "get", null, null, "DENY", "верхній регістр"],
+  ["D11", "device_bindings/gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg", "get", null, null, "DENY", "не hex"],
+  ["D12", "device_bindings/fedcba9876543210", "create", "uid-alice", {"uid": "uid-alice", "cred": "sealed-bytes"}, "DENY", "старий id не записується"],
+  ["D13", "device_bindings/000000000000000000000000000000000000000000000000000000000000000d", "create", null, {"uid": "uid-alice", "cred": "sealed-bytes"}, "DENY", "нема auth"],
+  ["D14", "device_bindings/0000000000000000000000000000000000000000000000000000000000000002", "update", "uid-alice", {"uid": "uid-alice", "cred": "renewed-sealed-bytes"}, "ALLOW", "повторний bind свого uid"],
+  ["D15", "device_bindings/0123456789abcdef", "update", "uid-alice", {"uid": "uid-alice", "cred": "sealed-bytes"}, "DENY", "старий id не оновлюється"],
   ["T1", "book_durations/qa_t1", "get", null, null, "ALLOW", "канонічне читання публічне"],
   ["T2", "book_durations/qa_t2", "create", null, VALID_DURATION, "ALLOW", "правдоподібний create (+AppCheck у проді)"],
   ["T3", "book_durations/qa_t3", "create", null, INVALID_DURATION, "DENY", "неправдоподібна тривалість"],
@@ -462,6 +474,8 @@ const MATRIX = [
 // Який прогін є доказом кожного рядка.
 const EVIDENCE = {
   R1: "as-is", R4: "as-is", D1: "as-is", D4: "as-is",
+  D5: "as-is", D6: "as-is", D7: "as-is", D8: "as-is", D9: "as-is",
+  D10: "as-is", D11: "as-is", D12: "open", D13: "open", D14: "open", D15: "open",
   R2: "open", R3: "open", R5: "open", R6: "open", R7: "open",
   R8: "open", R9: "open", R10: "open", D2: "open", D3: "open",
   T1: "as-is", T2: "open", T3: "open", T4: "open", T5: "open",
@@ -536,8 +550,10 @@ async function attempt(row) {
   const [collectionName, docId] = path.split("/");
   const client = await makeDb(uid);
   try {
-    const ref = doc(collection(client.db, collectionName), docId);
-    if (method === "get") await getDoc(ref);
+    const ref = method === "list" ? collection(client.db, collectionName)
+      : doc(collection(client.db, collectionName), docId);
+    if (method === "list") await getDocs(ref);
+    else if (method === "get") await getDoc(ref);
     else if (method === "get-existing") {
       const snapshot = await getDoc(ref);
       if (!snapshot.exists()) return "ERROR:not-found";
@@ -564,6 +580,15 @@ async function runPass(gateLabel) {
   const testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: { rules, host: "127.0.0.1", port: 8080 },
+  });
+
+  // Synthetic records only: prove that legacy documents already present
+  // are denied, while a fresh install can retrieve an existing v1 binding.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const id of ["c31fdccc8c3e3502f819f15774dfbe7f617e54b0db6a38c5135dac4631a1ee7b", "0123456789abcdef"]) {
+      await setDoc(doc(db, "device_bindings", id), { uid: "uid-alice", cred: "sealed-bytes" });
+    }
   });
 
   // Сід для update/delete — лише в open-прогоні (в as-is гейт чесно

@@ -1,11 +1,13 @@
 package com.slukhayka.audiobooks.data.listening
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -21,13 +23,20 @@ class WorkRelationshipsStoreTest {
     private class FakeTransport : WorkRelationshipsStore {
         val documents = mutableMapOf<String, Map<String, Any>>()
         var failWrites = false
+        var cancelWrites = false
+        var cancelFetches = false
+        var cancelStampRead = false
         var serverStamp: Long? = 1234L
+        var stampReads = 0
+        var beforeStamp: () -> Unit = {}
 
         override suspend fun fetchDocument(documentId: String): Map<String, Any>? {
+            if (cancelFetches) throw CancellationException("fetch cancelled")
             return documents[documentId]
         }
 
         override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
+            if (cancelWrites) throw CancellationException("write cancelled")
             if (failWrites) return false
             // Emulate the server: Firestore merges the serverTimestamp into
             // the stored document; the client never wrote a clock itself.
@@ -37,7 +46,13 @@ class WorkRelationshipsStoreTest {
             return true
         }
 
-        override suspend fun readServerUpdatedAtMs(documentId: String): Long? = serverStamp
+        override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? {
+            if (cancelStampRead) throw CancellationException("stamp read cancelled")
+            stampReads++
+            beforeStamp()
+            val stamp = serverStamp ?: return null
+            return confirmedListeningWriteStamp(documents[documentId]?.plus(WorkRelationshipsCodec.FIELD_UPDATED_AT to stamp), expectedFields)
+        }
     }
 
     private fun row(
@@ -58,6 +73,22 @@ class WorkRelationshipsStoreTest {
     // -------------------------------------------------------------------
     // Codec — the cross-platform contract vectors
     // -------------------------------------------------------------------
+
+    @Test
+    fun `entry A followed by remote tombstone B never acknowledges the tombstone as A`() = runBlocking {
+        val transport = FakeTransport()
+        val a = row(state = WorkRelationshipsCodec.STATE_ENTRY)
+        val b = row(state = WorkRelationshipsCodec.STATE_TOMBSTONE).copy(updatedAtServerMs = 2000L)
+        val id = WorkRelationshipsCodec.documentId("listener", a.mergeKey)
+        transport.beforeStamp = {
+            transport.documents[id] = WorkRelationshipsCodec.toDocument("listener", b) +
+                (WorkRelationshipsCodec.FIELD_UPDATED_AT to b.updatedAtServerMs)
+            transport.serverStamp = b.updatedAtServerMs
+        }
+        assertNull(transport.push("listener", a))
+        assertEquals(1, transport.stampReads)
+        assertEquals(WorkRelationshipsCodec.STATE_TOMBSTONE, transport.pull("listener", a.mergeKey)?.state)
+    }
 
     @Test
     fun `document id mirrors the listening_state key shape`() {
@@ -168,6 +199,39 @@ class WorkRelationshipsStoreTest {
             WorkRelationshipsCodec.STATE_TOMBSTONE,
             transport.pull("listener", "титул|автор")?.state,
         )
+    }
+
+    @Test
+    fun `push propagates cancellation during write`() = runBlocking {
+        val transport = FakeTransport().apply { cancelWrites = true }
+        try {
+            transport.push("listener", row())
+            fail("Expected CancellationException")
+        } catch (_: CancellationException) {
+            assertTrue(transport.documents.isEmpty())
+        }
+    }
+
+    @Test
+    fun `push propagates cancellation during server stamp read`() = runBlocking {
+        val transport = FakeTransport().apply { cancelStampRead = true }
+        try {
+            transport.push("listener", row())
+            fail("Expected CancellationException")
+        } catch (_: CancellationException) {
+            assertNotNull(transport.documents[WorkRelationshipsCodec.documentId("listener", "титул|автор")])
+        }
+    }
+
+    @Test
+    fun `pull propagates cancellation during fetch`() = runBlocking {
+        val transport = FakeTransport().apply { cancelFetches = true }
+        try {
+            transport.pull("listener", "титул|автор")
+            fail("Expected CancellationException")
+        } catch (_: CancellationException) {
+            assertTrue(transport.documents.isEmpty())
+        }
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -52,7 +53,7 @@ class ListenHeroNormalTextOverlapTest {
         positionSeconds = 420L,
     )[0]
 
-    private fun showHeroAtDefaultTextSize() {
+    private fun showHeroAtDefaultTextSize(title: () -> String = { book.title }) {
         compose.setContent {
             AudiobookTheme(darkTheme = false) {
                 // A plain Box, not an M3 Surface: Surface propagates min
@@ -64,7 +65,7 @@ class ListenHeroNormalTextOverlapTest {
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     ListenHeroCard(
-                        book = book,
+                        book = book.copy(title = title()),
                         progress = progress,
                         cumulativePositionSeconds = 600L + 660L + 420L,
                         onResumeClick = {},
@@ -80,23 +81,51 @@ class ListenHeroNormalTextOverlapTest {
     fun `the narrator keeps clear of the play disc at normal text size`() {
         showHeroAtDefaultTextSize()
 
+        val cover = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText(book.title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("artwork must leave a full line for the title", title.top >= cover.bottom)
+
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
+        assertTrue("cover must be centered", kotlin.math.abs(
+            (cover.left + cover.right - panel.left - panel.right).value
+        ) <= 2f)
+        assertTrue("title must use the leading margin", title.left <= panel.left + 1.dp)
         val narrator = compose.onNodeWithTag("hero_narrator", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val play = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
-        val label = compose.onNodeWithText("Прослухано 84%", useUnmergedTree = true)
+        val label = compose.onNodeWithText("84%", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val chapter = compose.onNodeWithTag("hero_chapter", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue("book progress stays above chapter details", label.bottom <= chapter.top)
+        assertTrue("book progress follows chapter details", chapter.right <= label.left)
+        assertTrue("the two values share a baseline", label.top < chapter.bottom && chapter.top < label.bottom)
         assertTrue("progress stays clear of play", label.bottom <= play.top)
         assertTrue(
             "the narrator must stay inside the card: narrator.right=${narrator.right} panel.right=${panel.right}",
             narrator.right <= panel.right + 1.dp,
         )
+    }
+
+    @Test
+    fun `a wrapped title takes its extra space from the cover`() {
+        val title = mutableStateOf("Левеня")
+        showHeroAtDefaultTextSize { title.value }
+        fun cover() = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        fun play() = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+
+        val shortCover = cover()
+        val shortPlay = play()
+        assertTrue("a single-line title leaves a full-size cover", shortCover.right - shortCover.left >= 160.dp)
+        compose.runOnIdle { title.value = book.title }
+        val longCover = cover()
+        assertTrue(longCover.bottom - longCover.top < shortCover.bottom - shortCover.top)
+        assertTrue("the full resume action stays in view", play().bottom <= shortPlay.bottom + 2.dp)
     }
 
     @Test

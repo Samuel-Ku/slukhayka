@@ -29,12 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * F31 of the 2026-10-28 device audit — the book page still drew the legacy
- * vertical hero: a centred ~130×202 poster ABOVE the title. The prototype's
- * compact hero puts a 118×177 cover BESIDE the title, and the chapter chip
- * repeated the count («15 15 розділів»).
- */
+/** Horizon centres the artwork on phones. A large font keeps a compact side column. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "uk-rUA-w411dp-h891dp", sdk = [35])
@@ -101,22 +96,20 @@ class BookDetailCompactHeroTest {
     }
 
     @Test
-    fun `the cover is 118 by 177 and the title sits beside it`() {
+    fun `a phone centres the two by three cover above the title`() {
         showHero()
         val cover = compose.onNodeWithTag("book_detail_cover_art").fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithTag("book_detail_title", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val density = compose.density
-        assertEquals("cover width", 118f, cover.width / density.density, 1f)
-        assertEquals("cover height", 177f, cover.height / density.density, 1f)
-        assertTrue(
-            "the title must start to the RIGHT of the cover: title.left=${title.left} cover.right=${cover.right}",
-            title.left >= cover.right,
-        )
-        assertTrue(
-            "the title must overlap the cover's vertical band, not sit below it",
-            title.top < cover.bottom,
-        )
+        val page = compose.onNodeWithTag("book_detail_cover").fetchSemanticsNode().boundsInRoot
+        assertEquals("cover ratio", cover.width * 1.5f, cover.height, 1f)
+        assertEquals("cover centre", page.center.x, cover.center.x, 1f)
+        val author = compose.onNodeWithTag("book_detail_author_link", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals("title and author share the leading edge", author.left, title.left, 1f)
+        assertTrue("title begins before artwork", title.left < cover.left)
+        assertTrue("cover should occupy nearly half the phone width", cover.width >= page.width * 0.4f)
+        assertTrue("title should clear the artwork", title.top > cover.bottom)
     }
 
     @Test
@@ -161,24 +154,16 @@ class BookDetailCompactHeroTest {
     }
 
     @Test
-    fun `the narration rating stays start aligned at normal text size`() {
+    fun `the rating follows the editorial identity on phones`() {
         showHero(narrationAverage = 4.6, narrationVoteCount = 12, canRateNarration = true, width = 411)
         val row = compose.onNodeWithTag("narration_rating_row").fetchSemanticsNode().boundsInRoot
-        val cover = compose.onNodeWithTag("book_detail_cover_art").fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithTag("book_detail_title", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
         val average = compose.onNodeWithTag("narration_rating_average", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "the rating row must sit to the right of the cover: row.left=${row.left} cover.right=${cover.right}",
-            row.left >= cover.right,
-        )
-        // CONTENT alignment, not just the fillMaxWidth row box: the label
-        // itself must start at the summary column's start edge.
-        assertTrue(
-            "the average label must start right of the cover: average.left=${average.left} cover.right=${cover.right}",
-            average.left >= cover.right,
-        )
+        assertTrue("rating follows title", row.top >= title.bottom)
+        assertTrue("average remains inside row", average.left >= row.left && average.right <= row.right)
     }
-
 
     // F31 review blocker (round 2): five interactive stars are five 48 dp
     // boxes = 240 dp, a single FlowRow item that never wrapped — in the hero's

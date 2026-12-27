@@ -9,15 +9,46 @@ import org.junit.Test
 class VerifiedSourceProfilePublisherTest {
 
     @Test
+    fun `explicit content evidence gates only its source Edition without erasing a good profile`() = runBlocking {
+        val entry = SharedProfileEntry(profile(), 1_000L, ProfileProvenance.SOURCE_VERIFIED)
+        for (finding in SourceContentFinding.values()) {
+            for (confidence in SourceContentConfidence.values()) {
+                val evidence = SourceContentAssessment("soundbooks", "edition-a", finding, confidence,
+                    1_000L, "Controlled fixture reviewed against the complete recording")
+                val lookup = SourceContentAssessmentLookup { _, _ -> evidence }
+                val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+                val outcome = VerifiedSourceProfileReader(EntryStore(entry), probe, contentAssessments = lookup, nowMillis = { 1_001L })
+                    .read("soundbooks", "edition-a")
+                val expected = when {
+                    evidence.confirmedMismatch -> VerifiedProfileReadOutcome.Missing
+                    evidence.needsRecheck -> VerifiedProfileReadOutcome.BrowserRequired
+                    else -> VerifiedProfileReadOutcome.Ready(entry)
+                }
+                assertEquals("$finding $confidence", expected, outcome)
+                assertEquals(if (evidence.confirmedMismatch || evidence.needsRecheck) 0 else 1, probe.calls)
+                val writes = RecordingStore()
+                assertEquals(if (evidence.confirmedMismatch || evidence.needsRecheck) ProfilePublication.LOCAL_ONLY else ProfilePublication.PUBLISHED,
+                    VerifiedSourceProfilePublisher(writes, RecordingProbe(CleanProfileProbeVerdict.PLAYABLE), contentAssessments = lookup, nowMillis = { 1_001L })
+                        .publish(verified(playerOpened = true)))
+                assertEquals(if (evidence.confirmedMismatch || evidence.needsRecheck) 0 else 1, writes.writes)
+                // The same evidence cannot suppress a different Edition.
+                assertEquals(VerifiedProfileReadOutcome.Ready(entry),
+                    VerifiedSourceProfileReader(EntryStore(entry), RecordingProbe(CleanProfileProbeVerdict.PLAYABLE), contentAssessments = lookup, nowMillis = { 1_001L })
+                        .read("soundbooks", "another-edition"))
+            }
+        }
+    }
+
+    @Test
     fun `publishes only after player verdict and cookie free probe`() = runBlocking {
         val store = RecordingStore()
         val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
         val outcome = VerifiedSourceProfilePublisher(store, probe, nowMillis = { 123L }).publish(
             VerifiedSourceProfile(
-                sourceId = "4read",
+                sourceId = "soundbooks",
                 editionId = "edition-a",
                 playerOpened = true,
-                source = SourceAccessCandidate("4read", url = "https://4read.org/book"),
+                source = SourceAccessCandidate("soundbooks", url = "https://sound-books.net/book"),
                 profile = profile()
             )
         )
@@ -26,7 +57,7 @@ class VerifiedSourceProfilePublisherTest {
         assertEquals("edition-a", store.editionId)
         assertEquals(ProfileProvenance.SOURCE_VERIFIED, store.provenance?.source)
         assertEquals(123L, store.provenance?.resolvedAt)
-        assertEquals(mapOf("Referer" to "https://4read.org/"), probe.headers)
+        assertEquals(mapOf("Referer" to "https://sound-books.net/"), probe.headers)
     }
 
     @Test
@@ -73,13 +104,13 @@ class VerifiedSourceProfilePublisherTest {
 
         assertEquals(
             VerifiedProfileReadOutcome.BrowserRequired,
-            VerifiedSourceProfileReader(store, RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)).read("4read", "edition-a")
+            VerifiedSourceProfileReader(store, RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)).read("soundbooks", "edition-a")
         )
 
         val fresh = EntryStore(SharedProfileEntry(profile(), System.currentTimeMillis(), ProfileProvenance.SOURCE_VERIFIED))
         assertEquals(
             VerifiedProfileReadOutcome.BrowserRequired,
-            VerifiedSourceProfileReader(fresh, RecordingProbe(CleanProfileProbeVerdict.BLOCKED)).read("4read", "edition-a")
+            VerifiedSourceProfileReader(fresh, RecordingProbe(CleanProfileProbeVerdict.BLOCKED)).read("soundbooks", "edition-a")
         )
     }
 
@@ -95,7 +126,7 @@ class VerifiedSourceProfilePublisherTest {
                 store,
                 probe,
                 nowMillis = { observedAt + VerifiedSourceProfileFreshness.FRESHNESS_MILLIS - 1 }
-            ).read("4read", "edition-a") is VerifiedProfileReadOutcome.Ready
+            ).read("soundbooks", "edition-a") is VerifiedProfileReadOutcome.Ready
         )
         assertEquals(
             VerifiedProfileReadOutcome.BrowserRequired,
@@ -103,7 +134,7 @@ class VerifiedSourceProfilePublisherTest {
                 store,
                 probe,
                 nowMillis = { observedAt + VerifiedSourceProfileFreshness.FRESHNESS_MILLIS }
-            ).read("4read", "edition-a")
+            ).read("soundbooks", "edition-a")
         )
     }
 
@@ -135,7 +166,7 @@ class VerifiedSourceProfilePublisherTest {
 
         assertEquals(ProfilePublication.PUBLISHED, outcome)
         assertEquals(0, store.writes)
-        assertEquals(5L, store.getProfileEntry("4read", "edition-a").resolvedAt)
+        assertEquals(5L, store.getProfileEntry("soundbooks", "edition-a").resolvedAt)
     }
 
     @Test
@@ -158,11 +189,213 @@ class VerifiedSourceProfilePublisherTest {
         assertEquals(7L, store.provenance?.resolvedAt)
     }
 
+    @Test
+    fun `confirmed substitution never publishes even after successful audio playback`() = runBlocking {
+        val store = RecordingStore()
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        val publisher = VerifiedSourceProfilePublisher(store, probe)
+        val candidate = verified(true)
+        assertEquals(ProfilePublication.LOCAL_ONLY, publisher.publish(candidate.copy(sourceId = "4read")))
+        assertEquals(ProfilePublication.LOCAL_ONLY, publisher.publish(candidate.copy(source = SourceAccessCandidate("4read"))))
+        assertEquals(ProfilePublication.LOCAL_ONLY, publisher.publish(candidate.copy(
+            sourceId = "4read", source = SourceAccessCandidate("4read")
+        )))
+        assertEquals(0, probe.calls)
+        assertEquals(0, store.writes)
+        // The independent, legitimate source of the same Edition remains usable.
+        assertEquals(ProfilePublication.PUBLISHED, publisher.publish(candidate))
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun `fresh legacy verified substitution is refused without network probe`() = runBlocking {
+        val entry = SharedProfileEntry(profile(), 5000L, ProfileProvenance.SOURCE_VERIFIED)
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        val reader = VerifiedSourceProfileReader(EntryStore(entry), probe, nowMillis = { 5001L })
+        assertEquals(VerifiedProfileReadOutcome.Missing, reader.read("4read", "edition-a"))
+        assertEquals(0, probe.calls)
+        assertTrue(reader.read("soundbooks", "edition-a") is VerifiedProfileReadOutcome.Ready)
+        assertEquals(1, probe.calls)
+    }
+
+    @Test
+    fun `different legitimate source identities never certify one another`() = runBlocking {
+        val store = RecordingStore()
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        val publisher = VerifiedSourceProfilePublisher(store, probe)
+        val mixed = verified(true).copy(source = SourceAccessCandidate("sluhayua"))
+
+        assertEquals(ProfilePublication.LOCAL_ONLY, publisher.publish(mixed))
+        assertEquals(0, probe.calls)
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun `a safe first chapter cannot certify a refused or signed later chapter`() = runBlocking {
+        val refusedOrPrivate = listOf(
+            "https://s1.reasd.org/notice/announcement.mp3",
+            "https://4read.org/book.mp3",
+            "https://cdn.example.org/book.mp3?expire=123"
+        )
+        for (url in refusedOrPrivate) {
+            val mixed = profile().copy(chapters = profile().chapters + ProfileChapter("2", url))
+            val store = RecordingStore()
+            val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+            assertEquals(
+                url, ProfilePublication.LOCAL_ONLY,
+                VerifiedSourceProfilePublisher(store, probe).publish(verified(true).copy(profile = mixed))
+            )
+            val reader = VerifiedSourceProfileReader(
+                EntryStore(SharedProfileEntry(mixed, 5000L, ProfileProvenance.SOURCE_VERIFIED)),
+                probe, nowMillis = { 5001L }
+            )
+            assertEquals(url, VerifiedProfileReadOutcome.BrowserRequired, reader.read("soundbooks", "edition-a"))
+            assertEquals(url, 0, probe.calls)
+            assertEquals(url, 0, store.writes)
+        }
+    }
+
+    @Test
+    fun `legitimate multi CDN profile remains publishable and readable`() = runBlocking {
+        // Sharing a CDN host does not identify a source or prove substitution.
+        val legitimate = profile().copy(chapters = profile().chapters +
+            ProfileChapter("2", "https://cdn.example.org/other-chapter.mp3"))
+        val store = RecordingStore()
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        assertEquals(
+            ProfilePublication.PUBLISHED,
+            VerifiedSourceProfilePublisher(store, probe).publish(verified(true).copy(profile = legitimate))
+        )
+        val reader = VerifiedSourceProfileReader(
+            EntryStore(SharedProfileEntry(legitimate, 5000L, ProfileProvenance.SOURCE_VERIFIED)),
+            probe, nowMillis = { 5001L }
+        )
+        assertTrue(reader.read("soundbooks", "edition-a") is VerifiedProfileReadOutcome.Ready)
+        assertEquals(1, store.writes)
+        assertEquals(2, probe.calls)
+    }
+
+    @Test
+    fun `repeated physical audio requires recheck and cannot overwrite a good profile`() = runBlocking {
+        val good = profile()
+        val store = EntryStore(SharedProfileEntry(good, 5000L, ProfileProvenance.SOURCE_VERIFIED))
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        val publisher = VerifiedSourceProfilePublisher(store, probe)
+        // Fragments are not sent in HTTP requests; default port and host case
+        // also cannot turn the same recording into another chapter.
+        for (repeatedUrl in listOf(
+            "https://s1.reasd.org/book.mp3",
+            "https://S1.REASD.ORG:443/book.mp3#chapter-two"
+        )) {
+            val repeated = good.copy(chapters = good.chapters + ProfileChapter("Розділ 2", repeatedUrl))
+            assertEquals(ProfileRecheckReason.DUPLICATE_AUDIO, profileRecheckReason(repeated))
+            assertEquals(
+                ProfilePublication.LOCAL_ONLY,
+                publisher.publish(verified(true).copy(profile = repeated))
+            )
+            val reader = VerifiedSourceProfileReader(
+                EntryStore(SharedProfileEntry(repeated, 5000L, ProfileProvenance.SOURCE_VERIFIED)),
+                probe, nowMillis = { 5001L }
+            )
+            assertEquals(VerifiedProfileReadOutcome.BrowserRequired, reader.read("soundbooks", "edition-a"))
+        }
+        assertEquals(0, probe.calls)
+        assertEquals(0, store.writes)
+        assertEquals(good, store.getProfileEntry("soundbooks", "edition-a").profile)
+        assertTrue(
+            VerifiedSourceProfileReader(store, probe, nowMillis = { 5001L })
+                .read("soundbooks", "edition-a") is VerifiedProfileReadOutcome.Ready
+        )
+    }
+
+    @Test
+    fun `distinct query selected recordings and repeated titles remain valid`() = runBlocking {
+        val legitimate = BookProfile(chapters = listOf(
+            ProfileChapter("Розділ", "https://cdn.example.org/audio?id=1"),
+            ProfileChapter("Розділ", "https://cdn.example.org/audio?id=2")
+        ))
+        val store = RecordingStore()
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        assertEquals(
+            ProfilePublication.PUBLISHED,
+            VerifiedSourceProfilePublisher(store, probe).publish(verified(true).copy(profile = legitimate))
+        )
+        assertEquals(1, probe.calls)
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun `explicit chapter gap requires recheck without replacing a good copy`() = runBlocking {
+        val good = profile()
+        val store = EntryStore(SharedProfileEntry(good, 5000L, ProfileProvenance.SOURCE_VERIFIED))
+        val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+        for (titles in listOf(
+            listOf("Розділ 1", "Розділ 3"),
+            listOf("Chapter 01", "Chapter 02", "Chapter 04"),
+            listOf("Rozdział 1.", "Rozdział 3.")
+        )) {
+            val incomplete = BookProfile(chapters = titles.mapIndexed { index, title ->
+                ProfileChapter(title, "https://cdn.example.org/$index.mp3")
+            })
+            assertEquals(ProfileRecheckReason.MISSING_CHAPTER, profileRecheckReason(incomplete))
+            assertEquals(
+                ProfilePublication.LOCAL_ONLY,
+                VerifiedSourceProfilePublisher(store, probe).publish(verified(true).copy(profile = incomplete))
+            )
+            val reader = VerifiedSourceProfileReader(
+                EntryStore(SharedProfileEntry(incomplete, 5000L, ProfileProvenance.SOURCE_VERIFIED)),
+                probe, nowMillis = { 5001L }
+            )
+            assertEquals(VerifiedProfileReadOutcome.BrowserRequired, reader.read("soundbooks", "edition-a"))
+        }
+        assertEquals(0, probe.calls)
+        assertEquals(0, store.writes)
+        assertEquals(good, store.getProfileEntry("soundbooks", "edition-a").profile)
+        assertTrue(
+            VerifiedSourceProfileReader(store, probe, nowMillis = { 5001L })
+                .read("soundbooks", "edition-a") is VerifiedProfileReadOutcome.Ready
+        )
+    }
+
+    @Test
+    fun `dates parts and unnumbered titles do not invent missing chapters`() = runBlocking {
+        for (titles in listOf(
+            listOf("Chapter 1", "Chapter 2", "Chapter 3"),
+            listOf("2024-01-01", "2024-01-03"),
+            listOf("Chapter 2024", "Chapter 2026"),
+            listOf("1", "3"),
+            listOf("Part 1", "Part 3"),
+            listOf("Chapter 1.1", "Chapter 1.3"),
+            listOf("Розділ 1 — 2024-01-01", "Розділ 3 — 2024-01-03"),
+            listOf("Chapter 1", "Epilogue"),
+            listOf("Introduction", "Conclusion")
+        )) {
+            val legitimate = BookProfile(chapters = titles.mapIndexed { index, title ->
+                ProfileChapter(title, "https://cdn.example.org/$index.mp3")
+            })
+            val store = RecordingStore()
+            val probe = RecordingProbe(CleanProfileProbeVerdict.PLAYABLE)
+            assertEquals(titles.toString(), null, profileRecheckReason(legitimate))
+            assertEquals(
+                titles.toString(), ProfilePublication.PUBLISHED,
+                VerifiedSourceProfilePublisher(store, probe).publish(verified(true).copy(profile = legitimate))
+            )
+            assertTrue(
+                titles.toString(), VerifiedSourceProfileReader(
+                    EntryStore(SharedProfileEntry(legitimate, 5000L, ProfileProvenance.SOURCE_VERIFIED)),
+                    probe, nowMillis = { 5001L }
+                ).read("soundbooks", "edition-a") is VerifiedProfileReadOutcome.Ready
+            )
+            assertEquals(1, store.writes)
+            assertEquals(2, probe.calls)
+        }
+    }
+
     private fun verified(playerOpened: Boolean) = VerifiedSourceProfile(
-        sourceId = "4read",
+        sourceId = "soundbooks",
         editionId = "edition-a",
         playerOpened = playerOpened,
-        source = SourceAccessCandidate("4read", url = "https://4read.org/book"),
+        source = SourceAccessCandidate("soundbooks", url = "https://sound-books.net/book"),
         profile = profile()
     )
 

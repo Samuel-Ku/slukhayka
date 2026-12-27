@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -47,6 +48,10 @@ DEFAULT_LABEL = "review:pass"
 
 class CannotVerify(Exception):
     """The gate could not read the facts it needs — never a pass, never a refusal."""
+
+
+class NotReady(Exception):
+    """A known GitHub state prevents issuing or accepting a verdict."""
 
 
 def _run_gh(gh: str, *arguments: str) -> str:
@@ -92,18 +97,43 @@ def _repo_name(gh: str, explicit: str | None) -> str:
         raise CannotVerify("не вдалося визначити owner/name репозиторію") from error
 
 
-def _pr_state(gh: str, pr: str, repo: str) -> dict:
-    raw = _run_gh(
-        gh, "pr", "view", pr, "--repo", repo,
-        "--json", "state,isDraft,headRefOid,headRefName,labels",
-    )
+def _parse_pr_state(raw: str) -> dict:
+    if not raw.strip():
+        raise CannotVerify("gh pr view: порожня відповідь")
     try:
         parsed = json.loads(raw)
     except ValueError as error:
-        raise CannotVerify(f"gh pr view {pr}: відповідь не JSON") from error
+        raise CannotVerify("gh pr view: відповідь не JSON") from error
     if not isinstance(parsed, dict):
-        raise CannotVerify(f"gh pr view {pr}: неочікувана відповідь")
+        raise CannotVerify("gh pr view: відповідь не об'єкт JSON")
     return parsed
+
+
+def _pr_state(gh: str, pr: str, repo: str) -> dict:
+    return _parse_pr_state(_run_gh(
+        gh, "pr", "view", pr, "--repo", repo,
+        "--json", "state,isDraft,headRefOid,headRefName,labels",
+    ))
+
+
+def _ready_revision(pr: dict) -> tuple[str, str]:
+    state = pr.get("state")
+    if state in ("CLOSED", "MERGED"):
+        raise NotReady("PR не відкритий — вердикт не застосовується")
+    if state != "OPEN":
+        raise CannotVerify("gh pr view: невідомий стан PR")
+    draft = pr.get("isDraft")
+    if draft is True:
+        raise NotReady("PR — чернетка; огляд і вердикт питаються лише для готового PR")
+    if draft is not False:
+        raise CannotVerify("gh pr view: невідомий стан чернетки")
+    head = pr.get("headRefOid")
+    branch = pr.get("headRefName")
+    if not isinstance(head, str) or re.fullmatch(r"[0-9a-f]{40}", head) is None:
+        raise CannotVerify("gh pr view не назвав повний head SHA")
+    if not isinstance(branch, str) or not branch or any(c in branch for c in "\0\r\n"):
+        raise CannotVerify("gh pr view не назвав гілку HEAD")
+    return head, branch
 
 
 def _head_committed_at(gh: str, repo: str, sha: str) -> datetime:
@@ -159,13 +189,7 @@ def _timeline_moments(
 
 def verdict(gh: str, pr: str, label: str, repo: str) -> str:
     state = _pr_state(gh, pr, repo)
-    if state.get("state") != "OPEN":
-        return "FAIL  PR не відкритий — вердикт не застосовується"
-    if state.get("isDraft"):
-        return "FAIL  PR — чернетка; огляд і вердикт питаються лише для готового PR"
-    head_sha = state.get("headRefOid") or ""
-    if not head_sha:
-        raise CannotVerify("gh pr view не назвав head SHA")
+    head_sha, _ = _ready_revision(state)
     labels = state.get("labels") or []
     if not any(isinstance(item, dict) and item.get("name") == label for item in labels):
         return (
@@ -198,26 +222,42 @@ def main(argv: list[str]) -> int:
     arguments = list(argv[1:])
     if not arguments or arguments[0] in ("-h", "--help"):
         print(
-            "usage: scripts/review_gate.py <номер-PR>\n\n"
+            "usage: scripts/review_gate.py <номер-PR>\n"
+            "       scripts/review_gate.py --preflight <файл-gh-pr-view>\n\n"
             "Механічний мердж-гейт: свіжий review:pass на поточному HEAD.\n"
             "Коди виходу: 0 — PASS; 1 — відмова; 2 — перевірити не вдалося.",
             file=sys.stderr if not arguments else sys.stdout,
         )
         return 0 if arguments else 2
-    if len(arguments) != 1:
+    preflight = arguments[0] == "--preflight"
+    if preflight and len(arguments) != 2:
+        print("FAIL  --preflight приймає один файл gh pr view", file=sys.stderr)
+        return 2
+    if not preflight and len(arguments) != 1:
         print("FAIL  зайвий аргумент: review_gate.py приймає лише номер PR", file=sys.stderr)
         return 2
     pr = arguments[0]
-    if not pr.isdigit():
+    if not preflight and not pr.isdigit():
         print(f"FAIL  номер PR мусить бути числом, отримано {pr!r}", file=sys.stderr)
         return 2
     gh = os.environ.get("REVIEW_GATE_GH", "gh")
     label = os.environ.get("REVIEW_GATE_LABEL", DEFAULT_LABEL)
     repo = os.environ.get("REVIEW_GATE_REPO") or None
     try:
+        if preflight:
+            with open(arguments[1], encoding="utf-8") as handle:
+                head, branch = _ready_revision(_parse_pr_state(handle.read()))
+            print(f"head_sha={head}\nhead_ref={branch}")
+            return 0
         repo = _repo_name(gh, repo)
         message = verdict(gh, pr, label, repo)
-    except CannotVerify as error:
+    except NotReady as error:
+        print(f"FAIL  {error}", file=sys.stderr if preflight else sys.stdout)
+        return 1
+    except (CannotVerify, OSError, UnicodeError) as error:
+        if preflight:
+            print(f"FAIL  перевірити готовність PR не вдалося: {error}", file=sys.stderr)
+            return 2
         print(f"FAIL  перевірити вердикт не вдалося: {error}", file=sys.stderr)
         return 2
     print(message)

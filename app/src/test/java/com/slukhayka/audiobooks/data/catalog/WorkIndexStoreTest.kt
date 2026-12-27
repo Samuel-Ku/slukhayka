@@ -36,6 +36,26 @@ class WorkIndexStoreTest {
     }
 
     @Test
+    fun `a successfully empty index round trips its freshness stamp`() {
+        val file = File.createTempFile("work-index-empty", ".tsv").also { it.delete() }
+        try {
+            val expected = PersistedWorkIndex(emptyList(), 1_234_567L)
+            WorkIndexStore(file).save(expected)
+            assertEquals(expected, WorkIndexStore(file).load())
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun `invalid rows are not mistaken for a successfully empty index`() {
+        val file = File.createTempFile("work-index-corrupt-rows", ".tsv").also { it.delete() }
+        try {
+            WorkIndexStore(file).save(PersistedWorkIndex(emptyList(), 1_234_567L))
+            file.appendText("invalid row\n")
+            assertNull(WorkIndexStore(file).load())
+        } finally { file.delete() }
+    }
+
+    @Test
     fun `a corrupt file is a miss`() {
         val file = File.createTempFile("work-index", ".tsv")
         try {

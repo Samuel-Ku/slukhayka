@@ -42,8 +42,8 @@ internal interface DeviceBindingDocuments {
  * Spec-40 #276 (t2) / #1738 — the thin Firestore layer for `device_bindings`:
  * a derived document id → `{ uid, cred }`, where `cred` is
  * [DeviceBindingCipher]-sealed. The id comes from
- * [DeviceBindingDocumentId], never from the raw ANDROID_ID: reads are public
- * by design for the fresh-install lookup, so the public key must not be the
+ * [DeviceBindingDocumentId], never from the raw ANDROID_ID: exact reads are public
+ * by design for the fresh-install lookup (collection listing is denied), so the public key must not be the
  * device identifier itself. A listener writes ONLY its own uid (enforced
  * again by the rules); the sealed payload keeps the credential pair useful
  * on THIS phone alone. Thin glue like every other Firestore store:

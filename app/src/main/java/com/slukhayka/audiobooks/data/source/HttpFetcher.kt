@@ -92,7 +92,11 @@ open class HttpFetcher(
         requestClass: SourceRequestClass,
         cacheTtlMillis: Long
     ): String {
-        val gate = effectiveGate(url, extraHeaders) ?: return getTextResult(url, extraHeaders).second
+        val gate = effectiveGate(url, extraHeaders) ?: run {
+            val (status, body) = getTextResult(url, extraHeaders)
+            if (status != HTTP_OK) SourceRequestStatus.record(GateOutcome.Unavailable)
+            return body
+        }
         val outcome = runBlocking {
             // The blocking door never waits: a dry bucket defers immediately
             // and the jitter gap is skipped, so taps and global search stay
@@ -101,9 +105,9 @@ open class HttpFetcher(
                 executeText(url, extraHeaders)
             }
         }
-        return when (outcome) {
-            is GateOutcome.Fresh -> outcome.value
-            is GateOutcome.Fetched -> outcome.value
+        return when (val observed = SourceRequestStatus.record(outcome)) {
+            is GateOutcome.Fresh -> observed.value
+            is GateOutcome.Fetched -> observed.value
             is GateOutcome.Deferred, GateOutcome.Unavailable -> ""
         }
     }
@@ -175,8 +179,10 @@ open class HttpFetcher(
         cacheTtlMillis: Long = 0L,
         extraHeaders: Map<String, String> = emptyMap()
     ): GateOutcome<String> {
-        val gate = effectiveGate(url, extraHeaders) ?: return rawTextOutcome(url, extraHeaders)
-        return gate.run(url, requestClass, cacheTtlMillis) { executeText(url, extraHeaders) }
+        val gate = effectiveGate(url, extraHeaders)
+        val outcome = if (gate == null) rawTextOutcome(url, extraHeaders)
+            else gate.run(url, requestClass, cacheTtlMillis) { executeText(url, extraHeaders) }
+        return SourceRequestStatus.record(outcome)
     }
 
     /**

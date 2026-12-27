@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.data.recommend
 
+import com.slukhayka.audiobooks.data.db.CatalogEditionMetadata
+import com.slukhayka.audiobooks.data.source.contentLanguageVisible
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkFacts
 
@@ -52,3 +54,19 @@ fun orderedForWarmUp(
 
 /** The stable Work identity the recommendation row keys on. */
 fun recommendationWorkKey(work: WorkEntity): String = work.mergeKey.ifBlank { work.id }
+
+/** ADR-0029: hide a Work only when every rendition has a known excluded language. */
+fun recommendationWorksInContentLanguages(
+    works: List<WorkEntity>,
+    editions: List<CatalogEditionMetadata>,
+    selection: Set<String>
+): List<WorkEntity> {
+    if (selection.isEmpty()) return works
+    val byWork = editions.groupBy { it.workId }
+    return works.filter { work ->
+        val renditions = byWork[work.id].orEmpty()
+        renditions.isEmpty() || renditions.any {
+            contentLanguageVisible(it.language.orEmpty(), selection)
+        }
+    }
+}

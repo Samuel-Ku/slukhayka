@@ -37,6 +37,122 @@ class LocalFacetWriterTest {
     fun tearDown() = db.close()
 
     @Test
+    fun `fantasy translations keep every source claim while counting one work`() = runBlocking {
+        val claims = listOf(
+            GenreFacetAssertion("Fantasy", "english-source", 10),
+            GenreFacetAssertion("Фантазія", "translated-source", 20),
+            GenreFacetAssertion("Фентезі / Наукова фантастика / Химерна проза", "mixed-source", 30)
+        )
+        writer.apply(listOf(LocalFacetDelta(WorkFacetDelta("fantasy-work", genres = claims))))
+
+        val options = db.audiobookDao().observeGenreFacetOptions().first()
+        assertEquals(
+            setOf("fantasy", "science-fiction", FacetIdentity.boundedId("genre", "химерна проза")),
+            options.map { it.id }.toSet()
+        )
+        assertTrue(options.all { it.workCount == 1 })
+        assertEquals(
+            setOf("english-source", "translated-source", "mixed-source"),
+            db.audiobookDao().genreAssertionsForWork("fantasy-work")
+                .filter { it.genreId == "fantasy" }.map { it.sourceId }.toSet()
+        )
+        assertEquals(
+            claims.map { Triple(it.rawText, it.sourceId, it.observedAt) }.toSet(),
+            db.audiobookDao().genreAssertionsForWork("fantasy-work")
+                .map { Triple(it.rawText, it.sourceId, it.observedAt) }.toSet()
+        )
+    }
+
+    @Test
+    fun `existing claim replay merges old fantasy identity without losing provenance`() = runBlocking {
+        writer.apply(listOf(LocalFacetDelta(WorkFacetDelta(
+            "fantasy-work", genres = listOf(
+                GenreFacetAssertion("Фентезі", "same-source", 10),
+                GenreFacetAssertion("Fantasy", "same-source", 10),
+                GenreFacetAssertion("Химерна проза", "unknown-source", 20)
+            )
+        ))))
+        val before = db.audiobookDao().genreAssertionsForWork("fantasy-work")
+        val oldId = FacetIdentity.boundedId("genre", "fantasy")
+        val sqlite = db.openHelper.writableDatabase
+        // Recreate the pre-dictionary state beside an already canonical row.
+        sqlite.execSQL(
+            "INSERT INTO genre_facets (id, displayName, normalizedName) VALUES (?, 'Fantasy', 'fantasy')",
+            arrayOf(oldId)
+        )
+        sqlite.execSQL(
+            "INSERT INTO work_genres (workId, genreId, sourceId) VALUES ('fantasy-work', ?, 'same-source')",
+            arrayOf(oldId)
+        )
+        sqlite.execSQL("UPDATE genre_assertions SET genreId=? WHERE rawText='Fantasy'", arrayOf(oldId))
+        // A membership without a raw claim must not be inferred or removed.
+        sqlite.execSQL(
+            "INSERT INTO work_genres (workId, genreId, sourceId) VALUES ('unclaimed-work', 'unclaimed-genre', 'legacy')"
+        )
+        fun memberships(): Set<Triple<String, String, String>> =
+            sqlite.query("SELECT workId, genreId, sourceId FROM work_genres").use { cursor ->
+                buildSet {
+                    while (cursor.moveToNext()) add(Triple(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
+                }
+            }
+        val expected = memberships().filter { it.second != oldId }.toSet()
+        // This is the existing replay seam, not an automatic v56 startup backfill.
+        repeat(2) {
+            sqlite.beginTransaction()
+            try {
+                AudiobookDatabase.renormalizeGenreClaims(sqlite)
+                sqlite.setTransactionSuccessful()
+            } finally {
+                sqlite.endTransaction()
+            }
+            assertEquals(expected, memberships())
+            assertEquals(before.toSet(), db.audiobookDao().genreAssertionsForWork("fantasy-work").toSet())
+        }
+    }
+
+    @Test
+    fun `shared subgenre replay keeps vocabulary labels and exact source provenance`() = runBlocking {
+        val raw = "Portal fantasy"
+        val replacement = GenreSourceFacetReplacement(
+            sourceId = "translated-source",
+            documentUpdatedAt = 40,
+            assertions = listOf(CanonicalGenreFacetAssertion(
+                genreId = "portal-fantasy",
+                rawText = raw,
+                sourceId = "translated-source",
+                observedAt = 30,
+                assertionId = "remote-portal-claim",
+                documentUpdatedAt = 40
+            ))
+        )
+        writer.apply(listOf(LocalFacetDelta(WorkFacetDelta(
+            "portal-work", genres = listOf(GenreFacetAssertion("Фантастика · Попаданці", "original-source", 10))
+        ))))
+        repeat(2) {
+            writer.apply(listOf(LocalFacetDelta(WorkFacetDelta(
+                "portal-work", genreSourceReplacements = listOf(replacement)
+            ))))
+        }
+
+        val options = db.audiobookDao().observeGenreFacetOptions().first()
+        assertEquals(setOf("portal-fantasy", "science-fiction"), options.map { it.id }.toSet())
+        assertTrue(options.all { it.workCount == 1 })
+        db.openHelper.writableDatabase.query(
+            "SELECT displayName FROM genre_facets WHERE id='portal-fantasy'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Попаданці", cursor.getString(0))
+        }
+        val assertions = db.audiobookDao().genreAssertionsForWork("portal-work")
+        val translated = assertions.single { it.sourceId == "translated-source" }
+        assertEquals("portal-fantasy", translated.genreId)
+        assertEquals(raw, translated.rawText)
+        assertEquals(30L, translated.observedAt)
+        assertEquals("remote-portal-claim", translated.assertionId)
+        assertEquals(2, assertions.count { it.sourceId == "original-source" })
+    }
+
+    @Test
     fun `bounded Work and Edition delta keeps raw provenance and replays idempotently`() = runBlocking {
         val delta = LocalFacetDelta(
             work = WorkFacetDelta(

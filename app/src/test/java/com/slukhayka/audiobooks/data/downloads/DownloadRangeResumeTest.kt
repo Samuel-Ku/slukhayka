@@ -84,6 +84,7 @@ class DownloadRangeResumeTest {
 
         val rangeHeaders = CopyOnWriteArrayList<Map<String, String>>()
         var sizedCalls = 0
+        var freshEndsAfter: Int = -1
 
         private fun dyingStream(dieAfter: Int): InputStream {
             var delivered = 0
@@ -110,6 +111,8 @@ class DownloadRangeResumeTest {
             sizedCalls++
             val stream = if (freshDiesAfter in 1 until full.size) {
                 dyingStream(freshDiesAfter)
+            } else if (freshEndsAfter in 1 until full.size) {
+                ByteArrayInputStream(full.copyOf(freshEndsAfter))
             } else {
                 ByteArrayInputStream(full)
             }
@@ -199,6 +202,27 @@ class DownloadRangeResumeTest {
         assertTrue(target.exists())
         assertArrayEquals("prefix from run one + slice from run two", full, target.readBytes())
         assertTrue("no resume temp left behind", audioDir.listFiles()?.none { it.name.endsWith(".mp3.resume") } ?: true)
+    }
+
+    @Test
+    fun `premature EOF preserves interrupted chapter for range retry`() = runBlocking {
+        val full = ByteArray(200_000) { it.toByte() }
+        val fetcher = ScriptedFetcher(full).apply { freshEndsAfter = 100_000 }
+        val (imports, _, downloads) = harness(fetcher)
+        val bookId = importOne(imports)
+        val (chapterId, trackUrl) = chapterAndTrack(bookId)
+        val first = downloads.downloadAudiobookOffline(bookId)
+        assertEquals(0, first.downloadedChapters)
+        val kept = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+        assertArrayEquals(full.copyOf(100_000), kept.readBytes())
+        assertTrue(!File(audioDir, "$chapterId.mp3").exists())
+
+        val recovered = downloads.downloadAudiobookOffline(bookId)
+        assertEquals(1, recovered.downloadedChapters)
+        assertTrue(fetcher.rangeHeaders.any { it["Range"] == "bytes=100000-" })
+        assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
+        assertEquals("retry uses retained bytes instead of a fresh download", 1, fetcher.sizedCalls)
+        assertTrue(!kept.exists())
     }
 
     @Test

@@ -845,6 +845,30 @@ class LocalSearchRoomTest {
     }
 
     @Test
+    fun `index evidence is reserved for hidden genre description and series number`() = runBlocking {
+        val repository = catalog()
+        val work = repository.writeWorkEdition("t1", "Ріка", "Автор", "Особливий Голос", "https://t1.example/river",
+            seriesTitle = "Обрії", seriesIndex = 7, language = "uk", genreTexts = listOf("Фантастика")).work
+        dao.insertAudiobooks(listOf(com.slukhayka.audiobooks.data.db.AudiobookEntity(
+            id = "owned-hidden-fields", title = "Ріка", author = "Автор", narrator = "Особливий Голос",
+            description = "Обсерваторія", coverDrawableRes = 0, genre = "", sourceUrl = "https://t1.example/owned-river"
+        )))
+        dao.upsertLibraryEntry("owned-hidden-fields", work.id, false, 0L, 0f)
+        dao.refreshWorkSearchIndex(work.id)
+        for (query in listOf("Ріка", "Автор", "Особливий Голос", "Обрії")) {
+            val card = repository.searchAllSources(query).single()
+            assertEquals("Ріка", card.title)
+            assertTrue("query=$query is explainable from the card", !card.indexedMatch)
+        }
+        for (query in listOf("Фантастика", "Обсерваторія", "Обрії 7")) {
+            val card = repository.searchAllSources(query).single()
+            assertEquals("Ріка", card.title)
+            assertTrue("query=$query needs hidden index evidence", card.indexedMatch)
+            assertNull(card.correctedQuery)
+        }
+    }
+
+    @Test
     fun `series number retains direct index evidence after hydration`() = runBlocking {
         val repository = catalog()
         repository.writeWorkEdition("t1", "Ріка", "Автор", "", "https://t1.example/river",

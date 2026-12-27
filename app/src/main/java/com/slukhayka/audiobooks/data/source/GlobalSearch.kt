@@ -70,7 +70,7 @@ data class GlobalSearchResult(
     val correctedQuery: String? = null,
     /** Proven persisted catalogue identity; absent on adapter-only search cards. */
     val catalogWorkId: String? = null,
-    /** Local query evidence, including metadata absent from a display card. */
+    /** Local query evidence that cannot be derived from this card's searchable display fields. */
     val indexedMatch: Boolean = false
 ) {
     /** Stable identity for list keys: proven Work id, otherwise the merge key or source url. */

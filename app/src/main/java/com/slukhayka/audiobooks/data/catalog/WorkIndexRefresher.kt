@@ -179,7 +179,7 @@ class WorkIndexRefresher(
                 // oversized or malformed document contributes nothing here;
                 // the previous good index is never erased.
                 val document = response.body.trim().removePrefix("\uFEFF").trim()
-                val parsed = if (document.length <= SitemapPolicy.MAX_BYTES && SITEMAP_DOCUMENT.matches(document)) {
+                val parsed = if (document.length <= SitemapPolicy.MAX_BYTES && isSitemapDocument(document)) {
                     SitemapParser.parse(document, spec.accept)
                 } else null
                 if (parsed == null) {
@@ -248,12 +248,53 @@ class WorkIndexRefresher(
 
     companion object {
 
-        // A successful HTTP response may be an HTML challenge, not an inventory.
-        // An explicitly empty XML root remains an authoritative empty sitemap.
-        private val SITEMAP_DOCUMENT = Regex(
-            """^(?:(?:<\?xml.*?\?>|<!--.*?-->)\s*)*+<((?:[A-Za-z_][\w.-]*:)?(?:urlset|sitemapindex))\b[^>]*(?:/\s*>|>.*</\1\s*>)\s*$""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
+        /** Parse the entire XML without schemas, DTDs or any external entity access. */
+        private fun isSitemapDocument(document: String): Boolean = try {
+            var rootSeen = false
+            val handler = object : org.xml.sax.ext.DefaultHandler2() {
+                override fun startElement(uri: String?, localName: String?, qName: String?, attributes: org.xml.sax.Attributes?) {
+                    if (!rootSeen) {
+                        if (localName != "urlset" && localName != "sitemapindex") {
+                            throw org.xml.sax.SAXException("Not a sitemap root")
+                        }
+                        rootSeen = true
+                    }
+                }
+                override fun startDTD(name: String?, publicId: String?, systemId: String?) {
+                    throw org.xml.sax.SAXException("Sitemap DTDs are disabled")
+                }
+                override fun resolveEntity(publicId: String?, systemId: String?): org.xml.sax.InputSource {
+                    throw org.xml.sax.SAXException("External sitemap entities are disabled")
+                }
+                override fun resolveEntity(name: String?, publicId: String?, baseURI: String?, systemId: String?): org.xml.sax.InputSource {
+                    throw org.xml.sax.SAXException("External sitemap entities are disabled")
+                }
+                override fun error(exception: org.xml.sax.SAXParseException) { throw exception }
+                override fun fatalError(exception: org.xml.sax.SAXParseException) { throw exception }
+            }
+            val factory = javax.xml.parsers.SAXParserFactory.newInstance().apply {
+                isNamespaceAware = true
+                isValidating = false
+            }
+            val reader = factory.newSAXParser().xmlReader
+            // Expat and JVM parsers differ in optional feature support. The
+            // mandatory lexical handler rejects every DTD, and the resolver
+            // rejects every external lookup even if an optional flag is absent.
+            for (feature in listOf("http://xml.org/sax/features/external-general-entities",
+                "http://xml.org/sax/features/external-parameter-entities",
+                "http://apache.org/xml/features/nonvalidating/load-external-dtd")) {
+                runCatching { reader.setFeature(feature, false) }
+            }
+            runCatching { reader.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+            reader.contentHandler = handler
+            reader.errorHandler = handler
+            reader.entityResolver = handler
+            reader.parse(org.xml.sax.InputSource(java.io.StringReader(document)))
+            rootSeen
+        } catch (_: Exception) {
+            false
+        }
 
         /** Bounded: the index is a discovery shortcut, not a full crawl. */
         const val DEFAULT_CARD_LIMIT = 100

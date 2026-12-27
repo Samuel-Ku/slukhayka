@@ -1354,7 +1354,11 @@ class SourceCatalog(
         val visibleMatch = SearchMatch.match(query, card.title, card.author, card.seriesTitle, names.joinToString(" "))
         val indexed = claims.firstOrNull()?.hit?.takeIf { owners.size == 1 }
         val match = listOfNotNull(visibleMatch, indexed).minByOrNull { it.rank }
-        (match?.rank ?: Int.MAX_VALUE) to card.copy(correctedQuery = match?.correction, narrators = names, indexedMatch = indexed != null)
+        (match?.rank ?: Int.MAX_VALUE) to card.copy(
+            correctedQuery = match?.correction,
+            narrators = names,
+            indexedMatch = indexed != null && visibleMatch == null
+        )
     }.sortedBy { it.first }.map { it.second }
 
     /**

@@ -519,6 +519,49 @@ class WorkIndexRefresherTest {
     }
 
     @Test
+    fun `broken XML or any DTD preserves inventory without external requests`() = runTest {
+        val file = File.createTempFile("index-reject-xml", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val fetcher = fetcher()
+            val reader = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now })
+            val expected = reader.refreshIfStale()!!.allEntriesSnapshot.toSet()
+            val invalidDocuments = listOf(
+                "<urlset><url><loc></urlset>",
+                "<?xml version=\"1.0\"?><urlset><url><loc>https://chytaylo.com.ua/books/lost",
+                "<!DOCTYPE urlset [<!ENTITY book \"https://chytaylo.com.ua/books/injected\">]><urlset></urlset>",
+                "<!DOCTYPE urlset SYSTEM \"https://outside.example/catalog.dtd\"><urlset></urlset>"
+            )
+            for ((index, document) in invalidDocuments.withIndex()) {
+                now += SitemapPolicy.SITEMAP_TTL_MS + 1
+                fetcher.docs = mapOf(coUaUrl to document, chytayloUrl to document)
+                assertEquals("payload=$document", expected, reader.refreshIfStale()!!.allEntriesSnapshot.toSet())
+                assertEquals((index + 2) * 6, fetcher.calls)
+                val restarted = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now })
+                assertEquals(expected, restarted.refreshIfStale()!!.allEntriesSnapshot.toSet())
+                assertEquals("restart never refetches rejected XML", (index + 2) * 6, fetcher.calls)
+            }
+        } finally { file.delete() }
+    }
+
+    @Test
+    fun `self closing empty sitemap is authoritative and survives restart`() = runTest {
+        val file = File.createTempFile("index-empty-xml", ".tsv").apply { delete() }
+        try {
+            var now = 1_000_000L
+            val fetcher = fetcher()
+            val reader = WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now })
+            assertEquals(2, reader.refreshIfStale()!!.size)
+            now += SitemapPolicy.SITEMAP_TTL_MS + 1
+            fetcher.docs = WorkIndexRefresher.SITEMAP_SPECS.values.flatMap { it.sitemapUrls }
+                .associateWith { "<urlset/>" }
+            assertEquals(0, reader.refreshIfStale()!!.size)
+            assertEquals(0, WorkIndexRefresher(fetcher, WorkIndexStore(file), clock = { now }).refreshIfStale()!!.size)
+            assertEquals(12, fetcher.calls)
+        } finally { file.delete() }
+    }
+
+    @Test
     fun `a malformed sitemap never erases the last good index`() = runTest {
         val file = File.createTempFile("work-index", ".tsv").apply { delete() }
         var now = 1_000_000L

@@ -2,9 +2,11 @@ package com.slukhayka.audiobooks.data.listening
 
 import android.content.Context
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -20,27 +22,50 @@ import kotlinx.coroutines.CancellationException
 class FirestoreListenerProgressSyncStore(private val firestore: FirebaseFirestore) :
     ListenerProgressSyncStore {
 
-    override suspend fun fetchDocument(documentId: String): Map<String, Any>? =
-        firestore.collection(COLLECTION).document(documentId).get().awaitListeningRead()?.let { confirmedListeningDocument(it.data, it.metadata.hasPendingWrites()) }
-
-    override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
-        val stamped = fields + mapOf(FIELD_UPDATED_AT to FieldValue.serverTimestamp())
-        return try {
-            firestore.collection(COLLECTION).document(documentId).set(stamped).awaitListeningWriteCompletion()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        }
+    override fun isCurrentSession(uid: String): Boolean = try {
+        FirebaseAuth.getInstance(firestore.app).currentUser?.uid == uid
+    } catch (_: Exception) {
+        false
     }
 
-    override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? {
-        val snapshot = firestore.collection(COLLECTION).document(documentId)
-            .get(Source.SERVER) // the ordering stamp only counts when the server vouches for it
-            .awaitListeningRead()
-            ?: return null
-        val confirmed = confirmedListeningDocument(snapshot.data, snapshot.metadata.hasPendingWrites())
-        return confirmedListeningWriteStamp(confirmed, expectedFields)
+    override suspend fun fetchDocument(documentId: String): Map<String, Any>? {
+        val snapshot = firestore.collection(COLLECTION).document(documentId).get(Source.SERVER).awaitListeningRead() ?: return null
+        if (snapshot.metadata.hasPendingWrites()) return null
+        val data = snapshot.data ?: return null
+        val stamp = data[FIELD_UPDATED_AT] as? Timestamp ?: return null
+        val confirmed = confirmedListeningDocument(data, false) ?: return null
+        return confirmed + (ProgressSyncCodec.LOCAL_REVISION to ProgressRevision(stamp.seconds, stamp.nanoseconds, progressFingerprint(confirmed)))
+    }
+
+    override suspend fun writeConditionalDocument(documentId: String, fields: Map<String, Any>,
+        expected: ProgressRevision?, stillAllowed: () -> Boolean): Boolean {
+        val uid = fields[ProgressSyncCodec.FIELD_UID] as? String ?: return false
+        val editionId = fields[ProgressSyncCodec.FIELD_EDITION_ID] as? String ?: return false
+        if (documentId != ProgressSyncPolicy.documentId(uid, editionId)) return false
+        val reference = firestore.collection(COLLECTION).document(documentId)
+        fun permitted() = stillAllowed() && isCurrentSession(uid)
+        if (!permitted()) return false
+        return try {
+            firestore.runTransaction { transaction ->
+                val snapshot = transaction.get(reference)
+                val data = snapshot.data
+                val stamp = data?.get(FIELD_UPDATED_AT) as? Timestamp
+                val current = stamp?.let { ProgressRevision(it.seconds, it.nanoseconds, progressFingerprint(data.orEmpty())) }
+                val ownerMatches = !snapshot.exists() ||
+                    (data?.get(ProgressSyncCodec.FIELD_UID) == uid && data?.get(ProgressSyncCodec.FIELD_EDITION_ID) == editionId)
+                when (conditionalProgressDecision(snapshot.exists(), current, expected,
+                    progressFingerprint(fields), permitted() && ownerMatches, snapshot.metadata.hasPendingWrites())) {
+                    ProgressWriteDecision.REJECT -> false
+                    ProgressWriteDecision.ACKNOWLEDGE -> true
+                    ProgressWriteDecision.WRITE -> {
+                        transaction.set(reference, fields + (FIELD_UPDATED_AT to FieldValue.serverTimestamp()))
+                        true
+                    }
+                }
+            }.awaitListeningRead() == true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { false }
     }
 
     companion object {

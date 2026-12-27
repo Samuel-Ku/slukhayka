@@ -92,9 +92,16 @@ sealed interface VerifiedProfileReadOutcome {
 class VerifiedSourceProfileReader(
     private val store: SharedBookMetaStore?,
     private val cleanProber: CleanProfileProber,
+    private val contentAssessments: SourceContentAssessmentLookup = SourceContentAssessmentLookup { _, _ -> null },
     private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) {
+    constructor(store: SharedBookMetaStore?, cleanProber: CleanProfileProber, clock: () -> Long) :
+        this(store, cleanProber, SourceContentAssessmentLookup { _, _ -> null }, clock)
+
     suspend fun read(sourceId: String, editionId: String): VerifiedProfileReadOutcome {
+        val content = contentAssessments.get(sourceId, editionId)?.takeIf { it.sourceId == sourceId && it.editionId == editionId }
+        if (content?.confirmedMismatch == true) return VerifiedProfileReadOutcome.Missing
+        if (content?.needsRecheck == true) return VerifiedProfileReadOutcome.BrowserRequired
         // Decodable audio does not prove that it is the requested work.
         if (SourceRegistry.isScam(sourceId)) return VerifiedProfileReadOutcome.Missing
         val entry = runCatching { store?.getProfileEntry(sourceId, editionId) }.getOrNull()
@@ -121,14 +128,27 @@ class VerifiedSourceProfileReader(
 class VerifiedSourceProfilePublisher(
     private val store: SharedBookMetaStore?,
     private val cleanProber: CleanProfileProber,
+    private val contentAssessments: SourceContentAssessmentLookup = SourceContentAssessmentLookup { _, _ -> null },
     private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) {
+    constructor(store: SharedBookMetaStore?, cleanProber: CleanProfileProber, clock: () -> Long) :
+        this(store, cleanProber, SourceContentAssessmentLookup { _, _ -> null }, clock)
+
     suspend fun publish(candidate: VerifiedSourceProfile): ProfilePublication {
         if (candidate.sourceId.isBlank() || candidate.sourceId != candidate.source.sourceId ||
             SourceRegistry.isScam(candidate.sourceId) ||
             !candidate.playerOpened || candidate.editionId.isBlank()) {
             return ProfilePublication.LOCAL_ONLY
         }
+        val recorder = contentAssessments as? SourceContentAssessmentStore
+        val checkpoint = recorder?.automaticCheckpoint(candidate.sourceId, candidate.editionId)
+        val reason = profileRecheckReason(candidate.profile)
+        if (reason != null) {
+            if (checkpoint != null) recorder?.recordAutomatic(checkpoint, reason, nowMillis())
+            return ProfilePublication.LOCAL_ONLY
+        }
+        if (contentAssessments.requiresProfileRecheck(candidate.sourceId, candidate.editionId) &&
+            recorder?.isAutomatic(candidate.sourceId, candidate.editionId) != true) return ProfilePublication.LOCAL_ONLY
         val stableProfile = shareableProfile(candidate.profile)
             ?: return ProfilePublication.LOCAL_ONLY
         val probeUrl = stableProfile.chapters.first().streamUrl
@@ -136,6 +156,7 @@ class VerifiedSourceProfilePublisher(
         if (runCatching { cleanProber.probe(probeUrl, approvedHeaders) }.getOrNull() != CleanProfileProbeVerdict.PLAYABLE) {
             return ProfilePublication.LOCAL_ONLY
         }
+        if (checkpoint != null && recorder?.recordAutomatic(checkpoint, null, nowMillis()) != true) return ProfilePublication.LOCAL_ONLY
         val target = store ?: return ProfilePublication.LOCAL_ONLY
         // ADR-0039 §7 — an unchanged verified record is not rewritten: a
         // second write would roll `resolvedAt` forward and burn quota without

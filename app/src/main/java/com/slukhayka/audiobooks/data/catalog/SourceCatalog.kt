@@ -79,6 +79,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -2626,7 +2629,27 @@ class SourceCatalog(
             .sortedWith(compareBy({ it.label }, { it.id }))
     }
 
-    fun filteredWorkCount(filter: WorkFacetFilter) = dao.observeFilteredWorkCount(
+    /** Local assertion boundaries only; no collector and no playable filter means no timer. */
+    internal fun workFeedQueryTimes(filter: WorkFacetFilter): Flow<Long> =
+        kotlinx.coroutines.flow.flow {
+            if (filter.playableNow) emitAll(availabilityQueryClock(
+                dao.observeAvailabilityBoundaries(
+                    com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
+                    filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
+                    filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
+                    filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
+                    if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
+                    filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
+                    if (filter.includeUnknown) 1 else 0, feedNowMillis()
+                ).distinctUntilChanged(), feedNowMillis))
+            else emit(feedNowMillis())
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun filteredWorkCount(filter: WorkFacetFilter): Flow<Int> =
+        workFeedQueryTimes(filter).flatMapLatest { now -> filteredWorkCountAt(filter, now) }
+
+    private fun filteredWorkCountAt(filter: WorkFacetFilter, now: Long) = dao.observeFilteredWorkCount(
         com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
         filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
         filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
@@ -2634,7 +2657,7 @@ class SourceCatalog(
         if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
         filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
         if (filter.includeUnknown) 1 else 0,
-            if (filter.playableNow) 1 else 0, feedNowMillis()
+            if (filter.playableNow) 1 else 0, now
     )
 
     /** The Sources carrying one Work, in the shared capability order. */

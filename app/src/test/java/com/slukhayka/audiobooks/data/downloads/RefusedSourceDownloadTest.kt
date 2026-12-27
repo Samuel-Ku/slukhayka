@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -222,6 +223,9 @@ class RefusedSourceDownloadTest {
                 pauseFor = { },
             )
 
+            val estimate = downloads.estimateOfflineSize(bookId)
+            assertNull("a forbidden source has no size probe", estimate.totalBytes)
+            assertEquals(0, estimate.knownCount)
             val outcome = downloads.downloadAudiobookOffline(bookId)
 
             assertEquals(0, outcome.totalChapters)
@@ -233,6 +237,130 @@ class RefusedSourceDownloadTest {
             assertEquals("no downloaded Source is created", beforeSources, dao.getSourcesForBookSync(bookId))
         } finally {
             permissionFile.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `preview uses the physical source and rechecks permission before every HEAD`() = runBlocking {
+        val bookId = "preview-expiry"
+        // The card URL is Sound-Books; its actual selected Source needs live permission.
+        seedBook(bookId, sourceType = "audiobookmp3")
+        val permissionFile = File.createTempFile("preview-permission", ".tsv", context.cacheDir)
+        try {
+            val permissions = SourceDownloadPermissionStore(permissionFile)
+            val observedAt = 1_000_000L
+            var now = observedAt
+            permissions.record(DownloadPermissionRecord(DownloadPermissionVerdict.ALLOWED, observedAt), "audiobookmp3")
+            val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val fetcher = object : HttpFetcher() {
+                override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? {
+                    requests += url
+                    now = observedAt + SourceDownloadPermissionStore.TTL_MS
+                    return 256L
+                }
+            }
+            val downloads = OfflineDownloads(
+                dao, context, SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList())),
+                fetcher = fetcher, nowMillis = { now }, downloadPermissions = permissions,
+            )
+
+            val estimate = downloads.estimateOfflineSize(bookId)
+
+            assertEquals("fresh allowed source is still probed", 1, requests.size)
+            assertEquals(256L, estimate.totalBytes)
+            assertEquals(1, estimate.knownCount)
+            assertEquals(2, estimate.totalCount)
+            assertEquals(true, estimate.isApproximate)
+            assertEquals(0, tracksOnDisk(bookId))
+        } finally {
+            permissionFile.delete()
+        }
+    }
+
+    @Test
+    fun `permission expiring during pacing opens no audio or range request`() = runBlocking {
+        val bookId = "pacing-expiry"
+        seedBook(bookId, sourceType = "audiobookmp3")
+        val permissionFile = File.createTempFile("pacing-permission", ".tsv", context.cacheDir)
+        val root = File(context.cacheDir, "pacing-expiry-audio")
+        root.deleteRecursively()
+        try {
+            val permissions = SourceDownloadPermissionStore(permissionFile)
+            val observedAt = 1_000_000L
+            val now = java.util.concurrent.atomic.AtomicLong(observedAt)
+            permissions.record(DownloadPermissionRecord(DownloadPermissionVerdict.ALLOWED, observedAt), "audiobookmp3")
+            val requests = java.util.concurrent.atomic.AtomicInteger()
+            val fetcher = object : HttpFetcher() {
+                override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
+                    requests.incrementAndGet()
+                    return SizedStreamResult(200, SizedStream(ByteArray(256).inputStream(), 256L))
+                }
+                override fun getRangeStream(url: String, extraHeaders: Map<String, String>): RangeResponse? {
+                    requests.incrementAndGet()
+                    return null
+                }
+            }
+            val beforeTracks = dao.getTracksForBookSync(bookId)
+            val downloads = OfflineDownloads(
+                dao, context, SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList())),
+                fetcher = fetcher, filesDirOverride = root,
+                nowMillis = { now.get() }, downloadPermissions = permissions,
+                pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)),
+                pauseFor = { now.set(observedAt + SourceDownloadPermissionStore.TTL_MS) },
+            )
+
+            val result = downloads.downloadAudiobookOffline(bookId)
+
+            assertEquals(2, result.totalChapters)
+            assertEquals(0, result.downloadedChapters)
+            assertEquals("permission is checked after the pacing suspension", 0, requests.get())
+            assertEquals(beforeTracks, dao.getTracksForBookSync(bookId))
+            assertEquals(0, root.walkTopDown().count { it.isFile })
+        } finally {
+            permissionFile.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `unavailable audio directory refuses before resolving or requesting audio`() = runBlocking {
+        val bookId = "blocked-directory"
+        seedBook(bookId)
+        val root = File(context.cacheDir, "blocked-download-root")
+        root.deleteRecursively()
+        root.mkdirs()
+        val blocker = File(root, OfflineDownloads.OFFLINE_AUDIO_DIR).apply { writeText("keep") }
+        try {
+            val requests = java.util.concurrent.atomic.AtomicInteger()
+            val resolves = java.util.concurrent.atomic.AtomicInteger()
+            val beforeBook = dao.getAudiobookById(bookId)
+            val beforeTracks = dao.getTracksForBookSync(bookId)
+            val fetcher = object : HttpFetcher() {
+                override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
+                    requests.incrementAndGet()
+                    return SizedStreamResult(200, SizedStream(ByteArray(256).inputStream(), 256L))
+                }
+            }
+            val downloads = OfflineDownloads(
+                dao, context, SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList())),
+                fetcher = fetcher, filesDirOverride = root,
+                streamUrlResolver = { resolves.incrementAndGet(); it },
+                pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)),
+                pauseFor = { },
+            )
+
+            val result = downloads.downloadAudiobookOffline(bookId)
+
+            assertEquals(0, result.totalChapters)
+            assertEquals(0, result.downloadedChapters)
+            assertEquals(0, requests.get())
+            assertEquals(0, resolves.get())
+            assertEquals("keep", blocker.readText())
+            assertEquals(beforeBook, dao.getAudiobookById(bookId))
+            assertEquals(beforeTracks, dao.getTracksForBookSync(bookId))
+            assertEquals(1, root.walkTopDown().count { it.isFile })
+        } finally {
             root.deleteRecursively()
         }
     }

@@ -17,6 +17,7 @@ import java.io.File
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -103,13 +104,18 @@ class OfflineDownloadsPacingTest {
     /** One distinct-content response per chapter URL so hash dedup (spec-37 T2)
      *  cannot collapse them — every chapter must take the fresh-network path
      *  where the pacing lives. */
-    private fun fetcherFor(urls: List<String>): FakeFetcher {
+    private fun fetcherFor(urls: List<String>, onFetch: () -> Unit = {}): FakeFetcher {
         val responses = urls.associateWith { url ->
             val idx = urls.indexOf(url)
             val audio = ByteArray(2048) { (it + idx).toByte() }
             audio to audio.size.toLong()
         }
-        return FakeFetcher(sizedStreamResponses = responses)
+        return object : FakeFetcher(sizedStreamResponses = responses) {
+            override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
+                onFetch()
+                return super.getSizedStreamResult(url, extraHeaders)
+            }
+        }
     }
 
     private suspend fun harness(
@@ -144,14 +150,17 @@ class OfflineDownloadsPacingTest {
             burstLimit = 6,
             burstWindowMillis = 60_000
         )
-        val attempts = Collections.synchronizedList(mutableListOf<Long>())
+        val pauses = Collections.synchronizedList(mutableListOf<Long>())
+        val fetchTimes = Collections.synchronizedList(mutableListOf<Long>())
         val clock = VirtualClock()
-        val fetcher = fetcherFor((0 until 4).map { "https://cdn.example.com/track-$it.mp3" })
+        val fetcher = fetcherFor((0 until 4).map { "https://cdn.example.com/track-$it.mp3" }) {
+            fetchTimes.add(clock.millis())
+        }
         val (imports, downloads) = harness(
             numChapters = 4,
             pacing = PacingPolicy(params, Random(42)),
-            nowMillis = { attempts.add(clock.millis()); clock.millis() },
-            pauseFor = { millis -> clock.advanceBy(millis) },
+            nowMillis = { clock.millis() },
+            pauseFor = { millis -> pauses.add(millis); clock.advanceBy(millis) },
             fetcher = fetcher,
             dispatcher = StandardTestDispatcher(testScheduler)
         )
@@ -160,13 +169,15 @@ class OfflineDownloadsPacingTest {
         val result = downloads.downloadAudiobookOffline(bookId)
 
         assertEquals(4, result.downloadedChapters)
-        // #527 adds ONE clock read up front (the download-permission gate's
-        // "now"); the PACING reads below are still exactly one per fetch.
-        val pacingReads = attempts.drop(1)
-        assertEquals("the policy is consulted exactly once per fresh fetch", 4, pacingReads.size)
+        // Permission checks also read the clock. Observe the actual pause and
+        // transport seams instead of interpreting clock reads as policy calls.
+        assertEquals("one opening policy pause per fresh fetch", 4, pauses.size)
+        assertEquals("four actual fresh fetches", 4, fetchTimes.size)
+        assertTrue("each policy pause respects the configured range",
+            pauses.all { it in params.minPauseMillis..params.maxPauseMillis })
         assertTrue(
             "every fetch sits behind a pause of at least the policy minimum",
-            pacingReads.all { it >= params.minPauseMillis }
+            fetchTimes.all { it >= params.minPauseMillis }
         )
     }
 
@@ -183,14 +194,17 @@ class OfflineDownloadsPacingTest {
             burstLimit = 2,
             burstWindowMillis = 1_600
         )
-        val attempts = mutableListOf<Long>()
+        val pauses = mutableListOf<Long>()
+        val fetchTimes = mutableListOf<Long>()
         val clock = VirtualClock()
-        val fetcher = fetcherFor((0 until 4).map { "https://cdn.example.com/track-$it.mp3" })
+        val fetcher = fetcherFor((0 until 4).map { "https://cdn.example.com/track-$it.mp3" }) {
+            fetchTimes.add(clock.millis())
+        }
         val (imports, downloads) = harness(
             numChapters = 4,
             pacing = PacingPolicy(params, Random(7)),
-            nowMillis = { attempts.add(clock.millis()); clock.millis() },
-            pauseFor = { millis -> clock.advanceBy(millis) },
+            nowMillis = { clock.millis() },
+            pauseFor = { millis -> pauses.add(millis); clock.advanceBy(millis) },
             fetcher = fetcher,
             // Pin workers to the test scheduler so the burst-policy shared state
             // and the virtual clock are advanced deterministically (no real
@@ -203,36 +217,40 @@ class OfflineDownloadsPacingTest {
         val result = downloads.downloadAudiobookOffline(bookId)
 
         assertEquals("refused chapters wait, they do not fail", 4, result.downloadedChapters)
+        assertEquals("four actual fresh fetches", 4, fetchTimes.size)
         assertTrue(
             "four fetches against a two-slot window mean refusals happened",
-            attempts.size >= 6
+            pauses.size >= 6
         )
+        assertTrue("each retry also waits within the policy range",
+            pauses.all { it in params.minPauseMillis..params.maxPauseMillis })
         assertTrue(
             "a refusal costs another pause, so time passes twice",
-            attempts.max() >= 2 * params.minPauseMillis
+            fetchTimes.max() >= 2 * params.minPauseMillis
         )
     }
 
     @Test
     fun `cancelling during the opening pause aborts before any fetch`() = runTest {
         val clock = VirtualClock()
-        val attempts = mutableListOf<Long>()
+        val openingPause = CompletableDeferred<Unit>()
         val fetcher = fetcherFor(listOf("https://cdn.example.com/track-0.mp3", "https://cdn.example.com/track-1.mp3"))
         val (imports, downloads) = harness(
             numChapters = 2,
             pacing = PacingPolicy(PacingParams(minPauseMillis = 600_000, maxPauseMillis = 900_000), Random(5)),
-            nowMillis = { attempts.add(clock.millis()); clock.millis() },
-            pauseFor = { _ -> awaitCancellation() },
+            nowMillis = { clock.millis() },
+            pauseFor = { _ -> openingPause.complete(Unit); awaitCancellation() },
             fetcher = fetcher
         )
         val bookId = importBook(imports)
 
         val job = launch { downloads.downloadAudiobookOffline(bookId) }
+        openingPause.await()
         job.cancelAndJoin()
 
         assertTrue(job.isCancelled)
         assertTrue("nothing was fetched after the cancel", fetcher.recordedHeaders.isEmpty())
-        assertTrue("the policy was never consulted", attempts.isEmpty())
+        assertTrue("cancellation really happened inside the opening pause", openingPause.isCompleted)
         dao.getTracksForBookSync(bookId).forEach { track ->
             assertFalse(track.isDownloaded)
             assertNull(track.localFilePath)

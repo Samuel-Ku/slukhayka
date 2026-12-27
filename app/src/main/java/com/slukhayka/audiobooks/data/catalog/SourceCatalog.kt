@@ -79,6 +79,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -215,6 +218,8 @@ class SourceCatalog(
      * constructor/static-list behaviour tests and older callers rely on.
      */
     private val collectionListsProvider: (() -> List<com.slukhayka.audiobooks.data.collections.CollectionList>)? = null,
+    private val contentAssessments: com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup =
+        com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { _, _ -> null },
 ) {
     /** Frozen local-write seam consumed by the later shared delta lane. */
     val facetWriter: LocalFacetWriter = RoomLocalFacetWriter(dao)
@@ -1783,6 +1788,20 @@ class SourceCatalog(
         val sourceUrl: String? = null
     )
 
+    private fun confirmedMismatch(sourceId: String, editionId: String?): Boolean {
+        if (sourceId == "local" || editionId == null) return false
+        val assessment = contentAssessments.get(sourceId, editionId) ?: return false
+        return assessment.sourceId == sourceId && assessment.editionId == editionId && assessment.confirmedMismatch
+    }
+
+    private fun confirmedMismatch(source: SourceEntity, editionId: String?): Boolean {
+        if (source.type == "local" || editionId == null) return false
+        // ADR-0007 gives the primary source a deterministic id. Additional copies
+        // (e.g. distinct YouTube uploads) have separate physical source ids.
+        val key = if (source.id == "${source.type}-$editionId") source.type else source.id
+        return confirmedMismatch(key, editionId)
+    }
+
     /** Local alternatives already bound to this Edition; no probing or re-import. */
     suspend fun storedEditionSources(bookId: String): List<List<PlayableChapter>> {
         val snapshot = dao.getChapterPlaybackSnapshot(bookId)
@@ -1790,7 +1809,7 @@ class SourceCatalog(
         val chapters = snapshot.editionChapters
         if (chapters.isEmpty()) return emptyList()
         return snapshot.sources.filter { it.editionId == edition.id }
-            .filter { it.type !in refusedAudioSources() }
+            .filter { it.type !in refusedAudioSources() && !confirmedMismatch(it, edition.id) }
             .map { source ->
                 val tracks = audioTracks(snapshot.tracks.filter { it.sourceId == source.id }).associateBy { it.trackIndex }
                 chapters.map { chapter ->
@@ -1883,7 +1902,8 @@ class SourceCatalog(
             SourceAccessPolicy.modeFor(bookSourceId) != com.slukhayka.audiobooks.data.source.SourceAccessMode.BROWSER &&
             // ADR-0037: a refused source's page is never fetched for audio
             // materialization either — the refusal covers the fallback too.
-            bookSourceId !in refusedAudioSources()
+            bookSourceId !in refusedAudioSources() &&
+            !confirmedMismatch(bookSourceId, dao.getEditionForWork(bookId)?.id)
         ) {
             attemptedOwnSourceFallback = true
             // Spec-14 T5: the adapter owns the page parse; the catalog only
@@ -2018,7 +2038,8 @@ class SourceCatalog(
             // pseudo-source ("local", the listener's own files) is exempt
             // by the refusal store's normalization and stays playable.
             (editionId == null || source.editionId == null || source.editionId == editionId) &&
-                source.type !in refusedAudioSources()
+                source.type !in refusedAudioSources() &&
+                !confirmedMismatch(source, editionId ?: source.editionId)
         }
         val tracksBySource = sources.associateWith { source -> audioTracks(snapshot.tracks.filter { it.sourceId == source.id }) }
         val orderedSources = SourceAccessPolicy.order(
@@ -2633,7 +2654,27 @@ class SourceCatalog(
             .sortedWith(compareBy({ it.label }, { it.id }))
     }
 
-    fun filteredWorkCount(filter: WorkFacetFilter) = dao.observeFilteredWorkCount(
+    /** Local assertion boundaries only; no collector and no playable filter means no timer. */
+    internal fun workFeedQueryTimes(filter: WorkFacetFilter): Flow<Long> =
+        kotlinx.coroutines.flow.flow {
+            if (filter.playableNow) emitAll(availabilityQueryClock(
+                dao.observeAvailabilityBoundaries(
+                    com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
+                    filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
+                    filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
+                    filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
+                    if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
+                    filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
+                    if (filter.includeUnknown) 1 else 0, feedNowMillis()
+                ).distinctUntilChanged(), feedNowMillis))
+            else emit(feedNowMillis())
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun filteredWorkCount(filter: WorkFacetFilter): Flow<Int> =
+        workFeedQueryTimes(filter).flatMapLatest { now -> filteredWorkCountAt(filter, now) }
+
+    private fun filteredWorkCountAt(filter: WorkFacetFilter, now: Long) = dao.observeFilteredWorkCount(
         com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
         filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
         filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
@@ -2641,7 +2682,7 @@ class SourceCatalog(
         if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
         filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
         if (filter.includeUnknown) 1 else 0,
-            if (filter.playableNow) 1 else 0, feedNowMillis()
+            if (filter.playableNow) 1 else 0, now
     )
 
     /** The Sources carrying one Work, in the shared capability order. */

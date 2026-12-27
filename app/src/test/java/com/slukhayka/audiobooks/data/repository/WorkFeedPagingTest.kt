@@ -1241,4 +1241,45 @@ class WorkFeedPagingTest {
         }
     }
 
+    @Test
+    fun `availability deadlines omit expired negative and invalid assertions`() = runBlocking {
+        val catalog = catalog()
+        val work = catalog.writeWorkEdition("sluhayua", "Межі доступності", "Автор", "", "https://sluhay.com.ua/boundaries").work
+        val assertions = listOf(
+            Triple("expired", 0L, 1L), Triple("future", 5_000L, 1L),
+            Triple("current", 1_000L, 10L), Triple("invalid", 3_000L, 1L),
+            Triple("negative", 3_000L, 1L),
+            Triple("overflow", Long.MAX_VALUE, 1L)
+        ).map { (id, observed, ttl) -> EditionFacetDelta(
+            editionId = id, workId = work.id, availabilityAvailable = id != "negative",
+            availabilityObservedAtMillis = observed, availabilityTtlSeconds = ttl, updatedAt = 1L)
+        }
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = assertions)))
+        // A legacy/corrupt row can bypass today's writer validation.
+        db.openHelper.writableDatabase.execSQL("UPDATE edition_facets SET availabilityTtlSeconds=0 WHERE editionId='invalid'")
+        assertEquals(listOf(5_000L, 6_000L, 11_000L), dao.observeAvailabilityBoundaries(
+            emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+            availabilityNowMillis = 2_000L).first())
+    }
+
+    @Test
+    fun `availability deadlines follow selected genre and Edition language`() = runBlocking {
+        val catalog = catalog()
+        val fantasy = catalog.writeWorkEdition("sluhayua", "Мовні межі", "Автор", "", "https://sluhay.com.ua/filtered-boundaries",
+            genreTexts = listOf("Фентезі")).work
+        val detective = catalog.writeWorkEdition("sluhayua", "Інший жанр", "Автор", "", "https://sluhay.com.ua/other-boundaries",
+            genreTexts = listOf("Детектив")).work
+        for ((id, workId, language) in listOf(Triple("uk", fantasy.id, "uk"), Triple("pl", fantasy.id, "pl"),
+            Triple("detective", detective.id, "uk"))) {
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(workId), editions = listOf(
+                EditionFacetDelta(editionId = id, workId = workId, language = language,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 0L,
+                    availabilityTtlSeconds = if (id == "uk") 10L else 1L, updatedAt = 1L)
+            ))))
+        }
+        assertEquals(listOf(10_000L), dao.observeAvailabilityBoundaries(
+            listOf("fantasy"), 1, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+            catalogLanguages = listOf("uk"), catalogLanguageActive = 1, availabilityNowMillis = 0L).first())
+    }
+
 }

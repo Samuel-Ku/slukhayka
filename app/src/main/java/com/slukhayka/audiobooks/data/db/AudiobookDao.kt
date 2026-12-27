@@ -23,14 +23,66 @@ interface AudiobookDao {
             AND ef.availabilityTtlSeconds BETWEEN 1 AND ${EditionAvailabilityPolicy.MAX_TTL_SECONDS}
             AND :availabilityNowMillis-ef.availabilityObservedAtMillis<ef.availabilityTtlSeconds*1000
         """
+        private const val MATCHING_EDITION_FILTER = """
+                AND (:langActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:languages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')
+                AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
+                AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
+        """
         private const val PLAYABLE_MATCHING_EDITION = """
           AND (:playableNow=0 OR EXISTS (
               SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id
                 AND $FRESH_EDITION_AVAILABILITY
-                AND (:langActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:languages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')
-                AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
-                AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
+                $MATCHING_EDITION_FILTER
           ))
+        """
+
+        private const val WORK_FEED_FILTER = """
+        WHERE EXISTS (SELECT 1 FROM work_sources ws0 WHERE ws0.workId = w.id)
+          AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)
+          -- #831 AC3 — «Лише зі спільної бібліотеки». `:sharedLibraryOnly = 0`
+          -- is INACTIVE, the same contract as the language dimension: off
+          -- never means "hide foreign entries", it means "do not narrow".
+          AND (:sharedLibraryOnly = 0 OR EXISTS (
+              SELECT 1 FROM work_sources ws3
+              WHERE ws3.workId = w.id
+                AND ws3.sourceUrl IS NOT NULL
+                AND LOWER(RTRIM(ws3.sourceUrl, '/')) IN (
+                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
+                    't.me/slukhayka'
+                )
+          ))
+          AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
+          AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
+          AND (:authorActive = 0 OR EXISTS (SELECT 1 FROM work_facets wf WHERE wf.workId=w.id AND wf.canonicalAuthorId IN (:authorIds)))
+          AND (
+              :langActive = 0
+              -- Spec-45 (#405) R4 (#511): a Work is hidden only when it has
+              -- KNOWN language signals, none of them is selected, AND no
+              -- unknown-language signal either. Unknown signals ("" / no row)
+              -- are neutral but never hide a Work (US17): a Work with an en
+              -- Edition and a language-less Edition stays visible under a
+              -- uk-only selection. The ORs inside this dimension compose with
+              -- AND against the genre/duration/author dimensions above.
+              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (ef.language IS NULL OR ef.language = ''))
+              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND (e.language IS NULL OR e.language = ''))
+              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.language IN (:languages))
+              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IN (:languages))
+          )
+          AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
+          AND (:catalogLanguageActive=0
+              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
+              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
+              OR (:includeUnknown=1 AND (
+                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
+                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
+                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
+              )))
+          AND (:catalogLanguageActive=0 OR :durationActive=0
+              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))
+              OR (:includeUnknown=1 AND (
+                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='') AND (ef.durationBucketId IN (:durationBucketIds) OR ef.durationBucketId IS NULL))
+                  OR NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id)
+              )))
         """
 
         /**
@@ -1138,52 +1190,7 @@ interface AudiobookDao {
         -- ADR-0041: the endless feed is a discovery surface of the Catalog
         -- Mirror — a Work whose every Source claim was removed (scam purge,
         -- shared tombstone) can never be opened and is not publishable.
-        WHERE EXISTS (SELECT 1 FROM work_sources ws0 WHERE ws0.workId = w.id)
-          AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)
-          -- #831 AC3 — «Лише зі спільної бібліотеки». `:sharedLibraryOnly = 0`
-          -- is INACTIVE, the same contract as the language dimension: off
-          -- never means "hide foreign entries", it means "do not narrow".
-          AND (:sharedLibraryOnly = 0 OR EXISTS (
-              SELECT 1 FROM work_sources ws3
-              WHERE ws3.workId = w.id
-                AND ws3.sourceUrl IS NOT NULL
-                AND LOWER(RTRIM(ws3.sourceUrl, '/')) IN (
-                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
-                    't.me/slukhayka'
-                )
-          ))
-          AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
-          AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
-          AND (:authorActive = 0 OR EXISTS (SELECT 1 FROM work_facets wf WHERE wf.workId=w.id AND wf.canonicalAuthorId IN (:authorIds)))
-          AND (
-              :langActive = 0
-              -- Spec-45 (#405) R4 (#511): a Work is hidden only when it has
-              -- KNOWN language signals, none of them is selected, AND no
-              -- unknown-language signal either. Unknown signals ("" / no row)
-              -- are neutral but never hide a Work (US17): a Work with an en
-              -- Edition and a language-less Edition stays visible under a
-              -- uk-only selection. The ORs inside this dimension compose with
-              -- AND against the genre/duration/author dimensions above.
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (ef.language IS NULL OR ef.language = ''))
-              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND (e.language IS NULL OR e.language = ''))
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.language IN (:languages))
-              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IN (:languages))
-          )
-          AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
-          AND (:catalogLanguageActive=0
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
-              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
-              OR (:includeUnknown=1 AND (
-                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
-                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
-                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
-              )))
-          AND (:catalogLanguageActive=0 OR :durationActive=0
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))
-              OR (:includeUnknown=1 AND (
-                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='') AND (ef.durationBucketId IN (:durationBucketIds) OR ef.durationBucketId IS NULL))
-                  OR NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id)
-              )))
+        $WORK_FEED_FILTER
           $PLAYABLE_MATCHING_EDITION
         ORDER BY w.addedAt DESC, w.id ASC
         """
@@ -1254,52 +1261,7 @@ interface AudiobookDao {
         -- ADR-0041: the endless feed is a discovery surface of the Catalog
         -- Mirror — a Work whose every Source claim was removed (scam purge,
         -- shared tombstone) can never be opened and is not publishable.
-        WHERE EXISTS (SELECT 1 FROM work_sources ws0 WHERE ws0.workId = w.id)
-          AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)
-          -- #831 AC3 — «Лише зі спільної бібліотеки». `:sharedLibraryOnly = 0`
-          -- is INACTIVE, the same contract as the language dimension: off
-          -- never means "hide foreign entries", it means "do not narrow".
-          AND (:sharedLibraryOnly = 0 OR EXISTS (
-              SELECT 1 FROM work_sources ws3
-              WHERE ws3.workId = w.id
-                AND ws3.sourceUrl IS NOT NULL
-                AND LOWER(RTRIM(ws3.sourceUrl, '/')) IN (
-                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
-                    't.me/slukhayka'
-                )
-          ))
-          AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
-          AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
-          AND (:authorActive = 0 OR EXISTS (SELECT 1 FROM work_facets wf WHERE wf.workId=w.id AND wf.canonicalAuthorId IN (:authorIds)))
-          AND (
-              :langActive = 0
-              -- Spec-45 (#405) R4 (#511): a Work is hidden only when it has
-              -- KNOWN language signals, none of them is selected, AND no
-              -- unknown-language signal either. Unknown signals ("" / no row)
-              -- are neutral but never hide a Work (US17): a Work with an en
-              -- Edition and a language-less Edition stays visible under a
-              -- uk-only selection. The ORs inside this dimension compose with
-              -- AND against the genre/duration/author dimensions above.
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (ef.language IS NULL OR ef.language = ''))
-              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND (e.language IS NULL OR e.language = ''))
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.language IN (:languages))
-              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IN (:languages))
-          )
-          AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
-          AND (:catalogLanguageActive=0
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
-              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
-              OR (:includeUnknown=1 AND (
-                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
-                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
-                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
-              )))
-          AND (:catalogLanguageActive=0 OR :durationActive=0
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))
-              OR (:includeUnknown=1 AND (
-                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='') AND (ef.durationBucketId IN (:durationBucketIds) OR ef.durationBucketId IS NULL))
-                  OR NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id)
-              )))
+        $WORK_FEED_FILTER
           $PLAYABLE_MATCHING_EDITION
         ORDER BY w.title COLLATE NOCASE ASC, w.addedAt DESC, w.id ASC
         """
@@ -1321,52 +1283,7 @@ interface AudiobookDao {
         -- ADR-0041: the endless feed is a discovery surface of the Catalog
         -- Mirror — a Work whose every Source claim was removed (scam purge,
         -- shared tombstone) can never be opened and is not publishable.
-        WHERE EXISTS (SELECT 1 FROM work_sources ws0 WHERE ws0.workId = w.id)
-          AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)
-          -- #831 AC3 — «Лише зі спільної бібліотеки». `:sharedLibraryOnly = 0`
-          -- is INACTIVE, the same contract as the language dimension: off
-          -- never means "hide foreign entries", it means "do not narrow".
-          AND (:sharedLibraryOnly = 0 OR EXISTS (
-              SELECT 1 FROM work_sources ws3
-              WHERE ws3.workId = w.id
-                AND ws3.sourceUrl IS NOT NULL
-                AND LOWER(RTRIM(ws3.sourceUrl, '/')) IN (
-                    'https://t.me/slukhayka', 'http://t.me/slukhayka',
-                    't.me/slukhayka'
-                )
-          ))
-          AND (:genreActive = 0 OR EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id AND wg.genreId IN (:genreIds)) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM work_genres wg WHERE wg.workId=w.id)))
-          AND (:durationActive = 0 OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IN (:durationBucketIds)) OR (:includeUnknown=1 AND (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationBucketId IS NULL))))
-          AND (:authorActive = 0 OR EXISTS (SELECT 1 FROM work_facets wf WHERE wf.workId=w.id AND wf.canonicalAuthorId IN (:authorIds)))
-          AND (
-              :langActive = 0
-              -- Spec-45 (#405) R4 (#511): a Work is hidden only when it has
-              -- KNOWN language signals, none of them is selected, AND no
-              -- unknown-language signal either. Unknown signals ("" / no row)
-              -- are neutral but never hide a Work (US17): a Work with an en
-              -- Edition and a language-less Edition stays visible under a
-              -- uk-only selection. The ORs inside this dimension compose with
-              -- AND against the genre/duration/author dimensions above.
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (ef.language IS NULL OR ef.language = ''))
-              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND (e.language IS NULL OR e.language = ''))
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND ef.language IN (:languages))
-              OR EXISTS (SELECT 1 FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IN (:languages))
-          )
-          AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
-          AND (:catalogLanguageActive=0
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
-              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
-              OR (:includeUnknown=1 AND (
-                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
-                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
-                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
-              )))
-          AND (:catalogLanguageActive=0 OR :durationActive=0
-              OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))
-              OR (:includeUnknown=1 AND (
-                  EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='') AND (ef.durationBucketId IN (:durationBucketIds) OR ef.durationBucketId IS NULL))
-                  OR NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id)
-              )))
+        $WORK_FEED_FILTER
           $PLAYABLE_MATCHING_EDITION
         """)
     fun observeFilteredWorkCount(genreIds: List<String>, genreActive: Int,
@@ -2402,6 +2319,29 @@ interface AudiobookDao {
         JOIN works w ON w.id=COALESCE(le.workId, e.workId)
         WHERE NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)""")
     fun observeCatalogEditionMetadata(): Flow<List<CatalogEditionMetadata>>
+
+    /** Same work/rendition filters as paging; only future local state boundaries. */
+    @Query("""SELECT DISTINCT CASE WHEN edge.expiry=0 THEN ef.availabilityObservedAtMillis
+            ELSE ef.availabilityObservedAtMillis + ef.availabilityTtlSeconds * 1000 END AS boundary
+        FROM works w JOIN edition_facets ef ON ef.workId=w.id
+        CROSS JOIN (SELECT 0 AS expiry UNION ALL SELECT 1) edge
+        $WORK_FEED_FILTER
+        $MATCHING_EDITION_FILTER
+          AND ef.availabilityAvailable=1 AND ef.availabilityObservedAtMillis>=0
+          AND ef.availabilityTtlSeconds BETWEEN 1 AND 2592000
+          AND ef.availabilityObservedAtMillis <= 9223372036854775807 - ef.availabilityTtlSeconds * 1000
+          AND (CASE WHEN edge.expiry=0 THEN ef.availabilityObservedAtMillis
+               ELSE ef.availabilityObservedAtMillis + ef.availabilityTtlSeconds * 1000 END) > :availabilityNowMillis
+        ORDER BY boundary""")
+    fun observeAvailabilityBoundaries(genreIds: List<String>, genreActive: Int,
+        durationBucketIds: List<String>, durationActive: Int,
+        authorIds: List<String>, authorActive: Int,
+        languages: List<String>, langActive: Int,
+        sharedLibraryOnly: Int = 0, hideFinished: Int = 0,
+        catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
+        includeUnknown: Int = 0,
+        availabilityNowMillis: Long = 0L): Flow<List<Long>>
+
 
     @Query("""SELECT * FROM (SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,
             COALESCE(ef.durationSeconds, CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END) AS durationSeconds, COALESCE(NULLIF(e.narrator,''), NULLIF(ef.narratorId,'')) AS narrator

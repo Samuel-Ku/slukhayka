@@ -3866,6 +3866,8 @@ class MainViewModel @JvmOverloads constructor(
     private val _feedIncludeUnknown = MutableStateFlow(false)
     val feedIncludeUnknown = _feedIncludeUnknown.asStateFlow()
 
+    private val _feedPlayableNow = MutableStateFlow(false)
+
     private val feedFilter = combine(
         combine(_feedGenreFilters, _feedDurationFilters, _feedSharedLibraryOnly) { genres, durations, shared ->
             WorkFacetFilter(genreIds = genres, durationBucketIds = durations, sharedLibraryOnly = shared)
@@ -3874,7 +3876,8 @@ class MainViewModel @JvmOverloads constructor(
     ) { filter, catalogLanguages, hideFinished, includeUnknown ->
         filter.copy(languages = emptySet(), catalogLanguages = catalogLanguages,
             hideFinished = hideFinished, includeUnknown = includeUnknown)
-    }.distinctUntilChanged()
+    }.combine(_feedPlayableNow) { filter, playableNow -> filter.copy(playableNow = playableNow) }
+        .distinctUntilChanged()
 
     val filteredCatalogWorkCount = feedFilter.flatMapLatest { sourceCatalog.filteredWorkCount(it) }
     val unknownCatalogWorkCount = feedFilter.flatMapLatest { filter ->
@@ -3884,13 +3887,26 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    val workFeed: Flow<PagingData<WorkFeedRow>> = combine(feedFilter, _feedSortByTitle) { filter, byTitle ->
-        filter to byTitle
-    }.distinctUntilChanged().flatMapLatest { (filter, byTitle) ->
-        Pager(config = PagingConfig(pageSize = 30, prefetchDistance = 15, enablePlaceholders = false)) {
-            if (byTitle) sourceCatalog.pagedWorkFeedByTitle(filter) else sourceCatalog.pagedWorkFeedRecent(filter)
-        }.flow
-    }.cachedIn(viewModelScope)
+    val workFeed: Flow<PagingData<WorkFeedRow>> = channelFlow {
+        // The cache belongs to active screen collectors. A ViewModel-lifetime cache would
+        // retain the availability timer after the last screen stopped observing.
+        combine(feedFilter, _feedSortByTitle) { filter, byTitle -> filter to byTitle }
+            .distinctUntilChanged().flatMapLatest { (filter, byTitle) ->
+                channelFlow {
+                    val activeSource = java.util.concurrent.atomic.AtomicReference<androidx.paging.PagingSource<Int, WorkFeedRow>?>()
+                    launch {
+                        sourceCatalog.workFeedQueryTimes(filter).drop(1).collect {
+                            // Keep this Pager and its refreshKey/anchor; only its timed SQL snapshot expired.
+                            activeSource.get()?.invalidate()
+                        }
+                    }
+                    Pager(config = PagingConfig(pageSize = 30, prefetchDistance = 15, enablePlaceholders = false)) {
+                        (if (byTitle) sourceCatalog.pagedWorkFeedByTitle(filter) else sourceCatalog.pagedWorkFeedRecent(filter))
+                            .also(activeSource::set)
+                    }.flow.collect { send(it) }
+                }
+            }.cachedIn(this).collect { send(it) }
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(0, replayExpirationMillis = 0), replay = 1)
 
     fun setFeedGenreFilters(genres: Set<String>) { _feedGenreFilters.value = genres }
     fun setFeedDurationFilters(durationBucketIds: Set<String>) { _feedDurationFilters.value = durationBucketIds }
@@ -3901,6 +3917,7 @@ class MainViewModel @JvmOverloads constructor(
         _feedHideFinished.value = hide
         catalogOverviewPrefs.edit().putBoolean("hide_finished", hide).apply()
     }
+    fun setFeedPlayableNow(playableNow: Boolean) { _feedPlayableNow.value = playableNow }
     fun setFeedIncludeUnknown(include: Boolean) { _feedIncludeUnknown.value = include }
     fun resetCatalogFilters() {
         setFeedGenreFilters(emptySet())
@@ -3909,6 +3926,7 @@ class MainViewModel @JvmOverloads constructor(
         setFeedSharedLibraryOnly(false)
         setFeedHideFinished(false)
         setFeedIncludeUnknown(false)
+        setFeedPlayableNow(false)
     }
 
     /** #453 — the body opens details. It never starts playback. */

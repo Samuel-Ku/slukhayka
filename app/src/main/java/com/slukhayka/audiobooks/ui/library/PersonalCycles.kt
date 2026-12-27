@@ -102,6 +102,11 @@ object PersonalCycles {
         val ownedBooks = libraryBooks.filter { !it.seriesTitle.isNullOrBlank() }
         val ownGroups = ownedBooks.groupBy { CollectionMatcher.normalizeTitle(it.seriesTitle!!) }
 
+        // Обидві частини полиці використовують ті самі групи творів.
+        val worksByIdentity = works
+            .filter { !it.seriesTitle.isNullOrBlank() }
+            .groupBy { CollectionMatcher.normalizeTitle(it.seriesTitle!!) }
+
         val ownCycles = ownGroups.mapNotNull { (identity, members) ->
             val built = members.map(::memberOf)
 
@@ -121,11 +126,8 @@ object PersonalCycles {
             // catalogue's Works sharing the identity and the members' own
             // Work rows (an import without a Works row is still known).
             val listenedCount = built.count { it.completed }
-            val knownWorkIds = works.asSequence()
-                .filter { normalizeOrNull(it.seriesTitle) == identity }
-                .map { it.id }
-                .toSet() +
-                members.mapNotNull { it.workId }.toSet()
+            val knownWorkIds = worksByIdentity[identity].orEmpty().mapTo(mutableSetOf()) { it.id }
+            members.mapNotNullTo(knownWorkIds) { it.workId }
 
             // Representative cover: the unfinished member with the freshest
             // activity, else the first member in stable order.
@@ -159,9 +161,6 @@ object PersonalCycles {
                 worksByMergeKey[work.mergeKey] = work
             }
         }
-        val worksByIdentity = works
-            .filter { !it.seriesTitle.isNullOrBlank() }
-            .groupBy { CollectionMatcher.normalizeTitle(it.seriesTitle!!) }
 
         // Owned identities are excluded from suggestions even when the own
         // cycle itself is omitted from the shelf (no openable URL): proposing

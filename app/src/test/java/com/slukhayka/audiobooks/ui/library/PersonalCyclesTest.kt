@@ -254,6 +254,26 @@ class PersonalCyclesTest {
     // --- honest counts ------------------------------------------------------
 
     @Test
+    fun `counts distinct ids across catalogue and imports even for an empty normalized title`() {
+        val shelf = PersonalCycles.build(
+            libraryBooks = listOf(
+                book("a", "!!!", "url", workId = "shared"),
+                book("b", "!!!", "url", workId = "import"),
+                book("c", "!!!", "url", workId = "import")
+            ),
+            progress = emptyList(),
+            works = listOf(
+                work("shared", "!!!"),
+                work("other", "!!!"),
+                work("other", "!!!"),
+                work("blank", "  "),
+                work("missing", null)
+            )
+        )
+        assertEquals(3, shelf.single().totalCount)
+    }
+
+    @Test
     fun `progress counts real completions against all locally known works`() {
         val shelf = PersonalCycles.build(
             libraryBooks = listOf(

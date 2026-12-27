@@ -82,9 +82,9 @@ class DownloadRangeResumeTest {
     ) : HttpFetcher() {
         enum class RangeMode { SLICE, FULL_200, MISMATCH, NULL }
 
+        var onRange: () -> Unit = {}
         val rangeHeaders = CopyOnWriteArrayList<Map<String, String>>()
         var sizedCalls = 0
-        var onRange: () -> Unit = {}
 
         private fun dyingStream(dieAfter: Int): InputStream {
             var delivered = 0

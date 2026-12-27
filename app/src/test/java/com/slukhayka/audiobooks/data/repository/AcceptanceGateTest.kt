@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.data.repository
 import android.content.Context
 import androidx.paging.PagingSource
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookDao
@@ -62,17 +63,21 @@ class AcceptanceGateTest {
     private suspend fun seed10kWorks() {
         val genres = listOf("Фантастика", "Детектив", "Фентезі", "Історичний", "Науковий")
         val sources = listOf("4read", "sluhay", "soundbooks")
-        for (i in 0 until 10_000) {
-            val sourceId = sources[i % sources.size]
-            catalog.writeWorkEdition(
-                sourceId = sourceId,
-                title = "Книга $i",
-                author = "Автор ${i % 200}",
-                narrator = "",
-                sourceUrl = "https://$sourceId.org/book-$i.html",
-                genreTexts = listOf(genres[i % genres.size])
-            )
+        val startedAt = System.nanoTime()
+        db.withTransaction {
+            for (i in 0 until 10_000) {
+                val sourceId = sources[i % sources.size]
+                catalog.writeWorkEdition(
+                    sourceId = sourceId,
+                    title = "Книга $i",
+                    author = "Автор ${i % 200}",
+                    narrator = "",
+                    sourceUrl = "https://$sourceId.org/book-$i.html",
+                    genreTexts = listOf(genres[i % genres.size])
+                )
+            }
         }
+        println("AcceptanceGateTest 10k fixture: ${(System.nanoTime() - startedAt) / 1_000_000} ms")
         assertEquals(10_000, dao.countWorks())
     }
 
@@ -212,8 +217,7 @@ class AcceptanceGateTest {
     }
 
     @Test
-    fun `batch limit constant is respected`() = runBlocking {
-        seed10kWorks()
+    fun `batch limit constant is respected`() {
         assertEquals(10, com.slukhayka.audiobooks.data.facets.ActiveEnrichment.DEFAULT_BATCH_LIMIT)
     }
 

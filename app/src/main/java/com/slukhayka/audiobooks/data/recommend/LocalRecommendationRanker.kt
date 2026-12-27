@@ -9,7 +9,7 @@ import kotlin.math.sqrt
  * Explicit dislikes are vetoes. Each positive interest competes independently so a
  * listener who likes both history and fantasy does not get their averaged midpoint.
  */
-class LocalRecommendationRanker {
+class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
     private var indexedCandidates = emptyList<RecommendationEngine.Candidate>()
     private var featuredCandidates = emptyList<RecommendationEngine.Candidate>()
     private var features = emptyMap<String, RecommendationFeatures>()
@@ -50,12 +50,15 @@ class LocalRecommendationRanker {
         sourceLabelsByWorkId: Map<String, String> = emptyMap(),
         nowEpochMs: Long = System.currentTimeMillis(),
         topN: Int = 10,
-        contentGraph: PrecomputedRecommendationGraph? = null
+        contentGraph: PrecomputedRecommendationGraph? = null,
+        recentlyShown: Set<String> = emptySet(),
+        retainedIds: List<String> = emptyList(),
+        checkActive: () -> Unit = {}
     ): List<RecommendationEngine.Recommendation> {
         if (topN <= 0) return emptyList()
         // distinctBy creates a private snapshot, safe to retain as both cache keys.
         val catalog = candidates.distinctBy { it.id }
-        val graph = contentGraph?.takeIf { it.isFresh(nowEpochMs) }
+        val graph = contentGraph?.takeIf { !metadataOnly && it.isFresh(nowEpochMs) }
         val hidden = excludedAuthors.map(::key).toSet()
         val ordered = RecommendationPersonalization.resolveSignals(signals)
             .sortedWith(compareByDescending<RecommendationEngine.Signal> { kotlin.math.abs(it.weight) }
@@ -63,29 +66,33 @@ class LocalRecommendationRanker {
         val positive = ordered.filter { it.weight > 0 }.take(64)
         val negative = ordered.filter { it.weight < 0 }
         val active = positive + negative
-        val needsText = active.isNotEmpty() && (graph == null || active.any { !graph.containsWork(it.id) } ||
-            catalog.any { !graph.containsWork(it.id) })
-        if (needsText) index(catalog) else {
+        // A sparse graph lists only the closest neighbours. Missing pairs can still match locally.
+        val needsText = !metadataOnly && active.isNotEmpty()
+        if (needsText) index(catalog, checkActive) else {
             documents = emptyMap()
             inverseFrequency = emptyMap()
             indexedCandidates = emptyList()
         }
         if (catalog != featuredCandidates) {
             if (!sameRankingInputs(catalog, featuredCandidates)) {
-                features = catalog.associate { it.id to RecommendationFeatures(key(it.author), key(it.series), tokens(it.genre).keys) }
+                features = catalog.associate {
+                    checkActive()
+                    it.id to metadata(it.author, it.series, it.genre)
+                }
             }
             featuredCandidates = catalog
         }
         val knownSignalIds = signals.mapTo(HashSet()) { it.id }
         val signalVectors = if (needsText) active.associate {
-            it.id to (documents[it.id] ?: vector(tokens(it.text)))
+            it.id to (documents[it.id] ?: vector(tokens(it.title + " " + it.genre)))
         } else emptyMap()
-        val signalFeatures = active.associate { it.id to RecommendationFeatures(key(it.author), key(it.series), tokens(it.genre).keys) }
+        val signalFeatures = active.associate { it.id to metadata(it.author, it.series, it.genre) }
         fun similarity(candidate: RecommendationEngine.Candidate, signal: RecommendationEngine.Signal): Double {
-            val lexical = if (graph != null && graph.containsWork(candidate.id) && graph.containsWork(signal.id)) {
-                graph.similarity(candidate.id, signal.id)
-            } else sparseRecommendationDot(documents[candidate.id].orEmpty(), signalVectors[signal.id].orEmpty())
-            return (.5 * lexical + features.getValue(candidate.id).affinity(signalFeatures.getValue(signal.id)))
+            val text = sparseRecommendationDot(documents[candidate.id].orEmpty(), signalVectors[signal.id].orEmpty())
+            // The public model only fills gaps. At half weight it can contribute at most
+            // as much as an exact author match. A known dislike retains its full veto.
+            val content = if (text > 0) text else .5 * (graph?.similarity(candidate.id, signal.id) ?: 0.0)
+            return (.5 * content + features.getValue(candidate.id).affinity(signalFeatures.getValue(signal.id)))
                 .coerceIn(0.0, 1.0)
         }
         if (negative.isEmpty()) clearNegativeCache() else if (negative != negativeSignals ||
@@ -97,10 +104,12 @@ class LocalRecommendationRanker {
             negativeIndex = NegativeRecommendationIndex(negative, signalFeatures, features, graph, signalVectors)
         }
         val day = nowEpochMs / 86_400_000L
+        val interest = mutableMapOf<String, String>()
         val scored = catalog.asSequence()
-            .filter { it.id !in excludedWorkIds && features.getValue(it.id).author !in hidden }
+            .filter { it.id !in excludedWorkIds && (hidden.isEmpty() || key(it.author) !in hidden) }
             .filter { it.id !in knownSignalIds }
             .mapNotNull { candidate ->
+                checkActive()
                 var best: RecommendationEngine.Signal? = null
                 var affinity = 0.0
                 for (signal in positive) {
@@ -111,11 +120,13 @@ class LocalRecommendationRanker {
                     }
                 }
                 val aversion = negativeIndex?.aversion(candidate.id, features.getValue(candidate.id),
-                    documents[candidate.id].orEmpty(), graph?.containsWork(candidate.id) == true, affinity) ?: 0.0
+                    documents[candidate.id].orEmpty(), affinity) ?: 0.0
                 // A source's top must not override a listener's explicit dislike.
                 if (aversion > 0 && aversion >= affinity) return@mapNotNull null
                 val popularity = (popularityByWorkId[candidate.id] ?: 0.0).coerceIn(0.0, 1.0)
-                val score = affinity - aversion + .1 * popularity
+                if (affinity > 0) interest[candidate.id] = best!!.id
+                val novelty = if (candidate.id in recentlyShown) .90 else 1.0
+                val score = (affinity - aversion + .1 * popularity) * novelty
                 RecommendationEngine.Recommendation(candidate, score,
                     reasonTitle = if (affinity > 0) best?.title.orEmpty() else "",
                     semanticScore = affinity - aversion,
@@ -140,6 +151,23 @@ class LocalRecommendationRanker {
             return true
         }
         val personalSlots = (topN - minOf(2, topN / 3)).coerceAtLeast(0)
+        // Give each matching interest its strongest eligible representative,
+        // then fill the remaining places by relevance.
+        val represented = mutableSetOf<String>()
+        // Keep only still-eligible cards in place while the shelf is open.
+        if (retainedIds.isNotEmpty()) {
+            val eligible = scored.associateBy { it.candidate.id }
+            for (id in retainedIds) {
+                if (selected.size >= topN) break
+                val item = eligible[id] ?: continue
+                if (add(item, item.isExploration)) interest[id]?.let(represented::add)
+            }
+        }
+        for (item in personal) {
+            if (selected.size >= personalSlots) break
+            val seed = interest.getValue(item.candidate.id)
+            if (seed !in represented && add(item, false)) represented += seed
+        }
         for (item in personal) {
             if (selected.size >= personalSlots) break
             add(item, false)
@@ -151,6 +179,7 @@ class LocalRecommendationRanker {
         val discovery = scored.asSequence().filter { it.candidate.id !in ids }
             .map { Discovery(it, rotationKey(it.candidate.id, day)) }
             .sortedWith(compareByDescending<Discovery> { it.recommendation.semanticScore > 0.0 }
+                .thenBy { it.recommendation.candidate.id in recentlyShown }
                 .thenByDescending { if (it.recommendation.semanticScore > 0.0) 0.0 else it.recommendation.score }
                 .thenBy { it.order }.thenBy { it.recommendation.candidate.id })
         for (entry in discovery) {
@@ -172,24 +201,47 @@ class LocalRecommendationRanker {
         else book.copy(coverImageUrl = previous.coverImageUrl) == previous
     }
 
-    private fun index(candidates: List<RecommendationEngine.Candidate>) {
+    private fun index(candidates: List<RecommendationEngine.Candidate>, checkActive: () -> Unit) {
         if (candidates == indexedCandidates) return
         if (sameRankingInputs(candidates, indexedCandidates)) {
             indexedCandidates = candidates
             return
         }
-        val corpus = candidates.associate { it.id to tokens(it.text) }
+        // Full author and series already have their own affinity. A shared
+        // first name must not make two unrelated books a lexical match.
+        val corpus = candidates.associate {
+            checkActive()
+            it.id to tokens(BookRecommendationText.build(it.title, "", genres = it.genre, effectiveDescription = it.description))
+        }
         val counts = mutableMapOf<String, Int>()
-        corpus.values.forEach { words -> words.keys.forEach { counts[it] = counts.getOrDefault(it, 0) + 1 } }
-        inverseFrequency = counts.mapValues { (_, count) -> ln((corpus.size + 1.0) / (count + 1.0)) + 1.0 }
-        documents = corpus.mapValues { (_, words) -> vector(words) }
+        corpus.values.forEach { words ->
+            checkActive()
+            words.keys.forEach { counts[it] = counts.getOrDefault(it, 0) + 1 }
+        }
+        val frequencies = counts.mapValues { (_, count) -> ln((corpus.size + 1.0) / (count + 1.0)) + 1.0 }
+        val vectors = corpus.mapValues { (_, words) ->
+            checkActive()
+            vector(words, frequencies)
+        }
+        // Cancellation must leave the previous corpus and its signal weights together.
+        inverseFrequency = frequencies
+        documents = vectors
         indexedCandidates = candidates
     }
 
-    private fun vector(words: Map<String, Int>): Map<String, Double> {
-        val weighted = words.mapValues { (word, count) -> (1.0 + ln(count.toDouble())) * (inverseFrequency[word] ?: 1.0) }
+    private fun vector(words: Map<String, Int>, frequencies: Map<String, Double> = inverseFrequency): Map<String, Double> {
+        val weighted = words.mapValues { (word, count) -> (1.0 + ln(count.toDouble())) * (frequencies[word] ?: 1.0) }
         val norm = sqrt(weighted.values.sumOf { it * it })
         return if (norm == 0.0) emptyMap() else weighted.mapValues { it.value / norm }
+    }
+
+    private fun metadata(author: String, series: String, genre: String): RecommendationFeatures {
+        // Sluhay exports a category as the author of folk tales. Preserve the
+        // original identity for hiding, but do not cap them as one author.
+        val writer = key(author).takeUnless { it == "казка" }.orEmpty()
+        // Collection labels can help text retrieval, but are not genre matches.
+        val genres = tokens(COLLECTION_LABELS.replace(genre, " ")).keys
+        return RecommendationFeatures(writer, key(series), genres)
     }
 
     private fun tokens(text: String): Map<String, Int> = WORD.findAll(key(text).take(2_000))
@@ -204,6 +256,9 @@ class LocalRecommendationRanker {
         return hash xor (hash ushr 33)
     }
     private companion object {
+        val COLLECTION_LABELS = Regex(
+            """(?<![\p{L}\p{N}])(?:програма\s+зно|слухай\s+[хx]\s+projector|суспільне\s+казки|вірші\s+від\s+кварталу)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE
+        )
         val WORD = Regex("[\\p{L}\\p{N}]+")
         val STOP = setOf("аудіокнига", "слухати", "онлайн", "книга", "книги", "для", "про", "що", "the", "and", "with")
     }

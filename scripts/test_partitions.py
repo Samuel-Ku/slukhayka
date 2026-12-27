@@ -482,9 +482,9 @@ def main() -> int:
     args = parser().parse_args()
     try:
         test_classes = discover(args.root.resolve())
-        validate(test_classes)
+        counts = validate(test_classes)
         if args.command == "validate":
-            print(json.dumps(validate(test_classes), sort_keys=True))
+            print(json.dumps(counts, sort_keys=True))
         elif args.command == "list":
             for test_class in test_classes:
                 cohort_match = {

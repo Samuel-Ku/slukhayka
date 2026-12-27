@@ -108,13 +108,6 @@ for path in "${changed_files[@]}"; do
     app/src/main/java/*) androidtest_compile=yes ;;
   esac
 done
-if [[ $androidtest_compile == yes ]]; then
-  printf '%s\n' "Production Kotlin changed: also compiling :app:compileDebugAndroidTestKotlin"
-  printf '%s\n' :app:compileDebugAndroidTestKotlin > "$scratch/gradle-arguments"
-  SLUKHAYKA_GRADLE_ARGS_FILE="$scratch/gradle-arguments" \
-    "$repo_root/scripts/test-all.sh" || exit $?
-fi
-
 python3 -c '
 import json, sys
 payload = json.loads(sys.argv[1])
@@ -133,6 +126,18 @@ import json, sys
 for module in json.loads(sys.argv[1]).get("scriptModules", []):
     print(module)
 ' "$selection" > "$scratch/script-modules"
+
+# Share the first partition's JVM. Mixed diffs still compile before npm
+# or Python, and a failed compile must stop the run there.
+if [[ $androidtest_compile == yes ]]; then
+  printf '%s\n' "Production Kotlin changed: also compiling :app:compileDebugAndroidTestKotlin"
+  if [[ -s "$scratch/checks" || ! -s "$scratch/selection" ]]; then
+    printf '%s\n' :app:compileDebugAndroidTestKotlin > "$scratch/gradle-arguments"
+    SLUKHAYKA_GRADLE_ARGS_FILE="$scratch/gradle-arguments" \
+      "$repo_root/scripts/test-all.sh" || exit $?
+    androidtest_compile=no
+  fi
+fi
 
 # A path the selector maps to a named check instead of a partition. `web` needs
 # no JDK, so the full Android matrix would be the wrong answer for it (its steps
@@ -172,7 +177,14 @@ while IFS="$(printf '\t')" read -r partition classes; do
     compose-roborazzi) task=:app:testComposeRoborazzi ;;
     *) printf '%s\n' "Unknown test partition: $partition" >&2; exit 2 ;;
   esac
-  printf '%s\n' :app:validateTestPartitions "$task" > "$scratch/gradle-arguments"
+  # The selector already called validate() on the entire test tree.
+  {
+    if [[ $androidtest_compile == yes ]]; then
+      printf '%s\n' :app:compileDebugAndroidTestKotlin
+      androidtest_compile=no
+    fi
+    printf '%s\n' "$task"
+  } > "$scratch/gradle-arguments"
   selected_classes=$(printf '%s' "$classes" | tr ' ' ',')
   printf '%s\n' "-Ptest.selectedClasses=$selected_classes" >> "$scratch/gradle-arguments"
   SLUKHAYKA_GRADLE_ARGS_FILE="$scratch/gradle-arguments" "$repo_root/scripts/test-all.sh" || exit $?

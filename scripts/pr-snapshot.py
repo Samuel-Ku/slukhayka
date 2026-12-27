@@ -22,6 +22,7 @@ import sys
 import time
 import re
 import math
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from pr_facts import GithubUnavailable, PR_LIMIT, fetch_prs, repo_slug
@@ -354,20 +355,21 @@ def main(argv=None):
         registry = (common / "agent-work-claims") if common else None
     claims = load_claims(registry)
 
-    comment_cache = {}
     comments_read = {}
+    if not args.no_comments:
+        issues = sorted({issue for pull in pulls for issue in linked_issues(pull)})
 
-    def comment_for(issue):
-        if args.no_comments:
-            return None
-        if issue not in comment_cache:
-            text = last_comment(
-                repo, issue, gh=args.gh,
-                fixture_comments=fixture_comments if args.fixture else None,
-            )
-            comment_cache[issue] = text
-            comments_read[str(issue)] = text
-        return comment_cache[issue]
+        def comment_for(issue):
+            return last_comment(repo, issue, gh=args.gh,
+                                fixture_comments=fixture_comments if args.fixture else None)
+
+        # Keep GitHub fan-out bounded while allowing independent lookups to overlap.
+        if args.fixture or len(issues) < 2:
+            comments = list(map(comment_for, issues))
+        else:
+            with ThreadPoolExecutor(max_workers=12) as executor:
+                comments = list(executor.map(comment_for, issues))
+        comments_read = {str(issue): comment for issue, comment in zip(issues, comments)}
 
     captured_at = datetime.now(timezone.utc).isoformat()
     print(f"snapshot: {captured_at} repo={repo} prs={len(pulls)}")
@@ -375,7 +377,7 @@ def main(argv=None):
         print(f"truncated: gh returned at least {PR_LIMIT} open PRs — the list may be incomplete")
     for pull in sorted(pulls, key=lambda item: item.get("number", 0)):
         texts = [] if args.no_comments else [
-            comment_for(issue) for issue in linked_issues(pull)
+            comments_read[str(issue)] for issue in linked_issues(pull)
         ]
         print(compact_line(pull, claims, comment_texts=texts))
 

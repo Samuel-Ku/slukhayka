@@ -1,0 +1,73 @@
+[
+  {
+    "judge": "c",
+    "intent": "Хочу кримінальну інтригу з розслідуванням або пригоди хитрого героя поза законом.",
+    "seed": "amateur cracksman|e w hornung",
+    "expected": [
+      "bleak house|charles dickens",
+      "count of monte cristo|alexandre dumas",
+      "merry adventures of robin hood|howard pyle"
+    ],
+    "avoid": [
+      "domestic cookery useful receipts and hints to young housekeepers|elizabeth e lea",
+      "calendar of sonnets|helen hunt jackson"
+    ]
+  },
+  {
+    "judge": "c",
+    "intent": "Цікавлять документальні тексти про права, законність влади та політичні свободи.",
+    "seed": "declaration of independence of the united states of america|thomas jefferson",
+    "expected": [
+      "declaration of rights|stamp act congress",
+      "vindication of the rights of woman|mary wollstonecraft",
+      "history of england from the accession of james ii|thomas babington macaulay"
+    ],
+    "avoid": [
+      "story of a stuffed elephant|laura lee hope",
+      "andersens fairy tales|hans christian andersen"
+    ]
+  },
+  {
+    "judge": "c",
+    "intent": "Шукаю історії про дорослішання дівчинки, дружбу та пошук свого місця.",
+    "seed": "secret garden|frances hodgson burnett",
+    "expected": [
+      "little princess|frances hodgson burnett",
+      "anne of green gables|lucy maud montgomery",
+      "girl of the limberlost|gene strattonporter",
+      "anne of avonlea|lucy maud montgomery"
+    ],
+    "avoid": [
+      "art of war|sun tzu 孙武",
+      "beyond good and evil|friedrich nietzsche"
+    ]
+  },
+  {
+    "judge": "c",
+    "intent": "Хочу дотепну комедію звичаїв про умовності та кумедні непорозуміння.",
+    "seed": "importance of being earnest|oscar wilde",
+    "expected": [
+      "queen lucia|e f benson",
+      "my man jeeves|p g wodehouse",
+      "mrs caudles curtain lectures|douglas william jerrold"
+    ],
+    "avoid": [
+      "heart of darkness|joseph conrad",
+      "beowulf|unknown"
+    ]
+  },
+  {
+    "judge": "c",
+    "intent": "Цікавлять небезпечні подорожі водою та випробування екіпажу далеко від дому.",
+    "seed": "narrative of arthur gordon pym of nantucket|edgar allan poe",
+    "expected": [
+      "lord jim|joseph conrad",
+      "heart of darkness|joseph conrad",
+      "odyssey|homer"
+    ],
+    "avoid": [
+      "emma|jane austen",
+      "domestic cookery useful receipts and hints to young housekeepers|elizabeth e lea"
+    ]
+  }
+]

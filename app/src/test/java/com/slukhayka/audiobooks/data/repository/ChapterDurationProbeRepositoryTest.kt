@@ -453,14 +453,19 @@ class ChapterDurationProbeRepositoryTest {
     }
 
     @Test
-    fun `targeted probe measures a local book and still ignores unknown ids`() = runBlocking {
+    fun `targeted probe measures a local book and ignores missing ids without loading the library`() = runBlocking {
         val prober = FakeProber(emptyMap())
         seed(listOf(book("local", url = "")), listOf(chapter("local", 0, 0L)))
         val reader = FakeLocalDurations(mapOf("/books/local/a.mp3" to 45L))
-        val pass = pass(
-            prober,
-            mapOf("local" to mapOf(0 to localTrack("local", 0, "/books/local/a.mp3"))),
-            localReader = reader
+        val targetedDao = object : AudiobookDao by dao {
+            override suspend fun getAllAudiobooksOnce(): Nothing =
+                throw AssertionError("A targeted probe must not read the entire library")
+        }
+        val pass = ChapterDurationProbe(
+            dao = targetedDao,
+            playableChapters = { id -> pairs(id, mapOf(0 to localTrack(id, 0, "/books/local/a.mp3"))) },
+            prober = prober,
+            localDurations = reader
         )
 
         assertEquals(1, pass.probeBookNow("local"))

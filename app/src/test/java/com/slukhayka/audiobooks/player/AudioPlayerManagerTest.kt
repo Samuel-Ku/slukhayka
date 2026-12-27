@@ -1548,6 +1548,24 @@ class AudioPlayerManagerTest {
     }
 
     @Test
+    fun `manual seek during rewind preparation survives pause immediately after ready`() {
+        val clock = TestClock().apply { ms = 6000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable, initialPositionSeconds = 30L,
+                resumePausedAtEpochMs = 1000L, autoPlay = true)
+            assertEquals(27_000L, manager.playerState.value.currentPositionMs)
+            manager.seekTo(5000L)
+            factory.current.simulateReady(90_000L)
+            manager.pause()
+            runCurrent()
+            assertEquals(5000L, factory.current.currentPosition)
+            assertEquals(5000L, manager.playerState.value.currentPositionMs)
+            assertEquals(5L, dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(6000L, dao.savedProgress.single().lastPausedAtEpochMs)
+        }
+    }
+
+    @Test
     fun `buffering seek to zero replaces the pending resume anchor`() {
         playerTest { manager, factory ->
             manager.loadAndPlayBook(book, chapters, playable = playable,

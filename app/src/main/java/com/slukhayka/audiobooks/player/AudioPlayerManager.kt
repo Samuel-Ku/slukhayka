@@ -2394,7 +2394,9 @@ class AudioPlayerManager(
         // last anchor on a quick second pause, including when seekTo failed.
         pendingRewind?.let { rewind ->
             val state = _playerState.value
-            if (!isCasting && !rewind.checkpointConfirmed && rewind.bookId == state.currentBook?.id &&
+            if (!isCasting && !rewind.checkpointConfirmed &&
+                pendingManualProgressCheckpoint?.requestId != prepareRequestId &&
+                rewind.bookId == state.currentBook?.id &&
                 rewind.load == loadRequestSequence && rewind.prepare == prepareRequestId &&
                 rewind.chapterId == state.chapters.getOrNull(state.currentChapterIndex)?.id) {
                 _playerState.value = state.copy(currentPositionMs = rewind.fromMs)
@@ -2478,6 +2480,9 @@ class AudioPlayerManager(
         // Zero also replaces any pending nonzero resume or rebuffer position.
         if (_playerState.value.isBuffering) {
             pendingResumeSeekMs = targetMs
+            if (!isCasting && pendingRewind != null) {
+                pendingManualProgressCheckpoint = ManualProgressCheckpoint(prepareRequestId, chapterIdx)
+            }
             return
         }
 

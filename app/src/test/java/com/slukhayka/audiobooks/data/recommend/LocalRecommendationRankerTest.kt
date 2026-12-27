@@ -44,6 +44,31 @@ class LocalRecommendationRankerTest {
         }
     }
 
+    @Test fun `cache keys follow single and bulk cover changes without retaining the caller list`() {
+        val ranker = LocalRecommendationRanker()
+        val signals = listOf(signal("like", "історія"), signal("avoid", "жахи", weight = -1.2))
+        val catalog = MutableList(20) { book("book$it", "історія") }
+        fun checkSnapshot() {
+            val expected = LocalRecommendationRanker().rank(catalog, signals, nowEpochMs = 0)
+            repeat(3) {
+                assertEquals(expected, ranker.rank(catalog, signals, nowEpochMs = 0))
+                // Stale covers would send every subsequent call through the copy fallback.
+                for (name in listOf("indexedCandidates", "featuredCandidates")) {
+                    val key = ranker.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(ranker)
+                    assertEquals(name, catalog, key)
+                    assertNotSame(name, catalog, key)
+                }
+            }
+        }
+        checkSnapshot()
+        catalog[0] = catalog[0].copy(coverImageUrl = "one")
+        checkSnapshot()
+        catalog.indices.forEach { catalog[it] = catalog[it].copy(coverImageUrl = "all/$it") }
+        checkSnapshot()
+        catalog[0] = catalog[0].copy(genre = "жахи", coverImageUrl = null)
+        checkSnapshot()
+    }
+
     @Test fun `separate interests beat unrelated source bestseller`() {
         val result = LocalRecommendationRanker().rank(
             listOf(book("history", "історія"), book("fantasy", "фентезі"), book("cook", "кулінарія")),

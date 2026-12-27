@@ -53,6 +53,7 @@ class LocalRecommendationRanker {
         contentGraph: PrecomputedRecommendationGraph? = null
     ): List<RecommendationEngine.Recommendation> {
         if (topN <= 0) return emptyList()
+        // distinctBy creates a private snapshot, safe to retain as both cache keys.
         val catalog = candidates.distinctBy { it.id }
         val graph = contentGraph?.takeIf { it.isFresh(nowEpochMs) }
         val hidden = excludedAuthors.map(::key).toSet()
@@ -69,8 +70,10 @@ class LocalRecommendationRanker {
             inverseFrequency = emptyMap()
             indexedCandidates = emptyList()
         }
-        if (!sameRankingInputs(catalog, featuredCandidates)) {
-            features = catalog.associate { it.id to RecommendationFeatures(key(it.author), key(it.series), tokens(it.genre).keys) }
+        if (catalog != featuredCandidates) {
+            if (!sameRankingInputs(catalog, featuredCandidates)) {
+                features = catalog.associate { it.id to RecommendationFeatures(key(it.author), key(it.series), tokens(it.genre).keys) }
+            }
             featuredCandidates = catalog
         }
         val knownSignalIds = signals.mapTo(HashSet()) { it.id }
@@ -170,13 +173,17 @@ class LocalRecommendationRanker {
     }
 
     private fun index(candidates: List<RecommendationEngine.Candidate>) {
-        if (sameRankingInputs(candidates, indexedCandidates)) return
+        if (candidates == indexedCandidates) return
+        if (sameRankingInputs(candidates, indexedCandidates)) {
+            indexedCandidates = candidates
+            return
+        }
         val corpus = candidates.associate { it.id to tokens(it.text) }
         val counts = mutableMapOf<String, Int>()
         corpus.values.forEach { words -> words.keys.forEach { counts[it] = counts.getOrDefault(it, 0) + 1 } }
         inverseFrequency = counts.mapValues { (_, count) -> ln((corpus.size + 1.0) / (count + 1.0)) + 1.0 }
         documents = corpus.mapValues { (_, words) -> vector(words) }
-        indexedCandidates = candidates.toList()
+        indexedCandidates = candidates
     }
 
     private fun vector(words: Map<String, Int>): Map<String, Double> {

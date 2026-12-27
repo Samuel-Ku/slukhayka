@@ -34,8 +34,11 @@ class SearchIndexNormalizeTest {
     }
 
     @Test
-    fun `title fold trims parenthetical annotations like the matcher`() {
-        assertEquals("кобзар", SearchIndexNormalize.titleField("Кобзар (вибране)"))
+    fun `titles keep annotations for search while title identity still ignores them`() {
+        val title = "Кобзар (вибране)"
+        assertEquals("кобзар вибране", SearchIndexNormalize.titleField(title))
+        assertEquals("кобзар", SearchIndexNormalize.titleIdentityField(title))
+        assertEquals("кобзар* вибр*", SearchIndexNormalize.matchQuery("Кобзар (вибр"))
     }
 
     @Test

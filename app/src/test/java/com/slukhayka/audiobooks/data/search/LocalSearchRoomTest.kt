@@ -108,6 +108,22 @@ class LocalSearchRoomTest {
         SourceBook(title = title, author = author, url = url, sourceId = sourceId, language = "uk")
 
     @Test
+    fun `invented parenthesized title fragments retain words and exact numbers`() = runBlocking {
+        write("t1", "Обсерваторія (Коло 42)", "Орися Лугова", "https://t1.example/observatory")
+        write("t1", "Ліхтар (Спогади мандрівниці)", "Данило Степовий", "https://t1.example/lantern")
+        val repo = catalog()
+        for (query in listOf("Обсерваторія", "Коло 42", "Обсерваторія Коло 42", "Обсерваторія (Коло 42)")) {
+            assertEquals(query, listOf("https://t1.example/observatory"), repo.searchAllSources(query).flatMap { it.sources }.map { it.url })
+        }
+        for (query in listOf("Ліхтар (Спога", "Спогади мандрівниці", "Ліхтар Спогади", "мандрівниці")) {
+            assertEquals(query, listOf("https://t1.example/lantern"), repo.searchAllSources(query).flatMap { it.sources }.map { it.url })
+        }
+        for (query in listOf("Обсерваторія Коло 43", "Обсерваторія Коло 420", "Ліхтар Спогади мореплавця")) {
+            assertTrue(query, repo.searchAllSources(query).isEmpty())
+        }
+    }
+
+    @Test
     fun `candidate window validates the eleventh token and never corrects numbers`() = runBlocking {
         val prefix = "Перша друга третя четверта п’ята шоста сьома восьма дев’ята десята"
         val repo = catalog()

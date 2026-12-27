@@ -1266,7 +1266,7 @@ class SourceCatalog(
             return books.mapNotNull { book ->
                 val known = bySourceUrl[book.sourceId to book.url].orEmpty().mapNotNull { works[it.workId] }
                     .filter { work ->
-                        SearchIndexNormalize.titleField(work.title) == SearchIndexNormalize.titleField(book.title) &&
+                        SearchIndexNormalize.titleIdentityField(work.title) == SearchIndexNormalize.titleIdentityField(book.title) &&
                             SearchIndexNormalize.personField(work.author) == SearchIndexNormalize.personField(book.author)
                     }
                 if (known.any { it.id in hidden }) return@mapNotNull null

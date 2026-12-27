@@ -7,8 +7,8 @@ import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
  * Normalization for the local search index (#822, #823).
  *
  * Both sides retain the searchable title, including volume names after a
- * colon or dash. The collection person fold supplies punctuation, diacritics
- * and trailing-parenthetical trimming without the legacy title identity cut.
+ * colon, dash or parentheses. Parentheses are search separators, not an
+ * instruction to discard annotation words. Identity and person folds stay separate.
  * The write side and MATCH query share this fold.
  *
  * Pure JVM: no Android, no Room — unit-tested without Robolectric.
@@ -17,6 +17,12 @@ object SearchIndexNormalize {
 
     /** Fold of a title-like field (Work title, series title). */
     fun titleField(text: String?): String =
+        if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(
+            MetadataAssertions.normalizeTitle(text).replace('(', ' ').replace(')', ' ')
+        )
+
+    /** Existing title-claim comparison used by volume identity retention, not search. */
+    internal fun titleIdentityField(text: String?): String =
         if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(MetadataAssertions.normalizeTitle(text))
 
     /** Fold of a person-like field (author, narrator). */

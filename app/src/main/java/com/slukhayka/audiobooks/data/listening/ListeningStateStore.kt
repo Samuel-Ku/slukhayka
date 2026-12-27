@@ -73,8 +73,7 @@ class ListeningStateStore(
             }
 
     fun observeProgress(bookId: String): Flow<PlaybackProgressEntity?> =
-        combine(dao.getPlaybackProgress(bookId), dao.observeChapterOrderRows()) { row, orderRows ->
-            val rows = orderRows.filter { it.chapter.bookId == bookId }
+        combine(dao.getPlaybackProgress(bookId), dao.observeChapterOrderRowsForBook(bookId)) { row, rows ->
             val indices = ChapterOrder.displayedIndices(rows.map { it.chapter }, rows.firstOrNull()?.orderMemory)
             row?.copy(currentChapterIndex = indices?.getOrNull(row.currentChapterIndex) ?: row.currentChapterIndex)
         }
@@ -298,8 +297,7 @@ class ListeningStateStore(
     // --- Bookmarks (anchored to the Edition, ADR-0007) ---------------------
 
     fun observeBookmarks(bookId: String): Flow<List<BookmarkEntity>> =
-        combine(dao.getBookmarksForBook(bookId), dao.observeChapterOrderRows()) { rows, orderRows ->
-            val bookRows = orderRows.filter { it.chapter.bookId == bookId }
+        combine(dao.getBookmarksForBook(bookId), dao.observeChapterOrderRowsForBook(bookId)) { rows, bookRows ->
             val indices = ChapterOrder.displayedIndices(bookRows.map { it.chapter }, bookRows.firstOrNull()?.orderMemory)
             rows.map { it.copy(chapterIndex = indices?.getOrNull(it.chapterIndex) ?: it.chapterIndex) }
         }

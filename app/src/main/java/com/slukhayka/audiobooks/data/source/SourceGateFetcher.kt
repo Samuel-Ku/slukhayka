@@ -15,9 +15,9 @@ interface GatedSourceFetcher {
 
 /**
  * The concrete seam: [gate] decides, [transport] executes, [profileFor]
- * reads the adapter's declaration. A Deferred budget or an Unavailable
- * fetch maps to the honest empty body — never a fabricated value, and the
- * caller-facing shape is exactly the plain transport's.
+ * reads the adapter's declaration. Empty bodies retain the adapter convention;
+ * Deferred/Unavailable also mark the enclosing search/feed walk incomplete, so
+ * their empty or already parsed results are never mistaken for a full answer.
  */
 class SourceGateFetcher(
     private val transport: HttpFetcher,
@@ -27,9 +27,9 @@ class SourceGateFetcher(
 
     override suspend fun getText(url: String, endpoint: SourceEndpoint): String {
         val profile = profileFor(endpoint)
-        return when (val outcome = gate.run(url, profile.requestClass, profile.cacheTtlMillis) {
+        return when (val outcome = SourceRequestStatus.record(gate.run(url, profile.requestClass, profile.cacheTtlMillis) {
             transport.getText(url)
-        }) {
+        })) {
             is GateOutcome.Fresh -> outcome.value
             is GateOutcome.Fetched -> outcome.value
             is GateOutcome.Deferred, GateOutcome.Unavailable -> ""

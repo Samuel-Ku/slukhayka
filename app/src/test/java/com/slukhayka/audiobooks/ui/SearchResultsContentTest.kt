@@ -6,6 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.semantics.SemanticsProperties
+import com.slukhayka.audiobooks.R
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -312,6 +314,46 @@ class SearchResultsContentTest {
         compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
         compose.onNodeWithText("Схожі результати").assertDoesNotExist()
         compose.onNodeWithTag("global_search_result_${result.key}").assertExists()
+    }
+
+
+    @Test
+    fun partialResultsKeepDirectAndRelatedCountsSeparate() {
+        val hits = listOf("Острів скарбів", "Острів надії", "Море", "Берег", "Океан").mapIndexed { i, title ->
+            sourceHit.copy(title = title, mergeKey = "work-$i", catalogWorkId = "work-$i")
+        }
+        setSearchContent(emptyList(), hits, globalError = true, searchQuery = "Острів", onRetrySearch = {})
+        compose.onNodeWithText("Знайдені книги (2)").assertExists()
+        compose.onNodeWithText("Результати неповні").assertExists()
+        val group = compose.onNodeWithTag("search_group_${R.string.search1826_related}_").fetchSemanticsNode()
+        assertEquals("3", group.config[SemanticsProperties.StateDescription])
+        hits.forEach { compose.onNodeWithTag("global_search_result_${it.key}").assertExists() }
+    }
+
+    @Test
+    fun failureWithOnlySuggestionsDoesNotReportZeroAsASettledCount() {
+        setSearchContent(emptyList(), listOf(sourceHit), globalError = true, searchQuery = "Острів")
+        compose.onNodeWithText("Знайдені книги (0)").assertDoesNotExist()
+        compose.onNodeWithText("Результати неповні").assertExists()
+        compose.onNodeWithTag("global_search_result_${sourceHit.key}").assertExists()
+    }
+    @Test
+    fun visibleSubstringCountsAsDirectWithoutIndexEvidenceOrRelatedGroup() {
+        val card = sourceHit.copy(title = "Кобзар", author = "Тарас Шевченко", indexedMatch = false)
+        setSearchContent(emptyList(), listOf(card), searchQuery = "обзар")
+        compose.onNodeWithText("Знайдені книги (1)").assertExists()
+        compose.onNodeWithTag("search_no_results").assertDoesNotExist()
+        compose.onNodeWithTag("search_group_${R.string.search1826_related}_").assertDoesNotExist()
+        compose.onNodeWithTag("global_search_result_${card.key}").assertExists()
+    }
+
+    @Test
+    fun visibleAuthorSubstringUsesAuthorGroupAndDirectCountWithoutIndexEvidence() {
+        val card = sourceHit.copy(title = "Кобзар", author = "Тарас Шевченко", indexedMatch = false)
+        setSearchContent(emptyList(), listOf(card), searchQuery = "евчен")
+        compose.onNodeWithText("Знайдені книги (1)").assertExists()
+        compose.onNodeWithTag("search_group_${R.string.search1826_author}_${card.author}").assertExists()
+        compose.onNodeWithTag("search_group_${R.string.search1826_related}_").assertDoesNotExist()
     }
 
 }

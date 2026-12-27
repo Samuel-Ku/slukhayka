@@ -1,15 +1,15 @@
 package com.slukhayka.audiobooks.data.search
 
 import com.slukhayka.audiobooks.data.collections.CollectionMatcher
+import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
 
 /**
  * Normalization for the local search index (#822, #823).
  *
- * Both sides of the index use the SAME fold — the [CollectionMatcher] fold
- * (MergeKey rule + trailing-parenthetical trim, Cyrillic-preserving
- * diacritics): the write side folds every field before the FTS insert, the
- * read side folds the raw query before building the MATCH expression. One
- * fold, never two, so «Шевченко (Кобзар)» and «шевченко» meet in the index.
+ * Both sides retain the searchable title, including volume names after a
+ * colon or dash. The collection person fold supplies punctuation, diacritics
+ * and trailing-parenthetical trimming without the legacy title identity cut.
+ * The write side and MATCH query share this fold.
  *
  * Pure JVM: no Android, no Room — unit-tested without Robolectric.
  */
@@ -17,7 +17,7 @@ object SearchIndexNormalize {
 
     /** Fold of a title-like field (Work title, series title). */
     fun titleField(text: String?): String =
-        if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeTitle(text)
+        if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(MetadataAssertions.normalizeTitle(text))
 
     /** Fold of a person-like field (author, narrator). */
     fun personField(text: String?): String =
@@ -30,6 +30,10 @@ object SearchIndexNormalize {
      * prefix-match (verified against SQLite — the quoted star matches
      * nothing, the bare star matches).
      *
+     * Latin tokens of four or more letters also try bounded Cyrillic candidates in
+     * the same MATCH expression. SearchMatch checks the forward transliteration
+     * before accepting that candidate, and keeps direct matches first.
+     *
      * The fold keeps only letters, digits and spaces, so a bare token can
      * never break out of the MATCH string — except the four FTS operator
      * words (AND/OR/NOT/NEAR), which stay quoted-exact without the star.
@@ -37,13 +41,18 @@ object SearchIndexNormalize {
      * index then).
      */
     fun matchQuery(query: String, maxTokens: Int = 10): String? {
-        val tokens = CollectionMatcher.normalizeTitle(query)
+        val tokens = titleField(query)
             .split(' ')
             .filter { it.isNotBlank() }
-            .take(maxTokens.coerceAtLeast(1))
+            .take(maxTokens.coerceIn(1, 10))
         if (tokens.isEmpty()) return null
         return tokens.joinToString(" ") { token ->
-            if (token.uppercase() in FTS_OPERATORS) "\"$token\"" else "$token*"
+            if (token.uppercase() in FTS_OPERATORS) "\"$token\""
+            else {
+                val candidates = SearchMatch.cyrillicCandidates(token)
+                if (candidates.isEmpty()) "$token*"
+                else (listOf(token) + candidates).joinToString(" OR ", "(", ")") { "$it*" }
+            }
         }
     }
 

@@ -275,6 +275,99 @@ class CastTakeoverSeamTest {
         assertEquals(CastSessionOutcome.LOST, castSessionOutcomeFor(13))
     }
 
+    @Test
+    fun `paused cast forward skip and undo checkpoint only confirmed receiver positions`() =
+        pausedCastCheckpoint(forward = true)
+
+    @Test
+    fun `paused cast backward skip and undo checkpoint only confirmed receiver positions`() =
+        pausedCastCheckpoint(forward = false)
+
+    private fun pausedCastCheckpoint(forward: Boolean) = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val book = TestDataFactory.dataBooks().first()
+        val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
+        val playable = playable(book, chapters)
+        val backing = FakeAudiobookDao(TestDataFactory.dataBooks(), TestDataFactory.dataChapters())
+        var writes = 0
+        val dao = object : com.slukhayka.audiobooks.data.db.AudiobookDao by backing {
+            override suspend fun savePlaybackProgress(progress: com.slukhayka.audiobooks.data.db.PlaybackProgressEntity) {
+                writes++
+                backing.savePlaybackProgress(progress)
+            }
+        }
+        val listening = ListeningStateStore(dao, dispatcher)
+        val factory = RecordingPlayerFactory()
+        val manager = AudioPlayerManager(context, listening, { playable },
+            injectedPlayerFactory = factory, ioDispatcher = dispatcher, widgetSyncEnabled = false)
+        try {
+            manager.loadAndPlayBook(book, chapters, playable, autoPlay = false)
+            runCurrent()
+            val engine = factory.current
+            engine.simulateReady(chapters.first().durationSeconds * 1000L)
+            runCurrent()
+            manager.attachCastHook(FakeCastHook())
+            manager.activateCastTakeover()
+            val originChapter = if (forward) 0 else 1
+            val targetChapter = if (forward) 1 else 0
+            val originPosition = if (forward) chapters[0].durationSeconds * 1000L - 10_000L else 10_000L
+            manager.mirrorCastState { it.copy(currentChapterIndex = originChapter,
+                currentPositionMs = originPosition, durationMs = chapters[originChapter].durationSeconds * 1000L,
+                isPlaying = false, isBuffering = false) }
+            val before = writes
+            if (forward) manager.skipForward(30) else manager.skipBackward(30)
+            runCurrent()
+            assertEquals(targetChapter, manager.playerState.value.currentChapterIndex)
+            assertEquals(before, writes)
+            engine.simulateReady(chapters.first().durationSeconds * 1000L)
+            manager.reportActualCastPlayback(false, false) // Ads expose no owned position.
+            manager.reportActualCastPlayback(false, false, "another-book", targetChapter, 22_000L)
+            manager.mirrorCastState { it.copy(currentChapterIndex = originChapter, currentPositionMs = originPosition) }
+            manager.reportActualCastPlayback(false, false, book.id, originChapter, originPosition)
+            manager.reportActualCastPlayback(false, true, book.id, targetChapter, 22_000L)
+            runCurrent()
+            assertEquals(before, writes)
+            // The raw receiver position deliberately differs from the optimistic mirror.
+            manager.reportActualCastPlayback(false, false, book.id, targetChapter, 22_000L)
+            runCurrent()
+            assertEquals(before + 1, writes)
+            assertEquals(targetChapter, listening.getProgressSync(book.id)?.currentChapterIndex)
+            assertEquals(22L, listening.getProgressSync(book.id)?.currentPositionSeconds)
+            manager.reportActualCastPlayback(false, false, book.id, targetChapter, 24_000L)
+            runCurrent()
+            assertEquals(before + 1, writes)
+            manager.mirrorCastState { it.copy(currentChapterIndex = targetChapter, currentPositionMs = 22_000L) }
+
+            manager.undoLastSeek()
+            runCurrent()
+            assertEquals(originChapter, manager.playerState.value.currentChapterIndex)
+            engine.simulateReady(chapters.first().durationSeconds * 1000L)
+            manager.reportActualCastPlayback(false, false, book.id, targetChapter, 25_000L)
+            runCurrent()
+            assertEquals(before + 1, writes)
+            manager.reportActualCastPlayback(false, false, book.id, originChapter, originPosition)
+            runCurrent()
+            assertEquals(before + 2, writes)
+            assertEquals(originChapter, listening.getProgressSync(book.id)?.currentChapterIndex)
+            assertEquals(originPosition / 1000L, listening.getProgressSync(book.id)?.currentPositionSeconds)
+            manager.reportActualCastPlayback(false, false, book.id, originChapter, originPosition)
+            runCurrent()
+            assertEquals(before + 2, writes)
+
+            // Supersede an unconfirmed skip with its undo before the receiver answers.
+            if (forward) manager.skipForward(30) else manager.skipBackward(30)
+            manager.undoLastSeek()
+            manager.reportActualCastPlayback(false, false, book.id, targetChapter, 20_000L)
+            runCurrent()
+            assertEquals(before + 2, writes)
+            manager.reportActualCastPlayback(false, false, book.id, originChapter, originPosition)
+            runCurrent()
+            assertEquals(before + 3, writes)
+        } finally {
+            manager.release()
+        }
+    }
+
     private fun playable(book: com.slukhayka.audiobooks.data.db.AudiobookEntity,
         chapters: List<com.slukhayka.audiobooks.data.db.ChapterEntity>): List<SourceCatalog.PlayableChapter> {
         val tracks = TestDataFactory.tracksFor(book, "4read")

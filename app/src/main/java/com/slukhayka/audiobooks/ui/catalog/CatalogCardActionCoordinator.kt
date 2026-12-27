@@ -27,7 +27,8 @@ data class CatalogCardTarget(
     val sources: List<CatalogCardSource> = emptyList(),
     val cardKey: String = workId,
     val fromGlobalSearch: Boolean = false,
-    val selectedEditionId: String? = null
+    val selectedEditionId: String? = null,
+    val seriesTitle: String? = null
 )
 
 data class CatalogCardSource(

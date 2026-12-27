@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks
 
+import com.slukhayka.audiobooks.data.search.repairWorkSearchIndex
 import android.app.Application
 import android.util.Log
 import androidx.room.withTransaction
@@ -815,13 +816,21 @@ class App : Application() {
     private val cleanProfileProber: CleanProfileProber by lazy {
         val fetcher = HttpFetcher()
         CleanProfileProber { url, headers ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val result = fetcher.getSizedStreamResult(url, headers)
-                result.sizedStream?.stream?.use { CleanProfileProbeVerdict.PLAYABLE }
+                result.sizedStream?.stream?.use { stream ->
+                    if (com.slukhayka.audiobooks.data.metadata.cleanProfilePayloadPresent(stream)) {
+                        CleanProfileProbeVerdict.PLAYABLE
+                    } else {
+                        CleanProfileProbeVerdict.UNAVAILABLE
+                    }
+                }
                     ?: if (result.status == 403 || result.status == 404) {
                         CleanProfileProbeVerdict.BLOCKED
                     } else {
                         CleanProfileProbeVerdict.UNAVAILABLE
                     }
+            }
         }
     }
 
@@ -963,7 +972,7 @@ class App : Application() {
                         .keyFor(entry.title, entry.author),
                     narrator = entry.narrator
                 )
-                val landed = runCatching { libraryImport.upsertCatalogBook(book) }.getOrNull() != null
+                val landed = libraryImport.upsertCatalogBook(book) != null
                 // The Mirror claim rides along for discovery surfaces.
                 sourceCatalog.applyCollectiveCard(entry)
                 landed
@@ -1161,8 +1170,8 @@ class App : Application() {
     }
 
     /**
-     * ADR-0051 (spec-43 T6): the visible switch of Progress Sync — on by
-     * default, off keeps everything local as before.
+     * ADR-0051 (spec-43 T6): the visible switch of Progress Sync. Q24 keeps it
+     * off until consent is stored, preserving existing saved choices.
      */
     val progressSyncSettings: ProgressSyncSettingsStore by lazy {
         ProgressSyncSettingsStore(this)
@@ -1187,8 +1196,8 @@ class App : Application() {
     /**
      * #581 W0.3 (ADR-0034) — the Work-relationship sync writer: Library
      * Entries and tombstones mirror to the `work_relationships` collection
-     * the web reads. Same switch as Progress Sync (on by default, ADR-0051
-     * п.1); null store without Firebase keys makes it a no-op —
+     * the web reads. Same explicit-consent switch as Progress Sync (Q24,
+     * ADR-0051); null store without Firebase keys makes it a no-op —
      * degrade-never.
      */
     val workRelationshipsSync: WorkRelationshipsSync by lazy {
@@ -1882,6 +1891,19 @@ class App : Application() {
         // curated JSON and the cold-start seed. It starts HERE on IO and every
         // consumer below awaits it; the main thread never reads a preference
         // or opens an asset for these.
+        // A local projection repair never waits for App Check or source hosts.
+        startupScope.launch {
+            try {
+                val prefs = getSharedPreferences("work-search-projection", MODE_PRIVATE)
+                database.audiobookDao().repairWorkSearchIndex(prefs.getInt("version", 0)) { version ->
+                    check(prefs.edit().putInt("version", version).commit())
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("Startup", "search projection repair deferred", failure)
+            }
+        }
         val startup = startupValues
         startupScope.launch {
             try {

@@ -508,6 +508,7 @@ class OfflineDownloads(
                             var isReused = false
                             var isShared = false
                             var computedHash: String? = null
+                            var resumeEtag: String? = null
 
                             // Once 4read tells us that the browser session is
                             // stale, pause the remaining queue. Already completed
@@ -586,7 +587,9 @@ class OfflineDownloads(
                                         // and can be claimed only by its snapshot.
                                         val resumeName = DownloadResumePolicy.resumeTempName(chapter.id, track.url)
                                         val partial = resumeFiles[chapter.id]?.find { it.file.name == resumeName }
-                                        var resumeFrom = partial?.adopt(tempFile, ::currentAttempt) ?: 0L
+                                        val adopted = partial?.adopt(tempFile, ::currentAttempt)
+                                        resumeEtag = adopted?.second
+                                        var resumeFrom = adopted?.first ?: 0L
                                         // Spec 2026-08-26: YouTube watch URLs resolve
                                         // right before the fetch; null = honest
                                         // failed chapter (never a fabricated file).
@@ -622,15 +625,15 @@ class OfflineDownloads(
                                             if (resumeFrom > 0) {
                                                 val ranged = fetcher.getRangeStream(
                                                     streamUrl,
-                                                    headers + ("Range" to "bytes=$resumeFrom-")
+                                                    headers + mapOf("Range" to "bytes=$resumeFrom-", "If-Range" to requireNotNull(resumeEtag))
                                                 )
                                                 val decision = ranged?.let {
-                                                    DownloadResumePolicy.decide(resumeFrom, it.status, it.contentRange)
+                                                    DownloadResumePolicy.decide(resumeFrom, it.status, it.contentRange, resumeEtag, it.etag)
                                                 }
                                                 if (ranged != null && decision is DownloadResumePolicy.Decision.Resume) {
                                                     response = HttpFetcher.SizedStreamResult(
                                                         206,
-                                                        HttpFetcher.SizedStream(ranged.stream, -1)
+                                                        HttpFetcher.SizedStream(ranged.stream, -1, ranged.etag)
                                                     )
                                                     expectedOverride = decision.totalBytes
                                                     lenientMin = resumeFrom
@@ -638,7 +641,7 @@ class OfflineDownloads(
                                                 } else {
                                                     try { ranged?.stream?.close() } catch (_: Exception) {}
                                                     if (ranged == null) {
-                                                        stashResumeTemp(tempFile, chapter.id, track.url)
+                                                        stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                         Log.w(
                                                             "OfflineDownloads",
                                                             "Resume probe failed for chapter ${chapter.id}: " +
@@ -659,6 +662,7 @@ class OfflineDownloads(
                                                 response = fetcher.getSizedStreamResult(streamUrl, headers)
                                             }
                                             val sized = response.sizedStream
+                                            if (sized != null) resumeEtag = DownloadResumePolicy.strongEtag(sized.etag)
                                             if (sized != null) {
                                                 var streamClosed = false
                                                 try {
@@ -734,7 +738,11 @@ class OfflineDownloads(
                                                             }
                                                         }
                                                     } else {
-                                                        try { tempFile.delete() } catch (_: Exception) {}
+                                                        if (expected != null && actual in 1 until expected) {
+                                                            stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
+                                                        } else {
+                                                            try { tempFile.delete() } catch (_: Exception) {}
+                                                        }
                                                         Log.w(
                                                             "OfflineDownloads",
                                                             "Verification failed for ${chapter.id}: expected=$expected actual=$actual"
@@ -742,12 +750,12 @@ class OfflineDownloads(
                                                         chapterOk = false
                                                     }
                                                 } catch (e: CancellationException) {
-                                                    stashResumeTemp(tempFile, chapter.id, track.url)
+                                                    stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     runCatching { sized.stream.close() }
                                                     throw e
                                                 } catch (e: Exception) {
                                                     Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
-                                                    stashResumeTemp(tempFile, chapter.id, track.url)
+                                                    stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     if (!streamClosed) {
                                                         try { sized.stream.close() } catch (_: Exception) {}
                                                     }
@@ -768,7 +776,7 @@ class OfflineDownloads(
                                             // #387: an unresolvable URL keeps an adopted
                                             // partial (nothing was fetched to contradict
                                             // it) instead of deleting it.
-                                            stashResumeTemp(tempFile, chapter.id, track.url)
+                                            stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                             chapterOk = false
                                         }
                                     }
@@ -778,11 +786,11 @@ class OfflineDownloads(
                                 // (or mid-stream) must stop the loop honestly, not
                                 // be miscounted as a failed chapter. The partial
                                 // stays as a resume temp for the next run.
-                                stashResumeTemp(tempFile, chapter.id, track?.url)
+                                stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
                                 throw e
                             } catch (e: Exception) {
                                 Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
-                                stashResumeTemp(tempFile, chapter.id, track?.url)
+                                stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
                             }
 
                             ensureCurrentRun()
@@ -1154,7 +1162,7 @@ class OfflineDownloads(
      * (an orphan session temp is today's behavior, not a new leak: the
      * next run's cleanup removes it).
      */
-    private fun stashResumeTemp(tempFile: File, chapterId: String, trackUrl: String?) {
+    private fun stashResumeTemp(tempFile: File, chapterId: String, trackUrl: String?, etag: String?) {
         try {
             if (trackUrl.isNullOrBlank()) {
                 try { tempFile.delete() } catch (_: Exception) {}
@@ -1162,12 +1170,29 @@ class OfflineDownloads(
             }
             if (!tempFile.exists() || tempFile.length() <= 0) return
             val resumeTemp = File(tempFile.parentFile, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+            val validatorFile = File(resumeTemp.path + ".etag")
+            val validator = DownloadResumePolicy.strongEtag(etag)
+            if (validator == null) {
+                tempFile.delete()
+                return
+            }
             if (tempFile.absolutePath == resumeTemp.absolutePath) return
             synchronized(resumeLock) {
                 // A late cancellation must never overwrite another attempt's stash.
+                if (resumeTemp.exists()) {
+                    tempFile.delete()
+                    return
+                }
                 resumeOwners.remove(resumeTemp)
-                if (resumeTemp.exists() || !tempFile.renameTo(resumeTemp)) {
-                    try { tempFile.delete() } catch (_: Exception) {}
+                if ((validatorFile.exists() && !validatorFile.delete()) || !tempFile.renameTo(resumeTemp)) {
+                    tempFile.delete()
+                    return
+                }
+                try {
+                    validatorFile.writeText(validator)
+                } catch (_: Exception) {
+                    resumeTemp.delete()
+                    validatorFile.delete()
                 }
             }
         } catch (_: Exception) {
@@ -1264,7 +1289,7 @@ class OfflineDownloads(
         try {
             audioDir.listFiles()?.forEach { file ->
                 val name = file.name
-                val scratch = name.endsWith(".mp3.resume") || name.endsWith(".tmp")
+                val scratch = name.endsWith(".mp3.resume") || name.endsWith(".mp3.resume.etag") || name.endsWith(".tmp")
                 if (scratch && chapterIds.any { name.startsWith("$it.") }) {
                     try { file.delete() } catch (_: Exception) {}
                 }
@@ -1496,16 +1521,20 @@ private fun scanDownloadFiles(
 ): Map<String, List<ResumePartial>> {
     val resumeFiles = mutableMapOf<String, MutableList<ResumePartial>>()
     audioDir.list()?.forEach { name ->
-        if (collectResumeFiles && name.endsWith(".mp3.resume")) {
+        if (collectResumeFiles && (name.endsWith(".mp3.resume") || name.endsWith(".mp3.resume.etag"))) {
+            val partialName = name.removeSuffix(".etag")
             // Strip only the final URL key, since a chapter ID can contain dots.
-            val stem = name.removeSuffix(".mp3.resume")
+            val stem = partialName.removeSuffix(".mp3.resume")
             val key = stem.substringAfterLast('.', "")
             if (key.length != 16 || !key.all { it in '0'..'9' || it in 'a'..'f' }) return@forEach
             val chapterId = stem.substringBeforeLast('.', "")
             if (chapterId in chapterIds) {
-                val file = File(audioDir, name)
+                val file = File(audioDir, partialName)
                 synchronized(resumeLock) {
-                    if (current() && file.isFile) resumeFiles.getOrPut(chapterId) { mutableListOf() }.add(ResumePartial(file))
+                    // Index the pair once, including orphan validators left by a crash.
+                    if (current() && (if (name == partialName) file.isFile else !file.exists())) {
+                        resumeFiles.getOrPut(chapterId) { mutableListOf() }.add(ResumePartial(file))
+                    }
                 }
             }
         }
@@ -1529,6 +1558,10 @@ private val resumeLock = Any()
 private val resumeOwners = java.util.WeakHashMap<File, Any>()
 
 private class ResumePartial(val file: File) {
+    private val validator = File(file.path + ".etag")
+    private val hasData = file.isFile
+    private val tagSize = validator.length()
+    private val tagModified = validator.lastModified()
     private val size = file.length()
     private val modified = file.lastModified()
     private val token = Any()
@@ -1539,20 +1572,29 @@ private class ResumePartial(val file: File) {
         resumeOwners[file] = token
     }
 
-    private fun unchanged() = resumeOwners[file] === token && file.isFile &&
-        file.length() == size && file.lastModified() == modified
+    private fun unchanged() = resumeOwners[file] === token && file.isFile == hasData &&
+        file.length() == size && file.lastModified() == modified &&
+        validator.length() == tagSize && validator.lastModified() == tagModified
 
-    fun adopt(temp: File, current: () -> Boolean): Long = synchronized(resumeLock) {
-        if (!current() || !unchanged() || size == 0L || !file.renameTo(temp)) return 0L
+    fun adopt(temp: File, current: () -> Boolean): Pair<Long, String>? = synchronized(resumeLock) {
+        if (!current() || !unchanged()) return null
+        val tag = runCatching { DownloadResumePolicy.strongEtag(validator.readText()) }.getOrNull()
         resumeOwners.remove(file)
-        size
+        if (!hasData || size == 0L || tag == null || !file.renameTo(temp)) {
+            if (hasData) file.delete()
+            validator.delete()
+            return null
+        }
+        validator.delete()
+        size to tag
     }
 
     fun delete(current: () -> Boolean) = synchronized(resumeLock) {
         try {
             if (unchanged() && current()) {
                 resumeOwners.remove(file)
-                file.delete()
+                if (hasData) file.delete()
+                validator.delete()
             }
         } catch (_: SecurityException) {
             // Best-effort cleanup must not fail a completed chapter.

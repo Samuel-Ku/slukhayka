@@ -71,6 +71,19 @@ class SourceGateCompositionTest {
     }
 
     @Test
+    fun `blocking deferred requests mark the walk incomplete across a dispatcher hop`() = runTest {
+        val transport = FakeTransport(sourceGate = dryGate(FakeClock()))
+        val observed = SourceRequestStatus.observe {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                transport.getText("https://4read.org/book")
+            }
+        }
+        assertEquals("", observed.value)
+        assertTrue(observed.incomplete)
+        assertEquals(0, transport.calls)
+    }
+
+    @Test
     fun `the blocking door defers a background request without touching the transport`() {
         val transport = FakeTransport(sourceGate = dryGate(FakeClock()))
 

@@ -35,6 +35,134 @@ class LocalAccessRecoveryTest {
     )
 
     @Test
+    fun `an unavailable local source with no tracks still offers recovery`() {
+        assertTrue(stateOf(emptyList()).recoverable)
+    }
+
+    @Test
+    fun `an unverified HTTP alternative does not hide local recovery offline`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = true,
+            localTracks = listOf(LocalAccessRecovery.LocalTrackAddress(null, "content://revoked/01")),
+            isLocalFileReady = { false },
+            isDocumentReadable = { false },
+            alternativeSources = listOf(listOf(LocalAccessRecovery.LocalTrackAddress(null, "https://source/01.mp3")))
+        )
+
+        assertTrue(state.recoverable)
+        assertFalse(state.otherPlayableSource)
+        assertEquals(LocalAccessRecovery.Action.RESELECT_FILE, state.actions().first())
+    }
+
+    @Test
+    fun `a complete readable alternative keeps recovery out of the way offline`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = true,
+            localTracks = listOf(LocalAccessRecovery.LocalTrackAddress(null, "content://revoked/01")),
+            isLocalFileReady = { it == "/cache/01.mp3" },
+            isDocumentReadable = { it == "content://alternative/02" },
+            alternativeSources = listOf(listOf(
+                LocalAccessRecovery.LocalTrackAddress("/cache/01.mp3", "https://source/01.mp3"),
+                LocalAccessRecovery.LocalTrackAddress(null, "content://alternative/02")
+            ))
+        )
+
+        assertTrue(state.otherPlayableSource)
+        assertFalse(state.recoverable)
+    }
+
+    @Test
+    fun `a partially cached alternative still offers local recovery`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = true,
+            localTracks = emptyList(),
+            isLocalFileReady = { it == "/cache/01.mp3" },
+            isDocumentReadable = { false },
+            alternativeSources = listOf(listOf(
+                LocalAccessRecovery.LocalTrackAddress("/cache/01.mp3", "https://source/01.mp3"),
+                LocalAccessRecovery.LocalTrackAddress(null, "https://source/02.mp3")
+            ))
+        )
+
+        assertTrue(state.recoverable)
+        assertFalse(state.otherPlayableSource)
+    }
+
+    @Test
+    fun `readable tracks in separate incomplete sources do not hide recovery`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = true,
+            localTracks = emptyList(),
+            isLocalFileReady = { it == "/cache/a01.mp3" || it == "/cache/b02.mp3" },
+            isDocumentReadable = { false },
+            alternativeSources = listOf(
+                listOf(
+                    LocalAccessRecovery.LocalTrackAddress("/cache/a01.mp3", "https://a/01.mp3"),
+                    LocalAccessRecovery.LocalTrackAddress(null, "https://a/02.mp3")
+                ),
+                listOf(
+                    LocalAccessRecovery.LocalTrackAddress(null, "https://b/01.mp3"),
+                    LocalAccessRecovery.LocalTrackAddress("/cache/b02.mp3", "https://b/02.mp3")
+                )
+            )
+        )
+
+        assertTrue(state.recoverable)
+        assertFalse(state.otherPlayableSource)
+    }
+
+    @Test
+    fun `one complete source hides recovery even when another is incomplete`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = true,
+            localTracks = emptyList(),
+            isLocalFileReady = { it == "/cache/complete.mp3" },
+            isDocumentReadable = { false },
+            alternativeSources = listOf(
+                listOf(LocalAccessRecovery.LocalTrackAddress(null, "https://partial/01.mp3")),
+                listOf(LocalAccessRecovery.LocalTrackAddress("/cache/complete.mp3", "https://complete/01.mp3"))
+            )
+        )
+
+        assertFalse(state.recoverable)
+        assertTrue(state.otherPlayableSource)
+    }
+
+    @Test
+    fun `an empty alternative source does not hide recovery`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = true,
+            localTracks = emptyList(),
+            isLocalFileReady = { true },
+            isDocumentReadable = { true },
+            alternativeSources = listOf(emptyList())
+        )
+
+        assertTrue(state.recoverable)
+        assertFalse(state.otherPlayableSource)
+    }
+
+    @Test
+    fun `a verified playable remote alternative keeps recovery out of the way`() {
+        val state = LocalAccessRecovery.stateOf(
+            localBook = true,
+            hasKnownFolder = false,
+            localTracks = emptyList(),
+            isLocalFileReady = { false },
+            isDocumentReadable = { false },
+            otherPlayableSource = true
+        )
+
+        assertFalse(state.recoverable)
+    }
+
+    @Test
     fun `a readable document keeps a by-reference book healthy`() {
         val state = stateOf(
             listOf(LocalAccessRecovery.LocalTrackAddress(null, "content://tree/books/01.mp3"))

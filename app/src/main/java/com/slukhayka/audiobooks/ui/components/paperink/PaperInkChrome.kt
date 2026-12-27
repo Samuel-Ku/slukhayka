@@ -101,7 +101,7 @@ fun PaperInkMiniPlayerBar(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(
-                horizontal = 8.dp, vertical = 8.dp,
+                horizontal = PaperInkDimens.SpaceMd, vertical = PaperInkDimens.SpaceSm,
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -170,7 +170,8 @@ fun PaperInkMiniPlayerBar(
                     }
                     Text(
                         text = meta,
-                        style = PaperInkType.Micro,
+                        modifier = Modifier.padding(top = 2.dp),
+                        style = PaperInkType.Label,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -248,13 +249,12 @@ fun PaperInkNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    // Four labels at 200 % do not fit one 320 dp row («Слухати» alone is ~90 dp
-    // and a single word cannot wrap). Above 160 % the bar becomes two rows of
-    // two, growing in height instead of clipping the labels — the accessible
-    // answer for a bar, unlike shrinking the reader's text.
-    // F13: from 130 % the single row of four starts to ellipsize the longest
-    // label («Налаштування» is one word and cannot wrap), so the bar switches
-    // to two rows of two exactly where the old label cap used to bite.
+    if (LocalJoinedDock.current) {
+        androidx.compose.material3.HorizontalDivider(
+            modifier = Modifier.padding(horizontal = PaperInkDimens.SpaceLg),
+            color = colorScheme.onSurface.copy(alpha = 0.12f),
+        )
+    }
     val perRow = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) {
         2
     } else {

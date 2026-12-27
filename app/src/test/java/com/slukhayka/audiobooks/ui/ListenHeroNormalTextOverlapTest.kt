@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -52,7 +53,7 @@ class ListenHeroNormalTextOverlapTest {
         positionSeconds = 420L,
     )[0]
 
-    private fun showHeroAtDefaultTextSize() {
+    private fun showHeroAtDefaultTextSize(title: () -> String = { book.title }) {
         compose.setContent {
             AudiobookTheme(darkTheme = false) {
                 // A plain Box, not an M3 Surface: Surface propagates min
@@ -64,7 +65,7 @@ class ListenHeroNormalTextOverlapTest {
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     ListenHeroCard(
-                        book = book,
+                        book = book.copy(title = title()),
                         progress = progress,
                         cumulativePositionSeconds = 600L + 660L + 420L,
                         onResumeClick = {},
@@ -84,7 +85,6 @@ class ListenHeroNormalTextOverlapTest {
             .getUnclippedBoundsInRoot()
         val title = compose.onNodeWithText(book.title, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("artwork must leave a full line for the title", title.top >= cover.bottom)
-        assertTrue("the cover must occupy at least half the content width", cover.right - cover.left >= 160.dp)
 
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
@@ -108,6 +108,24 @@ class ListenHeroNormalTextOverlapTest {
             "the narrator must stay inside the card: narrator.right=${narrator.right} panel.right=${panel.right}",
             narrator.right <= panel.right + 1.dp,
         )
+    }
+
+    @Test
+    fun `a wrapped title takes its extra space from the cover`() {
+        val title = mutableStateOf("Левеня")
+        showHeroAtDefaultTextSize { title.value }
+        fun cover() = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        fun play() = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+
+        val shortCover = cover()
+        val shortPlay = play()
+        assertTrue("a single-line title leaves a full-size cover", shortCover.right - shortCover.left >= 160.dp)
+        compose.runOnIdle { title.value = book.title }
+        val longCover = cover()
+        assertTrue(longCover.bottom - longCover.top < shortCover.bottom - shortCover.top)
+        assertTrue("the full resume action stays in view", play().bottom <= shortPlay.bottom + 2.dp)
     }
 
     @Test

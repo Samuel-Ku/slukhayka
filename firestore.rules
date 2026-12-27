@@ -517,19 +517,19 @@ service cloud.firestore {
       allow write: if isAppCheckValid();
     }
 
-    // Spec-40 #276 (t2) — the silent same-phone restore. One document per
-    // device (`{ANDROID_ID} → { uid, cred }`), written only by the owner of
-    // that uid. Reads are public BY DESIGN: the fresh-install lookup happens
-    // before any auth exists. The `cred` payload is sealed client-side with
-    // a key derived from the device's ANDROID_ID (DeviceBindingCipher), so
-    // the publicly readable document yields usable credentials on THIS
-    // phone alone; another reader gets opaque bytes and a pseudonymous uid.
+    // #1738 — same-phone restore runs before auth. Only an exact lookup
+    // in the existing v1 derived-id space is public; enumeration and legacy
+    // raw ANDROID_ID documents are inaccessible. This validates the id shape,
+    // not its derivation or the caller's ownership of that device.
     match /device_bindings/{deviceId} {
-      allow read: if true;
-      allow write: if isAppCheckValid()
+      allow get: if deviceId.matches('^[0-9a-f]{64}$');
+      allow list: if false;
+      allow create, update: if deviceId.matches('^[0-9a-f]{64}$')
+        && isAppCheckValid()
         && request.auth != null
         && request.auth.uid == request.resource.data.uid
         && request.resource.data.uid is string;
+      allow delete: if false;
     }
 
     // ADR-0051 (spec-43 T6) — Progress Sync: one Listening State mirror per

@@ -10,6 +10,8 @@ import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -196,6 +198,46 @@ class PlaybackResumeTest {
         assertTrue(repaired)
         assertFalse("the candidate's invalidated position must not reach new audio", resumed)
         assertNull(manager.playerState.value.currentBook)
+    }
+
+    @Test
+    fun `manual selection during cold resume keeps the selected book`() = resumeTest { manager, _ ->
+        val selected = books[0]
+        val previous = books[1]
+        dao.savePlaybackProgress(
+            PlaybackProgressEntity(
+                editionId = previous.id,
+                bookId = previous.id,
+                lastListenedAt = 5_000L
+            )
+        )
+        val resolving = CompletableDeferred<Unit>()
+        val finishResolution = CompletableDeferred<Unit>()
+        val resumed = async {
+            PlaybackResume.resumeMostRecent(
+                playerManager = manager,
+                libraryEntries = libraryEntries,
+                playableFor = { bookId ->
+                    resolving.complete(Unit)
+                    finishResolution.await()
+                    playableFor(bookId)
+                },
+                autoPlay = false,
+                ioDispatcher = dispatcher,
+                playerDispatcher = dispatcher
+            )
+        }
+        resolving.await()
+        manager.loadAndPlayBook(
+            book = selected,
+            chapters = dao.getChaptersListForBook(selected.id),
+            playable = playableFor(selected.id),
+            autoPlay = false
+        )
+        finishResolution.complete(Unit)
+
+        assertFalse("cold resume must yield to the listener's newer selection", resumed.await())
+        assertEquals(selected.id, manager.playerState.value.currentBook?.id)
     }
 
     @Test

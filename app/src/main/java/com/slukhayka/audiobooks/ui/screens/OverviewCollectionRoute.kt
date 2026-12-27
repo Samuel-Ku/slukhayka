@@ -1,5 +1,10 @@
 package com.slukhayka.audiobooks.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.pluralStringResource
+import com.slukhayka.audiobooks.ui.theme.AppDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -35,11 +40,26 @@ internal data class OverviewCollectionRoute(
 )
 
 @Composable
-internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?) {
+internal fun OverviewShelfHeader(title: String, onShowAll: (() -> Unit)?, collapsedCount: Int? = null) {
+    if (collapsedCount != null && onShowAll != null) {
+        AppSectionHeader(
+            title = title,
+            modifier = Modifier
+                .testTag("overview_see_all_$title")
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.catalog1826_see_all), onClick = onShowAll)
+                .heightIn(min = AppDimens.TouchTarget),
+            topPadding = AppDimens.SpaceSm,
+            action = {
+                Text(pluralStringResource(R.plurals.book_count, collapsedCount, collapsedCount), style = PaperInkType.Meta)
+                Icon(PaperInkIcons.ChevronRight, contentDescription = null)
+            },
+        )
+        return
+    }
     if (onShowAll == null) {
-        AppSectionHeader(title = title)
+        AppSectionHeader(title = title, topPadding = AppDimens.SpaceSection)
     } else {
-        AppSectionHeader(title = title, action = {
+        AppSectionHeader(title = title, topPadding = AppDimens.SpaceSection, action = {
             val label = stringResource(R.string.catalog1826_see_all)
             TextButton(
                 onClick = onShowAll,

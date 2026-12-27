@@ -69,6 +69,8 @@ fun AppSectionHeader(
     count: String? = null,
     subtitle: String? = null,
     horizontalPadding: Dp = AppDimens.PageSides,
+    topPadding: Dp = if (com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign.current)
+        com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpaceSection else AppDimens.SpaceLg,
     action: (@Composable RowScope.() -> Unit)? = null
 ) {
     // #885 (wave 2) — each level gets ITS OWN style. Before this, GROUP and the
@@ -96,7 +98,7 @@ fun AppSectionHeader(
             .padding(
                 start = horizontalPadding,
                 end = horizontalPadding,
-                top = if (newDesign) com.slukhayka.audiobooks.ui.theme.PaperInkDimens.SpaceSection else AppDimens.SpaceLg,
+                top = topPadding,
                 bottom = AppDimens.SpaceSm,
             ),
         verticalAlignment = Alignment.CenterVertically

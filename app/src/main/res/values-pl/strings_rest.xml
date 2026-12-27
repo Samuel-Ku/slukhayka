@@ -444,6 +444,8 @@
         <item quantity="other">%1$d serii</item>
     </plurals>
     <string name="series_cycle_position">Cykl %1$d z %2$d</string>
+    <string name="series_known_progress">Ukończono %1$d z %2$d znanych książek w serii</string>
+    <string name="series_number_gaps">Brakujące numery w serii: %1$s</string>
     <string name="series_index_empty">Serie pojawią się po wczytaniu katalogu.</string>
     <string name="series_index_title">Serie</string>
     <string name="series_mirror_neighbours">Także w Lustrze</string>

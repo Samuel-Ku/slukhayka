@@ -21,7 +21,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * normalized — a blank stored narrator is UNKNOWN, never evidence) AND the
  * SAME known language and chapter count, from a DIRECT source, ordered by the #465 access
  * order. A different narration or a different chapter slicing returns null
- * — a blind index-to-index swap would play someone else's chapter.
+ * — a blind index-to-index swap would play someone else's chapter. Cross-Edition
+ * results also carry the observed durations: the player compares those with its
+ * current logical chapters before transferring an in-chapter position.
  *
  * Boundedness (ADR-0019): chapter-list resolutions are network calls, so at
  * most [maxResolutions] siblings are resolved per lookup and the FIRST
@@ -47,6 +49,8 @@ class PlaybackFallbackResolver(
         val url: String,
         val sourceId: String,
         val localFilePath: String? = null,
+        /** Cross-Edition evidence; null is reserved for an existing same-Edition source. */
+        val chapterDurationsSeconds: List<Long>? = null,
     )
 
     /**
@@ -109,7 +113,7 @@ class PlaybackFallbackResolver(
             // The catalog may select a different physical source than the
             // card URL. Re-check its actual identity and current refusals.
             val candidate = verifiedChapter(playable, chapterCount, chapterIndex, failedSourceId) ?: continue
-            return candidate
+            return candidate.copy(chapterDurationsSeconds = playable.map { it.chapter.durationSeconds })
         }
         return null
     }

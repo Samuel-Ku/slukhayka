@@ -85,7 +85,7 @@ class CollectiveBlockSyncTest {
         val local = InMemoryCollectiveFeedBlockStore()
         val store = FakeStore(
             listOf(
-                CollectiveBlockPage(List(5) { block(it.toLong() + 1L + 100L, "A$it") }, CollectiveBlockCursor(200L, "d2")),
+                CollectiveBlockPage(List(5) { block(it.toLong() + 1L + 100L, "A$it") }, CollectiveBlockCursor(200L, "d2"), endReached = true),
                 CollectiveBlockPage(List(5) { block(it.toLong() + 300L, "B$it") }, CollectiveBlockCursor(400L, "d4"))
             )
         )
@@ -95,7 +95,7 @@ class CollectiveBlockSyncTest {
 
         assertEquals(5, applied)
         assertEquals(1, store.calls)
-        assertEquals(CollectiveBlockCursor(200L, "d2"), cursorStore.load())
+        assertNull(cursorStore.load())
     }
 
     @Test
@@ -184,6 +184,70 @@ class CollectiveBlockSyncTest {
         CollectiveBlockSync(store, local, cursorStore).syncOnce(pageSize = 50)
 
         assertEquals(CollectiveBlockCursor(42L, "doc-42"), cursorStore.load())
+    }
+
+    private class DocumentOrderedStore : CollectiveBlockStore {
+        val rows = sortedMapOf<String, CollectiveFeedBlock>()
+        var calls = 0
+        override suspend fun getBlocksPage(after: CollectiveBlockCursor?, limit: Int): CollectiveBlockPage {
+            calls++
+            val remaining = rows.entries.filter { after == null || it.key > after.documentId }
+            val page = remaining.take(limit)
+            return CollectiveBlockPage(
+                page.map { it.value },
+                page.lastOrNull()?.let { CollectiveBlockCursor(it.value.revision, it.key) },
+                endReached = remaining.size <= limit
+            )
+        }
+    }
+
+    @Test
+    fun `independent insertion and update behind a persisted cursor arrive next sweep`() = runBlocking {
+        val local = InMemoryCollectiveFeedBlockStore()
+        val cursors = InMemoryCollectiveBlockSyncCursorStore()
+        val store = DocumentOrderedStore()
+        val otherKey = collectiveBlockKey("other", CollectiveBlockKind.NEW_ARRIVALS)
+        store.rows["z"] = block(100L, "A", revision = 10L)
+        store.rows["zz"] = block(100L, "tail", revision = 1L).copy(blockKey = "tail")
+        CollectiveBlockSync(store, local, cursors, maxPages = 1).syncOnce(pageSize = 1)
+        assertEquals(CollectiveBlockCursor(10L, "z"), cursors.load())
+
+        store.rows["a"] = block(1L, "B", revision = 1L).copy(blockKey = otherKey)
+        // A new sync object represents a restart with the same durable position.
+        CollectiveBlockSync(store, local, cursors, maxPages = 1).syncOnce(pageSize = 1)
+        assertNull(cursors.load())
+        CollectiveBlockSync(store, local, cursors, maxPages = 1).syncOnce(pageSize = 1)
+        assertEquals("B", local.active(otherKey)!!.cards.single().title)
+
+        store.rows["a"] = store.rows.getValue("a").copy(
+            revision = 2L, cards = block(1L, "B updated").cards
+        )
+        repeat(3) {
+            CollectiveBlockSync(store, local, cursors, maxPages = 1).syncOnce(pageSize = 1)
+        }
+        assertEquals("B updated", local.active(otherKey)!!.cards.single().title)
+        assertEquals(6, store.calls)
+    }
+
+    @Test
+    fun `a migrated revision cursor cannot permanently exclude lower revision or legacy rows`() = runBlocking {
+        val store = DocumentOrderedStore()
+        store.rows["a"] = block(20L, "legacy", revision = 0L)
+        val cursors = InMemoryCollectiveBlockSyncCursorStore(CollectiveBlockCursor(99L, "z"))
+        val local = InMemoryCollectiveFeedBlockStore()
+        CollectiveBlockSync(store, local, cursors, maxPages = 1).syncOnce(pageSize = 1)
+        assertNull(cursors.load())
+        CollectiveBlockSync(store, local, cursors, maxPages = 1).syncOnce(pageSize = 1)
+        assertEquals("legacy", local.active(key)!!.cards.single().title)
+    }
+
+    @Test
+    fun `an empty failure page does not rewind the sweep`() = runBlocking {
+        val cursor = CollectiveBlockCursor(10L, "z")
+        val cursors = InMemoryCollectiveBlockSyncCursorStore(cursor)
+        val store = FakeStore(listOf(CollectiveBlockPage(emptyList(), null)))
+        CollectiveBlockSync(store, InMemoryCollectiveFeedBlockStore(), cursors).syncOnce()
+        assertEquals(cursor, cursors.load())
     }
 
     @Test

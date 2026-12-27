@@ -629,8 +629,10 @@ data class WorkSourceEntity(
  * that answers listener search without any network request.
  *
  * One row per mergeable Work (`works` row with a non-blank mergeKey),
- * carrying the already-folded ([SearchIndexNormalize]) title, author, series
- * and narrator. The fold lives in the row — FTS4's bundled tokenizer cannot
+ * carrying the already-folded ([SearchIndexNormalize]) title, author, secondary
+ * text and narrator. The existing `series` FTS column holds the series name and
+ * number plus known genre/description search text; display and membership read
+ * their owning tables. The fold lives in the row — FTS4's bundled tokenizer cannot
  * be trusted with Ukrainian case/confusables, and Robolectric's SQLite has
  * no FTS5/unicode61 — so both write and read normalize in Kotlin first and
  * the MATCH expression only ever sees folded prefix tokens.

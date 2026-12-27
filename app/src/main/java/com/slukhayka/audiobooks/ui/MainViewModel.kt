@@ -274,10 +274,14 @@ class MainViewModel @JvmOverloads constructor(
      * not recover. It is a TEMPORARY home, not a second library: the listener
      * either confirms a row as personal or removes the link.
      */
-    private val _importedEntries =
-        MutableStateFlow<List<com.slukhayka.audiobooks.data.db.TriageRow>>(emptyList())
+    private val importedEntriesLoader = com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader {
+        App.instance.importedLibraryEntries.pending()
+    }
+    val importedEntriesState = importedEntriesLoader.state
+    // Keep the existing list binding while surfaces adopt loading, failure and retry.
     val importedEntries: StateFlow<List<com.slukhayka.audiobooks.data.db.TriageRow>> =
-        _importedEntries.asStateFlow()
+        importedEntriesState.map { it.items }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * #870 — one manual add. The result is handed back so the surface can say
@@ -367,9 +371,7 @@ class MainViewModel @JvmOverloads constructor(
 
     fun refreshImportedEntries() {
         viewModelScope.launch(Dispatchers.IO) {
-            _importedEntries.value = runCatching {
-                App.instance.importedLibraryEntries.pending()
-            }.getOrDefault(emptyList())
+            importedEntriesLoader.refresh()
         }
     }
 
@@ -1228,7 +1230,8 @@ class MainViewModel @JvmOverloads constructor(
                     title = target.title,
                     author = target.author,
                     narrator = target.narrator,
-                    coverImageUrl = target.coverImageUrl
+                    coverImageUrl = target.coverImageUrl,
+                    seriesTitle = target.seriesTitle
                 ),
                 onNewBookImported = if (target.fromGlobalSearch) ({ _: AudiobookEntity ->
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
@@ -1334,7 +1337,8 @@ class MainViewModel @JvmOverloads constructor(
                     title = target.title,
                     author = target.author,
                     narrator = target.narrator,
-                    coverImageUrl = target.coverImageUrl
+                    coverImageUrl = target.coverImageUrl,
+                    seriesTitle = target.seriesTitle
                 ),
                 onNewBookImported = if (target.fromGlobalSearch) ({ _: AudiobookEntity ->
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
@@ -2456,6 +2460,19 @@ class MainViewModel @JvmOverloads constructor(
 
     private val _catalogSeriesPositions = MutableStateFlow<Map<String, Int>>(emptyMap())
     val catalogSeriesPositions = _catalogSeriesPositions.asStateFlow()
+
+    /** Local Q25 facts. Completion never loads or starts another book. */
+    val selectedSeriesProgress = combine(seriesBooks, seriesNeighbours, catalogSeriesPositions,
+        libraryEntries.finishedWorkIds) { owned, neighbours, positions, finished ->
+        val members = owned.map { book ->
+            val key = book.workId?.takeIf(String::isNotBlank) ?: book.mergeKey.ifBlank { book.id }
+            com.slukhayka.audiobooks.data.entries.SeriesProgressMember(key, positions[key] ?: book.seriesIndex, key in finished)
+        } + neighbours.map { work ->
+            com.slukhayka.audiobooks.data.entries.SeriesProgressMember(work.id, positions[work.id] ?: work.seriesIndex, work.id in finished)
+        }
+        com.slukhayka.audiobooks.data.entries.seriesProgress(members)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.slukhayka.audiobooks.data.entries.SeriesProgress())
+
     private val _catalogSeriesContext = MutableStateFlow(false)
     val catalogSeriesContext = _catalogSeriesContext.asStateFlow()
     private val _seriesShelfTitle = MutableStateFlow<String?>(null)
@@ -2463,41 +2480,52 @@ class MainViewModel @JvmOverloads constructor(
     fun openSeriesShelf(title: String, series: List<CatalogSeries>) {
         _catalogSeriesContext.value = true
         _seriesShelfTitle.value = title
-        _seriesIndex.value = series
+        seriesIndexObservation?.cancel()
+        seriesIndexLoader.showShelf(series)
         _seriesIndexOpen.value = true
     }
-    private val _seriesIndex = MutableStateFlow<List<CatalogSeries>>(emptyList())
-    val seriesIndex: StateFlow<List<CatalogSeries>> = _seriesIndex.asStateFlow()
+    private val seriesIndexLoader = SeriesIndexLoader(viewModelScope) { source ->
+        when (source) {
+            SeriesIndexSource.OWNED -> sourceCatalog.localSeriesIndex()
+            SeriesIndexSource.CATALOG -> sourceCatalog.catalogSeriesIndex()
+        }
+    }
+    val seriesIndexState: StateFlow<SeriesIndexState> = seriesIndexLoader.state
+    val seriesIndex: StateFlow<List<CatalogSeries>> = seriesIndexState.map { it.items }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var seriesIndexObservation: Job? = null
 
     fun openSeriesIndex() {
         _catalogSeriesContext.value = false
         _seriesShelfTitle.value = null
-        // #734 / ADR-0041 — the index lists only cycles the listener has a
-        // book in; a source section never contributes a series.
-        _seriesIndex.value = emptyList()
         _seriesIndexOpen.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            val localSeries = sourceCatalog.localSeriesIndex()
-            if (_seriesIndexOpen.value) _seriesIndex.value = localSeries
-        }
+        seriesIndexObservation?.cancel()
+        seriesIndexLoader.open(SeriesIndexSource.OWNED)
     }
 
     fun openCatalogSeriesIndex() {
         _catalogSeriesContext.value = true
         _seriesShelfTitle.value = null
-        _seriesIndex.value = emptyList()
         _seriesIndexOpen.value = true
-        viewModelScope.launch(Dispatchers.IO) {
-            val rows = sourceCatalog.catalogSeriesIndex()
-            if (_seriesIndexOpen.value) _seriesIndex.value = rows
+        seriesIndexLoader.open(SeriesIndexSource.CATALOG)
+        seriesIndexObservation?.cancel()
+        seriesIndexObservation = viewModelScope.launch {
+            combine(sourceCatalog.isUnifiedCatalogLoading, sourceCatalog.unifiedCatalogHasSourceFailures) { loading, failed ->
+                loading to failed
+            }.collect { (loading, failed) -> seriesIndexLoader.catalogChanged(loading, failed) }
         }
     }
+
+    fun retrySeriesIndex() = seriesIndexLoader.retry()
 
     fun closeSeriesIndex() {
         _catalogSeriesContext.value = false
         _seriesShelfTitle.value = null
         _seriesIndexOpen.value = false
-        _seriesIndex.value = emptyList()
+        seriesIndexObservation?.cancel()
+        seriesIndexObservation = null
+        seriesIndexLoader.close()
     }
 
     // spec-28 (#190): the «Колекції» index — every matched smart collection
@@ -3566,6 +3594,7 @@ class MainViewModel @JvmOverloads constructor(
 
     fun updateSearchQuery(query: String) {
         val generation = searchGeneration.incrementAndGet()
+        val sameQuery = _searchQuery.value.trim() == query.trim()
         _searchQuery.value = query
         globalSearchJob?.cancel()
         val clean = query.trim()
@@ -3576,15 +3605,14 @@ class MainViewModel @JvmOverloads constructor(
             _isGlobalSearchLoading.value = false
             return
         }
-        _authorSearchResults.value = emptyList()
-        // Do not leave a previous query's Works visible under a new query;
-        // the screen now presents the truthful loading state instead.
-        _globalSearchResults.value = emptyList()
+        if (!sameQuery) {
+            _authorSearchResults.value = emptyList()
+            _globalSearchResults.value = emptyList()
+        }
         _isGlobalSearchLoading.value = true
         globalSearchJob = viewModelScope.launch(Dispatchers.IO) {
-            // Debounce keystrokes; cancellation keeps a stale search from
-            // overwriting a newer one.
-            delay(350)
+            // Local reads overlap the debounce; only source requests wait.
+            val networkReady = async { delay(350) }
             try {
                 searchWithAuthorRefresh(
                     readAuthors = { authorMatchesOrEmpty(clean) { sourceCatalog.searchAuthors(it) } },
@@ -3592,9 +3620,11 @@ class MainViewModel @JvmOverloads constructor(
                         if (searchGeneration.get() == generation) _authorSearchResults.value = authors
                     },
                     searchSources = {
-                        sourceCatalog.searchAllSources(clean) { update ->
+                        sourceCatalog.searchAllSources(clean, beforeSources = { networkReady.await() }) { update ->
                             if (searchGeneration.get() == generation) {
-                                _globalSearchResults.value = update.results
+                                if (!sameQuery || update.results.isNotEmpty() || !update.isSearchingSources) {
+                                    _globalSearchResults.value = update.results
+                                }
                                 _globalSearchError.value = update.hasSourceFailures
                                 _isGlobalSearchLoading.value = update.isSearchingSources
                             }
@@ -3638,6 +3668,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun GlobalSearchResult.asCatalogCardTarget() = CatalogCardTarget(
+        seriesTitle = seriesTitle,
         workId = catalogWorkId?.takeIf(String::isNotBlank) ?: mergeKey.ifBlank { key },
         title = title,
         author = author,
@@ -3673,6 +3704,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun CatalogBook.asCatalogCardTarget() = CatalogCardTarget(
+        seriesTitle = seriesTitle,
         workId = workId ?: id,
         title = title,
         author = author,
@@ -3695,7 +3727,7 @@ class MainViewModel @JvmOverloads constructor(
         forDownload: Boolean = false
     ): AudiobookEntity? = importPreferredSource(
         candidates = result.sources,
-        identity = KnownBookIdentity(result.title, result.author, result.narrator, result.coverImageUrl),
+        identity = KnownBookIdentity(result.title, result.author, result.narrator, result.coverImageUrl, seriesTitle = result.seriesTitle),
         forDownload = forDownload
     )
 
@@ -3882,6 +3914,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     private fun WorkFeedRow.asCatalogCardTarget() = CatalogCardTarget(
+        seriesTitle = seriesTitle,
         workId = workId,
         title = title,
         author = author,
@@ -4275,7 +4308,15 @@ class MainViewModel @JvmOverloads constructor(
     // pool is the CLAIMED Works only — a Work whose every Source was removed
     // can never be opened and must not be offered (the ghost behind the
     // 2026-09-15 «Рекомендовано для вас» report).
-    private val recommendationWorks = sourceCatalog.discoverableWorks
+    private val recommendationWorks = combine(
+        sourceCatalog.discoverableWorks,
+        App.instance.audiobookDao.observeCatalogEditionMetadata(),
+        contentLanguages
+    ) { works, editions, selection ->
+        com.slukhayka.audiobooks.data.recommend.recommendationWorksInContentLanguages(
+            works, editions, selection
+        )
+    }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
 
@@ -4613,12 +4654,19 @@ class MainViewModel @JvmOverloads constructor(
     private val _selectedBookUniverse = MutableStateFlow<SeriesUniverseContext?>(null)
     val selectedBookUniverse: StateFlow<SeriesUniverseContext?> = _selectedBookUniverse.asStateFlow()
 
+    private val bookUniverseGeneration = AtomicLong()
+    private val bookUniversePublicationLock = Any()
+
     fun selectBook(bookId: String?) {
-        _selectedBookId.value = bookId
+        val universeGeneration = synchronized(bookUniversePublicationLock) {
+            val generation = bookUniverseGeneration.incrementAndGet()
+            _selectedBookId.value = bookId
+            _selectedBookUniverse.value = null
+            generation
+        }
         _bookDetailsRefreshing.value = false
         bookDetailSourceState.select(bookId)
         if (bookId != null) {
-            _selectedBookUniverse.value = null
             // A structural repair recreates its Chapter rows. Re-probe on the
             // next detail open as well, so a book repaired before this build
             // does not keep showing «невідомо» for every chapter.
@@ -4655,9 +4703,18 @@ class MainViewModel @JvmOverloads constructor(
                 // fresher read. Best-effort: an unseeded series contributes
                 // nothing.
                 try {
-                    _selectedBookUniverse.value = seriesUniverses.contextOfBook(bookId)
-                    seriesUniverses.resolveForBook(bookId)
-                    _selectedBookUniverse.value = seriesUniverses.contextOfBook(bookId)
+                    loadSelectedBookUniverse(
+                        publicationLock = bookUniversePublicationLock,
+                        isCurrent = {
+                            _selectedBookId.value == bookId &&
+                                bookUniverseGeneration.get() == universeGeneration
+                        },
+                        contextOfBook = { seriesUniverses.contextOfBook(bookId) },
+                        resolveForBook = { seriesUniverses.resolveForBook(bookId) },
+                        publish = { _selectedBookUniverse.value = it }
+                    )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     android.util.Log.w("MainViewModel", "series universe resolve failed for $bookId", e)
                 }
@@ -4672,7 +4729,6 @@ class MainViewModel @JvmOverloads constructor(
             loadBookSources(bookId)
         } else {
             _relatedBooks.value = emptyList()
-            _selectedBookUniverse.value = null
         }
     }
 
@@ -4761,10 +4817,9 @@ class MainViewModel @JvmOverloads constructor(
                 ) { book, sources, tracks, refusedSet ->
                     val localIds = sources.filter { it.type == "local" }.map { it.id }.toSet()
                     val localTracks = tracks.filter { it.sourceId in localIds }
-                    val otherPlayable = sources.any { source ->
-                        source.type != "local" && source.type !in refusedSet &&
-                            tracks.any { it.sourceId == source.id && it.url.startsWith("http") }
-                    }
+                    val alternativeIds = sources.filter {
+                        it.type != "local" && it.type !in refusedSet
+                    }.map { it.id }.toSet()
                     LocalAccessRecovery.stateOf(
                         localBook = localIds.isNotEmpty(),
                         hasKnownFolder = !book?.sourceTreeUri.isNullOrBlank(),
@@ -4773,7 +4828,12 @@ class MainViewModel @JvmOverloads constructor(
                         },
                         isLocalFileReady = SmartRetryPolicy::localFileReady,
                         isDocumentReadable = ::isLocalDocumentReadable,
-                        otherPlayableSource = otherPlayable
+                        alternativeSources = tracks.filter { it.sourceId in alternativeIds }
+                            .groupBy { it.sourceId }.values.map { sourceTracks ->
+                                sourceTracks.map {
+                                    LocalAccessRecovery.LocalTrackAddress(it.localFilePath, it.url)
+                                }
+                            }
                     )
                 }
             }
@@ -5015,12 +5075,19 @@ class MainViewModel @JvmOverloads constructor(
     // hides immediately; the re-resolution verdict either corrects the
     // cached + shared resolution or clears the complaint.
     fun reportWrongUniverse(bookId: String) {
-        _selectedBookUniverse.value = null
+        val universeGeneration = synchronized(bookUniversePublicationLock) {
+            _selectedBookUniverse.value = null
+            bookUniverseGeneration.get()
+        }
         viewModelScope.launch(Dispatchers.IO) {
             seriesUniverses.reportWrongUniverseForBook(bookId)
-            // Stale-result guard: only re-surface while the user is on this book.
-            if (_selectedBookId.value == bookId) {
-                _selectedBookUniverse.value = seriesUniverses.contextOfBook(bookId)
+            val context = seriesUniverses.contextOfBook(bookId)
+            synchronized(bookUniversePublicationLock) {
+                if (_selectedBookId.value == bookId &&
+                    bookUniverseGeneration.get() == universeGeneration
+                ) {
+                    _selectedBookUniverse.value = context
+                }
             }
         }
     }
@@ -6192,8 +6259,12 @@ class MainViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             libraryEntries.deleteBook(bookId)
         }
-        if (_selectedBookId.value == bookId) {
-            _selectedBookId.value = null
+        synchronized(bookUniversePublicationLock) {
+            if (_selectedBookId.value == bookId) {
+                bookUniverseGeneration.incrementAndGet()
+                _selectedBookId.value = null
+                _selectedBookUniverse.value = null
+            }
         }
         _showFullPlayer.value = false
     }
@@ -6212,8 +6283,12 @@ class MainViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             libraryEntries.removeFromLibrary(bookId)
         }
-        if (_selectedBookId.value == bookId) {
-            _selectedBookId.value = null
+        synchronized(bookUniversePublicationLock) {
+            if (_selectedBookId.value == bookId) {
+                bookUniverseGeneration.incrementAndGet()
+                _selectedBookId.value = null
+                _selectedBookUniverse.value = null
+            }
         }
         _showFullPlayer.value = false
     }

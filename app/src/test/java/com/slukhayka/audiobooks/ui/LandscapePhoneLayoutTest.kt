@@ -3,6 +3,14 @@ package com.slukhayka.audiobooks.ui
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import com.slukhayka.audiobooks.ui.screens.ChapterClockRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -321,6 +329,38 @@ class LandscapePhoneLayoutTest {
             }
     }
 
+    @Test
+    fun narrowPlayerShowsWholeSeekSumAndBothClocksAtDoubleTextSize() {
+        val seek = androidx.compose.runtime.mutableStateOf<String?>(null)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                AudiobookTheme(darkTheme = true) {
+                    Box(Modifier.width(288.dp)) {
+                        ChapterClockRow("1:20:30", "−1:20:30", seek.value)
+                    }
+                }
+            }
+        }
+        val row = composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
+        val before = row.getUnclippedBoundsInRoot()
+        composeTestRule.runOnIdle { seek.value = "+10:00" }
+        assertEquals(before, row.getUnclippedBoundsInRoot())
+        for (label in listOf("1:20:30", "−1:20:30", "+10:00")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            val node = composeTestRule.onNodeWithText(label, useUnmergedTree = true)
+            node.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            val message = "$label layout=${layout.size} visible=$bounds"
+            assertEquals(message, 1, layout.lineCount)
+            assertTrue(message, !layout.multiParagraph.didExceedMaxLines && !layout.isLineEllipsized(0))
+            assertTrue(message, layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= bounds.width + 1f)
+            assertTrue(message, layout.getLineBottom(0) <= bounds.height + 1f)
+        }
+        composeTestRule.runOnIdle { seek.value = null }
+        assertEquals(before, row.getUnclippedBoundsInRoot())
+    }
+
     /**
      * #1474 — the temporary tap-series sum must NOT steal height from the fixed
      * landscape column: with the undo row also visible, the QuickTools row must
@@ -348,6 +388,13 @@ class LandscapePhoneLayoutTest {
             "the tap sum was never laid out: bounds=[${sum.left},${sum.top}][${sum.right},${sum.bottom}]",
             (sum.right.value - sum.left.value) > 0f &&
                 (sum.bottom.value - sum.top.value) > 0f
+        )
+        val clock = composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue("tap sum must fit in the chapter clock row", sum.top >= clock.top && sum.bottom <= clock.bottom)
+        assertTrue(
+            "tap sum must be centered between the clocks",
+            kotlin.math.abs((sum.left.value + sum.right.value) - (clock.left.value + clock.right.value)) < 2f
         )
     }
 

@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -369,7 +370,6 @@ fun LibraryScreen(
         4 -> R.string.lib_section_year
         else -> R.string.lib_statistics
     }
-    val librarySubtitle = librarySizeLabel(libraryBooks)
     // #1284 — whether this is "the whole library" vs "narrowed down" is no
     // longer a screen variable: the projection owns both rules it used to name
     // (the entry form and whether the dense header summarises), so they cannot
@@ -548,7 +548,7 @@ fun LibraryScreen(
                 // spec-54 T06 (#873) — the root's name is the ONE resource the
                 // bottom bar also uses; a hardcoded literal could drift from it.
                 title = if (activeTab == 0) stringResource(R.string.nav_library) else sectionTitle,
-                subtitle = if (activeTab == 0) librarySubtitle else null,
+                subtitle = if (activeTab == 0 && query.isBlank()) librarySizeLabel(libraryBooks) else null,
                 // #885 (wave 3) — wordmark on every root, per the prototype.
                 showBrandMark = activeTab == 0,
                 headingTestTag = "library_heading",
@@ -641,20 +641,11 @@ fun LibraryScreen(
             // Pin the three shortcuts. The filter sheet beside search owns
             // the remaining statuses, including completed and on-device books.
             if (activeTab == 0) {
-                // F30b — 36 dp chips + 4 dp breathing above/below = a 44 dp
-                // strip instead of 52; the chips keep their 48 dp touch zone
-                // (`AppDimens.MinTouchTarget` in LibraryStatusRow).
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                ) {
-                    LibraryStatusRow(
-                        selected = filter,
-                        onSelect = { filter = it },
-                        scrollState = statusRowScrollState
-                    )
-                }
+                LibraryStatusRow(
+                    selected = filter,
+                    onSelect = { filter = it },
+                    scrollState = statusRowScrollState
+                )
             }
 
             when (activeTab) {
@@ -663,7 +654,11 @@ fun LibraryScreen(
                         LibraryResultsSummary(
                             filter = filter,
                             count = libraryProjection.shownBooks.size,
-                            onResetFilter = { filter = LibraryFilter.ALL }
+                            query = query,
+                            onResetFilter = {
+                                filter = LibraryFilter.ALL
+                                query = ""
+                            }
                         )
                     }
                     when {
@@ -872,7 +867,7 @@ fun LibraryScreen(
                             }
                         }
                         item {
-                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryBooks.size)
+                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryHeaderBookCount(libraryBooks))
                         }
                     }
                 }
@@ -909,19 +904,23 @@ fun LibraryScreen(
                     // links whose origin the data does not recover, not a second
                     // library. Two explicit actions per row, and the subsection
                     // empties once every row is decided.
-                    val importedEntries by viewModel.importedEntries.collectAsState()
+                    val importedState by viewModel.importedEntriesState.collectAsState()
+                    val importedEntries = importedState.items
                     if (importedEntries.isEmpty()) {
                         EmptyState(
                             icon = Icons.Outlined.Inbox,
                             title = stringResource(R.string.lib_imported_empty_title),
-                            body = stringResource(R.string.lib_imported_empty_body)
+                            body = stringResource(R.string.lib_imported_empty_body),
+                            modifier = Modifier.testTag("library_imported_empty")
+                                .importedEntriesStatus(importedState, viewModel::refreshImportedEntries)
                         )
                     } else {
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .testTag("library_imported_list"),
+                                .testTag("library_imported_list")
+                                .importedEntriesStatus(importedState, viewModel::refreshImportedEntries),
                             contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
                         ) {
                             item {
@@ -1512,7 +1511,7 @@ internal fun LibrarySearchAndFilters(
             }
         }
         if (stack) {
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 search(Modifier.fillMaxWidth())
                 Row { filters() }
             }
@@ -1544,14 +1543,45 @@ internal fun LibrarySearchField(
     )
 }
 
+/** Status only: the existing empty/list drawing and child controls keep their geometry. */
+@Composable
+internal fun Modifier.importedEntriesStatus(
+    state: com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State,
+    onRetry: () -> Unit
+): Modifier {
+    val loading = state is com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.Loading ||
+        state == com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.NotLoaded
+    val failed = state is com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.Failed
+    if (!loading && !failed) return this
+    val title = stringResource(R.string.lib_section_imported)
+    val status = stringResource(if (loading) R.string.secondary_loading else R.string.secondary_state_error)
+    val retry = stringResource(R.string.home_search_retry)
+    val describe: androidx.compose.ui.semantics.SemanticsPropertyReceiver.() -> Unit = {
+        stateDescription = status
+        liveRegion = LiveRegionMode.Polite
+        if (loading) {
+            progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate
+        }
+        if (failed) customActions = listOf(CustomAccessibilityAction(retry) { onRetry(); true })
+    }
+    return if (state.items.isEmpty()) clearAndSetSemantics {
+        // The visible empty placeholder is retained during the visual pause,
+        // but must never announce a successful empty read while pending/failed.
+        contentDescription = title
+        describe()
+    } else semantics(properties = describe)
+}
+
 @Composable
 internal fun LibraryResultsSummary(
     filter: LibraryFilter,
     count: Int,
+    query: String = "",
     onResetFilter: () -> Unit,
 ) {
+    val clearSearchLabel = stringResource(R.string.a11y_library_clear_search)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage).padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val countLabel = pluralStringResource(R.plurals.lib_result_books, count, count)
@@ -1559,7 +1589,14 @@ internal fun LibraryResultsSummary(
             text = stringResource(R.string.lib_filtered_results, stringResource(filter.labelRes), countLabel),
             style = PaperInkType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).testTag("library_results_summary"),
+            modifier = Modifier.weight(1f).testTag("library_results_summary").semantics {
+                if (filter == LibraryFilter.ALL && query.isNotBlank() && count == 0) {
+                    customActions = listOf(CustomAccessibilityAction(clearSearchLabel) {
+                        onResetFilter()
+                        true
+                    })
+                }
+            },
         )
         if (filter != LibraryFilter.ALL) {
             TextButton(onClick = onResetFilter, modifier = Modifier.testTag("library_reset_filter")) {
@@ -2117,6 +2154,7 @@ fun LibraryBookCard(
         com.slukhayka.audiobooks.R.string.a11y_library_recheck_sources,
         book.book.title
     )
+    val listenNowLabel = stringResource(R.string.submission_listen_now)
     val recheck = if (availabilitySupportsRecheck(availability)) onRecheck else null
     val performOpen = onClick
     // UI (v1.5 review): the card BODY is one contextual action (unchanged
@@ -2187,13 +2225,19 @@ fun LibraryBookCard(
                             performOpen()
                             true
                         }
-                        if (recheck != null) {
-                            customActions = listOf(
-                                CustomAccessibilityAction(recheckLabel) {
+                        customActions = buildList {
+                            if (recheck != null) {
+                                add(CustomAccessibilityAction(recheckLabel) {
                                     recheck()
                                     true
-                                }
-                            )
+                                })
+                            }
+                            if (awaitingPlayback && onListenNow != null) {
+                                add(CustomAccessibilityAction(listenNowLabel) {
+                                    onListenNow()
+                                    true
+                                })
+                            }
                         }
                     }
             ) {
@@ -2232,15 +2276,6 @@ fun LibraryBookCard(
                             )
                         },
                         trailing = {
-                            val percent = book.knownPercent
-                            if (percent != null && LocalDensity.current.fontScale < 1.5f) {
-                                Text(
-                                    text = stringResource(R.string.listen_progress_percent, percent),
-                                    style = PaperInkType.Meta,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 6.dp),
-                                )
-                            }
                             Icon(
                                 PaperInkIcons.ChevronRight,
                                 contentDescription = null,
@@ -2256,10 +2291,6 @@ fun LibraryBookCard(
                                 LibraryAbandonedBadge(book.book.id)
                                 Spacer(modifier = Modifier.width(AppDimens.SpaceXs))
                             }
-                            // C4: the canonical provenance chip — the local
-                            // SourceBadge was a pixel-duplicate of
-                            // MetadataChip(source=…).
-                            librarySourceName(book)?.let { MetadataChip(source = it) }
                             if (awaitingPlayback && onListenNow != null) {
                                 Spacer(modifier = Modifier.width(AppDimens.SpaceXs))
                                 Text(
@@ -2335,6 +2366,16 @@ fun LibraryBookCard(
                             // long title.
                         },
                         footnote = {
+                            Text(
+                                text = stringResource(
+                                    R.string.library_remaining,
+                                    formatRemainingTime(book.remainingSeconds, stringRemainingTimeUnits())
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
                             availabilityLabel(availability)?.let { label ->
                                 // ADR-0042 §1 — the honest availability state of a
                                 // problem Work, under the progress hairline; a
@@ -2345,22 +2386,12 @@ fun LibraryBookCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     bookId = book.book.id,
                                     onRecheck = recheck,
-                                    modifier = Modifier.padding(bottom = AppDimens.SpaceXs)
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
-                            // Always rendered, so every row is the same height: an
-                            // unknown duration shows the honest «—» instead of a
-                            // missing line.
-                            Text(
-                                text = stringResource(
-                                    R.string.library_remaining,
-                                    formatRemainingTime(book.remainingSeconds, stringRemainingTimeUnits())
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier.padding(bottom = AppDimens.SpaceXs)
-                            )
+                            librarySourceName(book)?.let { source ->
+                                MetadataChip(source = source, modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
                     )
             }
@@ -2471,10 +2502,11 @@ private fun LibraryBookGridContent(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 // An empty string still occupies its line — that is the point.
                 text = book.book.displayAuthor,
-                style = if (paperInk) PaperInkType.Micro else MaterialTheme.typography.bodySmall,
+                style = if (paperInk) PaperInkType.Meta else MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2487,7 +2519,7 @@ private fun LibraryBookGridContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             // #1187 — an unknown book length must not be drawn as a bar. At
             // `percent == 0f` an empty track reads exactly like "nothing
             // listened", while the same tile's a11y description says the

@@ -76,6 +76,17 @@ class GuidanceFreshnessTest(unittest.TestCase):
         self.assertEqual(0, code, out + err)
         self.assertIn("PASS", out)
 
+    def test_batch_reads_blob_boundaries_as_bytes(self):
+        path = self.temp / "docs" / "agents" / "binary.md"
+        path.write_bytes(b"\xff\x00\nwithout a final newline")
+        self.run_git("add", "-A")
+        self.run_git("commit", "-q", "-m", "binary guidance")
+        self.assertEqual(0, self.run_check("--base", "HEAD")[0])
+        path.write_bytes(path.read_bytes() + b"\n")
+        code, out, err = self.run_check("--base", "HEAD")
+        self.assertEqual(1, code, out + err)
+        self.assertIn("differs:              docs/agents/binary.md", out)
+
     def test_a_modified_guidance_file_is_named(self):
         (self.temp / "AGENTS.md").write_text("# Guidance\n\nStale edit.\n", encoding="utf-8")
         code, out, err = self.run_check("--base", "HEAD")

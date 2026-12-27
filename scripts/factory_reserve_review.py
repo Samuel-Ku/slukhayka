@@ -134,7 +134,7 @@ def ledger(path):
 def reserve(db, pr, head, trigger, now):
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM reviews WHERE pr=? AND head=?", (pr, head)).fetchone():
+        if db.execute("SELECT 1 FROM reviews WHERE head=?", (head,)).fetchone():
             raise ValueError("a second opinion for this head has already been attempted")
         cooldown, recent = db.execute(
             "SELECT COALESCE(MAX(retry_at),0), COUNT(CASE WHEN started>? THEN 1 END) FROM reviews",

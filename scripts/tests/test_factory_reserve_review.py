@@ -100,6 +100,13 @@ class FactoryReserveReviewTest(unittest.TestCase):
         self.assertEqual(1, self.invoke()[0])
         self.assertEqual(1, len(self.model_calls()))
 
+    def test_second_pr_with_the_same_head_cannot_spend_another_attempt(self):
+        self.assertEqual(0, self.invoke(pr=10)[0])
+        code, _, error = self.invoke(pr=20)
+        self.assertEqual(1, code)
+        self.assertIn("already been attempted", error)
+        self.assertEqual(1, len(self.model_calls()))
+
     def test_insufficient_model_context_does_not_consume_a_review_attempt(self):
         code, stdout, error = self.invoke(context=4096)
         self.assertEqual(1, code)

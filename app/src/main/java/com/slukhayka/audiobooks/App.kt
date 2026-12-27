@@ -1791,7 +1791,23 @@ class App : Application() {
                 // — in that order, inside the one call.
                 clearAbandonMarkOnCompletion(bookId)
             },
-            onListeningObservation = achievementRecorder::recordObservation,
+            onListeningObservation = { observation ->
+                achievementRecorder.recordObservation(observation)
+                if (observation is com.slukhayka.audiobooks.data.listening.ListeningObservation.Stopped) {
+                    recommendationJournal.stopped()
+                }
+                if (observation is com.slukhayka.audiobooks.data.listening.ListeningObservation.Played) {
+                    val state = playerManager.playerState.value
+                    val edition = observation.bookId
+                    if (edition != null && edition == state.currentBook?.id && recommendationJournal.tracks(edition)) {
+                        val offset = state.chapters.asSequence().take(state.currentChapterIndex.coerceAtLeast(0)).sumOf { it.durationSeconds } * 1000L
+                        if (recommendationJournal.played(edition, observation.millis,
+                                offset + state.currentPositionMs, state.playbackSpeed)) {
+                            recommendationSettings.recordRecommendationPlaybackStart()
+                        }
+                    }
+                }
+            },
             onActualPlaybackStarted = { offline ->
                 recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.PLAYBACK_STARTED)
                 if (offline) recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.OFFLINE_PLAYBACK_STARTED)
@@ -1802,7 +1818,10 @@ class App : Application() {
                 playerManager.playerState.value.currentBook?.let { book ->
                     val bookId = book.id
                     val work = book.mergeKey.ifBlank { book.workId.orEmpty().ifBlank { bookId } }
-                    if (recommendationJournal.started(work, bookId)) recommendationSettings.recordRecommendationPlaybackStart()
+                    val chapters = playerManager.playerState.value.chapters
+                    val duration = if (chapters.isNotEmpty() && chapters.all { it.durationSeconds > 0 })
+                        chapters.sumOf { it.durationSeconds } * 1000L else book.totalDurationSeconds * 1000L
+                    recommendationJournal.started(work, bookId, duration)
                     achievementScope.launch {
                         runCatching { libraryEntries.markPlaybackStarted(bookId) }
                     }

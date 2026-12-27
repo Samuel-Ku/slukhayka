@@ -69,8 +69,11 @@ class RecommendationJournalTest {
         choose()
         assertTrue(journal.started("work", "a"))
         assertFalse(journal.started("work", "a"))
+        assertTrue(journal.played("a", 120_000, 120_000))
         now += DAY_MS
-        assertFalse(reopen().started("work", "b"))
+        val resumed = reopen()
+        assertFalse(resumed.started("work", "b"))
+        assertFalse(resumed.played("b", 120_000, 120_000))
         assertEquals(0, reopen().outcomes(emptySet()).observed)
         now += 13 * DAY_MS
         assertEquals(RecommendationJournal.Outcomes(1, 1, 0), reopen().outcomes(emptySet()))
@@ -81,7 +84,9 @@ class RecommendationJournalTest {
 
     @Test fun `a short book completed on the first day succeeds`() {
         choose()
-        journal.started("work", "a")
+        journal.started("work", "a", 60_000)
+        assertFalse(journal.played("a", 29_999, 29_999))
+        assertTrue(journal.played("a", 18_001, 48_000))
         journal.completed("a")
         now += 14 * DAY_MS
         assertEquals(1, journal.outcomes(emptySet()).successful)
@@ -110,5 +115,71 @@ class RecommendationJournalTest {
         assertNull(journal.cached(revision(rows, setOf("work")), rows))
         val corrected = listOf(book.copy(description = "Інша тема"))
         assertNull(journal.cached(revision(corrected, emptySet()), corrected))
+    }
+
+    @Test fun `owner changes while opening the journal cannot relabel a shelf`() {
+        var reads = 0
+        val changing = RecommendationJournal({ disk }, { disk = it },
+            { if (++reads == 1) "alice" else "bob" }, { true }, { now })
+        changing.store("v", picks, "alice")
+        account = "bob"
+        assertNull(reopen().cached("v", listOf(book)))
+    }
+
+    @Test fun `the impression anchors both deadlines and a late choice cannot restart the timer`() {
+        choose()
+        now += 29 * 60_000
+        journal.choose("work")
+        now += 60_000
+        assertFalse(journal.started("work", "a"))
+        now += 22 * 3_600_000L + 30 * 60_000
+        journal.choose("work")
+        now += 23 * 3_600_000L
+        assertFalse(journal.started("work", "a", 60_000))
+        journal.played("a", 60_000, 60_000)
+        now += 3_600_000L
+        journal.completed("a")
+        now += 14 * DAY_MS
+        assertEquals(0, journal.outcomes(emptySet()).successful)
+    }
+
+    @Test fun `a completion callback cannot turn repeated ranges or unknown duration into success`() {
+        for (duration in listOf(0L, 100_000L)) {
+            journal.clear()
+            choose()
+            journal.started("work", "a", duration)
+            repeat(4) { journal.played("a", 40_000, 40_000) }
+            journal.completed("a")
+            now += 14 * DAY_MS
+            assertEquals(0, journal.outcomes(emptySet()).successful)
+        }
+    }
+
+    @Test fun `a return needs another qualified interval in the first week`() {
+        choose()
+        journal.started("work", "a")
+        assertFalse(journal.played("a", 119_999, 119_999))
+        assertTrue(journal.played("a", 1, 120_000))
+        now += DAY_MS
+        journal.started("work", "a")
+        journal.played("a", 119_999, 239_999)
+        now += 6 * DAY_MS
+        journal.started("work", "a")
+        journal.played("a", 120_000, 360_000)
+        now += 7 * DAY_MS
+        assertEquals(0, journal.outcomes(emptySet()).successful)
+    }
+
+    @Test fun `a stopped session cannot complete a book by combining partial plays`() {
+        choose()
+        journal.started("work", "a", 100_000)
+        assertTrue(journal.played("a", 55_000, 55_000))
+        journal.stopped()
+        assertFalse(journal.tracks("a"))
+        journal.started("work", "a", 100_000)
+        journal.played("a", 45_000, 100_000)
+        journal.completed("a")
+        now += 14 * DAY_MS
+        assertEquals(0, journal.outcomes(emptySet()).successful)
     }
 }

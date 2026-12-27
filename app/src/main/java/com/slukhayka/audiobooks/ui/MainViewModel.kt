@@ -4367,9 +4367,19 @@ class MainViewModel @JvmOverloads constructor(
         .distinctUntilChanged()
         .flatMapLatest { enabled ->
             if (!enabled) flowOf(emptyList())
-            else ownWorkRatings.flatMapLatest { (account, ratings) ->
-                rankedBooks(account, ratings).onStart { emit(emptyList()) }
-            }
+            else channelFlow {
+                var previous: String? = null
+                ownWorkRatings.collectLatest { (account, ratings) ->
+                    if (previous != account) {
+                        dislikedRecommendationKeys = emptySet()
+                        send(emptyList())
+                    }
+                    previous = account
+                    rankedBooks(account, ratings).collect { picks ->
+                        send(if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList())
+                    }
+                }
+            }.buffer(0)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), emptyList())
 
@@ -4472,7 +4482,9 @@ class MainViewModel @JvmOverloads constructor(
                 if (ratings[reviewId] in 1..2) add(book.book.mergeKey.ifBlank { reviewId })
             }
         }
-        journal.cached(revision, candidates)?.let { return@mapLatest it }
+        journal.cached(revision, candidates)?.let {
+            return@mapLatest if (App.instance.listenerReviews?.currentListenerId() == account) it else emptyList()
+        }
         val picks = localRecommendationRanker.rank(
             nowEpochMs = now,
             recentlyShown = journal.recentlyShown(),
@@ -4488,7 +4500,7 @@ class MainViewModel @JvmOverloads constructor(
         )
         context.ensureActive()
         journal.store(revision, picks, account)
-        picks
+        if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList()
     }.onCompletion {
         localRecommendationRanker.clearPersonalization()
     }.flowOn(Dispatchers.Default)

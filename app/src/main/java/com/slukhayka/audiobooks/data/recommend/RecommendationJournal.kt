@@ -5,8 +5,37 @@ import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendati
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneId
 
 internal const val DAY_MS = 86_400_000L
+private const val START_WINDOW = 30 * 60_000L
+private const val RETURN_GAP = 6 * 3_600_000L
+private fun localDay(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
+/** Only verified clock intervals count. Replaying a range cannot complete a book twice as fast. */
+private class ListeningProof(val edition: String, val chosen: Long, val began: Long, val duration: Long) {
+    var heard = 0L
+    private val ranges = mutableListOf<LongRange>()
+    fun add(millis: Long, end: Long, speed: Float) {
+        heard += millis
+        if (duration <= 0 || end <= 0 || speed <= 0) return
+        var left = (end - (millis * speed).toLong()).coerceAtLeast(0)
+        var right = end.coerceAtMost(duration)
+        if (left >= right) return
+        val iter = ranges.iterator()
+        while (iter.hasNext()) {
+            val range = iter.next()
+            if (range.first > right || range.last < left) continue
+            left = minOf(left, range.first)
+            right = maxOf(right, range.last)
+            iter.remove()
+        }
+        if (ranges.size < 256) ranges.add(left..right)
+    }
+    fun qualified() = heard >= if (duration in 1..239_999) (duration + 1) / 2 else 120_000L
+    fun completed() = duration > 0 && ranges.sumOf { it.last - it.first } * 5 >= duration * 4
+}
 
 @JsonClass(generateAdapter = true)
 internal data class ShelfPick(
@@ -22,7 +51,8 @@ internal data class ShelfDay(
 @JsonClass(generateAdapter = true)
 internal data class ShelfChoice(
     val id: String, val chosen: Long, val position: Int, val revision: String,
-    val started: Long? = null, val edition: String? = null, val succeededAt: Long? = null
+    val started: Long? = null, val edition: String? = null, val succeededAt: Long? = null,
+    val qualifiedAt: Long? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -40,15 +70,17 @@ internal class RecommendationJournal(
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val adapter by lazy { Moshi.Builder().build().adapter(ShelfState::class.java) }
+    private var proof: ListeningProof? = null
     private var current: ShelfState? = null
 
     private fun save(state: ShelfState) {
-        if (state == current) return
+        if (state == current || state.owner != owner().orEmpty() || !enabled()) return
         current = state
         write(adapter.toJson(state))
     }
 
     @Synchronized fun clear() {
+        proof = null
         current = null
         write(null)
     }
@@ -61,6 +93,7 @@ internal class RecommendationJournal(
         }.getOrNull()
         val valid = previous?.takeIf { it.owner == account && it.picks.size <= 10 &&
             it.picks.distinctBy { pick -> pick.id }.size == it.picks.size }
+        if (valid == null) proof = null
         val floor = now - 28 * DAY_MS
         val result = valid?.copy(
             days = valid.days.filter { it.firstSeen in floor..now },
@@ -78,6 +111,7 @@ internal class RecommendationJournal(
         val wanted = state.picks.mapTo(hashSetOf()) { it.id }
         // Match the ranker's first occurrence, including when a later duplicate has a hidden author.
         val rows = candidates.asSequence().filter { it.id in wanted }.distinctBy { it.id }.associateBy { it.id }
+        if (state.owner != owner().orEmpty() || !enabled()) return null
         return state.picks.map {
             Recommendation(rows[it.id] ?: return null, it.score, it.reason, it.similarity, it.exploration, it.source)
         }
@@ -86,6 +120,7 @@ internal class RecommendationJournal(
     @Synchronized fun store(revision: String, picks: List<Recommendation>, account: String?) {
         if (owner() != account) return
         val state = state(clock()) ?: return
+        if (state.owner != account.orEmpty() || owner() != account || !enabled()) return
         save(state.copy(revision = revision, picks = picks.take(10).map {
             ShelfPick(it.candidate.id, it.reasonTitle, it.score, it.semanticScore, it.isExploration, it.sourceLabel)
         }))
@@ -95,8 +130,9 @@ internal class RecommendationJournal(
         val now = clock()
         val state = state(now) ?: return
         if (state.picks.none { it.id == id }) return
-        val today = state.days.lastOrNull()?.takeIf { it.firstSeen / DAY_MS == now / DAY_MS }
+        val today = state.days.lastOrNull()?.takeIf { localDay(it.firstSeen) == localDay(now) && it.revision == state.revision }
         if (today != null && (id in today.seen || today.seen.size >= 30)) return
+        if (today == null && state.days.count { localDay(it.firstSeen) == localDay(now) } >= 3) return
         val day = today ?: ShelfDay(now, state.revision, emptyList())
         val others = if (today == null) state.days else state.days.dropLast(1)
         save(state.copy(days = others + day.copy(seen = day.seen + id)))
@@ -122,6 +158,9 @@ internal class RecommendationJournal(
         val state = state(now) ?: return
         val position = state.picks.indexOfFirst { it.id == id }
         if (position < 0) return
+        if (state.choices.any { it.id == id && it.revision == state.revision && it.started == null }) return
+        val shown = state.days.lastOrNull { it.revision == state.revision && id in it.seen } ?: return
+        if (now - shown.firstSeen !in 0 until START_WINDOW) return
         val started = state.choices.filter { it.started != null }
         save(state.copy(choices = started.takeLast(279) + ShelfChoice(id, now, position, state.revision)))
     }
@@ -132,34 +171,63 @@ internal class RecommendationJournal(
     }
 
     /** Only the player's confirmed start (including Cast) may consume a choice. */
-    @Synchronized fun started(work: String, edition: String): Boolean {
+    @Synchronized fun started(work: String, edition: String, duration: Long = 0): Boolean {
         val now = clock()
         val state = state(now) ?: return false
-        var consumed = false
-        val updated = state.choices.mapNotNull { choice ->
-            when {
-                choice.started == null -> {
-                    if (choice.id != work || now - choice.chosen >= DAY_MS) return@mapNotNull null
-                    consumed = true
-                    choice.copy(started = now, edition = edition)
-                }
-                choice.id == work && now - choice.chosen < 14 * DAY_MS ->
-                    choice.copy(edition = edition, succeededAt = choice.succeededAt ?:
-                        now.takeIf { now / DAY_MS > choice.started / DAY_MS })
-                else -> choice
-            }
+        val choice = state.choices.lastOrNull { it.id == work && it.succeededAt == null }
+        val remaining = state.choices.filter { it.started != null && it != choice }
+        val shown = state.days.lastOrNull {
+            it.revision == choice?.revision && work in it.seen && choice.chosen - it.firstSeen in 0 until START_WINDOW
         }
-        save(state.copy(choices = updated))
-        return consumed
+        if (choice == null || shown == null || now - shown.firstSeen !in 0 until 7 * DAY_MS ||
+            (choice.started == null && now - shown.firstSeen >= START_WINDOW)) {
+            proof = null
+            save(state.copy(choices = state.choices.filter { it.started != null }))
+            return false
+        }
+        val previous = proof
+        if (previous == null || previous.edition != edition || previous.chosen != choice.chosen ||
+            (now - previous.began >= RETURN_GAP && localDay(now) != localDay(previous.began))) {
+            proof = ListeningProof(edition, choice.chosen, now, duration)
+        }
+        save(state.copy(choices = remaining + choice.copy(started = choice.started ?: now, edition = edition)))
+        return choice.started == null
+    }
+
+    @Synchronized fun stopped() { proof = null }
+
+    @Synchronized fun tracks(edition: String) = proof?.edition == edition
+
+    /** Clock ticks stay in memory. Persist only the qualification and success transitions. */
+    @Synchronized fun played(edition: String, millis: Long, end: Long, speed: Float = 1f): Boolean {
+        val active = proof?.takeIf { it.edition == edition && millis > 0 } ?: return false
+        val now = clock()
+        val state = state(now) ?: return false
+        if (active !== proof) return false
+        val choice = state.choices.lastOrNull { it.chosen == active.chosen && it.edition == edition } ?: return false
+        if (choice.succeededAt != null || now - choice.chosen >= 7 * DAY_MS) return false
+        active.add(millis, end, speed)
+        if (!active.qualified()) return false
+        val first = choice.qualifiedAt
+        val updated = when {
+            first == null -> choice.copy(qualifiedAt = now)
+            active.began - first >= RETURN_GAP && localDay(active.began) != localDay(first) ->
+                choice.copy(succeededAt = now)
+            else -> return false
+        }
+        save(state.copy(choices = state.choices.map { if (it == choice) updated else it }))
+        return first == null
     }
 
     @Synchronized fun completed(edition: String) {
         val now = clock()
         val state = state(now) ?: return
+        val active = proof?.takeIf { it.edition == edition && it.completed() } ?: return
         save(state.copy(choices = state.choices.map {
-            if (it.edition == edition && it.started != null && now - it.chosen < 14 * DAY_MS)
-                it.copy(succeededAt = it.succeededAt ?: now) else it
+            if (it.chosen == active.chosen && it.edition == edition && it.qualifiedAt != null &&
+                now - it.chosen < 7 * DAY_MS) it.copy(succeededAt = it.succeededAt ?: now) else it
         }))
+        proof = null
     }
 
     data class Outcomes(val observed: Int, val successful: Int, val pending: Int)
@@ -171,9 +239,10 @@ internal class RecommendationJournal(
         val successes = mature.count { day ->
             state.choices.any { choice ->
                 choice.revision == day.revision && choice.id in day.seen && choice.id !in disliked &&
-                    choice.chosen in day.firstSeen until day.firstSeen + DAY_MS &&
-                    choice.started != null && choice.succeededAt != null &&
-                    choice.succeededAt < day.firstSeen + 14 * DAY_MS
+                    choice.chosen in day.firstSeen until day.firstSeen + START_WINDOW &&
+                    choice.started != null && choice.started in choice.chosen until day.firstSeen + START_WINDOW &&
+                    choice.qualifiedAt != null && choice.succeededAt != null &&
+                    choice.succeededAt in choice.qualifiedAt until day.firstSeen + 7 * DAY_MS
             }
         }
         return Outcomes(mature.size, successes, state.days.size - mature.size)
@@ -192,7 +261,7 @@ internal fun shelfRevision(
         for (shift in 24 downTo 0 step 8) digest.update((bytes.size ushr shift).toByte())
         digest.update(bytes)
     }
-    field("shelf-4/$day/$light/$graph")
+    field("shelf-5/$day/$light/$graph")
     field(candidates.size.toString())
     for (book in candidates) {
         field(book.id)

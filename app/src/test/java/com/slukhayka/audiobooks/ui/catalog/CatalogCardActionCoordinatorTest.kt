@@ -207,8 +207,9 @@ class CatalogCardActionCoordinatorTest {
 
         assertEquals(listOf("saved" to work.id, "backup" to work.id), attempts)
         assertEquals(CatalogCardActionState.Completed(target, CatalogCardAction.PLAY), coordinator.state.value)
-        assertTrue(journal.started(work.id, "backup"))
+        assertTrue(journal.started(work.id, "backup", 60_000))
         assertFalse(journal.started(work.id, "backup"))
+        assertTrue(journal.played("backup", 48_000, 48_000))
         journal.completed("backup")
         now += 14 * DAY_MS
         assertEquals(RecommendationJournal.Outcomes(1, 1, 0), journal.outcomes(emptySet()))

@@ -498,13 +498,8 @@ jobs:
       - id: timer
         run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-  # Six parallel legs over the three public JVM partitions (#423): pure JVM,
-  # four Room cohorts, Compose+Roborazzi. Until 2026-09 the four Room cohorts
-  # ran sequentially inside one job — a failure in an early cohort hid the
-  # remaining cohorts, and four cold --no-daemon Gradle starts dominated the
-  # critical path (~23 of the ~30 end-to-end minutes). One cohort per runner
-  # pins the wall clock at the slowest cohort and always reports every cohort.
-  #
+  # Keep the native Room cohorts isolated. Split the non-native cohort across
+  # four runners so coverage waits for the longest shard rather than every class.
   # #1115 — the cap is 60, not 40. Measured: the `Room Robolectric-only` leg
   # needs ~20 min when it is fast (19m17s and 20m07s on release/v1.5) and ran
   # past 40 on a PR FOUR times in a row, each time ending `cancelled` with NO
@@ -554,8 +549,27 @@ jobs:
           - id: room-robolectric-only
             name: Room Robolectric-only
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
-            ic: robolectric-only.ic
+            ic: robolectric-only-1.ic
             needs-robolectric: true
+            shard: '0'
+          - id: room-robolectric-only-2
+            name: Room Robolectric-only (2/4)
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only-2.ic
+            needs-robolectric: true
+            shard: '1'
+          - id: room-robolectric-only-3
+            name: Room Robolectric-only (3/4)
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only-3.ic
+            needs-robolectric: true
+            shard: '2'
+          - id: room-robolectric-only-4
+            name: Room Robolectric-only (4/4)
+            tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
+            ic: robolectric-only-4.ic
+            needs-robolectric: true
+            shard: '3'
           - id: compose-roborazzi
             name: Compose + Roborazzi
             tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
@@ -619,6 +633,8 @@ jobs:
 
       - name: Run ${{ matrix.name }}
         if: needs.classify.outputs.android == 'true'
+        env:
+          ROOM_SHARD: ${{ matrix.shard }}
         run: |
           started_at=$(date +%s)
           mkdir -p app/build/kover/partition
@@ -639,6 +655,18 @@ jobs:
           # and never re-recorded the images, while the old gate checked BEFORE
           # the record and so never saw them. An unexplained rewrite is either
           # that regression or a deliberate change to the goldens — say which.
+          shard_args=()
+          if [ -n "$ROOM_SHARD" ]; then
+            set -o pipefail
+            # One sorted list and four disjoint stripes. New classes are
+            # included automatically and a failed selector fails the job.
+            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric --cohort non-native \
+              | LC_ALL=C sort \
+              | awk -v shard="$ROOM_SHARD" '(NR - 1) % 4 == shard' \
+              | paste -sd, -)
+            test -n "$classes"
+            shard_args+=("-Ptest.selectedClasses=$classes")
+          fi
           EXTRA_FLAGS=""
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             EXTRA_FLAGS="-Proborazzi.test.record=true"
@@ -671,7 +699,7 @@ jobs:
           retry_window_s=900
           while true; do
             attempt_started=$(date +%s)
-            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS --no-daemon --stacktrace; then
+            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS "${shard_args[@]}" --no-daemon --stacktrace; then
               break
             else
               status=$?
@@ -804,7 +832,7 @@ jobs:
 
       - name: Require all partition reports
         if: needs.classify.outputs.android == 'true'
-        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 6
+        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 9
 
       - name: Require both native worker probes
         if: needs.classify.outputs.android == 'true'

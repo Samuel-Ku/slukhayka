@@ -9,7 +9,7 @@
 |---|---|---|---|---|---|
 | hub (координатор) | ця машина | — | `~/.ssh/id_ed25519` (GitHub) | 4 ядра / 15 ГБ | проєктний `gradle.properties` |
 | ~~воркер `openclaw-home`~~ | ~~`192.168.2.223`~~ | ~~`semen`~~ | — | 4 ядра / 19 ГБ | **виведено з використання 2026-10-25**; не диспетчити |
-| воркер `dragonborn` | `192.168.2.167` | `viktoriyayastremska` | `~/.ssh/id_ed25519_omarchy` | 12 ядер / 31 ГБ | **тихий режим**: 6 ядер із 12 (`taskset 0-5`), `nice +10`, `-Xmx4g`, `workers.max=2`, `parallel=false` |
+| воркер `dragonborn` | SSH-профіль `dragonborn` на хабі | `viktoriyayastremska` | `~/.ssh/id_ed25519_omarchy` | 12 ядер / 31 ГБ | **тихий режим**: 6 ядер із 12 (`taskset 0-5`), `nice +10`, `-Xmx4g`, `workers.max=2`, `parallel=false` |
 
 
 ## Звідки читають цей файл
@@ -18,7 +18,7 @@
 зокрема з Mac, де працює FreeMilk, «ця машина» — не хаб, і типовий ключ воркера
 (`~/.ssh/id_ed25519_omarchy`) там відсутній. Звідти хаб дістають профілем
 `dsh-agent` (`~/.ssh/agent/slukhayka-dsh/config`, `stealth@100.105.252.1`), а
-воркера — лише через хаб: `ssh dsh-agent ssh viktoriyayastremska@192.168.2.167`.
+воркера — лише через хаб: `ssh dsh-agent ssh dragonborn hostname`.
 Тому `run-issue.sh` і `remote-run.sh` із такого Mac не йдуть, і перший симптом —
 `Permission denied (publickey)`, хоч ключ воркера прийнято. `sdlc status` (див.
 `swarm.md`) — те, що питають першим, а не журнал таймера.
@@ -33,7 +33,21 @@
 (`No route to host`), відповідає саме адреса Tailscale; `ssh-keyscan -t ed25519`
 порівнює її ключ зі збереженим, перш ніж покластися на нього.
 
+## Коли адреса воркера змінилася
+
+27 грудня стара адреса з таблиці відповідала `No route to host`. Профіль
+на хабі вже вів на живу машину. З хаба перевір `ssh -o BatchMode=yes dragonborn hostname`.
+Очікувана відповідь — `dragonborn`. Для разової команди передай
+`scripts/swarm/remote-run.sh` ім’я `dragonborn`. Якщо ім’я не працює,
+звір `ssh -G dragonborn` з `getent ahostsv4 dragonborn.local` і перевір ключ
+машини перед зміною профілю. Не запускай ту саму збірку на хабі, доки
+не перевіриш стан попередньої на воркері.
+
 ## Як це використовує раннер
+
+`run-issue.sh` передає ssh параметр `-F /dev/null`, тому профіль хаба там
+не діє. Передай перевірену поточну адресу і явно задай
+`SWARM_WORKER_USER=viktoriyayastremska` для нової числової адреси.
 
 `scripts/swarm/run-issue.sh <тікет> <адреса>` сам визначає користувача за
 адресою (`dragonborn`/`192.168.2.167` → `viktoriyayastremska`, решта → `semen`);

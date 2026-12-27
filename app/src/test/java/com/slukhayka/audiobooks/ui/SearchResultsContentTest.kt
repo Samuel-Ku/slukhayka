@@ -337,4 +337,23 @@ class SearchResultsContentTest {
         compose.onNodeWithText("Результати неповні").assertExists()
         compose.onNodeWithTag("global_search_result_${sourceHit.key}").assertExists()
     }
+    @Test
+    fun visibleSubstringCountsAsDirectWithoutIndexEvidenceOrRelatedGroup() {
+        val card = sourceHit.copy(title = "Кобзар", author = "Тарас Шевченко", indexedMatch = false)
+        setSearchContent(emptyList(), listOf(card), searchQuery = "обзар")
+        compose.onNodeWithText("Знайдені книги (1)").assertExists()
+        compose.onNodeWithTag("search_no_results").assertDoesNotExist()
+        compose.onNodeWithTag("search_group_${R.string.search1826_related}_").assertDoesNotExist()
+        compose.onNodeWithTag("global_search_result_${card.key}").assertExists()
+    }
+
+    @Test
+    fun visibleAuthorSubstringUsesAuthorGroupAndDirectCountWithoutIndexEvidence() {
+        val card = sourceHit.copy(title = "Кобзар", author = "Тарас Шевченко", indexedMatch = false)
+        setSearchContent(emptyList(), listOf(card), searchQuery = "евчен")
+        compose.onNodeWithText("Знайдені книги (1)").assertExists()
+        compose.onNodeWithTag("search_group_${R.string.search1826_author}_${card.author}").assertExists()
+        compose.onNodeWithTag("search_group_${R.string.search1826_related}_").assertDoesNotExist()
+    }
+
 }

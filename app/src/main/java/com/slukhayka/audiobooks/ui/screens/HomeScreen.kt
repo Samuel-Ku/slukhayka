@@ -152,6 +152,7 @@ fun HomeScreen(
     val isGlobalSearchLoading by viewModel.isGlobalSearchLoading.collectAsState()
     val authorResults by viewModel.authorSearchResults.collectAsState()
     val globalSearchError by viewModel.globalSearchError.collectAsState()
+    val searchResultGroups = remember(globalResults, searchQuery) { groupSearchResults(globalResults, searchQuery) }
     // Spec-23 T4: the endless merged feed (Paging 3) over the persisted
     // Works/Editions catalogue — pages through the whole catalogue, one card
     // per Work, dedup inherited from merge-on-write. Filter/sort states live
@@ -445,7 +446,8 @@ fun HomeScreen(
                     onOpenCatalogBrowser = viewModel::openCatalogBrowserRequired,
                     onPreflightGlobalResult = { viewModel.preflightGlobalSearchResult(it) },
                     onRetrySearch = { viewModel.updateSearchQuery(searchQuery) },
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    resultGroups = searchResultGroups
                 )
             } else {
                 // ---- Netflix feed ---------------------------------------------

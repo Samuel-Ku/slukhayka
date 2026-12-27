@@ -26,6 +26,7 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
+import com.slukhayka.audiobooks.data.search.SearchMatch
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState
 import com.slukhayka.audiobooks.ui.components.SectionHeaderLevel
@@ -37,6 +38,33 @@ import com.slukhayka.audiobooks.ui.components.formatRowDuration
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 import com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
+
+/** One query interpretation shared by the count and section grouping. */
+internal fun groupSearchResults(
+    results: List<GlobalSearchResult>,
+    query: String
+): Map<Pair<Int, String>, List<GlobalSearchResult>> {
+    val emptyQuery = SearchIndexNormalize.titleField(query).isBlank()
+    val fieldMatches = mutableMapOf<Pair<String, Int>, Boolean>()
+    fun matches(field: String, position: Int = 0): Boolean = field.isNotBlank() &&
+        fieldMatches.getOrPut(field to position) {
+            SearchMatch.match(query, if (position == 0) field else "", if (position == 1) field else "",
+                if (position == 2) field else "", if (position == 3) field else "") != null
+        }
+    return results.groupBy { result ->
+        val names = (result.narrators + result.narrator).filter(String::isNotBlank).distinct()
+        when {
+            result.correctedQuery != null -> R.string.search1826_correction to result.correctedQuery.orEmpty()
+            emptyQuery || matches(result.title) -> 0 to ""
+            matches(result.author, position = 1) -> R.string.search1826_author to result.author
+            matches(result.seriesTitle, position = 2) -> R.string.search1826_series to result.seriesTitle
+            names.any { matches(it, position = 3) } -> R.string.search1826_narrator to names.first { matches(it, position = 3) }
+            result.indexedMatch || SearchMatch.match(query, result.title, result.author,
+                result.seriesTitle, names.joinToString(" ")) != null -> 0 to ""
+            else -> R.string.search1826_related to ""
+        }
+    }
+}
 
 /**
  * #737 / ADR-0041 — the search surface's two sections, extracted from
@@ -66,18 +94,10 @@ fun LazyListScope.searchResultsContent(
     onOpenCatalogBrowser: () -> Unit,
     onPreflightGlobalResult: (GlobalSearchResult) -> Unit,
     onRetrySearch: (() -> Unit)? = null,
-    searchQuery: String = ""
+    searchQuery: String = "",
+    resultGroups: Map<Pair<Int, String>, List<GlobalSearchResult>> = groupSearchResults(globalResults, searchQuery)
 ) {
-    val queryTokens = SearchIndexNormalize.titleField(searchQuery).split(' ').filter(String::isNotBlank)
-    fun fieldMatches(field: String): Boolean {
-        val words = SearchIndexNormalize.titleField(field).split(' ')
-        return queryTokens.isNotEmpty() && queryTokens.all { token -> words.any { it.startsWith(token) } }
-    }
-    val directCount = globalResults.count { result ->
-        queryTokens.isEmpty() || result.indexedMatch || result.correctedQuery != null ||
-            fieldMatches(listOf(result.title, result.author, result.seriesTitle, result.narrator)
-                .plus(result.narrators).joinToString(" "))
-    }
+    val directCount = resultGroups.filterKeys { it.first != R.string.search1826_related }.values.sumOf { it.size }
     val onlyRelated = liveSearchActive && directCount == 0 && globalResults.isNotEmpty() &&
         !isGlobalLoading && !globalError && localBooks.isEmpty()
     val localEmpty = localBooks.isEmpty()
@@ -174,20 +194,7 @@ fun LazyListScope.searchResultsContent(
                 }
             }
         }
-        val groups = globalResults.groupBy { result ->
-            when {
-                result.correctedQuery != null -> R.string.search1826_correction to result.correctedQuery.orEmpty()
-                queryTokens.isEmpty() || fieldMatches(result.title) -> 0 to ""
-                fieldMatches(result.author) -> R.string.search1826_author to result.author
-                fieldMatches(result.seriesTitle) -> R.string.search1826_series to result.seriesTitle
-                (result.narrators + result.narrator).any(::fieldMatches) -> R.string.search1826_narrator to (result.narrators + result.narrator).first(::fieldMatches)
-                fieldMatches(listOf(result.title, result.author, result.seriesTitle, result.narrator)
-                    .plus(result.narrators).joinToString(" ")) -> 0 to ""
-                result.indexedMatch -> 0 to ""
-                else -> R.string.search1826_related to ""
-            }
-        }
-        for ((group, results) in groups) {
+        for ((group, results) in resultGroups) {
             if (group.first != 0) {
                 item(key = "search_group_${group.first}_${group.second}") {
                     AppSectionHeader(

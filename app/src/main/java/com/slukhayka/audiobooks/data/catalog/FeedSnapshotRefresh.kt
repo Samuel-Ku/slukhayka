@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 /**
  * Spec-620 (#622) — one persisted feed snapshot: the cards and the moment they
@@ -181,13 +180,20 @@ class FeedSnapshotRefresh(
             }
             val existing = inFlight[identity]
             if (existing != null) {
-                existing.waiters.incrementAndGet()
+                // A zero count is terminal: a new caller cannot revive an abandoned fetch.
+                if (existing.deferred.isCompleted || existing.deferred.isCancelled ||
+                    existing.waiters.updateAndGet { if (it == 0) 0 else it + 1 } == 0
+                ) {
+                    // Completion-handler removal can lag behind the next explicit refresh.
+                    inFlight.remove(identity, existing)
+                    continue
+                }
                 return try {
                     existing.deferred.await()
                 } finally {
                     // The fetch dies only when the LAST waiter has left; a
                     // single cancelled surface never breaks another's refresh.
-                    if (existing.waiters.decrementAndGet() == 0) existing.deferred.cancel()
+                    releaseWaiter(identity, existing)
                 }
             }
             val deferred = scope.async(start = CoroutineStart.LAZY) {
@@ -203,8 +209,15 @@ class FeedSnapshotRefresh(
             return try {
                 deferred.await()
             } finally {
-                if (holder.waiters.decrementAndGet() == 0) deferred.cancel()
+                releaseWaiter(identity, holder)
             }
+        }
+    }
+
+    private fun releaseWaiter(identity: String, holder: InFlight) {
+        if (holder.waiters.decrementAndGet() == 0) {
+            inFlight.remove(identity, holder)
+            holder.deferred.cancel()
         }
     }
 

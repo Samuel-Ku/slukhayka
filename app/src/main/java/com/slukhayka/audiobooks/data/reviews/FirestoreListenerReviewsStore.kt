@@ -3,6 +3,9 @@ package com.slukhayka.audiobooks.data.reviews
 import android.content.Context
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.ListenSource
+import com.google.firebase.firestore.SnapshotListenOptions
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -10,6 +13,16 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /**
  * Spec-40 #277 — the Firestore implementation of [ListenerReviewsStore]:
@@ -26,6 +39,33 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * the reviews layer simply does not exist and the book page shows no block.
  */
 class FirestoreListenerReviewsStore(private val firestore: FirebaseFirestore) : ListenerReviewsStore {
+
+    internal fun currentListenerId() = FirebaseAuth.getInstance(firestore.app).currentUser?.uid
+
+    /** Never sign in or fetch reviews for ranking. Discard the previous account on every switch. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun cachedOwnRatings(): Flow<Pair<String?, Map<String, Int>>> = callbackFlow {
+        val auth = FirebaseAuth.getInstance(firestore.app)
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }.distinctUntilChanged().flatMapLatest { uid ->
+        if (uid == null) flowOf(null to emptyMap<String, Int>())
+        else cachedRatingsFor(uid).map { uid to it }.onStart { emit(uid to emptyMap()) }
+    }.catch { emit(null to emptyMap()) }.distinctUntilChanged()
+
+    private fun cachedRatingsFor(uid: String): Flow<Map<String, Int>> = callbackFlow {
+        val options = SnapshotListenOptions.Builder().setSource(ListenSource.CACHE).build()
+        val registration = firestore.collection(COLLECTION).whereEqualTo("uid", uid)
+            .addSnapshotListener(options) { snapshot, _ ->
+                // Local edits, rollback and deletion all replace the entire snapshot.
+                val ratings = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    doc.data?.let { ListenerReviewCodec.ownRating(uid, doc.id, it) }
+                }.toMap()
+                trySend(ratings)
+            }
+        awaitClose { registration.remove() }
+    }.conflate()
 
     /** The profile reads only this listener's locally cached ratings. */
     suspend fun cachedRatings(uid: String): List<ListenerReview> {

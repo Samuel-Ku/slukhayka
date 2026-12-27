@@ -20,6 +20,8 @@ import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.data.catalog.CatalogFetchResult
 import com.slukhayka.audiobooks.data.db.*
+import com.slukhayka.audiobooks.data.recommend.graphDownloadConditions
+import com.slukhayka.audiobooks.data.recommend.observeRecommendationWorks
 import com.slukhayka.audiobooks.data.duration.ChapterDurationProbe
 import com.slukhayka.audiobooks.data.duration.DurationEnrichment
 import com.slukhayka.audiobooks.data.imports.ImportGrantStore
@@ -51,6 +53,9 @@ import com.slukhayka.audiobooks.data.personbookmarks.PersonNewArrivals
 import com.slukhayka.audiobooks.data.privacy.NetworkPrivacy
 import com.slukhayka.audiobooks.data.privacy.PrivacyPrefs
 import com.slukhayka.audiobooks.data.privacy.RouteResolution
+import com.slukhayka.audiobooks.ui.library.recommendationBehavior
+import com.slukhayka.audiobooks.ui.library.recommendationProgressTier
+import com.slukhayka.audiobooks.ui.library.excludedRecommendationIds
 import com.slukhayka.audiobooks.data.reviews.ReviewDeleteEvent
 import com.slukhayka.audiobooks.data.reviews.ReviewDeleteResult
 import com.slukhayka.audiobooks.data.reviews.ReviewSaveEvent
@@ -121,6 +126,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -243,7 +250,9 @@ class MainViewModel @JvmOverloads constructor(
     // #1732 — terminal seam: called once per explicit attempt after it installs
     // (true) or is superseded (false). Production passes null; the ownership
     // test awaits it instead of sleeping a fixed "negative proof" window.
-    private val playbackAttemptSettled: ((attemptId: Long, installed: Boolean) -> Unit)? = null
+    private val playbackAttemptSettled: ((attemptId: Long, installed: Boolean) -> Unit)? = null,
+    private val collectiveSources: () -> List<com.slukhayka.audiobooks.data.source.SourceFacts> =
+        { com.slukhayka.audiobooks.data.collective.collectiveBlockSources() }
 ) : AndroidViewModel(application) {
 
     // Playback stack is application-scoped (see App.kt) so background playback
@@ -1246,6 +1255,7 @@ class MainViewModel @JvmOverloads constructor(
             override suspend fun open(book: AudiobookEntity): Boolean {
                 probeDurationsAfterImport(book.id)
                 selectBook(book.id)
+                bindRecommendationChoice(book)
                 return true
             }
 
@@ -1255,8 +1265,15 @@ class MainViewModel @JvmOverloads constructor(
             ): Boolean = preflightCatalogMedia(book, source)
 
             override suspend fun play(book: AudiobookEntity, source: SourceEntity?): Boolean {
-                val playing = startCatalogPlaybackAndAwait(book, source)
+                bindRecommendationChoice(book)
+                val playing = try {
+                    startCatalogPlaybackAndAwait(book, source)
+                } catch (failure: Exception) {
+                    App.instance.recommendationJournal.cancelChoice()
+                    throw failure
+                }
                 if (!playing) {
+                    App.instance.recommendationJournal.cancelChoice()
                     val failed = playerState.value
                     recoverPlaybackAutomatically(
                         book.id,
@@ -3154,7 +3171,7 @@ class MainViewModel @JvmOverloads constructor(
 
     fun refreshCollectiveBlocks() {
         viewModelScope.launch(Dispatchers.IO) {
-            val blocks = com.slukhayka.audiobooks.data.collective.collectiveBlockSources()
+            val blocks = collectiveSources()
                 .mapNotNull { facts ->
                     runCatching {
                         App.instance.collectiveFeedRefresh.read(
@@ -3653,7 +3670,7 @@ class MainViewModel @JvmOverloads constructor(
     fun openCollectionEdition(result: GlobalSearchResult, editionId: String) {
         if (editionId.isBlank()) return
         withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
-            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(selectedEditionId = editionId), CatalogCardAction.OPEN)
+            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(selectedEditionId = editionId, changingEdition = true), CatalogCardAction.OPEN)
         }
     }
 
@@ -4303,8 +4320,18 @@ class MainViewModel @JvmOverloads constructor(
 
     // Local sparse ranking replaces catalogue warming and native inference (#1796).
     val recommendationsReady: StateFlow<Boolean> = MutableStateFlow(true)
-    private val localRecommendationRanker =
-        com.slukhayka.audiobooks.data.recommend.LocalRecommendationRanker()
+    private val lightRecommendations by lazy {
+        val manager = application.getSystemService(android.app.ActivityManager::class.java)
+        if (manager == null || manager.isLowRamDevice) true
+        else {
+            val memory = android.app.ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memory)
+            memory.totalMem in 1L..(2L * 1024 * 1024 * 1024)
+        }
+    }
+    private val localRecommendationRanker by lazy {
+        com.slukhayka.audiobooks.data.recommend.LocalRecommendationRanker(metadataOnly = lightRecommendations)
+    }
     private val recommendationContentGraph = MutableStateFlow<
         com.slukhayka.audiobooks.data.recommend.PrecomputedRecommendationGraph?>(null)
     private val recommendationGraphStore = com.slukhayka.audiobooks.data.recommend.RecommendationGraphStore(
@@ -4313,12 +4340,17 @@ class MainViewModel @JvmOverloads constructor(
         verify = com.slukhayka.audiobooks.data.recommend.GraphSignatureVerifier(
             com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_PUBLIC_KEY
         )::verify,
-        fetch = { url, limit -> com.slukhayka.audiobooks.data.source.HttpFetcher().getTextBounded(url, limit) }
+        fetch = com.slukhayka.audiobooks.data.source.HttpFetcher()::conditionalUtf8
     )
 
-    fun refreshRecommendationGraph() {
-        viewModelScope.launch(Dispatchers.IO) {
-            recommendationContentGraph.value = recommendationGraphStore.refresh()
+    suspend fun refreshRecommendationGraph() {
+        if (lightRecommendations || !recommendationSettings.value.localPersonalizationEnabled ||
+            com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_URL.isBlank() ||
+            com.slukhayka.audiobooks.BuildConfig.RECOMMENDATION_GRAPH_PUBLIC_KEY.isBlank()) return
+        withContext(Dispatchers.IO) {
+            recommendationGraphStore.observe(getApplication<Application>().graphDownloadConditions()) { graph ->
+                if (recommendationSettings.value.localPersonalizationEnabled) recommendationContentGraph.value = graph
+            }
         }
     }
 
@@ -4326,42 +4358,10 @@ class MainViewModel @JvmOverloads constructor(
     // pool is the CLAIMED Works only — a Work whose every Source was removed
     // can never be opened and must not be offered (the ghost behind the
     // 2026-09-15 «Рекомендовано для вас» report).
-    private val recommendationWorks = combine(
-        sourceCatalog.discoverableWorks,
-        App.instance.audiobookDao.observeCatalogEditionMetadata(),
-        contentLanguages
-    ) { works, editions, selection ->
-        com.slukhayka.audiobooks.data.recommend.recommendationWorksInContentLanguages(
-            works, editions, selection
-        )
-    }.flowOn(Dispatchers.Default)
+    private val recommendationWorks = App.instance.audiobookDao.observeRecommendationWorks(contentLanguages)
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-
-    /**
-     * The weighted listening signals (Q3): favourite 1.0 > completed 0.8 >
-     * listening progress. Used by the local recommendation ranker.
-     */
-    private fun currentSignals(
-        library: List<com.slukhayka.audiobooks.ui.library.LibraryBook>
-    ): List<com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Signal> {
-        return com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization.signalsFor(
-            behaviors = library.map { lb ->
-                com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization.WorkBehavior(
-                    workId = lb.book.mergeKey.ifBlank { lb.book.workId.orEmpty().ifBlank { lb.book.id } },
-                    title = lb.book.title,
-                    author = lb.book.author,
-                    genre = lb.book.genre,
-                    series = lb.book.seriesTitle.orEmpty(),
-                    isFavorite = lb.book.isFavorite,
-                    progressFraction = lb.percent.toDouble(),
-                    progressRecordedAt = lb.progress?.lastListenedAt,
-                    completed = lb.isCompleted
-                )
-            },
-            nowEpochMs = System.currentTimeMillis()
-        )
-    }
 
     val recommendationPreferences: StateFlow<List<RecommendationPreferenceEntity>> =
         recommendationPersonalization.preferences
@@ -4373,7 +4373,7 @@ class MainViewModel @JvmOverloads constructor(
      * added-removed), never on an intermediate 5-second progress tick. The
      * pure [RecommendationRefreshPolicy] owns the key.
      */
-    private val recommendationLibrarySignals: StateFlow<List<com.slukhayka.audiobooks.ui.library.LibraryBook>> =
+    private val recommendationLibrarySignals =
         libraryBooks
             .map { books ->
                 books to com.slukhayka.audiobooks.data.recommend.RecommendationRefreshPolicy.libraryKey(
@@ -4381,49 +4381,75 @@ class MainViewModel @JvmOverloads constructor(
                         com.slukhayka.audiobooks.data.recommend.RecommendationRefreshPolicy.WorkSignal(
                             id = lb.book.mergeKey.ifBlank { lb.book.workId.orEmpty().ifBlank { lb.book.id } },
                             isFavorite = lb.book.isFavorite,
-                            started = lb.percent > 0f,
+                            started = !lb.isNew,
                             completed = lb.isCompleted,
-                            progressTier = when {
-                                lb.percent >= .7f -> 2
-                                lb.percent >= .3f -> 1
-                                else -> 0
-                            }
+                            hasReadableLocalCopy = lb.hasReadableLocalCopy,
+                            progressTier = lb.recommendationProgressTier
                         )
                     }
                 )
             }
             .distinctUntilChanged { old, new -> old.second == new.second }
             .map { it.first }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), libraryBooks.value)
 
-    /**
-     * #484 — genre/description already known per Work, read ONCE and shared by
-     * the row builder; no per-candidate catalogue scan.
-     */
-    private val recommendationFacts:
-        StateFlow<Map<String, com.slukhayka.audiobooks.data.db.WorkFacts>> =
-        App.instance.audiobookDao.observeWorkFacts()
+    private val refusedOnlyWorkKeys = App.instance.sourceAudioRefusal.refusedSources
+        .flatMapLatest { refused ->
+            if (refused.isEmpty()) flowOf(emptyList())
+            else App.instance.audiobookDao.observeRefusedOnlyWorkKeys(refused.toList())
+        }
+        .map { it.toSet() }
+        .distinctUntilChanged()
+
+    private val recommendationFacts by lazy {
+        App.instance.audiobookDao.observeWorkFacts(withDescriptions = !lightRecommendations)
             .map { facts -> facts.associateBy { it.mergeKey } }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+            .distinctUntilChanged()
+    }
+
+    private val ownWorkRatings = App.instance.listenerReviews?.cachedOwnRatings()
+        ?: flowOf(null to emptyMap<String, Int>())
+
+    val recommendedBooks = recommendationSettings.map { it.localPersonalizationEnabled }
+        .distinctUntilChanged()
+        .flatMapLatest { enabled ->
+            if (!enabled) flowOf(emptyList())
+            else channelFlow {
+                var previous: String? = null
+                val visibleIds = MutableStateFlow<List<String>>(emptyList())
+                ownWorkRatings.collectLatest { (account, ratings) ->
+                    if (previous != account) {
+                        visibleIds.value = emptyList()
+                        dislikedRecommendationKeys = emptySet()
+                        send(emptyList())
+                    }
+                    previous = account
+                    rankedBooks(account, ratings) { visibleIds.value }.collect { picks ->
+                        val current = if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList()
+                        visibleIds.value = current.map { it.candidate.id }
+                        send(current)
+                    }
+                }
+            }.buffer(0)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), emptyList())
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    val recommendedBooks: StateFlow<List<com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation>> = combine(
-        recommendationLibrarySignals,
+    private fun rankedBooks(
+        account: String?,
+        ratings: Map<String, Int>,
+        visibleIds: () -> List<String>
+    ) = combine(
+        combine(recommendationLibrarySignals, refusedOnlyWorkKeys) { books, blocked -> books to blocked },
         recommendationWorks,
-        recommendationPreferences,
-        recommendationSettings,
-        recommendationFacts
-    ) { library, works, preferences, settings, facts ->
-        Triple(library, works, facts) to (preferences to settings)
-    }.combine(recommendationContentGraph) { inputs, graph -> inputs to graph }
-        .debounce(1_000L).mapLatest { (inputs, graph) ->
-        val (catalog, controls) = inputs
-        val (library, works, facts) = catalog
-        val (preferences, settings) = controls
-        if (!settings.localPersonalizationEnabled) {
-            localRecommendationRanker.clearPersonalization()
-            return@mapLatest emptyList()
-        }
+        recommendationPersonalization.preferences,
+        recommendationFacts,
+        recommendationContentGraph
+    ) { libraryAndRefusals, works, preferences, facts, graph ->
+        Triple(libraryAndRefusals, works, facts) to (preferences to graph)
+    }.debounce(1_000L).mapLatest { (catalog, controls) ->
+        val (libraryAndRefusals, works, facts) = catalog
+        val (library, refusedOnly) = libraryAndRefusals
+        val (preferences, graph) = controls
         val candidates = com.slukhayka.audiobooks.data.recommend.recommendationCandidates(works, facts)
         val reducedWorkIds = preferences
             .filter { it.kind == RecommendationPreferenceEntity.REDUCE_SIMILAR }
@@ -4441,14 +4467,13 @@ class MainViewModel @JvmOverloads constructor(
                 )
             }
             .toList()
-        val allSignals = currentSignals(library) + feedbackSignals
-        // #732 / ADR-0041 — candidates are the Mirror's local Works, including
-        // ones the listener has not imported yet: the row needs no union
-        // refresh and survives a dead network. The card id is the Work key, so
-        // tapping resolves through the same local identity as any other row.
-        val knownIds = library.flatMap { lb ->
-            listOfNotNull(lb.book.id, lb.book.workId, lb.book.mergeKey.takeIf { it.isNotBlank() })
-        }.toMutableSet().apply {
+        val now = System.currentTimeMillis()
+        val ratedWorks = com.slukhayka.audiobooks.data.recommend.catalogRatings(works, ratings, facts)
+        val allSignals = com.slukhayka.audiobooks.data.recommend.RecommendationPersonalization.signalsFor(
+            library.map { it.recommendationBehavior(facts, ratings) } + ratedWorks,
+            now - now % 86_400_000L
+        ) + feedbackSignals
+        val knownIds = library.excludedRecommendationIds(refusedOnly, ratedWorks).apply {
             addAll(preferences.filter {
                 it.kind == RecommendationPreferenceEntity.HIDE_WORK ||
                     it.kind == RecommendationPreferenceEntity.REDUCE_SIMILAR
@@ -4497,7 +4522,30 @@ class MainViewModel @JvmOverloads constructor(
             }
             .filterValues { it != null }
             .mapValues { it.value!! }
-        localRecommendationRanker.rank(
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val journal = App.instance.recommendationJournal
+        val revision = com.slukhayka.audiobooks.data.recommend.shelfRevision(
+            now / 86_400_000L, lightRecommendations, graph?.takeIf { it.isFresh(now) }?.generatedAt,
+            candidates, allSignals, knownIds, hiddenAuthors, popularityByWorkId, sourceLabelsByWorkId
+        )
+        if (App.instance.listenerReviews?.currentListenerId() != account) return@mapLatest emptyList()
+        dislikedRecommendationKeys = buildSet {
+            ratings.filterValues { it in 1..2 }.keys.forEach(::add)
+            for (work in ratedWorks) if (work.rating == 1 || work.rating == 2) add(work.workId)
+            for (book in library) {
+                val reviewId = book.book.workId.orEmpty().ifBlank { book.book.id }
+                if (ratings[reviewId] in 1..2) add(book.book.mergeKey.ifBlank { reviewId })
+            }
+        }
+        val retained = visibleIds()
+        if (retained.isEmpty()) journal.cached(revision, candidates)?.let {
+            return@mapLatest if (App.instance.listenerReviews?.currentListenerId() == account) it else emptyList()
+        }
+        val picks = localRecommendationRanker.rank(
+            nowEpochMs = now,
+            recentlyShown = journal.recentlyShown(),
+            retainedIds = retained,
             candidates = candidates,
             signals = allSignals,
             excludedWorkIds = knownIds,
@@ -4505,12 +4553,18 @@ class MainViewModel @JvmOverloads constructor(
             topN = 10,
             popularityByWorkId = popularityByWorkId,
             sourceLabelsByWorkId = sourceLabelsByWorkId,
-            contentGraph = graph
+            contentGraph = graph,
+            checkActive = { context.ensureActive() }
         )
+        context.ensureActive()
+        if (retained.isEmpty() || retained != picks.map { it.candidate.id }) {
+            // An open shelf may keep a different order than a fresh ranking.
+            journal.store(if (retained.isEmpty()) revision else "open:$revision", picks, account)
+        }
+        if (App.instance.listenerReviews?.currentListenerId() == account) picks else emptyList()
     }.onCompletion {
         localRecommendationRanker.clearPersonalization()
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // #1743 — the Огляд projections that depend only on data, never on scroll.
     // They used to run in `remember { … }` on the composition thread; a
@@ -4588,9 +4642,19 @@ class MainViewModel @JvmOverloads constructor(
                 recommendations = input.recommendations
             )
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeCycleShelves())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), HomeCycleShelves())
 
-    private val pendingRecommendationBookId = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    private fun bindRecommendationChoice(book: AudiobookEntity) {
+        val checking = catalogCardActionState.value as? CatalogCardActionState.Checking ?: return
+        val work = book.mergeKey.ifBlank { book.workId.orEmpty().ifBlank { book.id } }
+        App.instance.recommendationJournal.bind(checking.target.recommendationId, work, changingEdition = checking.target.changingEdition)
+    }
+
+    fun recommendationShown(id: String) = App.instance.recommendationJournal.shown(id)
+
+    internal fun recommendationOutcomes() = App.instance.recommendationJournal.outcomes(dislikedRecommendationKeys)
+
+    @Volatile private var dislikedRecommendationKeys: Set<String> = emptySet()
 
     /**
      * Spec-19 T4 — tapping a recommended card opens that book's page. The
@@ -4625,36 +4689,17 @@ class MainViewModel @JvmOverloads constructor(
                     author = work.author,
                     coverImageUrl = work.coverImageUrl,
                     mergeKey = work.mergeKey,
-                    cardKey = work.id
+                    cardKey = work.id,
+                    recommendationId = candidateId
                 ),
                 action
             )
             return
         }
         val result = sourceCatalog.unifiedCatalog.value.firstOrNull { it.key == candidateId } ?: return
-        when (action) {
-            CatalogCardAction.OPEN -> openGlobalSearchResult(result)
-            else -> playGlobalSearchResult(result)
+        withNarrationSwitchConfirmation(narrationSwitchIdentity(result)) {
+            catalogCardCoordinator.start(result.asCatalogCardTarget().copy(recommendationId = candidateId), action)
         }
-    }
-
-    fun preflightRecommendedBook(candidateId: String) {
-        val work = recommendationWorks.value.firstOrNull { com.slukhayka.audiobooks.data.recommend.recommendationWorkKey(it) == candidateId }
-        if (work != null) {
-            startCatalogPreflight(
-                CatalogCardTarget(
-                    workId = work.id,
-                    title = work.title,
-                    author = work.author,
-                    coverImageUrl = work.coverImageUrl,
-                    mergeKey = work.mergeKey,
-                    cardKey = work.id
-                )
-            )
-            return
-        }
-        sourceCatalog.unifiedCatalog.value.firstOrNull { it.key == candidateId }
-            ?.let { startCatalogPreflight(it.asCatalogCardTarget()) }
     }
 
     fun selectGenreFilter(genre: String) {
@@ -5458,9 +5503,6 @@ class MainViewModel @JvmOverloads constructor(
                 playbackStartSeam.begin(book.id, ExplicitPlaybackAttempts.Kind.RESUME)
             } else {
                 null
-            }
-            if (autoPlay && pendingRecommendationBookId.compareAndSet(book.id, null)) {
-                recommendationPersonalization.recordPlaybackStart()
             }
             startAudiobookPlayback(
                 book,

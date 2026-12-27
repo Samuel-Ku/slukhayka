@@ -513,11 +513,7 @@ data class EditionSettingsEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-/**
- * #484 — the genre/description the app already KNOWS for one Work, projected
- * from the entry rows that carry it. One bulk read feeds the recommendation
- * embedding text; nothing is fetched just to fill it.
- */
+/** Local Mirror genres and any personal metadata, keyed like recommendationWorkKey. */
 data class WorkFacts(
     val mergeKey: String,
     val genre: String? = null,
@@ -621,7 +617,8 @@ data class WorkSourceEntity(
     val streamOnly: Boolean = false,
     val coverImageUrl: String? = null,
     val durationSeconds: Long? = null,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val catalogDescription: String? = null
 )
 
 /**

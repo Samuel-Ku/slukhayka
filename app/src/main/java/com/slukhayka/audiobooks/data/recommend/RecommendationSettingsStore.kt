@@ -29,7 +29,7 @@ data class RecommendationSettings(
 }
 
 /** Small local settings store; it never reads Android identifiers or account data. */
-class RecommendationSettingsStore(context: Context) {
+class RecommendationSettingsStore(context: Context, private val clearShelf: () -> Unit = {}) {
     private val prefs = context.getSharedPreferences("recommendation_settings", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(load())
     val state: StateFlow<RecommendationSettings> = _state.asStateFlow()
@@ -37,6 +37,7 @@ class RecommendationSettingsStore(context: Context) {
     fun setLocalPersonalizationEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LOCAL, enabled).apply()
         _state.value = _state.value.copy(localPersonalizationEnabled = enabled)
+        if (!enabled) clearShelf()
     }
 
     fun resetAdaptedWeights() {

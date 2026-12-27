@@ -46,7 +46,7 @@ class ListeningRoutesSnapshotTest {
             app.audiobookDao.insertChapters(chapters)
             books.forEach { app.audiobookDao.upsertLibraryEntry(it.id, it.id, false, 1L, 0f) }
         }
-        return MainViewModel(app)
+        return MainViewModel(app, collectiveSources = { emptyList() })
     }
 
     private fun capture(name: String, ready: SemanticsMatcher) {

@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +12,9 @@ class ModelCacheTest(unittest.TestCase):
     def test_only_complete_cache_skips_gradle(self):
         workflow = WORKFLOW.read_text()
         for job in ("coverage", "recommendation-eval", "signed-smoke-apk"):
-            section = workflow.split(f"\n  {job}:\n", 1)[1].split("      - name: Download e5 model\n", 1)[1]
+            body = workflow.split(f"\n  {job}:\n", 1)[1]
+            steps = re.split(r"^  [\w-]+:", body, maxsplit=1, flags=re.M)[0]
+            section = steps.split("      - name: Download e5 model\n", 1)[1]
             step = section.split("\n\n", 1)[0].split("        run: ", 1)[1]
             script = step.removeprefix("|\n")
             for model, tokenizer in ((False, False), (True, False), (False, True), (True, True)):

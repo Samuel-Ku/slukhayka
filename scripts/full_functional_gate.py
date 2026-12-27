@@ -164,6 +164,23 @@ def head_commit(repo: Path) -> str:
     return commit
 
 
+def candidate_commit(repo: Path, head: str) -> str:
+    """Only a single-parent commit changing just the report may follow testing."""
+    try:
+        output = subprocess.run(
+            ["git", "-C", str(repo), "show", "--format=%P", "--name-only",
+             "--no-renames", "--no-ext-diff", head],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise GateToolError(f"cannot inspect report commit: {error}") from error
+    lines = output.stdout.splitlines()
+    if (len(lines) == 3 and COMMIT.fullmatch(lines[0])
+            and lines[1:] == ["", DEFAULT_REPORT.relative_to(REPO).as_posix()]):
+        return lines[0]
+    return head
+
+
 def scaffold(checklist, expected_ids, commit) -> dict:
     titles = {item["id"]: item.get("title", "") for item in checklist["items"]}
     return {
@@ -193,7 +210,7 @@ def main(argv=None) -> int:
     parser.add_argument("--report", default=str(DEFAULT_REPORT), help="gate report JSON")
     parser.add_argument("--checklist", default=str(DEFAULT_CHECKLIST), help="checklist JSON")
     parser.add_argument("--sources", default=str(DEFAULT_SOURCES), help="sources.json")
-    parser.add_argument("--commit", default=None, help="expected commit (default: HEAD)")
+    parser.add_argument("--commit", default=None, help="expected candidate commit")
     parser.add_argument("--apk", default=None, help="APK whose SHA-256 the report must match")
     parser.add_argument("--scaffold", action="store_true", help="print a fresh report skeleton and exit")
     args = parser.parse_args(argv)
@@ -203,6 +220,8 @@ def main(argv=None) -> int:
         sources = load_json(Path(args.sources), "sources")
         expected_ids = expected_item_ids(checklist, sources)
         commit = args.commit or head_commit(REPO)
+        if not args.commit and not args.scaffold:
+            commit = candidate_commit(REPO, commit)
     except GateToolError as error:
         print(f"UNKNOWN: {error}", file=sys.stderr)
         return 2

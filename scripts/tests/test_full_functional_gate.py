@@ -129,6 +129,36 @@ class ValidatorTest(unittest.TestCase):
         self.assertTrue(any("is null" in f for f in failures), failures)
 
 
+class CandidateTest(unittest.TestCase):
+    def test_only_a_report_commit_can_follow_the_tested_revision(self):
+        with tempfile.TemporaryDirectory() as work:
+            repo = Path(work)
+
+            def git(*args):
+                subprocess.run(["git", "-C", work, "-c", "user.name=Test",
+                                "-c", "user.email=test@example.invalid", *args],
+                               capture_output=True, check=True)
+
+            git("init")
+            report = repo / gate.DEFAULT_REPORT.relative_to(gate.REPO)
+            report.parent.mkdir(parents=True)
+            code = repo / "app.kt"
+            code.write_text("original")
+            git("add", ".")
+            git("commit", "-m", "candidate")
+            candidate = gate.head_commit(repo)
+            report.write_text("first")
+            git("add", ".")
+            git("commit", "-m", "report")
+            self.assertEqual(candidate, gate.candidate_commit(repo, gate.head_commit(repo)))
+            code.write_text("changed")
+            report.write_text("second")
+            git("commit", "-am", "mixed")
+            head = gate.head_commit(repo)
+            self.assertEqual(head, gate.candidate_commit(repo, head))
+            self.assertNotEqual(candidate, head)
+
+
 class ProcessTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

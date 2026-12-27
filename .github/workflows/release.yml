@@ -24,10 +24,12 @@ jobs:
       APK_NAME: slukhayka-${{ github.ref_name }}.apk
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
 
       # #2007 — the full-functional device gate is checked BEFORE anything is
-      # built or published: the committed report must bind to this exact tag
-      # commit and show every claimed function passed on a physical device
+      # built or published: the committed report must bind to the tested
+      # candidate preceding the report-only commit and show every claimed function passed on a physical device
       # (books playing from every source, search across all sources, player,
       # library, offline). No confirmation — no release, fail fast.
       - name: Verify the full-functional device gate report

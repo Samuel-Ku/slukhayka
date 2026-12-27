@@ -107,7 +107,8 @@ class FirebaseListenerIdentity(
         val email = previous.email ?: return
         val password = previous.password ?: return
         val context = currentCoroutineContext()
-        fun stillCurrent() = context.isActive && auth.currentUser === user && local.load() == previous
+        fun stillCurrent() = context.isActive && auth.currentUser === user &&
+            sameBindingCredentials(previous, local.load())
         migrateStartupBindingOnce(
             marker,
             eligible = user.uid == previous.uid && profile.uid == previous.uid &&
@@ -306,6 +307,11 @@ class FirebaseListenerIdentity(
         }
     }
 }
+
+// Generating a display name does not change the credentials for a binding.
+internal fun sameBindingCredentials(previous: StoredCredentials, current: StoredCredentials?): Boolean =
+    current != null && previous.uid == current.uid &&
+        previous.email == current.email && previous.password == current.password
 
 internal suspend fun migrateStartupBindingOnce(
     marker: java.io.File,

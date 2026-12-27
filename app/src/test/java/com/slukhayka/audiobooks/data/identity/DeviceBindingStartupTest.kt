@@ -3,11 +3,22 @@ package com.slukhayka.audiobooks.data.identity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Checks the startup migration with synthetic profiles and a local document store. */
 class DeviceBindingStartupTest {
+    @Test
+    fun `a generated nickname keeps the same binding credentials`() {
+        val previous = StoredCredentials(uid = "listener", email = "fixture@example.com",
+            password = "fixture", nickname = null)
+        assertTrue(sameBindingCredentials(previous, previous.copy(nickname = "Слухач")))
+        assertFalse(sameBindingCredentials(previous, previous.copy(password = "changed")))
+        assertFalse(sameBindingCredentials(previous, previous.copy(uid = "other")))
+        assertFalse(sameBindingCredentials(previous, null))
+    }
+
     private val device = "synthetic-startup-device"
     private val code = RecoveryCodec.encode("synthetic@slukhayka.local", "synthetic-only-password")
 

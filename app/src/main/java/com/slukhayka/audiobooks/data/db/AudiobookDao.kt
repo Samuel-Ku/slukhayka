@@ -933,6 +933,9 @@ interface AudiobookDao {
      * count, newest first. Facet dimensions compose with AND and selected
      * values within one dimension compose with OR. Every predicate uses an
      * indexed projection relation; raw assertion text is never searched.
+     * An edition can reference the work directly or through a library entry.
+     * Collect both keys before looking up editions so SQLite can seek by workId
+     * in both sort orders and the matching count.
      */
     @Query(
         """
@@ -976,7 +979,7 @@ interface AudiobookDao {
                    ORDER BY ef.updatedAt DESC, ef.editionId ASC LIMIT 1
                ), (
                    SELECT e.id FROM editions e
-                   WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id))
+                   WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)
                      AND NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)
                      AND (:durationActive=0 OR :includeUnknown=1)
                      AND (:catalogLanguageActive=0 OR e.language IN (:catalogLanguages) OR (:includeUnknown=1 AND (e.language IS NULL OR e.language='')))
@@ -1020,11 +1023,11 @@ interface AudiobookDao {
           AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
           AND (:catalogLanguageActive=0
               OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
-              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
+              OR EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id) AND e.language IN (:catalogLanguages))
               OR (:includeUnknown=1 AND (
                   EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
-                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
-                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
+                  OR EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id) AND (e.language IS NULL OR e.language=''))
+                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)))
               )))
           AND (:catalogLanguageActive=0 OR :durationActive=0
               OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))
@@ -1089,7 +1092,7 @@ interface AudiobookDao {
                    ORDER BY ef.updatedAt DESC, ef.editionId ASC LIMIT 1
                ), (
                    SELECT e.id FROM editions e
-                   WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id))
+                   WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)
                      AND NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)
                      AND (:durationActive=0 OR :includeUnknown=1)
                      AND (:catalogLanguageActive=0 OR e.language IN (:catalogLanguages) OR (:includeUnknown=1 AND (e.language IS NULL OR e.language='')))
@@ -1133,11 +1136,11 @@ interface AudiobookDao {
           AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
           AND (:catalogLanguageActive=0
               OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
-              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
+              OR EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id) AND e.language IN (:catalogLanguages))
               OR (:includeUnknown=1 AND (
                   EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
-                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
-                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
+                  OR EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id) AND (e.language IS NULL OR e.language=''))
+                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)))
               )))
           AND (:catalogLanguageActive=0 OR :durationActive=0
               OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))
@@ -1198,11 +1201,11 @@ interface AudiobookDao {
           AND (:hideFinished=0 OR NOT EXISTS (SELECT 1 FROM readthroughs rt WHERE rt.workId=w.id AND rt.finishedAt IS NOT NULL))
           AND (:catalogLanguageActive=0
               OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages))
-              OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND e.language IN (:catalogLanguages))
+              OR EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id) AND e.language IN (:catalogLanguages))
               OR (:includeUnknown=1 AND (
                   EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))
-                  OR EXISTS (SELECT 1 FROM editions e WHERE (e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)) AND (e.language IS NULL OR e.language=''))
-                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId=w.id OR EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId AND le.workId=w.id)))
+                  OR EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id) AND (e.language IS NULL OR e.language=''))
+                  OR (NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id) AND NOT EXISTS (SELECT 1 FROM editions e WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)))
               )))
           AND (:catalogLanguageActive=0 OR :durationActive=0
               OR EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id AND COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) AND ef.durationBucketId IN (:durationBucketIds))

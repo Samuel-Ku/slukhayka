@@ -1448,12 +1448,16 @@ class SourceCatalog(
                 .mapNotNull { SearchIndexNormalize.matchQuery(it) }
                 .distinct()
                 .filterNot { it in firstPages }
+            // These bounded first-page IDs were already evaluated from the same
+            // documents. Later correction paths may add narrator text, so keep them separate.
+            val alreadyRead = if (tokenExpressions.isEmpty()) emptySet() else directIds.toHashSet()
             for (expression in tokenExpressions) {
                 var offset = 0
                 do {
                     currentCoroutineContext().ensureActive()
                     val page = dao.matchWorkSearch(expression, localSearchLimit, offset)
-                    consider(dao.workSearchDocuments(page))
+                    val unseen = page.filterNot { it in alreadyRead }
+                    if (unseen.isNotEmpty()) consider(dao.workSearchDocuments(unseen))
                     offset += page.size
                 } while (page.size == localSearchLimit && !completeTitleWindow())
                 if (completeTitleWindow()) break

@@ -1023,4 +1023,25 @@ class LocalSearchRoomTest {
         }
     }
 
+    @Test
+    fun `token fallback does not reload documents already read by full phrase`() = runBlocking {
+        write("t1", "Garden of Stars", "Author", "https://t1.example/hydration/exact")
+        write("t1", "Garden of Clouds", "Author", "https://t1.example/hydration/other")
+        val loadedIds = mutableListOf<String>()
+        val trackedDao = object : AudiobookDao by dao {
+            override suspend fun workSearchDocuments(ids: List<String>) =
+                dao.workSearchDocuments(ids).also { loadedIds.addAll(ids) }
+        }
+        val repository = SourceCatalog(trackedDao, emptyList(), LibraryImport(trackedDao, context, emptyList()))
+        repeat(2) {
+            loadedIds.clear()
+            val result = repository.searchAllSources("garden of stars")
+            assertEquals(listOf("Garden of Stars"), result.map { it.title })
+            val targetIds = dao.matchWorkSearch(SearchIndexNormalize.matchQuery("garden of stars")!!, 50)
+            assertEquals(1, targetIds.size)
+            assertEquals("the direct FTS document is hydrated once despite two token fallback hits",
+                1, loadedIds.count { it == targetIds.single() })
+        }
+    }
+
 }

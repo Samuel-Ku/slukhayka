@@ -278,7 +278,7 @@ class FakeAudiobookDao(
         }
     }
 
-    override suspend fun updateSeriesFields(bookId: String, seriesTitle: String?, seriesUrl: String?, seriesIndex: Int?) {
+    override suspend fun updateSeriesFieldValues(bookId: String, seriesTitle: String?, seriesUrl: String?, seriesIndex: Int?) {
         // ADR-0009: series persists on the Work row; the book copy keeps the
         // projection in sync for in-memory reads.
         val workId = libraryEntriesState.value.firstOrNull { it.id == bookId }?.workId
@@ -428,7 +428,7 @@ class FakeAudiobookDao(
         }
     }
 
-    override suspend fun updateBookMetadata(
+    override suspend fun updateBookMetadataValues(
         bookId: String,
         author: String?,
         narrator: String?,
@@ -703,6 +703,10 @@ class FakeAudiobookDao(
 
     override suspend fun deleteWorkSourcesForWork(workId: String) {
         workSourcesState.update { current -> current.filterNot { it.workId == workId } }
+    }
+
+    override suspend fun deleteWorkSourceClaim(id: String) {
+        workSourcesState.update { rows -> rows.filterNot { it.id == id } }
     }
 
     override suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String) {
@@ -1111,6 +1115,9 @@ class FakeAudiobookDao(
 
     private val workSearchState = MutableStateFlow(emptyMap<String, WorkSearchFtsEntity>())
 
+    override suspend fun workSearchRepairIds(afterWorkId: String, limit: Int): List<String> =
+        worksState.value.map { it.id }.filter { it > afterWorkId }.sorted().take(limit)
+
     override suspend fun insertWorkSearchRow(workId: String, title: String, author: String, series: String, narrator: String) {
         workSearchState.update { current -> current + (workId to WorkSearchFtsEntity(workId, title, author, series, narrator)) }
     }
@@ -1121,13 +1128,13 @@ class FakeAudiobookDao(
         return removed
     }
 
-    override suspend fun matchWorkSearch(match: String, limit: Int): List<String> {
+    override suspend fun matchWorkSearch(match: String, limit: Int, offset: Int): List<String> {
         val tokens = match.split(' ').map { it.trim('"').trimEnd('*') }.filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         return workSearchState.value.values.filter { row ->
             val words = "${row.title} ${row.author} ${row.series} ${row.narrator}".split(' ').filter { it.isNotBlank() }
             tokens.all { token -> words.any { word -> word.startsWith(token) } }
-        }.map { it.workId }.take(limit.coerceAtLeast(0))
+        }.map { it.workId }.drop(offset).take(limit.coerceAtLeast(0))
     }
 
     override suspend fun exactWorkSearch(title: String, limit: Int): List<String> =
@@ -1308,7 +1315,7 @@ class FakeAudiobookDao(
     override suspend fun getAllBookDescriptionRows(): List<DescriptionRow> =
         booksState.value.map { DescriptionRow(it.id, it.description) }
 
-    override suspend fun updateBookDescription(id: String, description: String) {
+    override suspend fun updateBookDescriptionValue(id: String, description: String) {
         booksState.update { current -> current.map { if (it.id == id) it.copy(description = description) else it } }
     }
 
@@ -1764,6 +1771,12 @@ class FakeAudiobookDao(
         val work = worksState.value.firstOrNull { it.id == entry.workId } ?: return@mapNotNull null
         book.toBookRow().copy(workId = work.id, mergeKey = work.mergeKey)
     }
+    override suspend fun catalogIdentityWorks(ids: List<String>): List<WorkEntity> =
+        worksState.value.filter { it.id in ids }
+
+    override suspend fun catalogIdentityTombstones(ids: List<String>): List<String> =
+        tombstonesState.value.map { it.bookId }.filter { it in ids }
+
     override suspend fun catalogueWorksByIds(ids: List<String>): List<WorkEntity> = worksState.value.filter { it.id in ids }
     override suspend fun catalogueSourcesByWorkIds(ids: List<String>): List<WorkSourceEntity> = workSourcesState.value.filter { it.workId in ids }
     override suspend fun catalogWorkLookup(keys: List<String>): List<com.slukhayka.audiobooks.data.db.CatalogWorkLookup> =

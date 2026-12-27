@@ -2,6 +2,10 @@ package com.slukhayka.audiobooks.data.entries
 
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.source.SourceRegistry
+import com.slukhayka.audiobooks.ui.library.LibraryBook
+import com.slukhayka.audiobooks.ui.library.LibraryFilter
+import com.slukhayka.audiobooks.ui.library.LibrarySort
+import com.slukhayka.audiobooks.ui.library.filterAndSortLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,6 +32,15 @@ class LibrarySearchTest {
         book("2", "Кобзар", "Тарас Шевченко"),
         book("3", "1984", "Джордж Орвелл")
     )
+
+    @Test
+    fun `corrected title precedes corrected series regardless of library order`() {
+        val books = listOf(
+            book("series", "Північ", "Автор").apply { seriesTitle = "Мандрівка" },
+            book("title", "Мандрівка", "Інший автор")
+        )
+        assertEquals(listOf("title", "series"), books.matchingLibraryQuery("Мандрывка").map { it.id })
+    }
 
     @Test
     fun matchesTitleOrAuthorCaseInsensitively() {
@@ -74,24 +87,6 @@ class LibrarySearchTest {
     }
 
     @Test
-    fun singleCharacterQueriesKeepTitleAndAuthorMatchesWithoutMetadataNoise() {
-        val books = listOf(
-            book("title", "Нейромант", "Вільям Гібсон"),
-            book("author", "Книга", "Назар"),
-            book("genre", "1984", "Джордж Орвелл").copy(genre = "Антиутопія"),
-            book("narrator", "Оповідь", "Автор").copy(narrator = "Наталя"),
-            book("series", "Оповідь", "Автор").apply { seriesTitle = "Небо" },
-            book("description", "Оповідь", "Автор").copy(description = "Ніч")
-        )
-
-        assertEquals(listOf("title", "author"), books.matchingLibraryQuery("  н  ").map { it.id })
-        assertEquals(listOf("title", "genre"), books.matchingLibraryQuery("АН").map { it.id })
-        assertEquals(listOf("author", "narrator"), books.matchingLibraryQuery("НА").map { it.id })
-        assertEquals(listOf("title", "series"), books.matchingLibraryQuery("НЕ").map { it.id })
-        assertEquals(listOf("description"), books.matchingLibraryQuery("НІ").map { it.id })
-    }
-
-    @Test
     fun fabricatedSourceNarratorsAreNotSearchablePeople() {
         val books = SourceRegistry.ids().map { sourceId ->
             book(sourceId, "Книжка", "Автор").copy(narrator = "$sourceId narrator")
@@ -131,8 +126,128 @@ class LibrarySearchTest {
         val second = book("second", "Інша назва", "Автор").copy(description = "Спільний опис")
         val books = listOf(second, library[0], first, second)
 
-        assertEquals(listOf(second, first, second), books.matchingLibraryQuery("Спільн"))
+        assertEquals(listOf(first, second, second), books.matchingLibraryQuery("Спільн"))
         assertEquals(books, books.matchingLibraryQuery(""))
     }
 
+    @Test
+    fun matchesTransliteratedTitlesAndAuthorsWithTheCatalogRules() {
+        assertEquals(listOf("2"), library.matchingLibraryQuery("kobzar").map { it.id })
+        assertEquals(listOf("2"), library.matchingLibraryQuery("shevchenko").map { it.id })
+        assertEquals(listOf("1"), library.matchingLibraryQuery("temna materiia").map { it.id })
+    }
+
+    @Test
+    fun matchesOneTypoButDoesNotTurnEveryShortInputIntoAFuzzyQuery() {
+        assertEquals(listOf("2"), library.matchingLibraryQuery("Кобзра").map { it.id })
+        assertEquals(listOf("2"), library.matchingLibraryQuery("Шевченкоо").map { it.id })
+        assertTrue(library.matchingLibraryQuery("Кбзр").isEmpty())
+        assertTrue(library.matchingLibraryQuery("Кб").isEmpty())
+        assertTrue(library.matchingLibraryQuery("Кобзра Шевченкоо").isEmpty())
+    }
+
+    @Test
+    fun additionalFieldsSupportTheSameTransliterationAndTypoMatching() {
+        val books = listOf(
+            book("narrator", "Один", "Автор").copy(narrator = "Наталя Сумська"),
+            book("series", "Два", "Автор").apply { seriesTitle = "Дискосвіт" },
+            book("genre", "Три", "Автор").copy(genre = "Фантастика"),
+            book("description", "Чотири", "Автор").copy(description = "Подорож крізь час")
+        )
+
+        for ((query, id) in listOf(
+            "sumska" to "narrator", "Сумьска" to "narrator",
+            "dyskosvit" to "series", "Дискосвті" to "series",
+            "fantastyka" to "genre", "Фантасткка" to "genre",
+            "podorozh" to "description", "Подоржо" to "description"
+        )) {
+            assertEquals(query, listOf(id), books.matchingLibraryQuery(query).map { it.id })
+        }
+    }
+
+    @Test
+    fun singleCharacterQueriesKeepTitleAndAuthorMatchesWithoutMetadataNoise() {
+        val books = listOf(
+            book("title", "Нейромант", "Вільям Гібсон"),
+            book("author", "Книга", "Назар"),
+            book("genre", "1984", "Джордж Орвелл").copy(genre = "Антиутопія"),
+            book("narrator", "Оповідь", "Автор").copy(narrator = "Наталя"),
+            book("series", "Оповідь", "Автор").apply { seriesTitle = "Небо" },
+            book("description", "Оповідь", "Автор").copy(description = "Ніч")
+        )
+
+        assertEquals(listOf("title", "author"), books.matchingLibraryQuery("  н  ").map { it.id })
+        assertEquals(listOf("title", "genre"), books.matchingLibraryQuery("АН").map { it.id })
+        assertEquals(listOf("author", "narrator"), books.matchingLibraryQuery("НА").map { it.id })
+        assertEquals(listOf("title", "series"), books.matchingLibraryQuery("НЕ").map { it.id })
+        assertEquals(listOf("description"), books.matchingLibraryQuery("НІ").map { it.id })
+    }
+
+    @Test
+    fun fuzzyMatchesKeepOrderDuplicatesAndExcludeSourceNarrators() {
+        val owned = book("owned", "Кобзар", "Тарас Шевченко")
+        val placeholder = book("placeholder", "Інша книга", "Автор").copy(
+            narrator = "4read Voice Narrator"
+        )
+        val books = listOf(owned, placeholder, owned)
+
+        assertEquals(listOf(owned, owned), books.matchingLibraryQuery("Кобзра"))
+        assertTrue(books.matchingLibraryQuery("narratro").isEmpty())
+        assertTrue(books.matchingLibraryQuery("voiec").isEmpty())
+    }
+
+    @Test
+    fun literalSubstringsAndPunctuationRemainSearchable() {
+        val owned = book("literal", "Темна матерія (1984)", "Автор").copy(
+            description = "Позначка: [особлива]"
+        )
+        val books = listOf(owned)
+
+        for (query in listOf("атер", "(1984)", "[особлива]", ": [")) {
+            assertEquals(query, books, books.matchingLibraryQuery(query))
+        }
+    }
+
+    @Test
+    fun metadataPunctuationDoesNotHideWordsFromCorrections() {
+        val books = listOf(book("punctuation", "Книга", "Автор").copy(
+            genre = "Жанр: фантастика",
+            description = "Анотація: Подорож крізь час — мандрівка (незвичайна)"
+        ).apply { seriesTitle = "Цикл — Дискосвіт" })
+
+        for (query in listOf("podorozh", "Подоржо", "fantastyka", "dyskosvit", "nezvychaina")) {
+            assertEquals(query, books, books.matchingLibraryQuery(query))
+        }
+    }
+
+    @Test
+    fun longDescriptionsKeepFullLiteralSearchWithBoundedCorrections() {
+        val books = listOf(book("long", "Книга", "Автор").copy(
+            description = "Подорож " + "далеко ".repeat(1000) + "Унікальна кінцівка"
+        ))
+
+        assertEquals(books, books.matchingLibraryQuery("podorozh"))
+        assertEquals(books, books.matchingLibraryQuery("Унікальна кінцівка"))
+        assertTrue(books.matchingLibraryQuery("unikalna").isEmpty())
+    }
+
+
+    @Test
+    fun bothOfflineSurfacesPrioritizeTitleOverSeriesAndSearchTheSameFields() {
+        val series = (1..5).map { book("series$it", "Акт $it", "Автор").apply { seriesTitle = "Відьмак" } }
+        val rows = series + book("title", "Відьма і чаклун", "Ім’я").copy(
+            genre = "Драма", description = "Карпатська полонина", narrator = "4read Voice Narrator"
+        )
+        val libraryRows = rows.map { LibraryBook(it, null, 0L, 0L, false) }
+        for (q in listOf("Відь", "ідьм", "Драма", "полонина", "narrator", "В")) {
+            val owned = rows.matchingLibraryQuery(q).map { it.id }
+            val tab = filterAndSortLibrary(libraryRows, LibraryFilter.ALL, LibrarySort.TITLE, q).map { it.book.id }
+            assertEquals(q, owned.toSet(), tab.toSet())
+            if (q == "narrator") assertTrue(tab.isEmpty())
+            else {
+                assertEquals(q, "title", tab.first())
+                assertEquals(q, "title", owned.first())
+            }
+        }
+    }
 }

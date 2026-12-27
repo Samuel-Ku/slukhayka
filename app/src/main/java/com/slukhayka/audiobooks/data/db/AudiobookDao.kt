@@ -260,7 +260,13 @@ interface AudiobookDao {
         "UPDATE works SET seriesTitle = :seriesTitle, seriesUrl = :seriesUrl, seriesIndex = :seriesIndex " +
             "WHERE id = (SELECT le.workId FROM library_entries le WHERE le.id = :bookId)"
     )
-    suspend fun updateSeriesFields(bookId: String, seriesTitle: String?, seriesUrl: String?, seriesIndex: Int?)
+    suspend fun updateSeriesFieldValues(bookId: String, seriesTitle: String?, seriesUrl: String?, seriesIndex: Int?)
+
+    @Transaction
+    suspend fun updateSeriesFields(bookId: String, seriesTitle: String?, seriesUrl: String?, seriesIndex: Int?) {
+        updateSeriesFieldValues(bookId, seriesTitle, seriesUrl, seriesIndex)
+        getAudiobookById(bookId)?.workId?.let { refreshWorkSearchIndex(it) }
+    }
 
     @Query("SELECT id FROM editions WHERE workId = :bookId LIMIT 1")
     suspend fun getEditionIdForBook(bookId: String): String?
@@ -350,13 +356,19 @@ interface AudiobookDao {
             "rating = COALESCE(:rating, rating) " +
             "WHERE id = :bookId"
     )
-    suspend fun updateBookMetadata(
+    suspend fun updateBookMetadataValues(
         bookId: String,
         author: String?,
         narrator: String?,
         genre: String?,
         rating: Float?
     )
+
+    @Transaction
+    suspend fun updateBookMetadata(bookId: String, author: String?, narrator: String?, genre: String?, rating: Float?) {
+        updateBookMetadataValues(bookId, author, narrator, genre, rating)
+        getAudiobookById(bookId)?.workId?.let { refreshWorkSearchIndex(it) }
+    }
 
     /**
      * Spec-53 T7 — the listener's explicit correction of a badly parsed book.
@@ -488,6 +500,9 @@ interface AudiobookDao {
     suspend fun deleteWorkSourcesForWork(workId: String)
 
     /** ADR-0035 / #607 — removes ONE source's catalog claim by its URL. */
+    @Query("DELETE FROM work_sources WHERE id = :id")
+    suspend fun deleteWorkSourceClaim(id: String)
+
     @Query("DELETE FROM work_sources WHERE workId = :workId AND sourceUrl = :sourceUrl")
     suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String)
 
@@ -579,7 +594,13 @@ interface AudiobookDao {
     suspend fun getAllBookDescriptionRows(): List<DescriptionRow>
 
     @Query("UPDATE audiobooks SET description = :description WHERE id = :id")
-    suspend fun updateBookDescription(id: String, description: String)
+    suspend fun updateBookDescriptionValue(id: String, description: String)
+
+    @Transaction
+    suspend fun updateBookDescription(id: String, description: String) {
+        updateBookDescriptionValue(id, description)
+        getAudiobookById(id)?.workId?.let { refreshWorkSearchIndex(it) }
+    }
 
     // --- #964 / #972 follow-up: the stored person-name scrub ----------------
     // Same pass, same contract as the title scrub above: read every stored
@@ -613,7 +634,8 @@ interface AudiobookDao {
     @Query("SELECT * FROM works WHERE mergeKey = :mergeKey AND mergeKey != '' LIMIT 1")
     suspend fun findWorkByMergeKey(mergeKey: String): WorkEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE deletes the parent first, cascading to every known source.
+    @androidx.room.Upsert
     suspend fun upsertWork(work: WorkEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -676,8 +698,8 @@ interface AudiobookDao {
     suspend fun deleteWorkSearchRows(workId: String): Int
 
     /** Prefix-token MATCH over folded fields; rowid order = insertion order. */
-    @Query("SELECT workId FROM works_fts WHERE works_fts MATCH :match ORDER BY rowid LIMIT :limit")
-    suspend fun matchWorkSearch(match: String, limit: Int): List<String>
+    @Query("SELECT workId FROM works_fts WHERE works_fts MATCH :match ORDER BY rowid LIMIT :limit OFFSET :offset")
+    suspend fun matchWorkSearch(match: String, limit: Int, offset: Int = 0): List<String>
 
     @Query("SELECT workId FROM works_fts WHERE title = :title ORDER BY rowid LIMIT :limit")
     suspend fun exactWorkSearch(title: String, limit: Int): List<String>
@@ -709,6 +731,80 @@ interface AudiobookDao {
 
     @Query("SELECT id FROM works WHERE mergeKey != '' AND id NOT IN (SELECT workId FROM works_fts)")
     suspend fun missingWorkSearchIds(): List<String>
+
+    @Query("SELECT id FROM works WHERE id > :afterWorkId ORDER BY id LIMIT :limit")
+    suspend fun workSearchRepairIds(afterWorkId: String, limit: Int): List<String>
+
+    /**
+     * Split only identity supported by a full saved title or a freshly observed
+     * source URL. Edition ids and their listening dependants stay untouched.
+     * Unidentified claims remain on the legacy Work until their source returns.
+     */
+    @Transaction
+    suspend fun reconcileCatalogVolume(work: WorkEntity, sourceId: String? = null, sourceUrl: String? = null) {
+        val legacyKey = com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(work.title, work.author)
+        if (work.mergeKey.isBlank() || work.mergeKey == legacyKey) return
+        val legacy = findWorkByMergeKey(legacyKey) ?: return
+        if (isBookTombstoned(legacy.id) || isBookTombstoned(work.id)) return
+        if (getWorkById(work.id) == null) upsertWork(work)
+        val owned = narrationsForWork(legacy.id).filter { book ->
+            !isBookTombstoned(book.id) &&
+                com.slukhayka.audiobooks.data.merge.MergeKey.catalogKeyFor(book.title, book.author, work.seriesTitle) == work.mergeKey
+        }
+        val knownUrls = owned.map { it.sourceUrl }.filter(String::isNotBlank).toSet()
+        val targetIds = getWorkSourcesForWorkSync(work.id).mapTo(mutableSetOf()) { it.id }
+        for (claim in getWorkSourcesForWorkSync(legacy.id)) {
+            if (!(claim.sourceUrl in knownUrls || (claim.sourceId == sourceId && claim.sourceUrl == sourceUrl))) continue
+            val targetId = "${work.id}|${claim.sourceId}|${Integer.toHexString(claim.sourceUrl.hashCode())}"
+            // The observing writer may already have saved newer claim metadata.
+            // A failed transfer must roll back before the old claim is removed.
+            if (targetIds.add(targetId)) {
+                upsertWorkSource(claim.copy(id = targetId, workId = work.id))
+            }
+            if (claim.id != targetId) deleteWorkSourceClaim(claim.id)
+        }
+        for (book in owned) {
+            val entry = libraryEntryById(book.id) ?: continue
+            upsertLibraryEntry(entry.id, work.id, entry.isFavorite, entry.createdAt, entry.downloadProgress,
+                entry.downloadState, preserveExistingDownloads = true, origin = entry.origin)
+            getEditionForWork(book.id)?.id?.let { editionId ->
+                getEditionFacet(editionId)?.let { f ->
+                    mergeEditionFacet(f.editionId, work.id, f.narratorId, f.language, f.durationSeconds,
+                        f.durationBucketId, f.chapterCount, f.isAbridged, f.availabilityAvailable,
+                        f.availabilityObservedAtMillis, f.availabilityTtlSeconds, f.updatedAt)
+                }
+            }
+        }
+        refreshWorkSearchIndex(legacy.id)
+        refreshWorkSearchIndex(work.id)
+    }
+
+    /** Stored audiobook titles survive a fused catalogue row; missing titles do not. */
+    @Transaction
+    suspend fun reconcileStoredCatalogVolumes(workId: String) {
+        val legacy = getWorkById(workId) ?: return
+        if (isBookTombstoned(workId)) return
+        for (book in narrationsForWork(workId)) {
+            val key = com.slukhayka.audiobooks.data.merge.MergeKey.catalogKeyFor(book.title, book.author, legacy.seriesTitle)
+            if (key.isBlank() || key == legacy.mergeKey) continue
+            reconcileCatalogVolume(legacy.copy(
+                id = key, mergeKey = key, title = book.title, author = book.author,
+                seriesIndex = legacy.seriesIndex.takeIf { book.title == legacy.title },
+                coverImageUrl = book.coverImageUrl
+            ))
+        }
+    }
+
+    /** Local projection repair. Call successive pages outside the search path. */
+    @Transaction
+    suspend fun repairWorkSearchPage(afterWorkId: String = "", limit: Int = 100): List<String> {
+        val ids = workSearchRepairIds(afterWorkId, limit.coerceIn(1, 500))
+        ids.forEach {
+            reconcileStoredCatalogVolumes(it)
+            refreshWorkSearchIndex(it)
+        }
+        return ids
+    }
 
     @Query("SELECT DISTINCT e.narrator FROM editions e WHERE e.narrator != '' AND (" +
         "(e.workId=:workId AND NOT EXISTS (SELECT 1 FROM library_entries le WHERE le.id=e.workId)) " +
@@ -765,12 +861,19 @@ interface AudiobookDao {
             return
         }
         val narrator = workSearchNarrators(workId).joinToString(" ")
+        val knownEntries = narrationsForWork(workId)
+        // The FTS series column is secondary search text only. Actual series
+        // display and membership continue to read works/series_members.
+        val secondary = (listOfNotNull(work.seriesTitle, work.seriesIndex?.toString()) +
+            catalogGenresForKeys(listOf(workId)).map { it.label } +
+            knownEntries.flatMap { listOf(it.genre, it.description) })
+            .filter { it.isNotBlank() }.distinct().joinToString(" ")
         deleteWorkSearchRows(workId)
         insertWorkSearchRow(
             workId = workId,
             title = SearchIndexNormalize.titleField(work.title),
             author = SearchIndexNormalize.personField(work.author),
-            series = SearchIndexNormalize.titleField(work.seriesTitle),
+            series = SearchIndexNormalize.titleField(secondary),
             narrator = SearchIndexNormalize.personField(narrator)
         )
     }
@@ -2227,6 +2330,7 @@ interface AudiobookDao {
                 )
             }
         }
+        genreSources.map { it.workId }.distinct().forEach { refreshWorkSearchIndex(it) }
         editions.forEach {
             mergeEditionFacet(
                 it.editionId, it.workId, it.narratorId, it.language, it.durationSeconds,
@@ -2265,6 +2369,13 @@ interface AudiobookDao {
 
     @Query("SELECT DISTINCT w.id AS workId, w.mergeKey, ws.sourceUrl, le.id AS libraryEntryId FROM works w LEFT JOIN work_sources ws ON ws.workId=w.id LEFT JOIN library_entries le ON le.workId=w.id WHERE w.id IN (:keys) OR w.mergeKey IN (:keys) OR ws.sourceUrl IN (:keys) OR le.id IN (:keys)")
     suspend fun catalogWorkLookup(keys: List<String>): List<CatalogWorkLookup>
+
+    /** Identity evidence includes hidden Works so sparse cards cannot bypass tombstones. */
+    @Query("SELECT * FROM works WHERE id IN (:ids)")
+    suspend fun catalogIdentityWorks(ids: List<String>): List<WorkEntity>
+
+    @Query("SELECT bookId FROM tombstones WHERE bookId IN (:ids)")
+    suspend fun catalogIdentityTombstones(ids: List<String>): List<String>
 
     @Query("SELECT * FROM works w WHERE w.id IN (:ids) AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)")
     suspend fun catalogueWorksByIds(ids: List<String>): List<WorkEntity>

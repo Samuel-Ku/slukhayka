@@ -86,6 +86,27 @@ object MergeKey {
         return "$normalizedTitle|$normalizedAuthor"
     }
 
+    /**
+     * A source explicitly naming the title prefix as its series distinguishes
+     * the volume after the separator. Keep the legacy key otherwise, including
+     * rendition annotations such as «Кобзар: повна збірка». Historical migrations
+     * continue to use [keyFor], without reinterpreting stored listening state.
+     */
+    fun catalogKeyFor(title: String, author: String, seriesTitle: String?): String {
+        val legacy = keyFor(title, author)
+        if (legacy.isBlank() || seriesTitle.isNullOrBlank()) return legacy
+        val clean = MetadataAssertions.normalizeTitle(title)
+        val separator = SERIES_SEPARATOR.find(clean) ?: return legacy
+        val stem = normalize(clean.substring(0, separator.range.first))
+        val volume = normalize(clean.substring(separator.range.last + 1))
+        if (stem.isBlank() || volume.isBlank() || stem != normalize(MetadataAssertions.normalizeTitle(seriesTitle))) {
+            return legacy
+        }
+        return "${normalize(clean.replace(SERIES_SEPARATOR, " "))}|${normalizePerson(author)}"
+    }
+
+    private val SERIES_SEPARATOR = Regex(":|\\s+[—–-]\\s+")
+
     private fun normalize(input: String): String =
         input
             .trim()

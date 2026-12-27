@@ -13,6 +13,15 @@ import org.junit.Test
 class SearchIndexNormalizeTest {
 
     @Test
+    fun `title and query preserve meaningful post separator words`() {
+        assertEquals("ґенкі глаз шторму", SearchIndexNormalize.titleField("Ґенкі: Глаз шторму"))
+        assertEquals("ґенкі* глаз* шторму*", SearchIndexNormalize.matchQuery("Ґенкі: Глаз шторму"))
+        assertEquals("хроніки корума меч", SearchIndexNormalize.titleField("Хроніки Корума — Меч"))
+        assertEquals("хроніки* корума* меч*", SearchIndexNormalize.matchQuery("Хроніки Корума: Меч"))
+        assertEquals("пасажир", SearchIndexNormalize.titleField("Пасажир - аудіокнига слухати онлайн"))
+    }
+
+    @Test
     fun `ambiguous inverse candidates reach FTS within the expression budget`() {
         val query = SearchIndexNormalize.matchQuery("ukrainka mykhailo")!!
         assertTrue(query.contains("українка*"))

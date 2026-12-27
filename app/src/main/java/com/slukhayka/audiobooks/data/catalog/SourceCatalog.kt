@@ -499,6 +499,7 @@ class SourceCatalog(
     val liveCollections: StateFlow<List<com.slukhayka.audiobooks.data.collections.CollectionList>> =
         _liveCollections.asStateFlow()
 
+    private val failedCatalogueSources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val _unifiedCatalogHasSourceFailures = MutableStateFlow(false)
     val unifiedCatalogHasSourceFailures: StateFlow<Boolean> = _unifiedCatalogHasSourceFailures.asStateFlow()
 
@@ -541,8 +542,14 @@ class SourceCatalog(
                 val books = mutableListOf<SourceBook>()
                 var incomplete = false
                 for (adapter in catalogueAdapters) {
-                    books += catalogueFor(adapter, limit, forceRefresh, onFailure = { incomplete = true })
+                    var sourceFailed = false
+                    books += catalogueFor(adapter, limit,
+                        forceRefresh = forceRefresh || adapter.sourceId in failedCatalogueSources,
+                        onFailure = { sourceFailed = true })
                         .map { it.effectiveFor(adapter) }
+                    if (sourceFailed) failedCatalogueSources.add(adapter.sourceId)
+                    else failedCatalogueSources.remove(adapter.sourceId)
+                    incomplete = incomplete || sourceFailed
                 }
                 _unifiedCatalogHasSourceFailures.value = incomplete
                 // ADR-0041 (#731): the enumeration feeds the Catalog Mirror — every
@@ -714,8 +721,12 @@ class SourceCatalog(
         }
         val corpus = cardsByWork.toMap()
         val curatedMatches = com.slukhayka.audiobooks.data.collections.CollectionMatcher.matchAll(curated + live, corpus.values.toList())
-        val genreShelves = genreMemberships.groupBy { it.label }.toSortedMap().mapNotNull { (label, memberships) ->
-            val books = memberships.mapNotNull { corpus[it.workId] }.distinctBy { it.key }
+        val genreShelves = genreMemberships.flatMap { membership ->
+            com.slukhayka.audiobooks.data.facets.GenreIdentity.fromSourceText(membership.label)
+                .map { genre -> genre to membership.workId }
+        }.groupBy { it.first.id }.mapNotNull { (_, memberships) ->
+            val label = memberships.first().first.label
+            val books = memberships.mapNotNull { corpus[it.second] }.distinctBy { it.key }
             books.takeIf { it.isNotEmpty() }?.let {
                 com.slukhayka.audiobooks.data.collections.CollectionMatcher.MatchedCollection("genre:$label", label, "", it)
             }
@@ -909,7 +920,7 @@ class SourceCatalog(
      */
     private suspend fun collectiveCoverFor(book: SourceBook): String? {
         book.coverImageUrl?.takeIf { it.isNotBlank() }?.let { return it }
-        val key = MergeKey.keyFor(book.title, book.author).takeIf { it.isNotBlank() }
+        val key = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle).takeIf { it.isNotBlank() }
             ?: return null
         return runCatching {
             dao.findByMergeKey(key)?.coverImageUrl?.takeIf { it.isNotBlank() }
@@ -1145,7 +1156,35 @@ class SourceCatalog(
 
     private data class SourceSearchOutcome(val books: List<SourceBook>, val failed: Boolean)
 
+    private class SearchAdapterIdentity(val adapter: SourceAdapter) {
+        override fun equals(other: Any?): Boolean = other is SearchAdapterIdentity && adapter === other.adapter
+        override fun hashCode(): Int = System.identityHashCode(adapter)
+    }
+    private data class SourceSearchRequest(
+        val adapter: SearchAdapterIdentity,
+        val query: String,
+        val profiles: List<com.slukhayka.audiobooks.data.source.SourceRequestProfile>,
+        val languages: Set<String>
+    )
+    private val sourceSearchRequests = SearchRequestsInFlight<SourceSearchRequest, SourceSearchOutcome>()
+
     private suspend fun searchSourceWithStatus(adapter: SourceAdapter, query: String): SourceSearchOutcome {
+        // Account-backed adapters have no identity token at this boundary.
+        // Share public requests only, so a new login cannot join an old account's work.
+        if (adapter.sessionBound || adapter.accessMode != com.slukhayka.audiobooks.data.source.SourceAccessMode.DIRECT) {
+            return fetchSourceSearchWithStatus(adapter, query)
+        }
+        val key = SourceSearchRequest(
+            SearchAdapterIdentity(adapter), query.trim(),
+            listOf(com.slukhayka.audiobooks.data.source.SourceEndpoint.SEARCH,
+                com.slukhayka.audiobooks.data.source.SourceEndpoint.NEW_FEED,
+                com.slukhayka.audiobooks.data.source.SourceEndpoint.BOOK_PAGE).map { adapter.requestProfile(it) },
+            contentLanguageSelection.value.toSet()
+        )
+        return sourceSearchRequests.run(key) { fetchSourceSearchWithStatus(adapter, query) }
+    }
+
+    private suspend fun fetchSourceSearchWithStatus(adapter: SourceAdapter, query: String): SourceSearchOutcome {
         val clean = query.trim()
         if (clean.isBlank()) return SourceSearchOutcome(emptyList(), failed = false)
         var failed = false
@@ -1192,26 +1231,54 @@ class SourceCatalog(
      */
     suspend fun searchAllSources(
         query: String,
+        beforeSources: suspend () -> Unit = {},
         onUpdate: (GlobalSearchUpdate) -> Unit = {}
     ): List<GlobalSearchResult> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return@withContext emptyList()
 
         val localSelection = contentLanguageSelection.value
-        val localSearch = searchLocalBooks(cleanQuery)
+        val localSearch = searchLocalBooks(cleanQuery, localSelection)
         val localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
         val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
             .visibleInContentLanguages(localSelection)
         currentCoroutineContext().ensureActive()
         Log.d("SourceCatalog", "search path=local_pending local=${localBooks.size} visible=${localCards.size}")
         onUpdate(GlobalSearchUpdate(localCards, isSearchingSources = true))
+        beforeSources()
+        currentCoroutineContext().ensureActive()
 
         val updateMutex = Mutex()
+        // A sparse search response must not erase the known volume identity
+        // during preview, merge or either mirror write. Never infer it by URL alone.
+        suspend fun retainSeries(books: List<SourceBook>): List<SourceBook> {
+            val urls = books.map { it.url }.filter(String::isNotBlank).distinct()
+            val claims = urls.chunked(400).flatMap { dao.getWorkSourcesForUrlsSync(it) }
+            val ids = claims.map { it.workId }.distinct()
+            val works = ids.chunked(400).flatMap { dao.catalogIdentityWorks(it) }.associateBy { it.id }
+            val hidden = ids.chunked(400).flatMap { dao.catalogIdentityTombstones(it) }.toSet()
+            val bySourceUrl = claims.groupBy { it.sourceId to it.sourceUrl }
+            return books.mapNotNull { book ->
+                val known = bySourceUrl[book.sourceId to book.url].orEmpty().mapNotNull { works[it.workId] }
+                    .filter { work ->
+                        SearchIndexNormalize.titleField(work.title) == SearchIndexNormalize.titleField(book.title) &&
+                            SearchIndexNormalize.personField(work.author) == SearchIndexNormalize.personField(book.author)
+                    }
+                if (known.any { it.id in hidden }) return@mapNotNull null
+                if (!book.seriesTitle.isNullOrBlank() || !isIndexUsableNow(book.sourceId)) return@mapNotNull book
+                val series = known.mapNotNull { it.seriesTitle?.takeIf(String::isNotBlank) }.distinct().singleOrNull()
+                    ?: return@mapNotNull book
+                val canonical = known.filter { it.mergeKey == MergeKey.catalogKeyFor(book.title, book.author, series) }
+                val numbers = canonical.ifEmpty { known }.mapNotNull { it.seriesIndex }.distinct()
+                book.copy(seriesTitle = series, seriesIndex = book.seriesIndex ?: numbers.singleOrNull())
+            }
+        }
         val received = mutableListOf<SourceSearchOutcome>()
         val outcomes = sourceAdapters
             .filterNot { SourceRegistry.isScam(it.sourceId) }
             .map { adapter -> async {
-                val outcome = searchSourceWithStatus(adapter, cleanQuery)
+                val response = searchSourceWithStatus(adapter, cleanQuery)
+                val outcome = response.copy(books = retainSeries(response.books))
                 updateMutex.withLock {
                     currentCoroutineContext().ensureActive()
                     received += outcome
@@ -1284,8 +1351,14 @@ class SourceCatalog(
         val owners = claims.map { it.workId }.distinct()
         val localNames = if (owners.size == 1) claims.flatMap { it.names } else emptyList()
         val names = (listOf(card.narrator) + card.narrators + localNames).filter(String::isNotBlank).distinct()
-        val match = SearchMatch.match(query, card.title, card.author, card.seriesTitle, names.joinToString(" "))
-        (match?.rank ?: Int.MAX_VALUE) to card.copy(correctedQuery = match?.correction, narrators = names)
+        val visibleMatch = SearchMatch.match(query, card.title, card.author, card.seriesTitle, names.joinToString(" "))
+        val indexed = claims.firstOrNull()?.hit?.takeIf { owners.size == 1 }
+        val match = listOfNotNull(visibleMatch, indexed).minByOrNull { it.rank }
+        (match?.rank ?: Int.MAX_VALUE) to card.copy(
+            correctedQuery = match?.correction,
+            narrators = names,
+            indexedMatch = indexed != null && visibleMatch == null
+        )
     }.sortedBy { it.first }.map { it.second }
 
     /**
@@ -1301,39 +1374,66 @@ class SourceCatalog(
      * one language every rendition agrees on, else unknown — the same
      * unknown-never-hides rule the merge applies to disagreeing sources.
      */
-    private data class LocalNarratorClaim(val workId: String, val names: List<String>)
+    private data class LocalNarratorClaim(val workId: String, val names: List<String>, val hit: SearchMatch.Result)
     private data class LocalSearchBooks(val books: List<SourceBook>, val narratorsByUrl: Map<String, LocalNarratorClaim>)
 
-    private suspend fun searchLocalBooks(query: String): LocalSearchBooks {
+    private suspend fun searchLocalBooks(query: String, languageSelection: Set<String>): LocalSearchBooks {
         val match = SearchIndexNormalize.matchQuery(query) ?: return LocalSearchBooks(emptyList(), emptyMap())
         val queryTokens = SearchMatch.tokens(query)
+        val alternate = SearchMatch.alternate(query)
+        val alternateTokens = alternate?.let(SearchMatch::tokens)
+        val expressions = listOfNotNull(match, alternate?.let { SearchIndexNormalize.matchQuery(it) }).distinct()
+        val firstPages = expressions.associateWith { dao.matchWorkSearch(it, localSearchLimit) }
         val exactIds = dao.exactWorkSearch(SearchIndexNormalize.titleField(query), localSearchLimit)
-        val directIds = (exactIds + dao.matchWorkSearch(match, localSearchLimit)).distinct()
+        val directIds = (exactIds + firstPages.values.flatten()).distinct()
         val ranked = linkedMapOf<String, Int>()
+        val retainedHits = mutableMapOf<String, SearchMatch.Result>()
         val retainedSources = mutableMapOf<String, List<WorkSourceEntity>>()
         suspend fun consider(rows: List<com.slukhayka.audiobooks.data.db.WorkSearchFtsEntity>) {
             val matches = rows.mapNotNull { row ->
-                SearchMatch.matchIndexed(queryTokens, row.title, row.author, row.series, row.narrator)
-                    ?.let { row.workId to it.rank }
+                val hit = SearchMatch.matchIndexed(queryTokens, row.title, row.author, row.series, row.narrator)
+                    ?: alternateTokens?.let {
+                        SearchMatch.alternativeMatch(it, listOf(row.title, row.author, row.series, SearchIndexNormalize.personField(row.narrator)))
+                    }
+                hit?.let { row.workId to it }
             }
             val sources = matches.map { it.first }.distinct().chunked(400)
                 .flatMap { dao.getWorkSourcesForWorksSync(it) }
                 .filter { it.sourceUrl.isNotBlank() && !SourceRegistry.isScam(it.sourceId) && isIndexUsableNow(it.sourceId) }
                 .groupBy { it.workId }
-            for ((workId, rank) in matches) {
+            for ((workId, hit) in matches) {
+                val rank = hit.rank
+                if ((ranked[workId] ?: Int.MAX_VALUE) <= rank) continue
+                if (workId !in ranked && ranked.size >= localSearchLimit && rank >= ranked.values.max()) continue
                 val eligible = sources[workId].orEmpty()
-                if (eligible.isEmpty()) continue
+                if (eligible.isEmpty() || dao.isBookTombstoned(workId)) continue
+                val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
+                if (!contentLanguageVisible(language, languageSelection)) continue
                 ranked[workId] = rank
+                retainedHits[workId] = hit
                 retainedSources[workId] = eligible
             }
             val best = ranked.entries.sortedBy { it.value }.take(localSearchLimit).map { it.key to it.value }
             ranked.clear()
             ranked.putAll(best)
             retainedSources.keys.retainAll(ranked.keys)
+            retainedHits.keys.retainAll(ranked.keys)
         }
         fun completeTitleWindow(): Boolean = ranked.size == localSearchLimit && ranked.values.all { it <= 1 } &&
             (exactIds.size < localSearchLimit || ranked.values.all { it == 0 })
         consider(dao.workSearchDocuments(directIds))
+        // Raw LIKE anchors cannot recover Cyrillic MATCH rows for Latin input.
+        for ((expression, firstPage) in firstPages) {
+            var count = firstPage.size
+            var offset = count
+            while (count == localSearchLimit && !completeTitleWindow()) {
+                currentCoroutineContext().ensureActive()
+                val page = dao.matchWorkSearch(expression, localSearchLimit, offset)
+                consider(dao.workSearchDocuments(page))
+                count = page.size
+                offset += count
+            }
+        }
         val anchors = SearchMatch.anchors(query) ?: queryTokens.firstOrNull()?.let { token -> List(3) { "%$token%" } }
         if (!completeTitleWindow() && anchors != null) {
             var afterRowId = 0L
@@ -1372,7 +1472,7 @@ class SourceCatalog(
             if (dao.isBookTombstoned(work.id)) return@mapIndexedNotNull null
             val sources = retainedSources[workId].orEmpty().filter { isIndexUsableNow(it.sourceId) }
             if (sources.isEmpty()) return@mapIndexedNotNull null
-            narratorClaims[workId] = LocalNarratorClaim(workId, dao.workSearchNarrators(workId))
+            narratorClaims[workId] = LocalNarratorClaim(workId, dao.workSearchNarrators(workId), retainedHits.getValue(workId))
             sources.forEach { expectedOwners.getOrPut(it.sourceUrl) { mutableSetOf() }.add(workId) }
             val narrator = dao.firstEditionNarrator(workId) ?: dao.firstFacetNarrator(workId).orEmpty()
             val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
@@ -1437,7 +1537,7 @@ class SourceCatalog(
             .filter {
                 !SourceRegistry.isScam(it.sourceId) &&
                     it.title.isNotBlank() && it.author.isNotBlank() && it.url.isNotBlank() &&
-                    MergeKey.keyFor(it.title, it.author).isNotBlank()
+                    MergeKey.catalogKeyFor(it.title, it.author, it.seriesTitle).isNotBlank()
             }
             .take(searchGapFillMax)
         if (mergeable.isEmpty()) return
@@ -1445,7 +1545,7 @@ class SourceCatalog(
             writeBatchRunner {
                 for (book in mergeable) {
                     try {
-                        val mergeKey = MergeKey.keyFor(book.title, book.author)
+                        val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
                         val existing = dao.findWorkByMergeKey(mergeKey)
                         if (dao.isBookTombstoned(existing?.id ?: mergeKey)) continue
                         writeWorkEdition(
@@ -1532,7 +1632,7 @@ class SourceCatalog(
         for (book in books.take(maxWrites)) {
             val genre = book.genre.trim()
             if (genre.isBlank() || book.title.isBlank() || book.url.isBlank()) continue
-            val mergeKey = MergeKey.keyFor(book.title, book.author)
+            val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
             val existing = if (mergeKey.isNotBlank()) dao.findWorkByMergeKey(mergeKey) else null
             if (existing != null && dao.isBookTombstoned(existing.id)) continue
             val write = writeWorkEdition(
@@ -1544,6 +1644,8 @@ class SourceCatalog(
                 streamOnly = streamOnlyFor(book.sourceId),
                 coverImageUrl = book.coverImageUrl,
                 durationSeconds = book.totalDurationSeconds.takeIf { it > 0 },
+                seriesTitle = book.seriesTitle,
+                seriesIndex = book.seriesIndex,
                 language = book.language,
                 description = book.description
             )
@@ -2142,7 +2244,7 @@ class SourceCatalog(
     ): WorkWriteResult {
         // ADR-0010: the Work key is bibliographic (title|author) — the
         // narrator is a rendition (Edition) property, never part of the Work.
-        val mergeKey = MergeKey.keyFor(title, author)
+        val mergeKey = MergeKey.catalogKeyFor(title, author, seriesTitle)
         val existing = if (mergeKey.isNotBlank()) dao.findWorkByMergeKey(mergeKey) else null
         val work = existing ?: if (mergeKey.isNotBlank()) {
             WorkEntity(
@@ -2200,6 +2302,7 @@ class SourceCatalog(
         } else {
             dao.safeUpsertWorkSource(workSource)
         }
+        dao.reconcileCatalogVolume(work, sourceId, sourceUrl)
         if (genreTexts != null) {
             val facetObservedAt = System.currentTimeMillis()
             facetWriter.apply(
@@ -2309,7 +2412,7 @@ class SourceCatalog(
             writeBatchRunner {
                 for (book in mergeable) {
                     try {
-                        val mergeKey = MergeKey.keyFor(book.title, book.author)
+                        val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
                         if (mergeKey.isBlank()) continue
                         val existing = dao.findWorkByMergeKey(mergeKey)
                         if (dao.isBookTombstoned(existing?.id ?: mergeKey)) continue
@@ -2754,7 +2857,7 @@ class SourceCatalog(
         // (`MergeKey.keyFor`). Без нього картка не має Work, і перевірка
         // надгробка при вставці не спрацьовує: прибрана книжка повертається
         // в «Огляд».
-        mergeKey = MergeKey.keyFor(title, author)
+        mergeKey = MergeKey.catalogKeyFor(title, author, seriesTitle)
     )
 
     private fun withoutScamHosts(sections: List<CatalogSection>): List<CatalogSection> =

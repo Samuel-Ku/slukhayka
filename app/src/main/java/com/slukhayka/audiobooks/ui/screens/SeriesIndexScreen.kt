@@ -15,6 +15,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.ui.MainViewModel
@@ -43,7 +51,8 @@ fun SeriesIndexScreen(
     onSeriesFocusRestored: (String) -> Unit = {},
     gridState: LazyGridState = rememberLazyGridState()
 ) {
-    val series by viewModel.seriesIndex.collectAsState()
+    val loadState by viewModel.seriesIndexState.collectAsState()
+    val series = loadState.items
     val shelfTitle by viewModel.seriesShelfTitle.collectAsState()
 
     // spec-28 (#202): the chrome is the shared index scaffold — title, back
@@ -62,6 +71,9 @@ fun SeriesIndexScreen(
             restoreFocusSeriesUrl = restoreFocusSeriesUrl,
             onSeriesFocusRestored = onSeriesFocusRestored,
             gridState = gridState,
+            isLoading = loadState.isLoading,
+            failed = loadState.failed,
+            onRetry = if (loadState.canRetry) viewModel::retrySeriesIndex else null,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -82,8 +94,32 @@ fun SeriesIndexContent(
     modifier: Modifier = Modifier,
     restoreFocusSeriesUrl: String? = null,
     onSeriesFocusRestored: (String) -> Unit = {},
-    gridState: LazyGridState = rememberLazyGridState()
+    gridState: LazyGridState = rememberLazyGridState(),
+    isLoading: Boolean = false,
+    failed: Boolean = false,
+    onRetry: (() -> Unit)? = null
 ) {
+    val loadingLabel = stringResource(R.string.secondary_loading)
+    val errorLabel = stringResource(R.string.secondary_state_error)
+    val retryLabel = stringResource(R.string.home_search_retry)
+    val sectionLabel = stringResource(R.string.series_index_title)
+    val describe: androidx.compose.ui.semantics.SemanticsPropertyReceiver.() -> Unit = {
+        when {
+            isLoading -> {
+                stateDescription = loadingLabel
+                progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+            }
+            failed -> stateDescription = errorLabel
+        }
+        if (!isLoading && onRetry != null) {
+            customActions = listOf(CustomAccessibilityAction(retryLabel) { onRetry(); true })
+        }
+    }
+    val tagged = modifier.testTag("series_index_screen")
+    val statusModifier = if (series.isEmpty() && (isLoading || failed)) tagged.clearAndSetSemantics {
+        contentDescription = sectionLabel
+        describe()
+    } else tagged.semantics(properties = describe)
     if (series.isEmpty()) {
         // No-series state: the shared index placeholder, never a crash — the
         // catalogue may simply not have synced yet (spec-28 #202). v1.4 E6
@@ -93,7 +129,7 @@ fun SeriesIndexContent(
             icon = PaperInkIcons.Book,
             title = stringResource(R.string.series_index_empty),
             body = "",
-            modifier = modifier.testTag("series_index_screen")
+            modifier = statusModifier
         )
         return
     }
@@ -116,7 +152,7 @@ fun SeriesIndexContent(
         // A single column keeps long names legible while preserving the saved grid position.
         columns = GridCells.Fixed(1),
         state = gridState,
-        modifier = modifier.testTag("series_index_screen"),
+        modifier = statusModifier,
         contentPadding = PaddingValues(
             start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage,
             top = 8.dp, bottom = AppDimens.SpaceAboveMiniPlayer,

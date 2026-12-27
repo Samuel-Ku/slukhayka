@@ -9,7 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** The imported queue keeps a failed read distinct from a successfully empty queue. */
-class ImportedEntriesLoader(private val pending: suspend () -> List<TriageRow>) {
+class ImportedEntriesLoader(
+    private val onFailure: (Exception) -> Unit = {
+        java.util.logging.Logger.getLogger("ImportedEntriesLoader")
+            .log(java.util.logging.Level.WARNING, "read failed=${it.javaClass.simpleName}")
+    },
+    private val pending: suspend () -> List<TriageRow>
+) {
     sealed interface State {
         val items: List<TriageRow>
 
@@ -49,12 +55,14 @@ class ImportedEntriesLoader(private val pending: suspend () -> List<TriageRow>) 
             }
             throw cancelled
         } catch (failure: Exception) {
-            synchronized(lock) {
+            val accepted = synchronized(lock) {
                 if (request == revision) {
                     settled = State.Failed(settled.items, failure)
                     mutableState.value = settled
-                }
+                    true
+                } else false
             }
+            if (accepted) runCatching { onFailure(failure) }
         }
     }
 }

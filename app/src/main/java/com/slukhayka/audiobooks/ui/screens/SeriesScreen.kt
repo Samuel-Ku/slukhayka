@@ -21,6 +21,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ fun SeriesScreen(
     val seriesUniverse by viewModel.selectedSeriesUniverse.collectAsState()
     // #734 — the cycle's Дзеркало neighbours (known, not owned).
     val neighbours by viewModel.seriesNeighbours.collectAsState()
+    val progress by viewModel.selectedSeriesProgress.collectAsState()
 
     val ownWorks = remember(books) { com.slukhayka.audiobooks.ui.library.workCards(books).map { it.primary } }
     val totalWorks = remember(ownWorks, neighbours) { (ownWorks.map { it.workId ?: it.mergeKey.ifBlank { it.id } } + neighbours.map { it.id }).distinct().size }
@@ -74,6 +78,11 @@ fun SeriesScreen(
             .distinctBy { it.key }.sortedWith(compareBy<SeriesDisplayEntry> { positions[it.key] ?: it.position ?: Int.MAX_VALUE }.thenBy { it.title }.thenBy { it.key })
     }
     val currentSeries = series ?: return
+    val progressLabel = stringResource(R.string.series_known_progress, progress.finishedWorks, progress.knownWorks)
+    val gapNumbers = progress.gaps.joinToString(", ") { gap ->
+        if (gap.first == gap.last) gap.first.toString() else "${gap.first}–${gap.last}"
+    }
+    val gapsLabel = if (gapNumbers.isNotEmpty()) stringResource(R.string.series_number_gaps, gapNumbers) else null
     val returnFocusRequester = remember { FocusRequester() }
 
     // v1.4 E6 (ADR-0033): the honest count rides the scaffold's subtitle
@@ -109,7 +118,13 @@ fun SeriesScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .testTag("series_screen"),
+                .testTag("series_screen")
+                .semantics {
+                    if (!isLoading && !loadFailed && progress.knownWorks > 0) {
+                        stateDescription = listOfNotNull(progressLabel, gapsLabel).joinToString(". ")
+                        progressBarRangeInfo = ProgressBarRangeInfo(progress.finishedWorks.toFloat(), 0f..progress.knownWorks.toFloat())
+                    }
+                },
             contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
         ) {
             when {

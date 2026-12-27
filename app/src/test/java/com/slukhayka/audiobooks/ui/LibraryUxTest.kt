@@ -8,10 +8,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.library.LibrarySort
+import com.slukhayka.audiobooks.ui.library.filterAndSortLibrary
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -108,27 +115,68 @@ class LibraryUxTest {
     }
 
     @Test
-    fun emptyFilteredResultOffersResetWhileKeepingTheSearchQuery() {
+    fun emptyFilteredResultResetClearsSearchAndReturnsEveryBook() {
+        val books = buildLibraryBooks(TestDataFactory.dataBooks().take(3), emptyList(), emptyMap())
+        var filter by mutableStateOf(LibraryFilter.LISTENING)
+        var query by mutableStateOf("Гібсон")
         var resetCount = 0
         compose.setContent {
-            var filter by remember { mutableStateOf(LibraryFilter.LISTENING) }
             AudiobookTheme {
                 PaperInkThemedContent {
                     Column(Modifier.width(360.dp)) {
-                        LibrarySearchField("Гібсон", {})
-                        LibraryResultsSummary(filter, if (filter == LibraryFilter.ALL) 1 else 0) {
+                        val shown = filterAndSortLibrary(books, filter, LibrarySort.TITLE, query)
+                        LibrarySearchField(query, { query = it })
+                        LibraryResultsSummary(filter, shown.size, query) {
                             filter = LibraryFilter.ALL
+                            query = ""
                             resetCount++
                         }
+                        shown.forEach { Text(it.book.title) }
                     }
                 }
             }
         }
         compose.onNodeWithText("Слухаю · 0 книжок").assertIsDisplayed()
+        val summary = compose.onNodeWithTag("library_results_summary").fetchSemanticsNode()
+        assertTrue(summary.config.getOrNull(SemanticsActions.CustomActions).isNullOrEmpty())
         compose.onNodeWithTag("library_reset_filter").performClick()
-        compose.onNodeWithText("Усі · 1 книжка").assertIsDisplayed()
-        compose.onNodeWithText("Гібсон").assertIsDisplayed()
-        assertEquals(1, resetCount)
+        books.forEach { compose.onNodeWithText(it.book.title).assertIsDisplayed() }
+        compose.runOnIdle {
+            assertEquals(LibraryFilter.ALL, filter)
+            assertEquals("", query)
+            assertEquals(1, resetCount)
+        }
+    }
+
+    @Test
+    fun queryOnlyEmptyResultOffersSemanticResetWithoutAnotherVisibleButton() {
+        val books = buildLibraryBooks(TestDataFactory.dataBooks().take(3), emptyList(), emptyMap())
+        var query by mutableStateOf("zzzzzz-no-match")
+        var resetCount = 0
+        compose.setContent {
+            AudiobookTheme {
+                PaperInkThemedContent {
+                    Column(Modifier.width(360.dp)) {
+                        val shown = filterAndSortLibrary(books, LibraryFilter.ALL, LibrarySort.TITLE, query)
+                        LibrarySearchField(query, { query = it })
+                        LibraryResultsSummary(LibraryFilter.ALL, shown.size, query) {
+                            query = ""
+                            resetCount++
+                        }
+                        shown.forEach { Text(it.book.title) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("library_reset_filter").assertDoesNotExist()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val actions = compose.onNodeWithTag("library_results_summary").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(context.getString(R.string.a11y_library_clear_search), actions.single().label)
+        compose.runOnIdle { assertTrue(actions.single().action()) }
+        books.forEach { compose.onNodeWithText(it.book.title).assertIsDisplayed() }
+        compose.runOnIdle { assertEquals("", query); assertEquals(1, resetCount) }
+        assertTrue(compose.onNodeWithTag("library_results_summary").fetchSemanticsNode().config
+            .getOrNull(SemanticsActions.CustomActions).isNullOrEmpty())
     }
 
     @Test

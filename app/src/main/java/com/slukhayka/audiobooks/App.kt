@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks
 
+import com.slukhayka.audiobooks.data.search.repairWorkSearchIndex
 import android.app.Application
 import android.util.Log
 import androidx.room.withTransaction
@@ -826,13 +827,21 @@ class App : Application() {
     private val cleanProfileProber: CleanProfileProber by lazy {
         val fetcher = HttpFetcher()
         CleanProfileProber { url, headers ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val result = fetcher.getSizedStreamResult(url, headers)
-                result.sizedStream?.stream?.use { CleanProfileProbeVerdict.PLAYABLE }
+                result.sizedStream?.stream?.use { stream ->
+                    if (com.slukhayka.audiobooks.data.metadata.cleanProfilePayloadPresent(stream)) {
+                        CleanProfileProbeVerdict.PLAYABLE
+                    } else {
+                        CleanProfileProbeVerdict.UNAVAILABLE
+                    }
+                }
                     ?: if (result.status == 403 || result.status == 404) {
                         CleanProfileProbeVerdict.BLOCKED
                     } else {
                         CleanProfileProbeVerdict.UNAVAILABLE
                     }
+            }
         }
     }
 
@@ -1916,6 +1925,19 @@ class App : Application() {
         // curated JSON and the cold-start seed. It starts HERE on IO and every
         // consumer below awaits it; the main thread never reads a preference
         // or opens an asset for these.
+        // A local projection repair never waits for App Check or source hosts.
+        startupScope.launch {
+            try {
+                val prefs = getSharedPreferences("work-search-projection", MODE_PRIVATE)
+                database.audiobookDao().repairWorkSearchIndex(prefs.getInt("version", 0)) { version ->
+                    check(prefs.edit().putInt("version", version).commit())
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("Startup", "search projection repair deferred", failure)
+            }
+        }
         val startup = startupValues
         startupScope.launch {
             try {

@@ -1425,6 +1425,16 @@ class AudioPlayerManager(
                 reportPrimaryFailure(responseCode, errorCodeName)
                 return@launch
             }
+            val candidateDurations = candidate.chapterDurationsSeconds
+            if (candidateDurations != null && !PlaybackFallbackPolicy.sameChapterBoundaries(
+                    state.chapters.map { it.durationSeconds }, candidateDurations)) {
+                reportPlaybackFailure(
+                    errorCodeName = "FALLBACK_CHAPTER_STRUCTURE_MISMATCH",
+                    detail = unavailableBookDetail(),
+                    kind = PlaybackErrorKind.UNAVAILABLE
+                )
+                return@launch
+            }
             // A signed fallback trail: code, both source ids, chapter. A
             // masked local bug would still show up here with its real code.
             playbackEventLog.record(

@@ -108,6 +108,7 @@ class CollectiveSharedLease(
 
     /** @return the block with its server-assigned revision, or null when the fence was lost. */
     suspend fun publish(block: CollectiveFeedBlock, grant: CollectiveLeaseGrant): CollectiveFeedBlock? {
+        if (block.blockKey != grant.blockKey) return null
         val store = store ?: return null
         return runCatching { store.publish(block, grant, clock()) }.getOrNull()
     }
@@ -182,6 +183,7 @@ class InMemoryCollectiveSharedLeaseStore(
         grant: CollectiveLeaseGrant,
         now: Long
     ): CollectiveFeedBlock? = mutex.withLock {
+        if (block.blockKey != grant.blockKey) return@withLock null
         val current = rows[grant.blockKey] ?: return@withLock null
         val stillMine = current.ownerToken == grant.ownerToken &&
             current.fence == grant.fence &&

@@ -28,6 +28,7 @@ data class CatalogCardTarget(
     val cardKey: String = workId,
     val fromGlobalSearch: Boolean = false,
     val selectedEditionId: String? = null,
+    val seriesTitle: String? = null,
     val recommendationId: String? = null
 )
 

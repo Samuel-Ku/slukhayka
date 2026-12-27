@@ -92,9 +92,11 @@ class SearchMatchTest {
     }
 
     @Test
-    fun `numeric tokens keep direct prefixes and whole word corrections`() {
+    fun `numeric tokens keep direct prefixes without corrections`() {
         assertEquals(1, title("12345", "123456")?.rank)
-        assertEquals(2, title("12345", "12344")?.rank)
+        assertNull(title("12345", "12344"))
+        assertNull(title("Рік 2031", "Рік 2030"))
+        assertFalse(SearchMatch.matchesAnyToken(SearchMatch.tokens("2031"), "2030"))
         assertNull(title("12345", "123467"))
     }
 
@@ -114,5 +116,27 @@ class SearchMatchTest {
         assertTrue(SearchMatch.matchesAnyToken(tokens, "Іван Начитувачевський"))
         assertNotNull(SearchMatch.matchIndexed(tokens, "кобзар", "тарас шевченко", "", "Іван Начитувачевський"))
         assertFalse(SearchMatch.matchesAnyToken(SearchMatch.tokens("ночитувчя"), "Іван Начитувачевський"))
+    }
+
+    @Test
+    fun localVariantsAreBoundedAndNeverReplaceExactTitles() {
+        for ((query, expected) in listOf(
+            "pyf[fh" to "Знахар", "ntvyf dt;f" to "Темна вежа",
+            "aivenho" to "Айвенго",
+            "ідьм" to "Відьма і чаклун", "Зцщхар" to "Знахар"
+        )) {
+            assertNotNull(query, title(query, expected))
+            assertEquals(0, title(query, query)?.rank)
+        }
+        assertNotNull(title("Мандрівка", "Сонячні дні: Мандрівка"))
+        assertNotNull(title("Експедиція", "Далекі світи: Експедиція"))
+        assertNull(title("Winter journey", "Зимова подорож"))
+        assertTrue("айвенго" in SearchMatch.cyrillicCandidates("aivenho"))
+        assertNull(title("Кбзр", "Кобзар"))
+        assertNull(title("78912345", "78912005"))
+        assertNotNull(SearchMatch.match("Доленга Мостович", "Знахар", "Тадеуш Доленга-Мостович", "", ""))
+        val longQuery = "один ".repeat(20)
+        assertEquals(20, SearchMatch.tokens(longQuery).size)
+        assertEquals(10, SearchIndexNormalize.matchQuery(longQuery)!!.split(' ').size)
     }
 }

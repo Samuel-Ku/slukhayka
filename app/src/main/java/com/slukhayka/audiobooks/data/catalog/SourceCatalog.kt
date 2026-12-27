@@ -718,10 +718,9 @@ class SourceCatalog(
                 durationSeconds = (claims.mapNotNull { it.durationSeconds } + editionsByWork[work.id].orEmpty().mapNotNull { it.durationSeconds }).filter { it > 0 }.minOrNull(),
                 sources = claims.map { claim -> com.slukhayka.audiobooks.data.source.GlobalSearchSource(
                     claim.sourceId, sourceDisplayName(claim.sourceId), claim.sourceUrl,
-                    language = editionsByWork[work.id].orEmpty().mapNotNull { it.language?.takeIf(String::isNotBlank) }.distinct().let { known ->
-                        if (known.isEmpty()) SourceRegistry.contentLanguage(claim.sourceId) else known.singleOrNull().orEmpty()
-                    }
-                ) }
+                    language = SourceRegistry.contentLanguage(claim.sourceId)
+                ) },
+                editionLanguages = editionsByWork[work.id]?.map { it.language.orEmpty() }?.toSet()
             )
         }
         val corpus = cardsByWork.toMap()

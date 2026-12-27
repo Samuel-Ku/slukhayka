@@ -71,7 +71,11 @@ data class GlobalSearchResult(
     /** Proven persisted catalogue identity; absent on adapter-only search cards. */
     val catalogWorkId: String? = null,
     /** Local query evidence that cannot be derived from this card's searchable display fields. */
-    val indexedMatch: Boolean = false
+    val indexedMatch: Boolean = false,
+    /** Local Edition-language evidence for discovery; null uses per-Source claims instead.
+     * Blank members represent actual unknown-language renditions, never a Source binding.
+     */
+    val editionLanguages: Set<String>? = null
 ) {
     /** Stable identity for list keys: proven Work id, otherwise the merge key or source url. */
     val key: String get() = catalogWorkId?.takeIf { it.isNotBlank() } ?: mergeKey.ifBlank { sources.firstOrNull()?.url ?: title }
@@ -100,6 +104,17 @@ fun contentLanguageVisible(language: String, selection: Set<String>): Boolean =
  */
 fun List<GlobalSearchResult>.visibleInContentLanguages(selection: Set<String>): List<GlobalSearchResult> =
     mapNotNull { result ->
+        if (result.sources.isEmpty()) return@mapNotNull null
+        val editionLanguages = result.editionLanguages
+        if (!editionLanguages.isNullOrEmpty()) {
+            // Mirror Editions do not prove which catalogue Source carries each
+            // rendition. Filter the card by those facts without relabelling or
+            // discarding an unbound Source.
+            if (editionLanguages.none { contentLanguageVisible(it, selection) }) {
+                return@mapNotNull null
+            }
+            return@mapNotNull result
+        }
         val kept = result.sources.filter { contentLanguageVisible(it.language, selection) }
         if (kept.isEmpty()) {
             null

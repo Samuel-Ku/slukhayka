@@ -38,9 +38,7 @@ import java.net.URLEncoder
  * - **No book rating on the book page** — the main card shows only
  *   «Автор/Начитано/Жанр/Час запису»; a rating exists in the JSON card and
  *   rail cards but [SourceBookDetail.rating] has no honest source there.
- * - **Card rating and card text** exist in the allcards JSON but have no
- *   field in the [SourceBook] seam — documented, unused (same treatment as
- *   soundbooks T5).
+ * - The catalogue text is available before import. Card rating is unused.
  */
 class SluhayuaAdapter(
     private val fetcher: HttpFetcher = HttpFetcher()
@@ -176,7 +174,8 @@ class SluhayuaAdapter(
         val narrator: String,
         val cover: String,
         val genre: String,
-        val durationSeconds: Long
+        val durationSeconds: Long,
+        val description: String
     )
 
     private fun cardsFrom(json: String): List<SluhayuaCard> {
@@ -214,7 +213,8 @@ class SluhayuaAdapter(
         val durationSeconds = numberField(obj, "totalSeconds")?.toLongOrNull()
             ?: quotedField(obj, "timeLength")?.let(::parseDurationSeconds)
             ?: 0L
-        return SluhayuaCard(id, slug, title, author, narrator, cover, genre, durationSeconds)
+        return SluhayuaCard(id, slug, title, author, narrator, cover, genre, durationSeconds,
+            decodeEntities(stripTags(quotedField(obj, "text").orEmpty().take(8000))).trim())
     }
 
     private fun SluhayuaCard.toSourceBook(): SourceBook = SourceBook(
@@ -227,6 +227,7 @@ class SluhayuaAdapter(
         },
         genre = genre,
         totalDurationSeconds = durationSeconds,
+        description = description,
         sourceId = sourceId
     )
 

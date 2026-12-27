@@ -1,0 +1,40 @@
+--- LocalRecommendationRanker.kt
++++ LocalRecommendationRanker.kt
+@@ -9,7 +9,8 @@
+  * Explicit dislikes are vetoes. Each positive interest competes independently so a
+  * listener who likes both history and fantasy does not get their averaged midpoint.
+  */
+-class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
++class LocalRecommendationRanker(private val metadataOnly: Boolean = false,
++    private val weight: Double? = null, private val balanced: Boolean = false) {
+     private var indexedCandidates = emptyList<RecommendationEngine.Candidate>()
+     private var featuredCandidates = emptyList<RecommendationEngine.Candidate>()
+     private var features = emptyMap<String, RecommendationFeatures>()
+@@ -87,7 +88,8 @@
+             val text = sparseRecommendationDot(documents[candidate.id].orEmpty(), signalVectors[signal.id].orEmpty())
+             // The public model only fills gaps. At half weight it can contribute at most
+             // as much as an exact author match. A known dislike retains its full veto.
+-            val content = if (text > 0) text else .5 * (graph?.similarity(candidate.id, signal.id) ?: 0.0)
++            val edge = graph?.similarity(candidate.id, signal.id) ?: 0.0
++            val content = if (weight != null) text + weight * edge else if (text > 0) text else .5 * edge
+             return (.5 * content + features.getValue(candidate.id).affinity(signalFeatures.getValue(signal.id)))
+                 .coerceIn(0.0, 1.0)
+         }
+@@ -158,10 +160,13 @@
+                 if (add(item, item.isExploration)) interest[id]?.let(represented::add)
+             }
+         }
+-        for (item in personal) {
+-            if (selected.size >= personalSlots) break
+-            val seed = interest.getValue(item.candidate.id)
+-            if (seed !in represented && add(item, false)) represented += seed
++        repeat(if (balanced) 3 else 1) {
++            if (it > 0) represented.clear()
++            for (item in personal) {
++                if (selected.size >= personalSlots) break
++                val seed = interest.getValue(item.candidate.id)
++                if (seed !in represented && add(item, false)) represented += seed
++            }
+         }
+         for (item in personal) {
+             if (selected.size >= personalSlots) break

@@ -391,6 +391,33 @@ class ExploreAccessibilityTest {
     }
 
     @Test
+    fun retainedCardNeedsAnotherSecondOnTheUpdatedShelf() {
+        var ids by mutableStateOf(listOf("a", "b"))
+        val seen = mutableListOf<List<String>>()
+        val card = RecommendationEngine.Recommendation(
+            RecommendationEngine.Candidate("a", result.title, result.author), .8, ""
+        )
+        compose.setContent {
+            AudiobookTheme(darkTheme = true) {
+                val shelf = ids
+                RecommendedBookCard(rec = card, onClick = {}, shelfIds = shelf, onShown = { seen.add(shelf) })
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1200)
+        compose.runOnIdle {
+            assertEquals(listOf(listOf("a", "b")), seen)
+            ids = listOf("a", "c")
+        }
+        // Start measuring the new shelf only after Compose has applied the ID change.
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnIdle { assertEquals(1, seen.size) }
+        compose.mainClock.advanceTimeBy(700)
+        compose.runOnIdle { assertEquals(listOf(listOf("a", "b"), listOf("a", "c")), seen) }
+    }
+
+    @Test
     fun recommendationMenuNamesItsWorkAndMeetsTheTouchTarget() {
         val recommendation = RecommendationEngine.Recommendation(
             candidate = RecommendationEngine.Candidate(

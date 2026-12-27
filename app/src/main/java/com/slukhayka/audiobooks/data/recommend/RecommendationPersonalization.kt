@@ -71,6 +71,7 @@ object RecommendationPersonalization {
         behavior: WorkBehavior,
         nowEpochMs: Long
     ): RecommendationEngine.Signal? {
+            if (behavior.rating == 3 && !behavior.reduceSimilar) return null
             var weight = when (behavior.rating) {
                 5 -> 1.2
                 4 -> .8

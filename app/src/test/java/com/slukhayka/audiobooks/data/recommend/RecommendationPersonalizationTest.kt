@@ -55,7 +55,7 @@ class RecommendationPersonalizationTest {
             listOf(
                 RecommendationPersonalization.WorkBehavior("one", "Один", rating = 1),
                 RecommendationPersonalization.WorkBehavior("two", "Два", rating = 2),
-                RecommendationPersonalization.WorkBehavior("three", "Три", rating = 3)
+                RecommendationPersonalization.WorkBehavior("three", "Три", rating = 3, completed = true, progressFraction = 1.0)
             ),
             nowEpochMs = 0
         )

@@ -109,7 +109,7 @@ class ChapterDurationProbe(
     suspend fun probeBookNow(bookId: String): Int = withContext(Dispatchers.IO) {
         if (!targetedInFlight.add(bookId)) return@withContext 0
         try {
-            val book = dao.getAllAudiobooksOnce().firstOrNull { it.id == bookId }
+            val book = dao.getAudiobookById(bookId)
                 ?: return@withContext 0
             probeBook(book)
         } catch (e: Exception) {

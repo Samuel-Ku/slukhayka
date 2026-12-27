@@ -23,13 +23,15 @@ class ModelCacheTest(unittest.TestCase):
                         (assets / "model.onnx").touch()
                     if tokenizer:
                         (assets / "tokenizer.json").touch()
-                    gradle = root / "gradlew"
-                    gradle.write_text('#!/bin/sh\necho "$@"\nexit 17\n')
-                    gradle.chmod(0o755)
-                    result = subprocess.run(["bash", "-ec", script], cwd=root, text=True, capture_output=True)
+                    # No wrapper in this temporary checkout. A cache miss must
+                    # attempt the download and propagate Bash's command failure.
+                    result = subprocess.run(
+                        ["bash", "-exc", script], cwd=root, text=True, capture_output=True,
+                        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                    )
                     if model and tokenizer:
                         self.assertEqual(0, result.returncode, result.stderr)
-                        self.assertEqual("", result.stdout)
+                        self.assertNotIn("./gradlew", result.stderr)
                     else:
-                        self.assertEqual(17, result.returncode, result.stderr)
-                        self.assertIn(":app:downloadE5Model", result.stdout)
+                        self.assertNotEqual(0, result.returncode, result.stderr)
+                        self.assertIn("./gradlew :app:downloadE5Model", result.stderr)

@@ -68,8 +68,16 @@ export function buildLibraryViews(
   snapshots: LocalListeningStateSnapshot[],
 ): LibraryBookView[] {
   const byEdition = new Map(snapshots.map((snapshot) => [snapshot.editionId, snapshot]))
+  // Keep input order for ties. Only these private buckets may be sorted.
+  const linksByWork = new Map<string, EditionLink[]>()
+  for (const link of links) {
+    const group = linksByWork.get(link.mergeKey)
+    if (group) group.push(link)
+    else linksByWork.set(link.mergeKey, [link])
+  }
+
   return entries.map((entry) => {
-    const candidates = links.filter((link) => link.mergeKey === entry.mergeKey)
+    const candidates = linksByWork.get(entry.mergeKey) ?? []
     // The edition this Work was last listened to here; otherwise the freshest link.
     const withSnapshots = candidates
       .filter((link) => byEdition.has(link.editionId))

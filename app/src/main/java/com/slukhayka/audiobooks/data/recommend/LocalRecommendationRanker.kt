@@ -56,6 +56,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         checkActive: () -> Unit = {}
     ): List<RecommendationEngine.Recommendation> {
         if (topN <= 0) return emptyList()
+        // distinctBy creates a private snapshot, safe to retain as both cache keys.
         val catalog = candidates.distinctBy { it.id }
         val graph = contentGraph?.takeIf { !metadataOnly && it.isFresh(nowEpochMs) }
         val hidden = excludedAuthors.map(::key).toSet()
@@ -73,9 +74,11 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
             indexedCandidates = emptyList()
         }
         if (catalog != featuredCandidates) {
-            features = catalog.associate {
-                checkActive()
-                it.id to metadata(it.author, it.series, it.genre)
+            if (!sameRankingInputs(catalog, featuredCandidates)) {
+                features = catalog.associate {
+                    checkActive()
+                    it.id to metadata(it.author, it.series, it.genre)
+                }
             }
             featuredCandidates = catalog
         }
@@ -186,8 +189,24 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         return selected
     }
 
+    // Covers belong to the current result. Keep data-class equality for every other field,
+    // including future ones, and only allocate a copy where a cover actually changed.
+    private fun sameRankingInputs(
+        current: List<RecommendationEngine.Candidate>,
+        cached: List<RecommendationEngine.Candidate>
+    ): Boolean = current.size == cached.size && current.indices.all { i ->
+        val book = current[i]
+        val previous = cached[i]
+        if (book.coverImageUrl == previous.coverImageUrl) book == previous
+        else book.copy(coverImageUrl = previous.coverImageUrl) == previous
+    }
+
     private fun index(candidates: List<RecommendationEngine.Candidate>, checkActive: () -> Unit) {
         if (candidates == indexedCandidates) return
+        if (sameRankingInputs(candidates, indexedCandidates)) {
+            indexedCandidates = candidates
+            return
+        }
         // Full author and series already have their own affinity. A shared
         // first name must not make two unrelated books a lexical match.
         val corpus = candidates.associate {
@@ -207,7 +226,7 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         // Cancellation must leave the previous corpus and its signal weights together.
         inverseFrequency = frequencies
         documents = vectors
-        indexedCandidates = candidates.toList()
+        indexedCandidates = candidates
     }
 
     private fun vector(words: Map<String, Int>, frequencies: Map<String, Double> = inverseFrequency): Map<String, Double> {

@@ -57,6 +57,67 @@ class FeedSnapshotRefreshTest {
     )
 
     @Test
+    fun `partial walk preserves the complete snapshot and retry fetches the complete catalogue`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val catalog = FeedSnapshotPolicy.FEED_CATALOG
+        val original = listOf(book("Original"))
+        module.refresh("sluhayua", catalog) { original }
+        val saved = persistence.stored.values.single()
+        val partial = listOf(book("Prefix"))
+        now += 1
+
+        val result = module.refresh("sluhayua", catalog, forceRefresh = true) {
+            com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                com.slukhayka.audiobooks.data.source.GateOutcome.Deferred(1000L)
+            )
+            partial
+        }
+
+        assertEquals(FeedRefreshOutcome.Data(partial, now, isPartial = true), result)
+        assertEquals("partial data never overwrites Room", saved, persistence.stored.values.single())
+        val retained = module.refresh("sluhayua", catalog) { error("complete memory entry remains fresh") }
+        assertEquals(FeedRefreshOutcome.Data(original, saved.observedAt), retained)
+
+        val complete = partial + book("Rest")
+        val retry = module.refresh("sluhayua", catalog, forceRefresh = true) { complete }
+        assertEquals(FeedRefreshOutcome.Data(complete, now), retry)
+        assertEquals(complete, persistence.stored.values.single().books)
+    }
+
+    @Test
+    fun `an incomplete first walk is not cached and the next call retries within the catalogue ttl`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val partial = listOf(book("First"))
+        val first = module.refresh("sluhayua", FeedSnapshotPolicy.FEED_CATALOG) {
+            com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                com.slukhayka.audiobooks.data.source.GateOutcome.Unavailable
+            )
+            partial
+        }
+        assertEquals(FeedRefreshOutcome.Data(partial, now, isPartial = true), first)
+        assertTrue(persistence.stored.isEmpty())
+        val complete = partial + book("Second")
+        val retry = module.refresh("sluhayua", FeedSnapshotPolicy.FEED_CATALOG) { complete }
+        assertEquals(FeedRefreshOutcome.Data(complete, now), retry)
+        assertEquals(complete, persistence.stored.values.single().books)
+    }
+
+    @Test
+    fun `deferred empty is a failure but successful empty remains honest`() = runBlocking {
+        val module = module(FakePersistence())
+        val failed = module.refresh("sluhayua", key) {
+            com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                com.slukhayka.audiobooks.data.source.GateOutcome.Deferred(1000L)
+            )
+            emptyList()
+        }
+        assertEquals(FeedRefreshOutcome.Failure, failed)
+        assertEquals(FeedRefreshOutcome.Empty, module.refresh("sluhayua", key) { emptyList() })
+    }
+
+    @Test
     fun `a live success is remembered and answers the next refresh without a fetch`() = runBlocking {
         val persistence = FakePersistence()
         val module = module(persistence)

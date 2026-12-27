@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.update
 
+import com.slukhayka.audiobooks.BuildConfig
 import com.slukhayka.audiobooks.data.source.HttpFetcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,7 +37,37 @@ class UpdateCheckerTest {
         installed: String = "1.1",
         store: UpdateCheckStore = MemoryStore(),
         now: () -> Long = { 1_000_000L }
-    ) = UpdateChecker(fetcher, store, clock = now, installedVersionName = installed)
+    ) = UpdateChecker(fetcher, store, clock = now, installedVersionName = installed, playDistribution = false)
+
+    @Test
+    fun `Play distribution never requests or offers an external APK update`() = runBlocking {
+        val fetcher = CountingFetcher(releaseBody("v9.9"))
+        val store = MemoryStore(dismissedVersionName = "1.5")
+        val checker = UpdateChecker(
+            fetcher, store, clock = { 1_000_000L }, installedVersionName = "1.1",
+            downloadUrlFor = { error("Play must not construct an APK link") },
+            playDistribution = true
+        )
+
+        repeat(2) { checker.checkNow() }
+        checker.dismiss()
+
+        assertEquals(0, fetcher.calls)
+        assertNull(checker.available.value)
+        assertEquals(0L, store.lastCheckAtMillis)
+        assertEquals("1.5", store.dismissedVersionName)
+    }
+
+    @Test
+    fun `default distribution follows the build configuration`() = runBlocking {
+        val fetcher = CountingFetcher(releaseBody("v9.9"))
+        val checker = UpdateChecker(fetcher, MemoryStore(), installedVersionName = "1.1")
+
+        checker.checkNow()
+
+        assertEquals(if (BuildConfig.PLAY_DISTRIBUTION) 0 else 1, fetcher.calls)
+        assertEquals(if (BuildConfig.PLAY_DISTRIBUTION) null else "9.9", checker.available.value?.versionName)
+    }
 
     @Test
     fun `newer release emits version and direct apk url`() = runBlocking {

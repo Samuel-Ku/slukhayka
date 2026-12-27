@@ -14,10 +14,14 @@ import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.privacy.PacingParams
 import com.slukhayka.audiobooks.data.privacy.PacingPolicy
+import com.slukhayka.audiobooks.data.source.DownloadPermissionRecord
+import com.slukhayka.audiobooks.data.source.DownloadPermissionVerdict
+import com.slukhayka.audiobooks.data.source.SourceDownloadPermissionStore
 import com.slukhayka.audiobooks.data.source.HttpFetcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -69,7 +73,7 @@ class RefusedSourceDownloadTest {
         )
     }
 
-    private fun seedBook(bookId: String) = runBlocking {
+    private fun seedBook(bookId: String, sourceType: String = "soundbooks") = runBlocking {
         dao.insertAudiobooks(
             listOf(
                 AudiobookEntity(
@@ -106,7 +110,7 @@ class RefusedSourceDownloadTest {
                     id = "soundbooks-$bookId",
                     bookId = bookId,
                     editionId = editionId,
-                    type = "soundbooks",
+                    type = sourceType,
                     url = "https://sound-books.net/book/$bookId"
                 )
             )
@@ -160,6 +164,77 @@ class RefusedSourceDownloadTest {
 
         assertEquals(2, outcome.totalChapters)
         assertEquals(0, outcome.downloadedChapters)
+    }
+
+    @Test
+    fun `denied live permission leaves no requests files or download metadata`() = runBlocking {
+        assertPermissionRefusesWithoutSideEffects(DownloadPermissionVerdict.DENIED, 0L)
+    }
+
+    @Test
+    fun `expired live allow leaves no requests files or download metadata`() = runBlocking {
+        assertPermissionRefusesWithoutSideEffects(
+            DownloadPermissionVerdict.ALLOWED,
+            SourceDownloadPermissionStore.TTL_MS,
+        )
+    }
+
+    private suspend fun assertPermissionRefusesWithoutSideEffects(
+        verdict: DownloadPermissionVerdict,
+        ageMillis: Long,
+    ) {
+        val bookId = "permission-${verdict.name}-$ageMillis"
+        seedBook(bookId, sourceType = "audiobookmp3")
+        val beforeBook = dao.getAudiobookById(bookId)
+        val beforeTracks = dao.getTracksForBookSync(bookId)
+        val beforeSources = dao.getSourcesForBookSync(bookId)
+        val requestUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val fetcher = object : HttpFetcher() {
+            override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? {
+                requestUrls.add(url)
+                return 16L
+            }
+
+            override fun getSizedStreamResult(
+                url: String,
+                extraHeaders: Map<String, String>,
+            ): SizedStreamResult {
+                requestUrls.add(url)
+                return SizedStreamResult(200, SizedStream(ByteArray(16).inputStream(), 16L))
+            }
+        }
+        val permissionFile = File.createTempFile("download-permission", ".tsv", context.cacheDir)
+        val root = File(context.cacheDir, "permission-audio-$bookId")
+        root.deleteRecursively()
+        try {
+            val permissions = SourceDownloadPermissionStore(permissionFile)
+            val observedAt = 1_000_000L
+            permissions.record(DownloadPermissionRecord(verdict, observedAt), "audiobookmp3")
+            val imports = LibraryImport(dao, context, emptyList())
+            val catalog = SourceCatalog(dao, emptyList(), imports)
+            val downloads = OfflineDownloads(
+                dao, context, catalog,
+                fetcher = fetcher,
+                nowMillis = { observedAt + ageMillis },
+                filesDirOverride = root,
+                downloadPermissions = permissions,
+                pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)),
+                pauseFor = { },
+            )
+
+            val outcome = downloads.downloadAudiobookOffline(bookId)
+
+            assertEquals(0, outcome.totalChapters)
+            assertEquals(0, outcome.downloadedChapters)
+            assertEquals("no HEAD or audio request", emptyList<String>(), requestUrls.toList())
+            assertFalse("no download directory, temporary file or final audio", root.exists())
+            assertEquals("aggregate download metadata is untouched", beforeBook, dao.getAudiobookById(bookId))
+            assertEquals("track paths and downloaded flags are untouched", beforeTracks, dao.getTracksForBookSync(bookId))
+            assertEquals("no downloaded Source is created", beforeSources, dao.getSourcesForBookSync(bookId))
+        } finally {
+            permissionFile.delete()
+            root.deleteRecursively()
+        }
     }
 
     private fun tracksOnDisk(bookId: String): Int =

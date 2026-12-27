@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -249,6 +250,7 @@ fun EmptyStatePanel(
                 Spacer(modifier = Modifier.height(PaperInkDimens.SpaceSm))
                 Text(
                     text = body,
+                    modifier = Modifier.widthIn(max = 320.dp),
                     style = PaperInkType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

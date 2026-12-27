@@ -185,7 +185,7 @@ fun PaperInkTabHeader(
                         testTag = backTestTag,
                         tint = colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(PaperInkDimens.SpaceMd))
                 }
                 Column(
                     modifier = Modifier.weight(1f),

@@ -67,3 +67,13 @@ a visible switch turns it off.
   rewound.
 - **Ask-the-user conflict dialog.** Rejected: interrupts the resume moment;
   LWW matches how listeners actually think («де я зупинявся останнім»).
+
+## Android Q24 amendment (#2064)
+
+Q24 supersedes the Android origin-device default in decision 1. When no
+`progress_sync_enabled` choice is recorded, Android keeps Progress Sync off.
+The profile switch records consent. Existing stored `true` and `false` choices
+remain unchanged. Turning sync off preserves local Listening State and blocks
+new sync operations. A transport write already dispatched to Firestore may
+still finish or be delivered from its offline queue; the switch cannot retract
+it. Web linking behavior is unchanged.

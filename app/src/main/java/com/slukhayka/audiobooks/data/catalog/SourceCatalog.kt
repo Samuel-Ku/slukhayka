@@ -499,6 +499,9 @@ class SourceCatalog(
     val liveCollections: StateFlow<List<com.slukhayka.audiobooks.data.collections.CollectionList>> =
         _liveCollections.asStateFlow()
 
+    private val _unifiedCatalogHasSourceFailures = MutableStateFlow(false)
+    val unifiedCatalogHasSourceFailures: StateFlow<Boolean> = _unifiedCatalogHasSourceFailures.asStateFlow()
+
     private val _isUnifiedCatalogLoading = MutableStateFlow(false)
     val isUnifiedCatalogLoading: StateFlow<Boolean> = _isUnifiedCatalogLoading.asStateFlow()
 
@@ -536,9 +539,12 @@ class SourceCatalog(
             _isUnifiedCatalogLoading.value = true
             try {
                 val books = mutableListOf<SourceBook>()
+                var incomplete = false
                 for (adapter in catalogueAdapters) {
-                    books += catalogueFor(adapter, limit, forceRefresh).map { it.effectiveFor(adapter) }
+                    books += catalogueFor(adapter, limit, forceRefresh, onFailure = { incomplete = true })
+                        .map { it.effectiveFor(adapter) }
                 }
+                _unifiedCatalogHasSourceFailures.value = incomplete
                 // ADR-0041 (#731): the enumeration feeds the Catalog Mirror — every
                 // mergeable card lands locally through the same merge-on-write door
                 // as hydration, so discovery surfaces and the endless feed read the
@@ -594,7 +600,12 @@ class SourceCatalog(
      * The limit is part of the fetch identity: a snapshot written for one
      * limit never answers another request.
      */
-    private suspend fun catalogueFor(adapter: SourceAdapter, limit: Int, forceRefresh: Boolean = false): List<SourceBook> {
+    private suspend fun catalogueFor(
+        adapter: SourceAdapter,
+        limit: Int,
+        forceRefresh: Boolean = false,
+        onFailure: () -> Unit = {}
+    ): List<SourceBook> {
         val generation = if (adapter.sessionBound) browserSessionGeneration.get() else 0L
         return when (
             val outcome = feedRefresh.refresh(
@@ -607,9 +618,15 @@ class SourceCatalog(
                 fetch = { adapter.fetchCatalog(limit) }
             )
         ) {
-            is FeedRefreshOutcome.Data -> outcome.books
+            is FeedRefreshOutcome.Data -> {
+                if (outcome.isPartial) onFailure()
+                outcome.books
+            }
             FeedRefreshOutcome.Empty -> emptyList()
-            FeedRefreshOutcome.Failure -> emptyList()
+            FeedRefreshOutcome.Failure -> {
+                onFailure()
+                emptyList()
+            }
         }
     }
 
@@ -946,7 +963,10 @@ class SourceCatalog(
                 fetch = { adapter.fetchNew() }
             )
         ) {
-            is FeedRefreshOutcome.Data -> outcome.books
+            is FeedRefreshOutcome.Data -> {
+                if (outcome.isPartial) onFailure()
+                outcome.books
+            }
             FeedRefreshOutcome.Empty -> emptyList()
             FeedRefreshOutcome.Failure -> {
                 onFailure()
@@ -1129,15 +1149,19 @@ class SourceCatalog(
         val clean = query.trim()
         if (clean.isBlank()) return SourceSearchOutcome(emptyList(), failed = false)
         var failed = false
-        val direct = try {
-            adapter.search(clean)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            failed = true
-            Log.w("SourceCatalog", "search source=${adapter.sourceId} endpoint failed=${failure.javaClass.simpleName}")
-            emptyList()
+        val directObservation = com.slukhayka.audiobooks.data.source.SourceRequestStatus.observe {
+            try {
+                adapter.search(clean)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failed = true
+                Log.w("SourceCatalog", "search source=${adapter.sourceId} endpoint failed=${failure.javaClass.simpleName}")
+                emptyList()
+            }
         }
+        failed = failed || directObservation.incomplete
+        val direct = directObservation.value
         val books = if (direct.isNotEmpty()) {
             direct.map { it.effectiveFor(adapter) }
         } else {
@@ -1261,7 +1285,7 @@ class SourceCatalog(
         val localNames = if (owners.size == 1) claims.flatMap { it.names } else emptyList()
         val names = (listOf(card.narrator) + card.narrators + localNames).filter(String::isNotBlank).distinct()
         val match = SearchMatch.match(query, card.title, card.author, card.seriesTitle, names.joinToString(" "))
-        (match?.rank ?: 11) to card.copy(correctedQuery = match?.correction, narrators = names)
+        (match?.rank ?: Int.MAX_VALUE) to card.copy(correctedQuery = match?.correction, narrators = names)
     }.sortedBy { it.first }.map { it.second }
 
     /**
@@ -1462,7 +1486,11 @@ class SourceCatalog(
         book: SourceBook,
         onFailure: () -> Unit
     ): SourceBook = try {
-        val detail = adapter.fetchBookPage(book.url)
+        val observation = com.slukhayka.audiobooks.data.source.SourceRequestStatus.observe {
+            adapter.fetchBookPage(book.url)
+        }
+        if (observation.incomplete) onFailure()
+        val detail = observation.value
         if (detail.title.isBlank() && detail.author.isBlank() && detail.narrator.isBlank()) {
             book
         } else {
@@ -2449,14 +2477,15 @@ class SourceCatalog(
         filter: WorkFacetFilter = WorkFacetFilter()
     ): PagingSource<Int, WorkFeedRow> =
         dao.pagedWorksFeedRecent(
-            filter.genreIds.toList(), if (filter.genreIds.isEmpty()) 0 else 1,
+            com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
             filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
             filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
             filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
             if (filter.sharedLibraryOnly) 1 else 0,
             if (filter.hideFinished) 1 else 0,
             filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
-            if (filter.includeUnknown) 1 else 0
+            if (filter.includeUnknown) 1 else 0,
+            if (filter.playableNow) 1 else 0, feedNowMillis()
         )
 
     /** Endless feed, sorted by title (stable tiebreak: newest first). */
@@ -2464,14 +2493,15 @@ class SourceCatalog(
         filter: WorkFacetFilter = WorkFacetFilter()
     ): PagingSource<Int, WorkFeedRow> =
         dao.pagedWorksFeedByTitle(
-            filter.genreIds.toList(), if (filter.genreIds.isEmpty()) 0 else 1,
+            com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
             filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
             filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
             filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
             if (filter.sharedLibraryOnly) 1 else 0,
             if (filter.hideFinished) 1 else 0,
             filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
-            if (filter.includeUnknown) 1 else 0
+            if (filter.includeUnknown) 1 else 0,
+            if (filter.playableNow) 1 else 0, feedNowMillis()
         )
 
     val catalogWorkCount = dao.observeCatalogWorkCount()
@@ -2494,13 +2524,14 @@ class SourceCatalog(
     }
 
     fun filteredWorkCount(filter: WorkFacetFilter) = dao.observeFilteredWorkCount(
-        filter.genreIds.toList(), if (filter.genreIds.isEmpty()) 0 else 1,
+        com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(filter.genreIds), if (filter.genreIds.isEmpty()) 0 else 1,
         filter.durationBucketIds.toList(), if (filter.durationBucketIds.isEmpty()) 0 else 1,
         filter.authorIds.toList(), if (filter.authorIds.isEmpty()) 0 else 1,
         filter.languages.toList(), if (filter.languages.isEmpty()) 0 else 1,
         if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
         filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
-        if (filter.includeUnknown) 1 else 0
+        if (filter.includeUnknown) 1 else 0,
+            if (filter.playableNow) 1 else 0, feedNowMillis()
     )
 
     /** The Sources carrying one Work, in the shared capability order. */
@@ -3032,22 +3063,22 @@ class SourceCatalog(
 
 /**
  * The next volume of a series, resolved from the series book list (spec-9 T4).
- * Prefers a volume-number match (`currentIndex + 1`); when the volume badge is
- * missing it falls back to the series page order. Returns null when the
- * current book is the last volume or is not in the list at all, so the UI can
- * hide the suggestion instead of guessing.
+ * Known numbering takes precedence over page order and never skips a missing
+ * volume. Page order is used when the next volume's number is unknown.
  */
 internal fun nextInSeries(
     currentIndex: Int?,
     currentId: String,
     seriesBooks: List<AudiobookEntity>
 ): AudiobookEntity? {
-    if (seriesBooks.isEmpty()) return null
-    if (currentIndex != null) {
-        val byIndex = seriesBooks.firstOrNull { it.seriesIndex == currentIndex + 1 }
-        if (byIndex != null) return byIndex
-    }
     val position = seriesBooks.indexOfFirst { it.id == currentId }
-    if (position >= 0) return seriesBooks.getOrNull(position + 1)
-    return null
+    val knownIndex = currentIndex ?: seriesBooks.getOrNull(position)?.seriesIndex
+    if (knownIndex != null) {
+        seriesBooks.firstOrNull {
+            it.id != currentId && it.seriesIndex?.toLong() == knownIndex.toLong() + 1
+        }?.let { return it }
+    }
+    if (position < 0) return null
+    return seriesBooks.drop(position + 1).firstOrNull { it.id != currentId }
+        ?.takeIf { knownIndex == null || it.seriesIndex == null }
 }

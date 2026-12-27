@@ -963,7 +963,7 @@ class App : Application() {
                         .keyFor(entry.title, entry.author),
                     narrator = entry.narrator
                 )
-                val landed = runCatching { libraryImport.upsertCatalogBook(book) }.getOrNull() != null
+                val landed = libraryImport.upsertCatalogBook(book) != null
                 // The Mirror claim rides along for discovery surfaces.
                 sourceCatalog.applyCollectiveCard(entry)
                 landed
@@ -1161,8 +1161,8 @@ class App : Application() {
     }
 
     /**
-     * ADR-0051 (spec-43 T6): the visible switch of Progress Sync — on by
-     * default, off keeps everything local as before.
+     * ADR-0051 (spec-43 T6): the visible switch of Progress Sync. Q24 keeps it
+     * off until consent is stored, preserving existing saved choices.
      */
     val progressSyncSettings: ProgressSyncSettingsStore by lazy {
         ProgressSyncSettingsStore(this)
@@ -1187,8 +1187,8 @@ class App : Application() {
     /**
      * #581 W0.3 (ADR-0034) — the Work-relationship sync writer: Library
      * Entries and tombstones mirror to the `work_relationships` collection
-     * the web reads. Same switch as Progress Sync (on by default, ADR-0051
-     * п.1); null store without Firebase keys makes it a no-op —
+     * the web reads. Same explicit-consent switch as Progress Sync (Q24,
+     * ADR-0051); null store without Firebase keys makes it a no-op —
      * degrade-never.
      */
     val workRelationshipsSync: WorkRelationshipsSync by lazy {

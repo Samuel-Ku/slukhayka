@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -43,9 +42,7 @@ import com.slukhayka.audiobooks.ui.library.LibraryBook
 import com.slukhayka.audiobooks.ui.library.LibraryFilter
 import com.slukhayka.audiobooks.ui.library.LibrarySort
 import com.slukhayka.audiobooks.ui.library.buildLibraryBooks
-import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import com.slukhayka.audiobooks.ui.library.projectLibraryBooks
-import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.screens.LibraryHeaderActions
 import com.slukhayka.audiobooks.ui.screens.LibraryResultsSummary
 import com.slukhayka.audiobooks.ui.screens.LibraryStatusRow
@@ -242,13 +239,7 @@ class LibraryChromeHeightTest {
                                 val stripScroll = rememberScrollState()
                                 PaperInkTabHeader(
                                     title = if (query.isNotBlank()) stringResource(R.string.nav_library) else "Мої книги",
-                                    subtitle = if (query.isNotBlank()) {
-                                        val count = pluralStringResource(R.plurals.book_count, books.size, books.size)
-                                        val duration = formatRemainingTime(
-                                            books.sumOf { it.totalDurationSeconds }, stringRemainingTimeUnits()
-                                        )
-                                        "$count · $duration"
-                                    } else "3 книги",
+                                    subtitle = if (query.isBlank()) "3 книги" else null,
                                     showBrandMark = query.isNotBlank(),
                                     headingTestTag = "library_heading",
                                     onSettingsClick = {},
@@ -293,17 +284,11 @@ class LibraryChromeHeightTest {
                                     )
                                 }
                                 // The pinned strip, exactly as the screen pins it (#1384).
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp)
-                                ) {
-                                    LibraryStatusRow(
-                                        selected = LibraryFilter.ALL,
-                                        onSelect = {},
-                                        scrollState = stripScroll
-                                    )
-                                }
+                                LibraryStatusRow(
+                                    selected = LibraryFilter.ALL,
+                                    onSelect = {},
+                                    scrollState = stripScroll
+                                )
                                 if (query.isNotBlank()) {
                                     LibraryResultsSummary(
                                         filter = LibraryFilter.ALL,

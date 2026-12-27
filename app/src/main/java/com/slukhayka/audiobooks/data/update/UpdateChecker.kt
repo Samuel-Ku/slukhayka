@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.update
 
+import com.slukhayka.audiobooks.BuildConfig
 import com.slukhayka.audiobooks.data.collections.MiniJson
 import com.slukhayka.audiobooks.data.source.HttpFetcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +42,8 @@ class UpdateChecker(
     private val clock: () -> Long = System::currentTimeMillis,
     private val installedVersionName: String,
     private val releasesUrl: String = RELEASES_LATEST_URL,
-    private val downloadUrlFor: (versionName: String) -> String = ::defaultDownloadUrlFor
+    private val downloadUrlFor: (versionName: String) -> String = ::defaultDownloadUrlFor,
+    private val playDistribution: Boolean = BuildConfig.PLAY_DISTRIBUTION
 ) {
 
     /** The update to surface on Огляд, or null when everything is current. */
@@ -50,6 +52,7 @@ class UpdateChecker(
 
     /** One throttled, silent, best-effort check. Safe to call often. */
     suspend fun checkNow() {
+        if (playDistribution) return
         // A zero timestamp means «never checked» — a fresh install always
         // runs its first check regardless of what the clock says.
         val lastCheckAt = store.lastCheckAtMillis

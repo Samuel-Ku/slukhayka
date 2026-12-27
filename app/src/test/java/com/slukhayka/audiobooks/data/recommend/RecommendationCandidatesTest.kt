@@ -1,7 +1,12 @@
 package com.slukhayka.audiobooks.data.recommend
 
+import com.slukhayka.audiobooks.data.db.CatalogEditionMetadata
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkFacts
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -103,4 +108,45 @@ class RecommendationCandidatesTest {
 
         assertEquals(listOf("ccc", "bbb", "zzz", "aaa"), ordered.map { it.id })
     }
+    @Test
+    fun `content languages exclude only works whose every rendition is known and outside selection`() {
+        val works = listOf("uk", "en", "mixed", "unknown", "missing", "blank").map {
+            work(it, "key-$it", it)
+        }
+        fun edition(workId: String, language: String?) = CatalogEditionMetadata(
+            workId, "key-$workId", "$workId-$language", language, null
+        )
+        val editions = listOf(
+            edition("uk", "uk"), edition("en", "en"),
+            edition("mixed", "en"), edition("mixed", "uk"),
+            edition("unknown", "en"), edition("unknown", null),
+            edition("blank", "")
+        )
+        fun candidates(selection: Set<String>) = recommendationCandidates(
+            recommendationWorksInContentLanguages(works, editions, selection)
+        ).map { it.id }
+
+        assertEquals(listOf("key-uk", "key-mixed", "key-unknown", "key-missing", "key-blank"),
+            candidates(setOf("uk")))
+        assertEquals(listOf("key-en", "key-mixed", "key-unknown", "key-missing", "key-blank"),
+            candidates(setOf("en")))
+        assertEquals(works.map { it.mergeKey }, candidates(setOf("uk", "en")))
+        assertEquals(works.map { it.mergeKey }, candidates(emptySet()))
+    }
+
+    @Test
+    fun `the same mirror pool follows changed selection and edition claims`() = runBlocking {
+        val works = MutableStateFlow(listOf(work("w", "key", "Work")))
+        val editions = MutableStateFlow(listOf(CatalogEditionMetadata("w", "key", "e", "en", null)))
+        val selection = MutableStateFlow(setOf("uk"))
+        val pool = combine(works, editions, selection, ::recommendationWorksInContentLanguages)
+        assertEquals(emptyList<WorkEntity>(), pool.first())
+        selection.value = setOf("uk", "en")
+        assertEquals(works.value, pool.first())
+        selection.value = setOf("uk")
+        assertEquals(emptyList<WorkEntity>(), pool.first())
+        editions.value = listOf(CatalogEditionMetadata("w", "key", "e", null, null))
+        assertEquals(works.value, pool.first())
+    }
+
 }

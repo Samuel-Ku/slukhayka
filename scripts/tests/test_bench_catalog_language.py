@@ -63,6 +63,25 @@ class CatalogLanguageTest(unittest.TestCase):
                     self.assertEqual([ids[k] if params["catalogLanguageActive"] else None
                                       for k in order], [r["matchingEditionId"] for r in rows])
 
+    def test_playable_language_requires_fresh_matching_edition(self):
+        for key in ("fresh", "expired", "missing", "foreign"):
+            catalog.work(self.db, key, key, 1)
+            catalog.entry(self.db, "copy-" + key, key)
+            catalog.edition(self.db, "fallback-" + key, "copy-" + key, "uk")
+            if key == "missing":
+                continue
+            catalog.edition(self.db, key, key, "en" if key == "foreign" else "uk")
+            self.db.execute("""INSERT INTO edition_facets
+                (editionId,workId,updatedAt,availabilityAvailable,
+                 availabilityObservedAtMillis,availabilityTtlSeconds)
+                VALUES(?,?,1,1,?,1)""", (key, key, 0 if key == "expired" else 1))
+        params = dict(catalogLanguageActive=1, playableNow=1, availabilityNowMillis=1000)
+        self.assertEqual(1, self.rows(catalog.COUNT, **params)[0][0])
+        for method in catalog.SORTS:
+            rows = self.rows(method, **params)
+            self.assertEqual([("fresh", "fresh")],
+                             [(r["workId"], r["matchingEditionId"]) for r in rows])
+
     def legacy_query(self, method):
         # Restore only the ownership predicate from 4a159a40. Keep the rest of
         # the DAO query identical, even in a shallow checkout without Git history.

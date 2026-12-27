@@ -386,9 +386,9 @@ fun LazyListScope.homeFeedContent(
                     memberKey = rec.candidate.id,
                     genres = rec.candidate.genre.split(" · ", ",", ";").filter { it.isNotBlank() }.toSet())
                 }) { member -> onOpenRecommendedBook(member.key) }
-            } })
+            } }, collapsedCount = recommendedBooks.size.takeIf { recommendedPreview.isEmpty() })
         }
-        item {
+        if (recommendedPreview.isNotEmpty()) item {
             // One featured recommendation at a time. Leave the leading edge of
             // the next jacket visible to signal horizontal navigation.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -495,6 +495,7 @@ fun LazyListScope.homeFeedContent(
         item {
             NewArrivalsRail(
                 arrivals = arrivalsPreview,
+                totalCount = newArrivals.size,
                 onBookClick = { book -> onBookClick(book.id) },
                 onShowAll = onOpenDiscoveryCollection?.let { open ->
                     val title = stringResource(R.string.home_new_arrivals);
@@ -512,8 +513,9 @@ fun LazyListScope.homeFeedContent(
     // one page; everyone else reads the last good snapshot).
     collectiveBlocks.forEach { block ->
         val blockPreview = preview(block.cards) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.title, it.author).ifBlank { it.sourceUrl } }
+        if (!hasEligible(block.cards) { com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(it.title, it.author).ifBlank { it.sourceUrl } }) return@forEach
         item(key = "collective_block_${block.blockKey}") {
-            CollectiveBlockRail(block = block.copy(cards = blockPreview), onCardClick = onOpenCollectiveCard,
+            CollectiveBlockRail(block = block.copy(cards = blockPreview), totalCount = block.cards.size, onCardClick = onOpenCollectiveCard,
                 onShowAll = onOpenDiscoveryCollection?.let { open -> {
                     open(block.name, block.cards.map { card -> DiscoveryCollectionBook(GlobalSearchResult(
                         title = card.title, author = card.author,
@@ -532,10 +534,12 @@ fun LazyListScope.homeFeedContent(
     // has a known duration yet; the rows grow as durations arrive.
     val shortPreview = preview(shortBooks) { it.discoveryResult().key }
     val longPreview = preview(longBooks) { it.discoveryResult().key }
-    item {
+    val hasShort = hasEligible(shortBooks) { it.discoveryResult().key }
+    val hasLong = hasEligible(longBooks) { it.discoveryResult().key }
+    if (hasShort || hasLong) item {
         DurationSection(
-            shortBooks = shortBooks,
-            longBooks = longBooks,
+            shortBooks = if (hasShort) shortBooks else emptyList(),
+            longBooks = if (hasLong) longBooks else emptyList(),
             shortPreview = shortPreview,
             longPreview = longPreview,
             onBookClick = onBookClick,
@@ -567,9 +571,9 @@ fun LazyListScope.homeFeedContent(
             item {
                 OverviewShelfHeader(section.title, onOpenDiscoveryCollection?.let { open -> {
                     open(section.title, section.books.map { DiscoveryCollectionBook(it.discoveryResult()) }, { member -> onOpenGlobalSearchResult(member.result) })
-                } })
+                } }, collapsedCount = section.books.size.takeIf { sectionPreview.isEmpty() })
             }
-            item {
+            if (sectionPreview.isNotEmpty()) item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -639,9 +643,9 @@ fun LazyListScope.homeFeedContent(
             item {
                 OverviewShelfHeader(collection.name, onOpenDiscoveryCollection?.let { open -> {
                     open(collection.name, collection.books.map { DiscoveryCollectionBook(it) }, { member -> onOpenGlobalSearchResult(member.result) })
-                } })
+                } }, collapsedCount = collection.books.size.takeIf { collectionPreview.isEmpty() })
             }
-            item {
+            if (collectionPreview.isNotEmpty()) item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PaperInkDimens.SpacePage),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)

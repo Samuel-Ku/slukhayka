@@ -225,7 +225,11 @@ class AcceptanceGateTest {
             var failed = false
             do {
                 val result = source.load(
-                    PagingSource.LoadParams.Refresh(key = key, loadSize = 25, placeholdersEnabled = false)
+                    if (key == null) {
+                        PagingSource.LoadParams.Refresh(key = null, loadSize = 25, placeholdersEnabled = false)
+                    } else {
+                        PagingSource.LoadParams.Append(key = key, loadSize = 25, placeholdersEnabled = false)
+                    }
                 )
                 when (result) {
                     is PagingSource.LoadResult.Page -> {

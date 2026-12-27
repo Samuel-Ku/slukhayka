@@ -48,6 +48,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -242,7 +244,26 @@ fun PaperInkHeroCard(
         // On short windows reserve room for metadata and the full resume target.
         val compactHeight = maxHeight < 560.dp || (screenHeight > 0.dp && screenHeight < 560.dp)
         val stacked = fontScale >= 1.5f || maxWidth < 274.dp || compactHeight
-        val coverWidth = minOf(maxWidth * .56f, (screenHeight * .245f).coerceAtLeast(92.dp), 224.dp)
+        val titleStyle = PaperInkType.BookTitlePlayer.copy(
+            fontSize = if (stacked) 28.sp else 34.sp,
+            lineHeight = if (stacked) 32.sp else 39.sp,
+            lineBreak = LineBreak.Heading,
+        )
+        val coverWidth = if (stacked) 40.dp else {
+            val titleLayout = rememberTextMeasurer().measure(
+                text = title,
+                style = titleStyle,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = constraints.maxWidth),
+            )
+            // Reclaim each extra title line from the 2:3 artwork.
+            val extraHeight = with(LocalDensity.current) {
+                (titleLayout.size.height - titleLayout.getLineBottom(0)).toDp()
+            }
+            val fullWidth = minOf(maxWidth * .56f, (screenHeight * .245f).coerceAtLeast(92.dp), 224.dp)
+            (fullWidth - extraHeight * (2f / 3f)).coerceAtLeast(40.dp)
+        }
         val glow = artworkAccent ?: horizonCoverAccent(title)
         val glowAlpha = if (isPaperInkInkTheme()) .66f else .24f
         val glass = LocalHorizonGlass.current
@@ -270,7 +291,7 @@ fun PaperInkHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    HeroCoverSlot(cover, title, 40.dp)
+                    HeroCoverSlot(cover, title, coverWidth)
                     Text(
                         text = eyebrow,
                         style = PaperInkType.Label,
@@ -282,11 +303,7 @@ fun PaperInkHeroCard(
             }
             Text(
                 text = title,
-                style = PaperInkType.BookTitlePlayer.copy(
-                    fontSize = if (stacked) 28.sp else 34.sp,
-                    lineHeight = if (stacked) 32.sp else 39.sp,
-                    lineBreak = LineBreak.Heading,
-                ),
+                style = titleStyle,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 color = colorScheme.onSurface,
@@ -465,7 +482,7 @@ fun PaperInkPosterCard(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = title,
             style = PaperInkType.RowTitle,
@@ -473,6 +490,7 @@ fun PaperInkPosterCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = author,
             style = PaperInkType.Meta,
@@ -480,6 +498,7 @@ fun PaperInkPosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (meta.isNotBlank()) Spacer(modifier = Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = meta,

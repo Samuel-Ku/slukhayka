@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * #1870 — «Завантаження та памʼять» and its two destructive dialogs speak the
+ * #1808 / #1870 — «Завантаження та памʼять» and its two destructive dialogs speak the
  * listener's App Locale: sizes use the locale's own unit glyph and decimal
  * separator, and neither the storage screen nor a confirmation sentence leaks
  * a Cyrillic character into EN or PL.
@@ -41,7 +41,7 @@ class StorageLocaleTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val cyrillic = Regex("[А-Яа-яІіЇїЄєҐґ]")
+    private val cyrillic = Regex("\\p{IsCyrillic}")
 
     private val occupiedBytes = 2_469_396_397L // ≈ 2.3 GiB
     private val freeBytes = 8L * 1024 * 1024 * 1024
@@ -53,6 +53,7 @@ class StorageLocaleTest {
                     StorageDestinationPane(
                         occupiedBytes = occupiedBytes,
                         freeBytes = freeBytes,
+                        localCopyBytes = 350L * 1024 * 1024,
                         hasLocalBooks = false,
                         showDelete = delete,
                         bookCount = 5,
@@ -118,8 +119,14 @@ class StorageLocaleTest {
         ).fetchSemanticsNodes().flatMap { node ->
             node.config[SemanticsProperties.Text].map { it.text }
         }
-        val leaks = texts.filter(cyrillic::containsMatchIn)
-        assertTrue("Ukrainian text leaked into the rendered surface: $leaks", leaks.isEmpty())
+        val descriptions = compose.onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes().flatMap { node ->
+            node.config[SemanticsProperties.ContentDescription]
+        }
+        val leaks = (texts + descriptions).filter(cyrillic::containsMatchIn)
+        assertTrue("Cyrillic text leaked into the rendered surface or accessible names: $leaks", leaks.isEmpty())
     }
 
     private fun openClearCacheDialog() {
@@ -134,6 +141,10 @@ class StorageLocaleTest {
         storagePane()
         compose.onNodeWithText("2.3 GB").assertIsDisplayed()
         compose.onNodeWithText("8.0 GB").assertIsDisplayed()
+        compose.onNodeWithText("Downloads").assertIsDisplayed()
+        compose.onNodeWithText("Free").assertIsDisplayed()
+        compose.onNodeWithText("Local copies").assertIsDisplayed()
+        compose.onNodeWithTag("storage_local_copies_value").assertTextEquals("350 MB")
         assertNoCyrillic()
     }
 
@@ -143,6 +154,10 @@ class StorageLocaleTest {
         storagePane()
         compose.onNodeWithText("2,3 GB").assertIsDisplayed()
         compose.onNodeWithText("8,0 GB").assertIsDisplayed()
+        compose.onNodeWithText("Pobrania").assertIsDisplayed()
+        compose.onNodeWithText("Wolne").assertIsDisplayed()
+        compose.onNodeWithText("Lokalne kopie").assertIsDisplayed()
+        compose.onNodeWithTag("storage_local_copies_value").assertTextEquals("350 MB")
         assertNoCyrillic()
     }
 

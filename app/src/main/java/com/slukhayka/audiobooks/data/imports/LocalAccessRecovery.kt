@@ -76,7 +76,12 @@ object LocalAccessRecovery {
     /**
      * #1185/T2 — the recovery state of the open book, from its stored rows.
      * [isDocumentReadable] is the caller's REAL verdict on a SAF document URI:
-     * a revoked grant or a dead provider makes the local audio unreadable, so
+     * [alternativeSources] keeps the tracks of each non-refused alternative
+     * Source together. Only a complete, nonempty readable Source is ready.
+     * A stored HTTP URL is not a readiness verdict; readable cached files and
+     * SAF documents can prove an alternative without network I/O.
+     * [otherPlayableSource] accepts an independently verified playback verdict.
+     * A revoked grant or a dead provider makes the local audio unreadable, so
      * the panel must say «тека недоступна» and offer «відновити доступ» —
      * trusting the `content://` scheme alone would hide exactly that case.
      */
@@ -86,17 +91,25 @@ object LocalAccessRecovery {
         localTracks: List<LocalTrackAddress>,
         isLocalFileReady: (String?) -> Boolean,
         isDocumentReadable: (String) -> Boolean,
-        otherPlayableSource: Boolean
+        otherPlayableSource: Boolean = false,
+        alternativeSources: List<List<LocalTrackAddress>> = emptyList()
     ): State {
-        val localFilesUnreadable = localTracks.any { track ->
-            !isLocalFileReady(track.localFilePath) &&
-                !(SmartRetryPolicy.isLocalDocumentAddress(track.url) && isDocumentReadable(track.url))
+        fun readable(track: LocalTrackAddress): Boolean =
+            isLocalFileReady(track.localFilePath) ||
+                (SmartRetryPolicy.isLocalDocumentAddress(track.url) && isDocumentReadable(track.url))
+
+        val localFilesUnreadable = (localBook && localTracks.isEmpty()) || localTracks.any { !readable(it) }
+        // A stored HTTP address proves neither connectivity nor a healthy
+        // remote stream. Only a verified caller verdict or readable local
+        // alternative can hide recovery; this decision never probes the network.
+        val alternativeReadable = otherPlayableSource || alternativeSources.any { sourceTracks ->
+            sourceTracks.isNotEmpty() && sourceTracks.all(::readable)
         }
         return State(
             localBook = localBook,
             hasKnownFolder = hasKnownFolder,
             localFilesUnreadable = localFilesUnreadable,
-            otherPlayableSource = otherPlayableSource
+            otherPlayableSource = alternativeReadable
         )
     }
 

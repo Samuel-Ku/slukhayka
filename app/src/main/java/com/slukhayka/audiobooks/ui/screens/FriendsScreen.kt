@@ -169,6 +169,7 @@ fun FriendsScreen(
                 onSettingsClick = if (onBack == null) onOpenSettings else null,
                 onBackClick = if (person != null) ({ selected = null }) else onBack,
                 showBrandMark = person == null && onBack == null,
+                compact = person != null || onBack != null,
             )
             val posts = if (person == null) visiblePosts else visiblePosts.filter { it.authorPseudonym == person }
             val incoming = feed.incoming.filterNot(feed.blocks::hides).sorted()
@@ -220,7 +221,7 @@ fun FriendsScreen(
             val reserve = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
             when {
                 tab == 2 && incoming.isEmpty() && outgoing.isEmpty() -> Box(
-                    Modifier.weight(1f).fillMaxWidth().padding(reserve),
+                    Modifier.weight(1f).fillMaxWidth().padding(vertical = PaperInkDimens.SpaceLg),
                     contentAlignment = Alignment.Center,
                 ) {
                     EmptyStatePanel(title = stringResource(R.string.social_no_requests), body = "")
@@ -252,7 +253,7 @@ fun FriendsScreen(
                     }
                 }
                 posts.isEmpty() || (tab == 1 && person == null) -> Box(
-                    Modifier.weight(1f).fillMaxWidth().padding(reserve),
+                    Modifier.weight(1f).fillMaxWidth().padding(vertical = PaperInkDimens.SpaceLg),
                     contentAlignment = Alignment.Center
                 ) {
                     if (contacts.isEmpty()) {

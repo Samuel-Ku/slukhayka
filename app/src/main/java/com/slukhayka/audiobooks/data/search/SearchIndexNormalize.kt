@@ -30,6 +30,10 @@ object SearchIndexNormalize {
      * prefix-match (verified against SQLite — the quoted star matches
      * nothing, the bare star matches).
      *
+     * Latin tokens of four or more letters also try bounded Cyrillic candidates in
+     * the same MATCH expression. SearchMatch checks the forward transliteration
+     * before accepting that candidate, and keeps direct matches first.
+     *
      * The fold keeps only letters, digits and spaces, so a bare token can
      * never break out of the MATCH string — except the four FTS operator
      * words (AND/OR/NOT/NEAR), which stay quoted-exact without the star.
@@ -40,10 +44,15 @@ object SearchIndexNormalize {
         val tokens = CollectionMatcher.normalizeTitle(query)
             .split(' ')
             .filter { it.isNotBlank() }
-            .take(maxTokens.coerceAtLeast(1))
+            .take(maxTokens.coerceIn(1, 10))
         if (tokens.isEmpty()) return null
         return tokens.joinToString(" ") { token ->
-            if (token.uppercase() in FTS_OPERATORS) "\"$token\"" else "$token*"
+            if (token.uppercase() in FTS_OPERATORS) "\"$token\""
+            else {
+                val candidates = SearchMatch.cyrillicCandidates(token)
+                if (candidates.isEmpty()) "$token*"
+                else (listOf(token) + candidates).joinToString(" OR ", "(", ")") { "$it*" }
+            }
         }
     }
 

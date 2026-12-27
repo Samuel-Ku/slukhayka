@@ -32,7 +32,18 @@ def query(source, method):
     before, found, _ = source.partition("fun " + method + "(")
     if not found:
         raise ValueError(method)
-    return before.rsplit('"""', 2)[1]
+    sql = before.rsplit('"""', 2)[1]
+    # Expand the same shared predicates Room sees, including the policy limit.
+    for name in ("PLAYABLE_MATCHING_EDITION", "FRESH_EDITION_AVAILABILITY"):
+        if "$" + name in sql:
+            fragment = source.split('const val ' + name + ' = """', 1)[1].split('"""', 1)[0]
+            sql = sql.replace("$" + name, fragment)
+    ttl = "${EditionAvailabilityPolicy.MAX_TTL_SECONDS}"
+    if ttl in sql:
+        policy = DAO.parent.parent / "facets/EditionAvailabilityPolicy.kt"
+        value = re.search(r"const val MAX_TTL_SECONDS = ([0-9_]+)", policy.read_text())
+        sql = sql.replace(ttl, value.group(1).replace("_", ""))
+    return sql
 
 
 def bindings(sql, **options):

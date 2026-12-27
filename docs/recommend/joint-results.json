@@ -1,0 +1,504 @@
+{
+  "Sluhayua": {
+    "start": 1798329428230,
+    "inputs": {
+      "books.tsv": "882f8c11c3db991f08eb7795433238ca27babe6d555985ddb0acddfbdcd656b0",
+      "worker-e5.json": "052c4f1ca7e46b07e920ba5f81e77a8d30da7494c8f56aa1162c8f4e490feb6a",
+      "blind-profiles.json": "b00eb104010f1eaf7c99b36e5760196fb104b6ba9f8cd51b9034bb09c5811369",
+      "mixed-a.json": "a80752efeba65b2b56e185da96380bee65b263bffe60c4b56368b59cabc52071",
+      "mixed-b.json": "30d1ff441a1001370e5773366d66079f36799edb85079a990599d4d580546fa7"
+    },
+    "calibration": {
+      "0": {
+        "shelves": 70,
+        "hit_at_10": 0.7,
+        "recall_at_10": 0.2364,
+        "ndcg_at_10": 0.2509,
+        "labelled_hits": 82,
+        "distinct_hits": 22,
+        "avoid_appearances": 1,
+        "median_repeats": 3.0
+      },
+      "gap": {
+        "shelves": 70,
+        "hit_at_10": 0.5857,
+        "recall_at_10": 0.1793,
+        "ndcg_at_10": 0.2023,
+        "labelled_hits": 65,
+        "distinct_hits": 16,
+        "avoid_appearances": 1,
+        "median_repeats": 3.0
+      },
+      "0.025": {
+        "shelves": 70,
+        "hit_at_10": 0.7143,
+        "recall_at_10": 0.2421,
+        "ndcg_at_10": 0.2495,
+        "labelled_hits": 84,
+        "distinct_hits": 23,
+        "avoid_appearances": 1,
+        "median_repeats": 3.0
+      },
+      "0.05": {
+        "shelves": 70,
+        "hit_at_10": 0.8143,
+        "recall_at_10": 0.274,
+        "ndcg_at_10": 0.2749,
+        "labelled_hits": 95,
+        "distinct_hits": 25,
+        "avoid_appearances": 1,
+        "median_repeats": 3.5
+      },
+      "0.1": {
+        "shelves": 70,
+        "hit_at_10": 0.8286,
+        "recall_at_10": 0.285,
+        "ndcg_at_10": 0.285,
+        "labelled_hits": 98,
+        "distinct_hits": 24,
+        "avoid_appearances": 1,
+        "median_repeats": 5.0
+      },
+      "0.2": {
+        "shelves": 70,
+        "hit_at_10": 0.8286,
+        "recall_at_10": 0.285,
+        "ndcg_at_10": 0.2835,
+        "labelled_hits": 98,
+        "distinct_hits": 24,
+        "avoid_appearances": 1,
+        "median_repeats": 5.0
+      },
+      "0.4": {
+        "shelves": 70,
+        "hit_at_10": 0.8571,
+        "recall_at_10": 0.2443,
+        "ndcg_at_10": 0.25,
+        "labelled_hits": 82,
+        "distinct_hits": 21,
+        "avoid_appearances": 1,
+        "median_repeats": 4.0
+      }
+    },
+    "weight": 0.1,
+    "holdout": {
+      "gap": {
+        "shelves": 42,
+        "hit_at_10": 0.619,
+        "recall_at_10": 0.1508,
+        "ndcg_at_10": 0.1439,
+        "labelled_hits": 38,
+        "distinct_hits": 10,
+        "avoid_appearances": 0,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 3,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 3,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 8,
+        "transitions_above_two": 17
+      },
+      "local": {
+        "shelves": 42,
+        "hit_at_10": 0.619,
+        "recall_at_10": 0.1349,
+        "ndcg_at_10": 0.1329,
+        "labelled_hits": 34,
+        "distinct_hits": 10,
+        "avoid_appearances": 0,
+        "median_repeats": 4.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 4,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 2,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 4,
+        "transitions_above_two": 24
+      },
+      "local_balance": {
+        "shelves": 42,
+        "hit_at_10": 0.5238,
+        "recall_at_10": 0.123,
+        "ndcg_at_10": 0.1202,
+        "labelled_hits": 31,
+        "distinct_hits": 10,
+        "avoid_appearances": 0,
+        "median_repeats": 5.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 4,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 2,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 5,
+        "transitions_above_two": 23
+      },
+      "local_cap": {
+        "shelves": 42,
+        "hit_at_10": 0.5714,
+        "recall_at_10": 0.1349,
+        "ndcg_at_10": 0.1318,
+        "labelled_hits": 34,
+        "distinct_hits": 12,
+        "avoid_appearances": 0,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 4,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 3,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 3,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 5,
+        "transitions_above_two": 0
+      },
+      "local_both": {
+        "shelves": 42,
+        "hit_at_10": 0.5476,
+        "recall_at_10": 0.127,
+        "ndcg_at_10": 0.1232,
+        "labelled_hits": 32,
+        "distinct_hits": 11,
+        "avoid_appearances": 0,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 4,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 3,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 4,
+        "transitions_above_two": 0
+      },
+      "joint": {
+        "shelves": 42,
+        "hit_at_10": 0.619,
+        "recall_at_10": 0.127,
+        "ndcg_at_10": 0.1284,
+        "labelled_hits": 32,
+        "distinct_hits": 9,
+        "avoid_appearances": 0,
+        "median_repeats": 4.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 3,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 2,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 4,
+        "transitions_above_two": 32
+      },
+      "joint_balance": {
+        "shelves": 42,
+        "hit_at_10": 0.5714,
+        "recall_at_10": 0.119,
+        "ndcg_at_10": 0.1182,
+        "labelled_hits": 30,
+        "distinct_hits": 9,
+        "avoid_appearances": 0,
+        "median_repeats": 4.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 3,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 2,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 2
+        },
+        "both_interests": 4,
+        "transitions_above_two": 27
+      },
+      "joint_cap": {
+        "shelves": 42,
+        "hit_at_10": 0.5476,
+        "recall_at_10": 0.123,
+        "ndcg_at_10": 0.1238,
+        "labelled_hits": 31,
+        "distinct_hits": 11,
+        "avoid_appearances": 0,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 3,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 2,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 3,
+          "о панно інно|павло тичина": 3
+        },
+        "both_interests": 4,
+        "transitions_above_two": 0
+      },
+      "joint_both": {
+        "shelves": 42,
+        "hit_at_10": 0.5238,
+        "recall_at_10": 0.1151,
+        "ndcg_at_10": 0.1158,
+        "labelled_hits": 29,
+        "distinct_hits": 10,
+        "avoid_appearances": 0,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "бабине літо|дмитро загул": 3,
+          "я романтика|микола хвильовий": 0,
+          "чигрине чигрине|тарас шевченко": 2,
+          "захар беркут|іван франко": 0,
+          "мартин боруля|іван карпенкокарий": 2,
+          "о панно інно|павло тичина": 3
+        },
+        "both_interests": 3,
+        "transitions_above_two": 0
+      }
+    }
+  },
+  "LibriVox": {
+    "start": 1798329502461,
+    "inputs": {
+      "lv.tsv": "81c7feac479f93457b1f6ccf94cd8cb754d542d8ee54048f9a6815bfc4d5eac7",
+      "lv-e5.json": "f4e9e46ed8bfe0e177a99e584f2c413039fdd108d9fefbc2ea0ec28f3af2dd3c",
+      "blind-librivox.json": "4d77375e70722f7a29c81e3d89127b87263700cb936223d70814dbf83170c296",
+      "mixed-lv.json": "95d71b1f95f0257523d3bcd9d89b095f0b8ace33ea3d340cdb25703caca2bfa1"
+    },
+    "calibration": {
+      "0": {
+        "shelves": 35,
+        "hit_at_10": 0.5429,
+        "recall_at_10": 0.1881,
+        "ndcg_at_10": 0.209,
+        "labelled_hits": 22,
+        "distinct_hits": 10,
+        "avoid_appearances": 6,
+        "median_repeats": 1.0
+      },
+      "gap": {
+        "shelves": 35,
+        "hit_at_10": 0.4857,
+        "recall_at_10": 0.1667,
+        "ndcg_at_10": 0.1564,
+        "labelled_hits": 20,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 1.0
+      },
+      "0.025": {
+        "shelves": 35,
+        "hit_at_10": 0.5143,
+        "recall_at_10": 0.1976,
+        "ndcg_at_10": 0.2245,
+        "labelled_hits": 23,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0
+      },
+      "0.05": {
+        "shelves": 35,
+        "hit_at_10": 0.5143,
+        "recall_at_10": 0.1976,
+        "ndcg_at_10": 0.2245,
+        "labelled_hits": 23,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0
+      },
+      "0.1": {
+        "shelves": 35,
+        "hit_at_10": 0.5143,
+        "recall_at_10": 0.1976,
+        "ndcg_at_10": 0.2245,
+        "labelled_hits": 23,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0
+      },
+      "0.2": {
+        "shelves": 35,
+        "hit_at_10": 0.5143,
+        "recall_at_10": 0.1976,
+        "ndcg_at_10": 0.2245,
+        "labelled_hits": 23,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0
+      },
+      "0.4": {
+        "shelves": 35,
+        "hit_at_10": 0.5143,
+        "recall_at_10": 0.1976,
+        "ndcg_at_10": 0.2245,
+        "labelled_hits": 23,
+        "distinct_hits": 7,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0
+      }
+    },
+    "weight": 0.025,
+    "holdout": {
+      "gap": {
+        "shelves": 21,
+        "hit_at_10": 0.9524,
+        "recall_at_10": 0.3333,
+        "ndcg_at_10": 0.3585,
+        "labelled_hits": 42,
+        "distinct_hits": 11,
+        "avoid_appearances": 2,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 3,
+          "around the world in seventytwo days|nellie bly": 5
+        },
+        "both_interests": 9,
+        "transitions_above_two": 6
+      },
+      "local": {
+        "shelves": 21,
+        "hit_at_10": 0.7143,
+        "recall_at_10": 0.254,
+        "ndcg_at_10": 0.296,
+        "labelled_hits": 32,
+        "distinct_hits": 8,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 4,
+          "around the world in seventytwo days|nellie bly": 1
+        },
+        "both_interests": 9,
+        "transitions_above_two": 6
+      },
+      "local_balance": {
+        "shelves": 21,
+        "hit_at_10": 0.7143,
+        "recall_at_10": 0.254,
+        "ndcg_at_10": 0.296,
+        "labelled_hits": 32,
+        "distinct_hits": 8,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 4,
+          "around the world in seventytwo days|nellie bly": 1
+        },
+        "both_interests": 9,
+        "transitions_above_two": 6
+      },
+      "local_cap": {
+        "shelves": 21,
+        "hit_at_10": 0.7143,
+        "recall_at_10": 0.2381,
+        "ndcg_at_10": 0.2785,
+        "labelled_hits": 30,
+        "distinct_hits": 9,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 4,
+          "fábulas de esopo vol 1|aesop": 4,
+          "around the world in seventytwo days|nellie bly": 1
+        },
+        "both_interests": 6,
+        "transitions_above_two": 0
+      },
+      "local_both": {
+        "shelves": 21,
+        "hit_at_10": 0.7143,
+        "recall_at_10": 0.2381,
+        "ndcg_at_10": 0.2785,
+        "labelled_hits": 30,
+        "distinct_hits": 9,
+        "avoid_appearances": 4,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 4,
+          "fábulas de esopo vol 1|aesop": 4,
+          "around the world in seventytwo days|nellie bly": 1
+        },
+        "both_interests": 6,
+        "transitions_above_two": 0
+      },
+      "joint": {
+        "shelves": 21,
+        "hit_at_10": 0.8571,
+        "recall_at_10": 0.3333,
+        "ndcg_at_10": 0.3468,
+        "labelled_hits": 42,
+        "distinct_hits": 11,
+        "avoid_appearances": 2,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 3,
+          "around the world in seventytwo days|nellie bly": 5
+        },
+        "both_interests": 9,
+        "transitions_above_two": 6
+      },
+      "joint_balance": {
+        "shelves": 21,
+        "hit_at_10": 0.8571,
+        "recall_at_10": 0.3254,
+        "ndcg_at_10": 0.34,
+        "labelled_hits": 41,
+        "distinct_hits": 11,
+        "avoid_appearances": 2,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 3,
+          "around the world in seventytwo days|nellie bly": 5
+        },
+        "both_interests": 9,
+        "transitions_above_two": 6
+      },
+      "joint_cap": {
+        "shelves": 21,
+        "hit_at_10": 0.8571,
+        "recall_at_10": 0.3095,
+        "ndcg_at_10": 0.3252,
+        "labelled_hits": 39,
+        "distinct_hits": 11,
+        "avoid_appearances": 2,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 3,
+          "around the world in seventytwo days|nellie bly": 5
+        },
+        "both_interests": 6,
+        "transitions_above_two": 0
+      },
+      "joint_both": {
+        "shelves": 21,
+        "hit_at_10": 0.8571,
+        "recall_at_10": 0.3016,
+        "ndcg_at_10": 0.3184,
+        "labelled_hits": 38,
+        "distinct_hits": 11,
+        "avoid_appearances": 2,
+        "median_repeats": 2.0,
+        "distinct_by_seed": {
+          "three musketeers|alexandre dumas": 3,
+          "fábulas de esopo vol 1|aesop": 3,
+          "around the world in seventytwo days|nellie bly": 5
+        },
+        "both_interests": 6,
+        "transitions_above_two": 0
+      }
+    }
+  }
+}

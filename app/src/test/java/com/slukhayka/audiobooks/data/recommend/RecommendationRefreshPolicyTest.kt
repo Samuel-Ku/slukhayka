@@ -60,6 +60,16 @@ class RecommendationRefreshPolicyTest {
     }
 
     @Test
+    fun `gaining or losing a readable offline edition refreshes the shelf`() {
+        val online = signal(started = false)
+        val local = online.copy(hasReadableLocalCopy = true)
+        val changes = listOf(online, online, local, local, online)
+            .map { RecommendationRefreshPolicy.libraryKey(listOf(it)) }
+            .zipWithNext { before, after -> before != after }
+        assertEquals(listOf(false, true, false, true), changes)
+    }
+
+    @Test
     fun `the key is order-independent`() {
         val a = listOf(signal(id = "a"), signal(id = "b"))
         val b = listOf(signal(id = "b"), signal(id = "a"))

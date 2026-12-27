@@ -23,6 +23,47 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class VerifiedPlayerListeningTest {
+    @Test fun `coverage reads the playing engine at each tick and before seek and pause`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val books = TestDataFactory.dataBooks()
+        val book = books.first()
+        val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
+        val tracks = TestDataFactory.tracksFor(book, "4read")
+        val playable = chapters.mapIndexed { index, chapter -> SourceCatalog.PlayableChapter(chapter, tracks[index]) }
+        val factory = RecordingPlayerFactory()
+        val ends = mutableListOf<Long>()
+        lateinit var manager: AudioPlayerManager
+        manager = AudioPlayerManager(ApplicationProvider.getApplicationContext<Context>(),
+            ListeningStateStore(FakeAudiobookDao(books, chapters), dispatcher), { playable },
+            injectedPlayerFactory = factory, ioDispatcher = dispatcher, widgetSyncEnabled = false,
+            monotonicNow = { testScheduler.currentTime },
+            onListeningObservation = {
+                if (it is ListeningObservation.Played) ends += manager.listeningEndMs(book.id)
+            })
+        try {
+            manager.loadAndPlayBook(book, chapters, playable)
+            runCurrent()
+            factory.current.simulateReady(chapters.first().durationSeconds * 1000L)
+            runCurrent()
+            factory.current.notifyIsPlayingChanged(true)
+            advanceTimeBy(1000L)
+            factory.current.simulatePlayback(1000L)
+            runCurrent()
+            advanceTimeBy(250L)
+            factory.current.simulatePlayback(1250L)
+            manager.seekTo(20000L)
+            advanceTimeBy(150L)
+            factory.current.simulatePlayback(20150L)
+            manager.pause()
+            assertEquals(listOf(1000L, 1250L, 20150L), ends)
+            assertEquals(0L, manager.listeningEndMs(book.id))
+        } finally {
+            manager.release()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun `engine callbacks pause seek and release account wall time exactly once`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
@@ -178,9 +219,10 @@ class VerifiedPlayerListeningTest {
         org.robolectric.Shadows.shadowOf(context.contentResolver)
             .registerInputStream(uri, byteArrayOf(1, 2, 3).inputStream())
         assertEquals(1, context.contentResolver.openInputStream(uri)!!.use { it.read() })
+        val direct = java.util.concurrent.Executor { it.run() }
         val database = androidx.room.Room.inMemoryDatabaseBuilder(context,
             com.slukhayka.audiobooks.data.db.AudiobookDatabase::class.java)
-            .allowMainThreadQueries().build()
+            .allowMainThreadQueries().setQueryExecutor(direct).setTransactionExecutor(direct).build()
         val book = TestDataFactory.dataBooks().first().copy(totalChapters = 1)
         val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }.take(1)
         val dao = database.audiobookDao()
@@ -214,7 +256,7 @@ class VerifiedPlayerListeningTest {
             factory.current.simulateReady(chapters.single().durationSeconds * 1000L)
             factory.current.notifyIsPlayingChanged(true); runCurrent()
             assertEquals(listOf(true, false), starts)
-        } finally { manager.release(); database.close(); Dispatchers.resetMain() }
+        } finally { manager.release(); runCurrent(); database.close(); Dispatchers.resetMain() }
     }
 
     @Test fun `Cast finish uses confirmed receiver duration when chapter metadata is unknown`() = runTest {

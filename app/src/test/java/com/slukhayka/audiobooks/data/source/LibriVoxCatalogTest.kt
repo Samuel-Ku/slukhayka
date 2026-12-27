@@ -70,7 +70,7 @@ class LibriVoxCatalogTest {
     fun `catalog pages through the api offset until the limit`() = runBlocking {
         val page1 = """
             {"books":[
-              {"title":"Книга А","language":"English","url_librivox":"https://librivox.org/a",
+              {"title":"Книга А","description":"<p>Полярна експедиція</p>","language":"English","url_librivox":"https://librivox.org/a",
                "url_zip_file":"https://archive.org/compress/knyha_a_2601_librivox/128kb/mp3.zip",
                "totaltimesecs":60,"authors":[{"first_name":"Автор","last_name":"А"}]}
             ]}
@@ -83,6 +83,7 @@ class LibriVoxCatalogTest {
         // Page 1 has one admitted record, page 2 is empty -> the pass stops.
         assertEquals(1, cards.size)
         assertEquals("Книга А", cards.single().title)
+        assertEquals("Полярна експедиція", cards.single().description)
         assertEquals("https://archive.org/details/knyha_a_2601_librivox", cards.single().url)
     }
 

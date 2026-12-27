@@ -78,6 +78,67 @@ class RoomSubmissionProjectionWriterTest {
     )
 
     @Test
+    fun `colliding publication URL hashes keep separate sources tracks and retries`() = runBlocking {
+        val firstUrl = "https://www.youtube.com/playlist?list=PLAa"
+        val secondUrl = "https://www.youtube.com/playlist?list=PLBB"
+        assertEquals(firstUrl.hashCode(), secondUrl.hashCode())
+        val first = publication(firstUrl)
+        val second = publication(secondUrl, chapters = listOf(
+            SubmissionChapter("Інша копія", "https://www.youtube.com/watch?v=biwxkjI06KA")))
+        writer.apply(listOf(first))
+        val firstSource = dao.getSourceByUrl(firstUrl)!!
+        val firstTracks = dao.getTracksForSourceSync(firstSource.id)
+        writer.apply(listOf(second))
+        val secondSource = dao.getSourceByUrl(secondUrl)!!
+        assertTrue(firstSource.id != secondSource.id)
+        assertEquals(firstSource.editionId, secondSource.editionId)
+        assertEquals(firstSource, dao.getSourceByUrl(firstUrl))
+        assertEquals(firstTracks, dao.getTracksForSourceSync(firstSource.id))
+        val secondTracks = dao.getTracksForSourceSync(secondSource.id)
+        assertEquals(second.chapters.map { it.watchUrl }, secondTracks.map { it.url })
+        assertTrue(secondTracks.all { it.sourceId == secondSource.id })
+        assertTrue(firstTracks.map { it.id }.intersect(secondTracks.map { it.id }.toSet()).isEmpty())
+        writer.apply(listOf(first, second, publication("https://www.youtube.com/playlist?list=PLlater")))
+        assertEquals(firstTracks, dao.getTracksForSourceSync(firstSource.id))
+        assertEquals(secondTracks, dao.getTracksForSourceSync(secondSource.id))
+        assertEquals(3, dao.getSourcesForBookSync(firstSource.bookId).size)
+    }
+
+    @Test
+    fun `track failure rolls back source and retry completes without duplicates`() = runBlocking {
+        val url = "https://www.youtube.com/playlist?list=PLatomic"
+        val publication = publication(url)
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_second_track BEFORE INSERT ON source_tracks " +
+                "WHEN NEW.trackIndex = 1 BEGIN SELECT RAISE(ABORT, 'controlled track failure'); END"
+        )
+        var failed = false
+        try {
+            writer.apply(listOf(publication))
+        } catch (failure: Exception) {
+            assertTrue("failure must come from the SQLite trigger",
+                generateSequence<Throwable>(failure) { it.cause }.any { it.message?.contains("controlled track failure") == true })
+            failed = true
+        } finally {
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_second_track")
+        }
+        assertTrue("actual SQLite trigger must fail insertion", failed)
+        assertNull("failed initial tracks must not leave the dedup shortcut armed", dao.getSourceByUrl(url))
+        db.openHelper.writableDatabase.query("SELECT COUNT(*) FROM source_tracks").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+        writer.apply(listOf(publication))
+        val source = dao.getSourceByUrl(url)!!
+        val tracks = dao.getTracksForSourceSync(source.id)
+        assertEquals(2, tracks.size)
+        assertEquals(publication.chapters.map { it.watchUrl }, tracks.sortedBy { it.trackIndex }.map { it.url })
+        writer.apply(listOf(publication.copy(chapters = emptyList())))
+        assertEquals(source, dao.getSourceByUrl(url))
+        assertEquals(tracks, dao.getTracksForSourceSync(source.id))
+    }
+
+    @Test
     fun `a published source materializes in the catalog shape`() = runBlocking {
         writer.apply(listOf(publication("https://www.youtube.com/playlist?list=PLking1")))
 

@@ -297,19 +297,15 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
         if (!isPlayableMode || publication.chapters.isEmpty()) return
 
         val sourceId = "youtube-$editionId-${Integer.toHexString(normalizedUrl.hashCode())}"
-        dao.insertSources(
-            listOf(
-                SourceEntity(
-                    id = sourceId,
-                    bookId = workId,
-                    editionId = editionId,
-                    type = "youtube",
-                    url = normalizedUrl,
-                    addedAt = publication.submittedAt
-                )
-            )
-        )
-        dao.insertTracks(
+        dao.insertSourceWithTracksIfAbsent(
+            SourceEntity(
+                id = sourceId,
+                bookId = workId,
+                editionId = editionId,
+                type = "youtube",
+                url = normalizedUrl,
+                addedAt = publication.submittedAt
+            ),
             publication.chapters.mapIndexed { index, chapter ->
                 SourceTrackEntity(
                     id = MetadataAssertions.trackId(sourceId, index),

@@ -11,6 +11,10 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
+import com.slukhayka.audiobooks.data.metadata.SourceContentAssessment
+import com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup
+import com.slukhayka.audiobooks.data.metadata.SourceContentConfidence
+import com.slukhayka.audiobooks.data.metadata.SourceContentFinding
 import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
@@ -135,6 +139,53 @@ class EditionSourceOriginTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun `confirmed mismatch removes playback and stored fallback only for its own Edition`() = runBlocking {
+        val page = "https://sound-books.net/kobzar.html"
+        val adapter = FakeSourceAdapter("soundbooks", detail(page, "https://arch.sound-books.net/1.mp3"))
+        var finding: SourceContentAssessment? = null
+        val cat = SourceCatalog(
+            dao, listOf(adapter), imports(adapter), writeBatchRunner = normalRunner,
+            contentAssessments = SourceContentAssessmentLookup { _, _ -> finding }
+        )
+        val book = "reviewed-book"
+        seedChapterlessBook(book, page)
+        assertTrue(cat.getPlayableChapters(book).single().track != null)
+        val edition = requireNotNull(dao.getEditionForWork(book)).id
+        val mismatch = SourceContentAssessment(
+            "soundbooks", edition, SourceContentFinding.WRONG_WORK,
+            SourceContentConfidence.CONFIRMED, 1000L, "Different recording verified"
+        )
+        for (unrelated in listOf(
+            mismatch.copy(sourceId = "4read"), mismatch.copy(editionId = "other"),
+            mismatch.copy(confidence = SourceContentConfidence.SUSPECTED)
+        )) {
+            finding = unrelated
+            assertTrue(cat.getPlayableChapters(book).single().track != null)
+            assertTrue(cat.storedEditionSources(book).single().single().track != null)
+        }
+        for (reason in listOf(SourceContentFinding.WRONG_WORK, SourceContentFinding.ADVERTISEMENT)) {
+            finding = mismatch.copy(finding = reason)
+            assertNull(cat.getPlayableChapters(book).single().track)
+            assertTrue(cat.storedEditionSources(book).isEmpty())
+        }
+        val primary = dao.getSourcesForBookSync(book).single()
+        val alternate = primary.copy(id = "another-upload", url = "https://sound-books.net/alternate.html")
+        dao.insertSources(listOf(alternate))
+        val track = dao.getTracksForSourceSync(primary.id).single().copy(
+            id = "another-track", sourceId = alternate.id, url = "https://arch.sound-books.net/alternate.mp3"
+        )
+        dao.insertTracks(listOf(track))
+        assertEquals(track.id, cat.getPlayableChapters(book).single().track?.id)
+        assertEquals(track.id, cat.storedEditionSources(book).single().single().track?.id)
+        finding = mismatch.copy(sourceId = alternate.id)
+        assertEquals(primary.id, cat.getPlayableChapters(book).single().track?.sourceId)
+        assertEquals(primary.id, cat.storedEditionSources(book).single().single().track?.sourceId)
+        finding = mismatch.copy(finding = SourceContentFinding.FULL_TEXT, checkedAtMillis = 2000L)
+        assertTrue(cat.getPlayableChapters(book).single().track != null)
+        assertEquals(1, adapter.fetchCalls)
     }
 
     @Test

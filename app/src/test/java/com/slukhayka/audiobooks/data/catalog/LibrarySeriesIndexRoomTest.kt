@@ -101,6 +101,31 @@ class LibrarySeriesIndexRoomTest {
     }
 
     @Test
+    fun `catalogue series read includes persisted unowned works and explicit memberships without requests`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var requests = 0
+        val adapter = object : com.slukhayka.audiobooks.data.source.SourceAdapter {
+            override val sourceId = "t1"
+            override suspend fun search(query: String): List<com.slukhayka.audiobooks.data.source.SourceBook> { requests++; error("network") }
+            override suspend fun fetchNew(limit: Int): List<com.slukhayka.audiobooks.data.source.SourceBook> { requests++; error("network") }
+            override suspend fun fetchBookPage(url: String): com.slukhayka.audiobooks.data.source.SourceBookDetail { requests++; error("network") }
+        }
+        val catalog = SourceCatalog(dao, listOf(adapter),
+            com.slukhayka.audiobooks.data.imports.LibraryImport(dao, context, listOf(adapter)))
+        assertTrue(catalog.catalogSeriesIndex().isEmpty())
+        catalog.writeWorkEdition("t1", "Перша книжка", "Автор", "", "https://t1.example/one",
+            seriesTitle = "Наявний цикл", seriesIndex = 1)
+        val second = catalog.writeWorkEdition("t1", "Друга книжка", "Автор", "", "https://t1.example/two").work
+        dao.upsertSeries(com.slukhayka.audiobooks.data.db.SeriesEntity("explicit-series", "Підтверджений цикл"))
+        dao.upsertSeriesMember(com.slukhayka.audiobooks.data.db.SeriesMemberEntity(second.id, "explicit-series", 1))
+        val index = catalog.catalogSeriesIndex()
+        assertEquals(setOf("Наявний цикл", "Підтверджений цикл"), index.map { it.title }.toSet())
+        assertTrue(index.all { it.workCount == 1 })
+        assertTrue(catalog.localSeriesIndex().isEmpty())
+        assertEquals(0, requests)
+    }
+
+    @Test
     fun `index lists only cycles with an owned book and the page resolves locally`() = runBlocking {
         own("w1", "b1", "Останнє бажання", "Відьмак", "https://4read.org/cikl/vidmak/", 1)
         own("w2", "b2", "Меч призначення", "Відьмак", "https://4read.org/cikl/vidmak/", 2)

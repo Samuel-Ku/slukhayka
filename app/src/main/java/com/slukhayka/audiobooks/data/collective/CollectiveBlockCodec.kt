@@ -142,12 +142,9 @@ object CollectiveBlockCodec {
 }
 
 /**
- * #527/#1238 — the ordered high-water mark of the shared block lane.
- *
- * [revision] is the SERVER order of the shared row (assigned by the
- * conditional publish), never a device clock. [CollectiveFeedBlock.fetchedAt]
- * stays the time the observing device actually saw the page; it is not an
- * ordering key and may move backwards across devices.
+ * Position in a document-id reconciliation sweep. [revision] is the last
+ * row's per-block server revision, retained for persisted-cursor compatibility;
+ * it does not order publications of independent blocks.
  */
 data class CollectiveBlockCursor(
     val revision: Long,
@@ -162,5 +159,7 @@ data class CollectiveBlockCursor(
 /** #527 — one bounded ordered page of shared blocks. */
 data class CollectiveBlockPage(
     val blocks: List<CollectiveFeedBlock>,
-    val nextCursor: CollectiveBlockCursor?
+    val nextCursor: CollectiveBlockCursor?,
+    /** True only after a successful read proves this sweep reached its end. */
+    val endReached: Boolean = false
 )

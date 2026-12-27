@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.data.listening
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.data.identity.ListenerIdentity
 import com.slukhayka.audiobooks.data.identity.LocalOnlyIdentity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,21 +78,27 @@ class ProgressSyncController(
         // a Firestore outage — must not hold the resume hostage. Only the
         // network part spends the budget; the local write below stays outside
         // it so an expired pull can never cancel a mirror write halfway.
-        val remote = withTimeoutOrNull(pullBudgetMs) {
+        val result = withTimeoutOrNull(pullBudgetMs) {
             val uid = identityUid() ?: return@withTimeoutOrNull null
-            remoteStore.pull(uid, editionId)
+            if (!canSync(uid)) return@withTimeoutOrNull null
+            val remote = remoteStore.pull(uid, editionId) ?: return@withTimeoutOrNull null
+            if (!canSync(uid)) return@withTimeoutOrNull null
+            val syncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
+            if (!ProgressSyncPolicy.shouldPull(remote, syncedAtServerMs)) return@withTimeoutOrNull null
+            if (!canSync(uid)) return@withTimeoutOrNull null
+            uid to remote
         }
         // The budget expiring and the cloud holding nothing land in the same
         // place: there is no remote row to apply and the local one stands.
-        if (remote == null) return@withContext
+        val (uid, remote) = result ?: return@withContext
 
-        val syncedAtServerMs = ledger.lastSyncedServerMs(editionId)
-        if (!isEnabled()) return@withContext // the switch stops it mid-flight too
-        if (!ProgressSyncPolicy.shouldPull(remote, syncedAtServerMs)) {
-            return@withContext
-        }
+        if (!isEnabled()) return@withContext
+        // The last identity check can suspend while a newer push is acknowledged.
+        // Re-read the local watermark before applying; this adds no transport work.
+        val latestSyncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
+        if (!ProgressSyncPolicy.shouldPull(remote, latestSyncedAtServerMs)) return@withContext
         mirror.applyRemoteProgress(bookId, remote)
-        ledger.recordSyncedServerMs(editionId, remote.updatedAtServerMs)
+        if (isEnabled()) recordSyncedIfNewer(uid, editionId, remote.updatedAtServerMs)
     }
 
     suspend fun pushAfterSave(bookId: String, immediate: Boolean): Unit =
@@ -102,10 +109,9 @@ class ProgressSyncController(
             val editionId = mirror.editionIdForSync(bookId) ?: return@withContext
             val local = mirror.progressByEdition(editionId) ?: return@withContext
 
-            if (!ProgressSyncPolicy.shouldPush(nowMs(), ledger.lastPushAttemptMs(editionId), immediate)) {
+            if (!ProgressSyncPolicy.shouldPush(nowMs(), ledger.lastPushAttemptMs(uid, editionId), immediate)) {
                 return@withContext
             }
-            ledger.recordPushAttempt(editionId, nowMs())
             val payload = RemoteListeningState(
                 editionId = editionId,
                 chapterIndex = local.currentChapterIndex,
@@ -114,16 +120,24 @@ class ProgressSyncController(
                 preferredSpeed = local.preferredSpeed,
                 updatedAtServerMs = 0L // stamped by the server at the transport
             )
-            // The switch stops it mid-flight too — nothing leaves after it flips.
-            if (!isEnabled()) return@withContext
+            // Recheck after local reads: the listener may have disconnected meanwhile.
+            if (!canSync(uid)) return@withContext
+            ledger.recordPushAttempt(uid, editionId, nowMs())
+            if (!canSync(uid)) return@withContext
             val serverStamp = remoteStore.push(uid, payload)
-            if (serverStamp != null && serverStamp > 0L) {
-                val previous = ledger.lastSyncedServerMs(editionId)
-                if (previous == null || serverStamp > previous) {
-                    ledger.recordSyncedServerMs(editionId, serverStamp)
-                }
+            if (serverStamp != null && serverStamp > 0L && canSync(uid)) {
+                recordSyncedIfNewer(uid, editionId, serverStamp)
             }
         }
+
+    private fun recordSyncedIfNewer(uid: String, editionId: String, serverStamp: Long) {
+        synchronized(ledger) {
+            val previous = ledger.lastSyncedServerMs(uid, editionId)
+            if (previous == null || serverStamp > previous) {
+                ledger.recordSyncedServerMs(uid, editionId, serverStamp)
+            }
+        }
+    }
 
     /**
      * The listener uid to sync under, or null when there is nothing to sync:
@@ -131,8 +145,18 @@ class ProgressSyncController(
      * so uploading would fork the listener's identity.
      */
     private suspend fun identityUid(): String? {
-        val profile = runCatching { identity.ensure() }.getOrNull() ?: return null
+        val profile = (try { identity.ensure() } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { null }) ?: return null
         return profile.uid.takeUnless { it.startsWith(LocalOnlyIdentity.LOCAL_UID_PREFIX) }
+    }
+
+    private suspend fun canSync(uid: String): Boolean {
+        if (!isEnabled()) return false
+        val currentUid = try { identity.current()?.uid } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { null }
+        return isEnabled() && currentUid == uid
     }
 
     companion object {

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "project_id": "sample",
+  "repository": "example/sample",
+  "git_remote": "origin.git",
+  "base_branch": "main",
+  "checkout": "checkout",
+  "state_root": "state",
+  "stages": [
+    {"name": "spec", "role": "planner"},
+    {"name": "implement", "role": "implementer"},
+    {"name": "review-spec", "role": "spec-reviewer"},
+    {"name": "review-standards", "role": "standards-reviewer"}
+  ],
+  "checks": [["git", "diff", "--check"]],
+  "adapters": {"intake": "local", "executor": "fixture"},
+  "permissions": {"external_reads": false, "external_writes": false, "merge": false},
+  "credential_refs": []
+}

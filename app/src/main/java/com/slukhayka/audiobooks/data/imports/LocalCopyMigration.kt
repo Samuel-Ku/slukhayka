@@ -48,7 +48,7 @@ class LocalCopyMigration(
         /** The pass already ran on this device. */
         val alreadyRan: Boolean = false,
         /**
-         * A transient failure (an unreadable tree, a rolled-back transaction)
+         * A transient failure (an unreadable tree or document, a rolled-back transaction)
          * means the pass will try again on the next launch: the once-per-device
          * marker is only written for a clean run.
          */
@@ -89,6 +89,7 @@ class LocalCopyMigration(
         val addressesByTree = mutableMapOf<String, Map<String, String>>()
         val unavailableTrees = mutableSetOf<String>()
         var rolledBack = false
+        var documentReadFailed = false
         for (book in localBooks) {
             val localSource = dao.getSourcesForBookSync(book.id).firstOrNull { it.type == "local" }
                 ?: continue
@@ -135,7 +136,9 @@ class LocalCopyMigration(
                 if (entries == null) {
                     null
                 } else {
-                    resolveAddresses(tree, entries).also { addressesByTree[tree] = it }
+                    val resolved = resolveAddresses(tree, entries)
+                    documentReadFailed = documentReadFailed || resolved.readFailed
+                    resolved.byHash.also { addressesByTree[tree] = it }
                 }
             }
             if (addresses == null) {
@@ -188,18 +191,21 @@ class LocalCopyMigration(
             booksMigrated = books,
             keptTracks = kept,
             unavailableTrees = unavailableTrees.size,
-            retryPlanned = unavailableTrees.isNotEmpty() || rolledBack
+            retryPlanned = unavailableTrees.isNotEmpty() || rolledBack || documentReadFailed
         )
     }
+
+    private data class ResolvedAddresses(val byHash: Map<String, String>, val readFailed: Boolean)
 
     /**
      * Which hash lives at which document URI. The folder memory answers first
      * (T3: an unchanged file keeps its remembered hash and is not read); only a
      * metadata miss or an unknown path reads the stream.
      */
-    private suspend fun resolveAddresses(tree: String, entries: List<LocalAudioEntry>): Map<String, String> {
+    private suspend fun resolveAddresses(tree: String, entries: List<LocalAudioEntry>): ResolvedAddresses {
         val remembered = mergedRecords(LocalFolderMemory(dao).read(tree))
         val addresses = mutableMapOf<String, String>()
+        var readFailed = false
         for (entry in entries) {
             val uri = entry.uri ?: continue
             val cached = rememberedHashFor(
@@ -219,11 +225,12 @@ class LocalCopyMigration(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "copy migration could not read ${entry.fileName}", e)
+                readFailed = true
                 null
             }
             if (!hash.isNullOrBlank()) addresses.putIfAbsent(hash, uri)
         }
-        return addresses
+        return ResolvedAddresses(addresses, readFailed)
     }
 
     private suspend fun hasRun(): Boolean =

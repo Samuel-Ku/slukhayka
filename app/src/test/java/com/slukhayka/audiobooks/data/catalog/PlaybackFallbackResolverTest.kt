@@ -29,6 +29,7 @@ class PlaybackFallbackResolverTest {
         val match = resolver.resolve(book(narrator = ""), 1, 0, "soundbooks")
         assertEquals("sluhayua", match?.sourceId)
         assertEquals("https://sluhay.com.ua/audio/0.mp3", match?.url)
+        assertNull("same Edition already supplies chapter alignment", match?.chapterDurationsSeconds)
     }
 
     @Test
@@ -206,6 +207,7 @@ class PlaybackFallbackResolverTest {
         val match = f.resolver().resolve(book(), chapterCount = 3, chapterIndex = 1, failedSourceId = "4read")
         assertEquals("https://sound-books.net/audio/1.mp3", match?.url)
         assertEquals("soundbooks", match?.sourceId)
+        assertEquals(listOf(60L, 60L, 60L), match?.chapterDurationsSeconds)
     }
 
     @Test

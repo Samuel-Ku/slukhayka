@@ -76,6 +76,8 @@ internal fun LibraryBookGrid(
         // constraint, so it answers for the list pane of a wide window exactly
         // as it answers for a whole phone window.
         val columns = libraryGridColumns(shape.gridMode)
+        // List rows own their page inset. Only the tile grid needs a gutter.
+        val sidePadding = if (shape.gridMode) AppDimens.PageSides else 0.dp
         val density = LocalDensity.current
         // `calculateCrossAxisCellSizes` is the very call `LazyVerticalGrid`
         // makes to place its columns, with the same content width (the grid's
@@ -87,7 +89,7 @@ internal fun LibraryBookGrid(
         val columnCount = with(columns) {
             with(density) {
                 calculateCrossAxisCellSizes(
-                    availableSize = (maxWidth - AppDimens.PageSides * 2)
+                    availableSize = (maxWidth - sidePadding * 2)
                         .roundToPx()
                         .coerceAtLeast(0),
                     spacing = AppDimens.SpaceMd.roundToPx()
@@ -137,8 +139,8 @@ internal fun LibraryBookGrid(
                     .fillMaxWidth()
                     .testTag("library_grid"),
                 contentPadding = PaddingValues(
-                    start = AppDimens.PageSides,
-                    end = AppDimens.PageSides,
+                    start = sidePadding,
+                    end = sidePadding,
                     top = 8.dp,
                     bottom = AppDimens.SpaceAboveMiniPlayer
                 ),

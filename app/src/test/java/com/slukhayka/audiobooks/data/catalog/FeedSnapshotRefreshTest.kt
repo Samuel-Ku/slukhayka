@@ -57,6 +57,132 @@ class FeedSnapshotRefreshTest {
     )
 
     @Test
+    fun `forced retry never joins a completed partial flight awaiting cleanup`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val catalog = FeedSnapshotPolicy.FEED_CATALOG
+        val prefix = listOf(book("Prefix"))
+        val complete = prefix + book("Rest")
+        val terminal = CompletableDeferred<FeedRefreshOutcome>()
+        terminal.complete(FeedRefreshOutcome.Data(prefix, now, isPartial = true))
+        retainTerminalFlight(module, "sluhayua|$catalog||0", terminal)
+        var calls = 0
+        try {
+            val result = module.refresh("sluhayua", catalog, forceRefresh = true) {
+                calls++
+                complete
+            }
+            assertEquals("terminal partial is not an active shared fetch", 1, calls)
+            assertEquals(FeedRefreshOutcome.Data(complete, now), result)
+            assertEquals(complete, persistence.stored.values.single().books)
+        } finally {
+            module.close()
+        }
+    }
+
+    @Test
+    fun `forced retry never joins a cancelled flight awaiting cleanup`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val catalog = FeedSnapshotPolicy.FEED_CATALOG
+        val terminal = CompletableDeferred<FeedRefreshOutcome>()
+        terminal.cancel()
+        retainTerminalFlight(module, "sluhayua|$catalog||0", terminal)
+        val complete = listOf(book("Recovered"))
+        var calls = 0
+        try {
+            val result = module.refresh("sluhayua", catalog, forceRefresh = true) {
+                calls++
+                complete
+            }
+            assertEquals(1, calls)
+            assertEquals(FeedRefreshOutcome.Data(complete, now), result)
+            assertEquals(complete, persistence.stored.values.single().books)
+        } finally {
+            module.close()
+        }
+    }
+
+    // Reproduce the observable completion/cleanup window directly. A timing
+    // race would not reliably hold this slot after Deferred became terminal.
+    // Only the fixture touches internals; assertions use refresh and persistence.
+    private fun retainTerminalFlight(
+        module: FeedSnapshotRefresh,
+        identity: String,
+        deferred: CompletableDeferred<FeedRefreshOutcome>
+    ) {
+        val holderClass = FeedSnapshotRefresh::class.java.declaredClasses
+            .single { it.simpleName == "InFlight" }
+        val constructor = holderClass.declaredConstructors.single().apply { isAccessible = true }
+        val holder = constructor.newInstance(deferred, AtomicInteger(1))
+        val field = FeedSnapshotRefresh::class.java.getDeclaredField("inFlight").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val flights = field.get(module) as java.util.concurrent.ConcurrentHashMap<String, Any>
+        flights[identity] = holder
+    }
+
+    @Test
+    fun `partial walk preserves the complete snapshot and retry fetches the complete catalogue`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val catalog = FeedSnapshotPolicy.FEED_CATALOG
+        val original = listOf(book("Original"))
+        module.refresh("sluhayua", catalog) { original }
+        val saved = persistence.stored.values.single()
+        val partial = listOf(book("Prefix"))
+        now += 1
+
+        val result = module.refresh("sluhayua", catalog, forceRefresh = true) {
+            com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                com.slukhayka.audiobooks.data.source.GateOutcome.Deferred(1000L)
+            )
+            partial
+        }
+
+        assertEquals(FeedRefreshOutcome.Data(partial, now, isPartial = true), result)
+        assertEquals("partial data never overwrites Room", saved, persistence.stored.values.single())
+        val retained = module.refresh("sluhayua", catalog) { error("complete memory entry remains fresh") }
+        assertEquals(FeedRefreshOutcome.Data(original, saved.observedAt), retained)
+
+        val complete = partial + book("Rest")
+        val retry = module.refresh("sluhayua", catalog, forceRefresh = true) { complete }
+        assertEquals(FeedRefreshOutcome.Data(complete, now), retry)
+        assertEquals(complete, persistence.stored.values.single().books)
+    }
+
+    @Test
+    fun `an incomplete first walk is not cached and the next call retries within the catalogue ttl`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val partial = listOf(book("First"))
+        val first = module.refresh("sluhayua", FeedSnapshotPolicy.FEED_CATALOG) {
+            com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                com.slukhayka.audiobooks.data.source.GateOutcome.Unavailable
+            )
+            partial
+        }
+        assertEquals(FeedRefreshOutcome.Data(partial, now, isPartial = true), first)
+        assertTrue(persistence.stored.isEmpty())
+        val complete = partial + book("Second")
+        val retry = module.refresh("sluhayua", FeedSnapshotPolicy.FEED_CATALOG) { complete }
+        assertEquals(FeedRefreshOutcome.Data(complete, now), retry)
+        assertEquals(complete, persistence.stored.values.single().books)
+    }
+
+    @Test
+    fun `deferred empty is a failure but successful empty remains honest`() = runBlocking {
+        val module = module(FakePersistence())
+        val failed = module.refresh("sluhayua", key) {
+            com.slukhayka.audiobooks.data.source.SourceRequestStatus.record(
+                com.slukhayka.audiobooks.data.source.GateOutcome.Deferred(1000L)
+            )
+            emptyList()
+        }
+        assertEquals(FeedRefreshOutcome.Failure, failed)
+        assertEquals(FeedRefreshOutcome.Empty, module.refresh("sluhayua", key) { emptyList() })
+    }
+
+    @Test
     fun `a live success is remembered and answers the next refresh without a fetch`() = runBlocking {
         val persistence = FakePersistence()
         val module = module(persistence)

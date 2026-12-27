@@ -60,6 +60,7 @@ class DownloadResumePolicyTest {
             existingBytes = 10485760L,
             status = 206,
             contentRange = "bytes 10485760-83886079/83886080",
+            savedEtag = "\"v1\"", responseEtag = "\"v1\"",
         )
         assertTrue(decision is DownloadResumePolicy.Decision.Resume)
         assertEquals(83886080L, (decision as DownloadResumePolicy.Decision.Resume).totalBytes)
@@ -71,6 +72,7 @@ class DownloadResumePolicyTest {
             existingBytes = 100L,
             status = 206,
             contentRange = "bytes 0-99/1000",
+            savedEtag = "\"v1\"", responseEtag = "\"v1\"",
         )
         assertTrue(decision is DownloadResumePolicy.Decision.Restart)
     }
@@ -78,11 +80,11 @@ class DownloadResumePolicyTest {
     @Test
     fun `206 without a usable range restarts`() {
         assertTrue(
-            DownloadResumePolicy.decide(100L, 206, null)
+            DownloadResumePolicy.decide(100L, 206, null, "\"v1\"", "\"v1\"")
                 is DownloadResumePolicy.Decision.Restart
         )
         assertTrue(
-            DownloadResumePolicy.decide(100L, 206, "bytes nope")
+            DownloadResumePolicy.decide(100L, 206, "bytes nope", "\"v1\"", "\"v1\"")
                 is DownloadResumePolicy.Decision.Restart
         )
     }
@@ -90,7 +92,7 @@ class DownloadResumePolicyTest {
     @Test
     fun `200 restarts - the server ignored the range`() {
         assertTrue(
-            DownloadResumePolicy.decide(100L, 200, null)
+            DownloadResumePolicy.decide(100L, 200, null, "\"v1\"", "\"v1\"")
                 is DownloadResumePolicy.Decision.Restart
         )
     }
@@ -98,8 +100,18 @@ class DownloadResumePolicyTest {
     @Test
     fun `empty partial never resumes`() {
         assertTrue(
-            DownloadResumePolicy.decide(0L, 206, "bytes 0-99/1000")
+            DownloadResumePolicy.decide(0L, 206, "bytes 0-99/1000", "\"v1\"", "\"v1\"")
                 is DownloadResumePolicy.Decision.Restart
         )
     }
+    @Test
+    fun `offset and equal length cannot authorize changed missing or weak validators`() {
+        for (saved in listOf(null, "", "W/\"v1\"", "\"v1\"")) {
+            for (received in listOf(null, "", "W/\"v1\"", "\"v2\"")) {
+                assertEquals(DownloadResumePolicy.Decision.Restart,
+                    DownloadResumePolicy.decide(100, 206, "bytes 100-199/200", saved, received))
+            }
+        }
+    }
+
 }

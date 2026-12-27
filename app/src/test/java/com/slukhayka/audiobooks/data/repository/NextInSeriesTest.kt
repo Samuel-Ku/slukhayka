@@ -69,13 +69,59 @@ class NextInSeriesTest {
     }
 
     @Test
-    fun `index fallback when the next numbered volume is absent`() {
+    fun `missing numbered volume is not silently skipped`() {
         val partial = listOf(
             seriesBook("book-1", seriesIndex = 1),
             seriesBook("book-5", seriesIndex = 5)
         )
-        // No volume 2; page order puts book-5 after book-1.
+        // Page order cannot turn volume 5 into the missing volume 2.
         val next = nextInSeries(currentIndex = 1, currentId = "book-1", seriesBooks = partial)
-        assertEquals("book-5", next?.id)
+        assertNull(next)
+    }
+
+    @Test
+    fun `page order does not recommend an earlier or equal numbered volume`() {
+        for (index in listOf(1, 2)) {
+            val page = listOf(seriesBook("current", 2), seriesBook("other", index))
+            assertNull(nextInSeries(2, "current", page))
+        }
+    }
+
+    @Test
+    fun `number match cannot recommend the current book`() {
+        val page = listOf(seriesBook("current", 2))
+        assertNull(nextInSeries(1, "current", page))
+    }
+
+    @Test
+    fun `duplicate current entries do not hide the next distinct book`() {
+        val page = listOf(
+            seriesBook("current", null),
+            seriesBook("current", null),
+            seriesBook("next", null)
+        )
+        assertEquals("next", nextInSeries(null, "current", page)?.id)
+    }
+
+    @Test
+    fun `unknown current number uses the series page number to avoid going backwards`() {
+        val page = listOf(seriesBook("current", 3), seriesBook("earlier", 1))
+        assertNull(nextInSeries(null, "current", page))
+    }
+
+    @Test
+    fun `unknown next number preserves page order fallback`() {
+        val page = listOf(seriesBook("current", 1), seriesBook("next", null))
+        assertEquals("next", nextInSeries(1, "current", page)?.id)
+    }
+
+    @Test
+    fun `numbered successor wins over an earlier page neighbor`() {
+        val page = listOf(
+            seriesBook("current", 2),
+            seriesBook("earlier", 1),
+            seriesBook("next", 3)
+        )
+        assertEquals("next", nextInSeries(2, "current", page)?.id)
     }
 }

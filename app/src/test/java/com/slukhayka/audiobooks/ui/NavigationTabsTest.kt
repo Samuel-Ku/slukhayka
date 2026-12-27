@@ -36,10 +36,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Spec-9 (listen-first IA): the bottom bar shows the root sections with the
- * listening panel first. ADR-0049 / #898 fixes the map at four working
- * destinations — Слухати · Огляд · Мої книги · Друзі — with Settings behind the
- * gear. Renders the extracted [AppBottomBar] directly — no `MainViewModel`, no
+ * Three listening destinations share the dock. Friends lives in the profile.
+ * Renders the extracted [AppBottomBar] directly — no `MainViewModel`, no
  * full app — so the assertions are deterministic and fast.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -80,7 +78,7 @@ class NavigationTabsTest {
     }
 
     @Test
-    fun bottomBarShowsListenBrowseLibraryAndFriendsTabs() {
+    fun bottomBarShowsThreeListeningDestinations() {
         var selected: SelectedTab? = null
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
@@ -95,9 +93,7 @@ class NavigationTabsTest {
         composeTestRule.onNodeWithTag("tab_listen").assertExists().assertIsDisplayed()
         composeTestRule.onNodeWithTag("tab_explore").assertExists().assertIsDisplayed()
         composeTestRule.onNodeWithTag("tab_library").assertExists().assertIsDisplayed()
-        // #898 / ADR-0049 — «Друзі» is the fourth WORKING section; the settings
-        // slot it takes is served by the gear in every root header.
-        composeTestRule.onNodeWithTag("tab_friends").assertExists().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tab_friends").assertDoesNotExist()
         composeTestRule.onNodeWithTag("tab_settings").assertDoesNotExist()
         // Removed tabs: the WebView and the standalone Bookmarks tab.
         composeTestRule.onNodeWithTag("tab_4read_web").assertDoesNotExist()
@@ -119,9 +115,8 @@ class NavigationTabsTest {
         composeTestRule.onNodeWithTag("tab_listen")
             .assertIsSelected()
             .assertTextEquals("Слухати")
-        composeTestRule.onNodeWithTag("tab_explore").assertTextEquals("Огляд")
-        composeTestRule.onNodeWithTag("tab_library").assertTextEquals("Мої книги")
-        composeTestRule.onNodeWithTag("tab_friends").assertTextEquals("Друзі")
+        composeTestRule.onNodeWithTag("tab_explore").assertTextEquals("Відкривати")
+        composeTestRule.onNodeWithTag("tab_library").assertTextEquals("Бібліотека")
         composeTestRule.onNodeWithTag("tab_settings").assertDoesNotExist()
 
         composeTestRule.onNodeWithContentDescription("Listen", useUnmergedTree = true)
@@ -130,6 +125,26 @@ class NavigationTabsTest {
             .assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("Library", useUnmergedTree = true)
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun profileOpensFriendsAchievementsAndSettings() {
+        var opened = ""
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                androidx.compose.foundation.layout.Column {
+                    com.slukhayka.audiobooks.ui.screens.ProfileDestinations(
+                        onFriends = { opened = "Друзі" },
+                        onAchievements = { opened = "Досягнення" },
+                        onSettings = { opened = "Налаштування" },
+                    )
+                }
+            }
+        }
+        listOf("Друзі", "Досягнення", "Налаштування").forEach { label ->
+            composeTestRule.onNodeWithText(label).assertIsDisplayed().performClick()
+            composeTestRule.runOnIdle { assertEquals(label, opened) }
+        }
     }
 
     @Test
@@ -187,24 +202,6 @@ class NavigationTabsTest {
     }
 
     @Test
-    fun friendsTabClickReportsFriendsSelection() {
-        var selected: SelectedTab? = null
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Scaffold(
-                    bottomBar = {
-                        AppBottomBar(selectedTab = SelectedTab.LISTEN) { tab -> selected = tab }
-                    }
-                ) { }
-            }
-        }
-
-        composeTestRule.onNodeWithTag("tab_friends").performClick()
-
-        assertEquals(SelectedTab.FRIENDS, selected)
-    }
-
-    @Test
     fun bottomBarKeepsEveryDestinationReachableAtTwoHundredPercentFontScale() {
         composeTestRule.setContent {
             val density = LocalDensity.current
@@ -226,16 +223,12 @@ class NavigationTabsTest {
         composeTestRule.onNodeWithTag("tab_explore")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(24.dp)
-            .assertTextEquals("Огляд")
+            .assertTextEquals("Відкривати")
         composeTestRule.onNodeWithTag("tab_library")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(24.dp)
-            .assertTextEquals("Мої книги")
-        composeTestRule.onNodeWithTag("tab_friends")
-            .assertIsDisplayed()
-            .assertHeightIsAtLeast(24.dp)
-            .assertTextEquals("Друзі")
-        listOf("Слухати", "Огляд", "Мої книги", "Друзі").forEach { label ->
+            .assertTextEquals("Бібліотека")
+        listOf("Слухати", "Відкривати", "Бібліотека").forEach { label ->
             val layouts = mutableListOf<TextLayoutResult>()
             composeTestRule.onNodeWithText(label, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

@@ -6,6 +6,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -59,9 +61,9 @@ class LibrarySectionTabsSnapshotTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("library_tab_books").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_tab_shelves").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_tab_saved").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("library_tab_books").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("library_tab_shelves").assertIsDisplayed().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("library_tab_saved").assertIsDisplayed().assertIsNotSelected()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/library_section_tabs.png"
         )
@@ -85,6 +87,9 @@ class LibrarySectionTabsSnapshotTest {
             }
         }
 
+        composeTestRule.onNodeWithTag("library_tab_books").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("library_tab_shelves").assertIsSelected()
+        composeTestRule.onNodeWithTag("library_tab_saved").assertIsNotSelected()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/library_section_tabs_shelves.png"
         )

@@ -77,6 +77,12 @@ android {
 
   defaultConfig {
     applicationId = "com.slukhayka.audiobooks"
+    // Play builds opt in with -PplayDistribution=true; GitHub releases keep APK updates.
+    val playDistribution = providers.gradleProperty("playDistribution").orElse("false").get()
+    require(playDistribution == "true" || playDistribution == "false") {
+      "playDistribution must be true or false"
+    }
+    buildConfigField("boolean", "PLAY_DISTRIBUTION", playDistribution)
     // Empty until a reviewed public graph is published. Never points at a listener endpoint.
     val graphUrl = providers.gradleProperty("recommendation.graphUrl").orElse("").get()
     require(graphUrl.isEmpty() || graphUrl.startsWith("https://"))
@@ -609,14 +615,16 @@ afterEvaluate {
           // Cap the fan-out to keep local builds responsive and avoid making
           // CI workers contend for memory.
           maxParallelForks = minOf(4, Runtime.getRuntime().availableProcessors())
-        } else {
-          maxParallelForks = 1
-        }
-        if (requestedAlias == "testRoomRobolectricOnly") {
+        } else if (requestedAlias == "testRoomRobolectricOnly") {
+          // Two PR #2075 runs reached the one-hour limit with one worker.
+          // Bound concurrency to two 2 GiB heaps and keep each class isolated.
+          maxParallelForks = minOf(2, Runtime.getRuntime().availableProcessors())
           // Robolectric keeps Android framework state for the life of a test
           // JVM. A fresh worker per class prevents that state from accumulating
           // across the long non-native accessibility suite.
           forkEvery = 1
+        } else {
+          maxParallelForks = 1
         }
       }
       if (requestedAlias.startsWith("testRoomNative")) {

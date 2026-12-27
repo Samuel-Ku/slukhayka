@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Слухайка · Обрій</title>
+<link rel="stylesheet" href="../../2026-ui-refresh/assets/fonts/fonts.css">
+<link rel="stylesheet" href="horizon.css">
+<link rel="stylesheet" href="screens.css">
+<script defer src="../icons.js"></script><script defer src="horizon.js"></script><script defer src="screens.js"></script></head>
+<body>
+<div class="light" aria-hidden="true"><img src="dune.png" alt=""></div>
+<main id="full" hidden>
+<header><button class="brand" data-do="collapse"><svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"><path d="M3 16v5m6-11v17m6-22v25m6-21v17m6-14v11m6-7v4"/></svg>Слухайка</button>
+<button class="round glass mobile" data-do="collapse" aria-label="Згорнути" data-icon="down"></button>
+<span class="status">Зараз слухаю</span>
+<div class="headtools"><button data-do="search" class="round glass desktop" aria-label="Пошук" data-icon="search"></button>
+<button class="glass library desktop" data-do="library"><span data-icon="library"></span>Мої книги</button>
+<button class="round glass mobile" data-do="menu" aria-label="Ще" data-icon="more"></button></div></header>
+<section class="player">
+<div class="art" id="cover"></div>
+<div class="right">
+<div class="intro"><div><h1></h1><p id="author"></p></div><button class="round" data-do="mark" data-icon="bookmark" aria-label="Додати закладку"></button><button class="round desktop" data-do="menu" data-icon="more" aria-label="Ще"></button></div>
+<div class="timeline">
+<div class="line"><button data-do="chapters"><span id="chapter"></span><span data-icon="down"></span></button><span id="total"></span></div>
+<div class="wave"><div id="bars"></div><i></i><input id="seek" type="range" min="0" aria-label="Позиція в розділі"></div>
+<div class="times"><span id="elapsed"></span><span id="remaining"></span></div>
+</div>
+<div class="transport">
+<button data-do="prev" aria-label="Попередній розділ" data-icon="previous"></button>
+<button data-do="back" aria-label="Назад на 15 секунд"></button>
+<button id="play" data-do="play" aria-label="Слухати"></button>
+<button data-do="forward" aria-label="Вперед на 30 секунд"></button>
+<button data-do="next" aria-label="Наступний розділ" data-icon="next"></button>
+</div>
+<div class="dock glass"><button data-do="speed"><b id="rate"></b><span>Швидкість</span></button><button data-do="timer"><span data-icon="moon"></span><span id="timer">Таймер</span></button><button data-do="chapters"><span data-icon="list"></span>Розділи</button></div>
+</div>
+</section>
+<section class="shelf"><div class="line"><h2>Продовжити слухати</h2><button data-do="library">Усі книги <span data-icon="right"></span></button></div><div id="queue"></div></section>
+</main>
+<main id="screens"></main>
+<dialog aria-labelledby="heading"><div class="line"><h2 id="heading"></h2><button data-icon="close" class="round" data-do="close" aria-label="Закрити"></button></div><div id="options"></div></dialog>
+<div id="toast" role="status"></div>
+</body></html>

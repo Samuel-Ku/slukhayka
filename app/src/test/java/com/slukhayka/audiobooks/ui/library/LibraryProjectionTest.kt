@@ -136,6 +136,31 @@ class LibraryProjectionTest {
         )
     }
 
+    @Test
+    fun `resume keeps the latest narration while the Work card represents the furthest one`() {
+        val rows = listOf(
+            row("a", "k", narrator = "Іван", position = 80, total = 100, lastListenedAt = 100),
+            row("b", "k", narrator = "Петро", position = 20, total = 200, lastListenedAt = 200)
+        )
+
+        for (grid in listOf(false, true)) {
+            for (filter in listOf(LibraryFilter.ALL, LibraryFilter.LISTENING)) {
+                val projection = project(rows, filter = filter, gridMode = grid)
+                val entries = projection.entries("").filterIsInstance<LibraryGridEntry.BookEntry>()
+
+                assertEquals(listOf("a"), entries.map { it.book.book.id })
+                assertEquals(1, libraryHeaderBookCount(projection.shownBooks))
+                assertEquals(100L, libraryHeaderTotalSeconds(projection.shownBooks))
+                assertEquals("b", projection.continueBook?.book?.id)
+                assertEquals(20L, projection.continueBook?.cumulativePositionSeconds)
+                assertEquals(
+                    listOf("b" to 20L, "a" to 80L),
+                    projection.cards.single().narrations.map { it.book.id to it.cumulativePositionSeconds }
+                )
+            }
+        }
+    }
+
     // ── filter / sort ──────────────────────────────────────────────────────
 
     @Test
@@ -186,6 +211,21 @@ class LibraryProjectionTest {
     }
 
     // ── the entry form: list and grid are the same books ───────────────────
+
+    @Test
+    fun `every library filter belongs to exactly one control`() {
+        assertEquals(listOf(LibraryFilter.ALL, LibraryFilter.NEW, LibraryFilter.LISTENING), STATUS_FILTERS)
+        assertEquals(LibraryFilter.entries.toSet(), (STATUS_FILTERS + SHEET_FILTERS).toSet())
+        assertEquals(LibraryFilter.entries.size, STATUS_FILTERS.size + SHEET_FILTERS.size)
+    }
+
+    @Test
+    fun `one book gets no repeated all heading in either layout`() {
+        for (grid in listOf(false, true)) {
+            val projection = project(listOf(row("a", "k1", title = "А")), gridMode = grid)
+            assertTrue(projection.entries("").single() is LibraryGridEntry.BookEntry)
+        }
+    }
 
     @Test
     fun `list and grid draw the same Works in the same order`() {

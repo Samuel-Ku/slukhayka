@@ -2,13 +2,17 @@ name: Crash diagnostics collect
 
 on:
   schedule:
-    # #417: one controlled weekly entry point; manual dispatch remains for
-    # urgent validation of the same read-only collection boundary.
+    - cron: '17 * * * *'
     - cron: '0 6 * * 5'
   workflow_dispatch:
     inputs:
+      slack:
+        description: 'Aggregate read, one test message, or delivery instead of the diagnosis pipeline'
+        type: choice
+        options: ['off', preview, test, send]
+        default: 'off'
       dry_run:
-        description: 'Verify OIDC read path only; never publish an Issue'
+        description: 'Read only. Turn off to send Slack or publish issues'
         required: false
         default: true
         type: boolean
@@ -33,7 +37,66 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  reports:
+    if: github.event.schedule == '17 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.slack != 'off')
+    environment: crash-reader
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      groups: ${{ steps.summary.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.CRASHLYTICS_WIF_PROVIDER }}
+          service_account: ${{ vars.CRASHLYTICS_READER_SERVICE_ACCOUNT }}
+          token_format: access_token
+          create_credentials_file: false
+      - id: summary
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PROJECT: ${{ vars.CRASHLYTICS_PROJECT_ID }}
+          APP: ${{ vars.CRASHLYTICS_ANDROID_APP_ID }}
+        run: python3 scripts/crash_slack.py collect
+
+  slack:
+    needs: reports
+    if: >-
+      (github.event_name == 'workflow_dispatch' && !inputs.dry_run && (inputs.slack == 'test' || inputs.slack == 'send')) ||
+      (github.event_name == 'schedule' && vars.CRASH_SLACK_ENABLED == 'true' && needs.reports.outputs.groups != '{}')
+    permissions:
+      contents: read
+    environment: crash-slack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        if: inputs.slack != 'test'
+        with:
+          path: crash-receipts.txt
+          key: crash-receipts-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: crash-receipts-v1-
+      - id: deliver
+        env:
+          GROUPS_JSON: ${{ needs.reports.outputs.groups }}
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+          MODE: ${{ inputs.slack == 'test' && 'test' || 'send' }}
+        run: python3 scripts/crash_slack.py "$MODE"
+      - uses: actions/cache/save@v6
+        if: always() && inputs.slack != 'test' && hashFiles('crash-receipts.txt') != ''
+        with:
+          path: crash-receipts.txt
+          key: crash-receipts-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
   collect:
+    if: github.event.schedule == '0 6 * * 5' || (github.event_name == 'workflow_dispatch' && inputs.slack == 'off')
+    environment: crash-reader
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,7 +112,7 @@ jobs:
           }
       - name: Authenticate read-only to Google through OIDC
         id: auth
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.CRASHLYTICS_WIF_PROVIDER }}
           service_account: ${{ vars.CRASHLYTICS_READER_SERVICE_ACCOUNT }}

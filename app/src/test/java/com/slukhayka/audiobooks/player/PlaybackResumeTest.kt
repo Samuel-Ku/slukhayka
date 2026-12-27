@@ -10,10 +10,13 @@ import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -122,12 +125,32 @@ class PlaybackResumeTest {
 
         assertTrue(resume(manager))
         runCurrent()
-        assertNull(listeningState.getProgressSync(book.id)!!.lastPausedAtEpochMs)
+        val beforeReady = listeningState.getProgressSync(book.id)!!
+        assertEquals("unconfirmed prepare retains the crash resume point", 600L, beforeReady.currentPositionSeconds)
+        assertEquals(pausedAtMs, beforeReady.lastPausedAtEpochMs)
         val engine = factory.current
         engine.simulateReady(dao.getChaptersListForBook(book.id).first().durationSeconds * 1000L)
         assertEquals(597_000L, engine.currentPosition)
+        runCurrent()
+        val readyOnly = listeningState.getProgressSync(book.id)!!
+        assertEquals("READY with no playing motion is not durable consumption", 600L, readyOnly.currentPositionSeconds)
+        assertEquals(pausedAtMs, readyOnly.lastPausedAtEpochMs)
         manager.play()
-        assertEquals(597_000L, engine.currentPosition)
+        assertEquals("cold target must not be rewound a second time", 597_000L, engine.currentPosition)
+        runCurrent()
+        assertEquals(pausedAtMs, listeningState.getProgressSync(book.id)!!.lastPausedAtEpochMs)
+        engine.simulatePlayback(598_000L)
+        advanceTimeBy(1000)
+        runCurrent()
+        val confirmed = listeningState.getProgressSync(book.id)!!
+        assertEquals(598L, confirmed.currentPositionSeconds)
+        assertNull("playing checkpoint consumes the persisted pause", confirmed.lastPausedAtEpochMs)
+        manager.play()
+        runCurrent()
+        assertEquals("repeated play after consumption must keep the actual position", 598_000L, engine.currentPosition)
+        val repeated = listeningState.getProgressSync(book.id)!!
+        assertEquals(598L, repeated.currentPositionSeconds)
+        assertNull(repeated.lastPausedAtEpochMs)
     }
 
     @Test
@@ -196,6 +219,46 @@ class PlaybackResumeTest {
         assertTrue(repaired)
         assertFalse("the candidate's invalidated position must not reach new audio", resumed)
         assertNull(manager.playerState.value.currentBook)
+    }
+
+    @Test
+    fun `manual selection during cold resume keeps the selected book`() = resumeTest { manager, _ ->
+        val selected = books[0]
+        val previous = books[1]
+        dao.savePlaybackProgress(
+            PlaybackProgressEntity(
+                editionId = previous.id,
+                bookId = previous.id,
+                lastListenedAt = 5_000L
+            )
+        )
+        val resolving = CompletableDeferred<Unit>()
+        val finishResolution = CompletableDeferred<Unit>()
+        val resumed = async {
+            PlaybackResume.resumeMostRecent(
+                playerManager = manager,
+                libraryEntries = libraryEntries,
+                playableFor = { bookId ->
+                    resolving.complete(Unit)
+                    finishResolution.await()
+                    playableFor(bookId)
+                },
+                autoPlay = false,
+                ioDispatcher = dispatcher,
+                playerDispatcher = dispatcher
+            )
+        }
+        resolving.await()
+        manager.loadAndPlayBook(
+            book = selected,
+            chapters = dao.getChaptersListForBook(selected.id),
+            playable = playableFor(selected.id),
+            autoPlay = false
+        )
+        finishResolution.complete(Unit)
+
+        assertFalse("cold resume must yield to the listener's newer selection", resumed.await())
+        assertEquals(selected.id, manager.playerState.value.currentBook?.id)
     }
 
     @Test

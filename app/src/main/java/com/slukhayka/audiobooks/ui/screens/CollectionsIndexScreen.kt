@@ -1,9 +1,19 @@
 package com.slukhayka.audiobooks.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,9 +30,10 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.collections.CollectionMatcher
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 import com.slukhayka.audiobooks.ui.MainViewModel
-import com.slukhayka.audiobooks.ui.components.AppSectionHeader
+import com.slukhayka.audiobooks.ui.components.CatalogCoverImage
+import com.slukhayka.audiobooks.ui.components.paperink.HorizonCover
+import com.slukhayka.audiobooks.ui.components.BookCoverSemantics
 import com.slukhayka.audiobooks.ui.components.EmptyState
-import com.slukhayka.audiobooks.ui.components.PosterCard
 import com.slukhayka.audiobooks.ui.components.IndexScreenScaffold
 import com.slukhayka.audiobooks.ui.theme.*
 import kotlinx.coroutines.launch
@@ -117,64 +128,99 @@ fun CollectionsIndexContent(
     }
     stateHolder.SaveableStateProvider("${collectionScopeId}_index") {
         val indexContent: @Composable (Modifier) -> Unit = content@ { bodyModifier ->
-    if (collections.isEmpty()) {
-        // No matched collections: the shared index placeholder, never a crash
-        // — the union may simply not have synced yet (spec-28 #202). #1606:
-        // an empty index must offer the way out, not just tell the listener to
-        // wait; one action, the same union refresh the Огляд runs.
-        EmptyState(
-            icon = PaperInkIcons.Book,
-            title = stringResource(R.string.collections_index_empty),
-            body = "",
-            modifier = bodyModifier.testTag("collections_index_screen"),
-            actions = {
-                TextButton(onClick = onRefreshCatalog) {
-                    Text(stringResource(R.string.collections_index_refresh))
-                }
-            }
-        )
-        return@content
-    }
-
-    LazyColumn(
-        modifier = bodyModifier.testTag("collections_index_screen"),
-        contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
-    ) {
-        collections.forEach { collection ->
-            item(key = "header_${collection.id}") {
-                Box(Modifier.semantics(mergeDescendants = true) { heading() }) {
-                    AppSectionHeader(title = collection.name,
-                        count = pluralStringResource(R.plurals.collection_book_count, collection.books.size, collection.books.size),
-                        action = {
-                        TextButton(onClick = { selectedCollectionId = collection.id },
-                            modifier = Modifier.testTag("collection_see_all_${collection.id}")) {
-                            Text(stringResource(R.string.collection1826_see_all), maxLines = 1, softWrap = false)
+            if (collections.isEmpty()) {
+                // No matched collections: the shared index placeholder, never a crash
+                // — the union may simply not have synced yet (spec-28 #202). #1606:
+                // an empty index must offer the way out, not just tell the listener to
+                // wait; one action, the same union refresh the Огляд runs.
+                EmptyState(
+                    icon = PaperInkIcons.Book,
+                    title = stringResource(R.string.collections_index_empty),
+                    body = "",
+                    modifier = bodyModifier.testTag("collections_index_screen"),
+                    actions = {
+                        TextButton(onClick = onRefreshCatalog) {
+                            Text(stringResource(R.string.collections_index_refresh))
                         }
-                    })
-                }
-            }
-            item(key = "row_${collection.id}") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(collection.books, key = { it.key }) { result ->
-                        // v1.4 C2 (ADR-0033): the canonical PosterCard; the
-                        // index carries no action state — plain card contract.
-                        PosterCard(
-                            result = result,
-                            onClick = { onBookClick(result) },
-                            testTag = "collection_book_${result.key.hashCode()}"
-                        )
                     }
+                )
+                return@content
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.3f) 264.dp else 134.dp),
+                modifier = bodyModifier.testTag("collections_index_screen"),
+                contentPadding = PaddingValues(
+                    start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage,
+                    top = 12.dp, bottom = AppDimens.SpaceAboveMiniPlayer,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(collections, key = { it.id }) { collection ->
+                    CollectionTile(collection, onOpen = { selectedCollectionId = collection.id }, onBookClick = onBookClick)
                 }
             }
-        }
-    }
         }
         if (onIndexBackClick == null) indexContent(modifier)
         else IndexScreenScaffold(title = stringResource(R.string.collections_index_title),
             onBackClick = onIndexBackClick) { padding -> indexContent(modifier.padding(padding)) }
-
+    }
 }
+
+/** Open the complete list from the artwork, or go straight to the featured book. */
+@Composable
+private fun CollectionTile(
+    collection: CollectionMatcher.MatchedCollection,
+    onOpen: () -> Unit,
+    onBookClick: (GlobalSearchResult) -> Unit,
+) {
+    val featured = collection.books.firstOrNull { !it.coverImageUrl.isNullOrBlank() }
+        ?: collection.books.firstOrNull()
+    Column {
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 128.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .testTag("collection_see_all_${collection.id}")
+                .semantics(mergeDescendants = true) { heading() }
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.collection1826_see_all), onClick = onOpen),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            if (featured?.coverImageUrl.isNullOrBlank()) {
+                HorizonCover(collection.name, Modifier.matchParentSize(), printed = false)
+            } else {
+                CatalogCoverImage(
+                    coverImageUrl = featured?.coverImageUrl, title = collection.name,
+                    semantics = BookCoverSemantics.Decorative, modifier = Modifier.matchParentSize(),
+                )
+            }
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.9f),
+            )))
+            Column(Modifier.padding(start = 14.dp, end = 12.dp, top = 44.dp, bottom = 12.dp)) {
+                Text(collection.name, style = PaperInkType.BodyStrong, color = Color.White)
+                Text(
+                    pluralStringResource(R.plurals.collection_book_count, collection.books.size, collection.books.size),
+                    style = PaperInkType.Meta, color = Color.White.copy(alpha = 0.88f),
+                )
+            }
+        }
+        featured?.let { book ->
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("collection_book_${book.key.hashCode()}")
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.a11y_open_work, book.title)) {
+                        onBookClick(book)
+                    }
+                    .heightIn(min = PaperInkDimens.TouchTarget)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(book.title, style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurface, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(PaperInkIcons.ChevronRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }

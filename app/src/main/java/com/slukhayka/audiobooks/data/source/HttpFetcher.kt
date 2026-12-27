@@ -92,7 +92,11 @@ open class HttpFetcher(
         requestClass: SourceRequestClass,
         cacheTtlMillis: Long
     ): String {
-        val gate = effectiveGate(url, extraHeaders) ?: return getTextResult(url, extraHeaders).second
+        val gate = effectiveGate(url, extraHeaders) ?: run {
+            val (status, body) = getTextResult(url, extraHeaders)
+            if (status != HTTP_OK) SourceRequestStatus.record(GateOutcome.Unavailable)
+            return body
+        }
         val outcome = runBlocking {
             // The blocking door never waits: a dry bucket defers immediately
             // and the jitter gap is skipped, so taps and global search stay
@@ -101,9 +105,9 @@ open class HttpFetcher(
                 executeText(url, extraHeaders)
             }
         }
-        return when (outcome) {
-            is GateOutcome.Fresh -> outcome.value
-            is GateOutcome.Fetched -> outcome.value
+        return when (val observed = SourceRequestStatus.record(outcome)) {
+            is GateOutcome.Fresh -> observed.value
+            is GateOutcome.Fetched -> observed.value
             is GateOutcome.Deferred, GateOutcome.Unavailable -> ""
         }
     }
@@ -119,7 +123,9 @@ open class HttpFetcher(
 
     /** Like [getTextResult] with additional request headers. */
     open fun getTextResult(url: String, extraHeaders: Map<String, String>): Pair<Int, String> {
-        val response = executeRequest(url, extraHeaders) ?: return 0 to ""
+        val response = executeRequest(url, extraHeaders)
+        SourceRequestStatus.recordHttpStatus(response?.code ?: 0)
+        if (response == null) return 0 to ""
         return response.use {
             if (it.code == HTTP_OK) it.code to it.body.stringOrEmpty() else it.code to ""
         }
@@ -150,7 +156,8 @@ open class HttpFetcher(
             lastModified?.takeIf { it.isNotBlank() }?.let { put("If-Modified-Since", it) }
         }
         val response = executeRequest(url, headers)
-            ?: return ConditionalText(0, "", etag, lastModified)
+        SourceRequestStatus.recordHttpStatus(response?.code ?: 0)
+        if (response == null) return ConditionalText(0, "", etag, lastModified)
         return response.use {
             ConditionalText(
                 status = it.code,
@@ -175,8 +182,10 @@ open class HttpFetcher(
         cacheTtlMillis: Long = 0L,
         extraHeaders: Map<String, String> = emptyMap()
     ): GateOutcome<String> {
-        val gate = effectiveGate(url, extraHeaders) ?: return rawTextOutcome(url, extraHeaders)
-        return gate.run(url, requestClass, cacheTtlMillis) { executeText(url, extraHeaders) }
+        val gate = effectiveGate(url, extraHeaders)
+        val outcome = if (gate == null) rawTextOutcome(url, extraHeaders)
+            else gate.run(url, requestClass, cacheTtlMillis) { executeText(url, extraHeaders) }
+        return SourceRequestStatus.record(outcome)
     }
 
     /**
@@ -241,7 +250,9 @@ open class HttpFetcher(
     }
 
     private fun executeText(url: String, extraHeaders: Map<String, String>): String? {
-        val response = executeRequest(url, extraHeaders) ?: return null
+        val response = executeRequest(url, extraHeaders)
+        SourceRequestStatus.recordHttpStatus(response?.code ?: 0)
+        if (response == null) return null
         return response.use {
             if (it.code == HTTP_OK) it.body.stringOrEmpty().ifEmpty { null } else null
         }
@@ -349,7 +360,7 @@ open class HttpFetcher(
      * minimal-size threshold). Never throws. Open so fixture fakes can serve
      * in-memory bytes with a canned length.
      */
-    data class SizedStream(val stream: InputStream, val contentLength: Long?)
+    data class SizedStream(val stream: InputStream, val contentLength: Long?, val etag: String? = null)
 
     /** Status-preserving counterpart of [getSizedStream] for recovery policy. */
     data class SizedStreamResult(val status: Int, val sizedStream: SizedStream?)
@@ -372,7 +383,7 @@ open class HttpFetcher(
                 val length = response.header("Content-Length")
                     ?.substringBefore(';')?.trim()?.toLongOrNull()
                     ?.takeIf { it >= 0 }
-                SizedStreamResult(HTTP_OK, SizedStream(ownedStream(response), length))
+                SizedStreamResult(HTTP_OK, SizedStream(ownedStream(response), length, response.header("ETag")))
             } else {
                 val status = response.code
                 response.close()
@@ -447,7 +458,8 @@ open class HttpFetcher(
                     status = response.code,
                     contentLength = response.body?.contentLength()?.takeIf { it >= 0 },
                     contentRange = response.header("Content-Range"),
-                    contentType = response.header("Content-Type")
+                    contentType = response.header("Content-Type"),
+                    etag = response.header("ETag")
                 )
             } else {
                 response.close()
@@ -470,13 +482,20 @@ open class HttpFetcher(
     protected open fun executeAudioRequest(url: String, extraHeaders: Map<String, String>): Response? =
         attemptRequest(url, extraHeaders, audio = true)
 
+    /** Call factory seam keeps executeRequest fixture overrides intact. */
+    protected open fun createTextCall(request: Request): okhttp3.Call = TransportClients.calls.newCall(request)
+
     private fun attemptRequest(url: String, extraHeaders: Map<String, String>, audio: Boolean): Response? = try {
         // Check the original locator before a privacy relay rewrites its host.
         if (audio && url.toHttpUrlOrNull()?.let(AudioNoticePolicy::isBlockedAudio) == true) {
             throw BlockedAudioNoticeException()
         }
-        val calls = if (audio) TransportClients.audioCalls else TransportClients.calls
-        calls.newCall(buildRequest(url, extraHeaders)).execute()
+        val request = buildRequest(url, extraHeaders)
+        val call = if (audio) TransportClients.audioCalls.newCall(request) else createTextCall(request)
+        if (!audio) SearchHttpCancellation.registerCurrent(call)
+        call.execute()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
     } catch (e: Exception) {
         val viaPrivacyRoute = TransportPrivacy.currentJavaProxy() != null ||
             TransportPrivacy.isRelayActive()
@@ -521,6 +540,7 @@ open class HttpFetcher(
         val status: Int,
         val contentLength: Long?,
         val contentRange: String?,
-        val contentType: String?
+        val contentType: String?,
+        val etag: String? = null
     )
 }

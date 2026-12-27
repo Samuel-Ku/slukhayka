@@ -50,12 +50,56 @@ class ColdStartSeedTest {
     }
 
     @Test
-    fun `a per-entry failure is a no-op, not a failed cold start`() = runBlocking {
+    fun `an exceptional import retries on the next launch`() = runBlocking {
         val flag = InMemoryColdStartSeedFlag()
-        val seed = ColdStartSeed(CatalogSeedImporter { throw IllegalStateException("browser down") }, listOf(entry), flag)
+        var attempts = 0
+        val seed = ColdStartSeed(CatalogSeedImporter {
+            attempts++
+            if (attempts == 1) throw IllegalStateException("database unavailable")
+            true
+        }, listOf(entry), flag)
 
         assertFalse("nothing landed", seed.runOnce())
-        assertTrue("the seed is consumed, so the start never loops", flag.isDone())
+        assertFalse("a failed import must retry", flag.isDone())
+        assertTrue("the next launch imports after recovery", seed.runOnce())
+        assertTrue(flag.isDone())
+        assertFalse(seed.runOnce())
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `refused and duplicate entries finish without repeated imports`() = runBlocking {
+        val flag = InMemoryColdStartSeedFlag()
+        var attempts = 0
+        val seed = ColdStartSeed(CatalogSeedImporter { attempts++; false }, listOf(entry), flag)
+
+        assertFalse(seed.runOnce())
+        assertTrue("a deliberate refusal consumes the seed", flag.isDone())
+        assertFalse(seed.runOnce())
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun `a partial failure retries missing entries without duplicating accepted entries`() = runBlocking {
+        val flag = InMemoryColdStartSeedFlag()
+        val second = entry.copy(sourceUrl = entry.sourceUrl + "?second")
+        val applied = mutableSetOf<String>()
+        var failed = false
+        val seed = ColdStartSeed(CatalogSeedImporter {
+            if (it == second && !failed) {
+                failed = true
+                throw IllegalStateException("database unavailable")
+            }
+            applied.add(it.sourceUrl)
+        }, listOf(entry, second), flag)
+
+        assertTrue("the successful entry is reported even when another fails", seed.runOnce())
+        assertFalse(flag.isDone())
+        assertEquals(setOf(entry.sourceUrl), applied)
+        assertTrue(seed.runOnce())
+        assertEquals(setOf(entry.sourceUrl, second.sourceUrl), applied)
+        assertTrue(flag.isDone())
+        assertFalse(seed.runOnce())
     }
 
     @Test

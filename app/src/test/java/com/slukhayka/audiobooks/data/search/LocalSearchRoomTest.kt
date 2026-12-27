@@ -108,6 +108,131 @@ class LocalSearchRoomTest {
         SourceBook(title = title, author = author, url = url, sourceId = sourceId, language = "uk")
 
     @Test
+    fun `candidate window validates the eleventh token and never corrects numbers`() = runBlocking {
+        val prefix = "Перша друга третя четверта п’ята шоста сьома восьма дев’ята десята"
+        val repo = catalog()
+        listOf("$prefix вогонь", "$prefix крига", "Рік 2030").forEachIndexed { index, name ->
+            write("t1", name, "Автор", "https://t1.example/tail/$index")
+        }
+        assertEquals(listOf("$prefix крига"), repo.searchAllSources("$prefix крига").map { it.title })
+        assertTrue(repo.searchAllSources("Рік 2031").isEmpty())
+        assertEquals("Рік 2030", repo.searchAllSources("Рік 2030").single().title)
+    }
+
+    @Test
+    fun `sparse volume outside local fifty retains identity with batched reads`() = runBlocking {
+        val sparse = listOf("Обрії: Вітер", "Обрії: Дощ").mapIndexed { i, title ->
+            book(title, "Автор", "https://t1.example/volume/$i").copy(genre = "Пригоди")
+        }
+        var sourceCalls = 0
+        val adapter = object : SourceAdapter by LiveAdapter("t1", sparse) {
+            override suspend fun search(query: String): List<SourceBook> {
+                sourceCalls++
+                return sparse
+            }
+        }
+        var identityReads = 0
+        var tombstoneReads = 0
+        val trackedDao = object : AudiobookDao by dao {
+            override suspend fun catalogIdentityWorks(ids: List<String>) = dao.catalogIdentityWorks(ids).also { identityReads++ }
+            override suspend fun catalogIdentityTombstones(ids: List<String>) = dao.catalogIdentityTombstones(ids).also { tombstoneReads++ }
+        }
+        val repository = SourceCatalog(trackedDao, listOf(adapter), LibraryImport(trackedDao, context, listOf(adapter)))
+        repeat(50) { i ->
+            repository.writeWorkEdition("t1", "Акт $i", "Автор", "", "https://t1.example/filler/$i", language = "uk")
+        }
+        sparse.forEachIndexed { index, row ->
+            repository.writeWorkEdition("t1", row.title, row.author, "", row.url,
+                seriesTitle = "Обрії", seriesIndex = index + 1, language = "uk")
+        }
+        repeat(2) {
+            val updates = mutableListOf<GlobalSearchUpdate>()
+            val hits = repository.searchAllSources("Автор", onUpdate = { updates += it })
+            assertEquals(50, updates.first().results.size)
+            assertTrue(updates.first().results.none { it.title.startsWith("Обрії:") })
+            val volumes = hits.filter { it.title.startsWith("Обрії:") }
+            assertEquals(2, volumes.size)
+            assertTrue(volumes.all { it.seriesTitle == "Обрії" })
+            assertEquals(sparse.map { MergeKey.catalogKeyFor(it.title, it.author, "Обрії") }.toSet(), volumes.map { it.mergeKey }.toSet())
+            assertNull(dao.findWorkByMergeKey(MergeKey.keyFor(sparse.first().title, "Автор")))
+            assertEquals(2, dao.getWorkSourcesForUrlsSync(sparse.map { it.url }).size)
+        }
+        assertEquals(2, sourceCalls)
+        assertEquals("one bulk identity read per response", 2, identityReads)
+        assertEquals("one bulk tombstone read per response", 2, tombstoneReads)
+    }
+
+    @Test
+    fun `sparse response cannot recreate a tombstoned volume under its legacy key`() = runBlocking {
+        val sparse = book("Обрії: Вітер", "Автор", "https://t1.example/hidden")
+        val repository = catalog(LiveAdapter("t1", listOf(sparse)))
+        val work = repository.writeWorkEdition("t1", sparse.title, sparse.author, "", sparse.url,
+            seriesTitle = "Обрії", language = "uk").work
+        dao.insertTombstone(TombstoneEntity(bookId = work.id))
+        assertTrue(repository.searchAllSources("Обрії").isEmpty())
+        assertNull(dao.findWorkByMergeKey(MergeKey.keyFor(sparse.title, sparse.author)))
+        assertEquals(listOf(work.id), dao.getWorkSourcesForUrlsSync(listOf(sparse.url)).map { it.workId })
+    }
+
+    @Test
+    fun `sparse live card does not inherit session bound series without a session`() = runBlocking {
+        val sparse = book("Обрії: Вітер", "Автор", "https://sluhay.com/volume", "sluhay")
+        val repository = catalog(LiveAdapter("sluhay", listOf(sparse)))
+        repository.writeWorkEdition("sluhay", sparse.title, sparse.author, "", sparse.url,
+            seriesTitle = "Обрії", language = "uk")
+        val updates = mutableListOf<GlobalSearchUpdate>()
+        val hits = repository.searchAllSources("Обрії", onUpdate = { updates += it })
+        assertTrue(updates.first().results.isEmpty())
+        assertTrue(hits.all { it.seriesTitle.isBlank() })
+    }
+
+    @Test
+    fun `sparse live response preserves each volume through repeated gap fill`() = runBlocking {
+        val books = listOf("Обрії: Вітер", "Обрії: Дощ").mapIndexed { i, title ->
+            book(title, "Автор", "https://t1.example/volume/$i").copy(genre = "Пригоди")
+        }
+        val repo = catalog(LiveAdapter("t1", books))
+        books.forEach { repo.writeWorkEdition("t1", it.title, it.author, "", it.url,
+            seriesTitle = "Обрії", language = "uk") }
+        repeat(2) {
+            val hits = repo.searchAllSources("Обрії")
+            assertEquals(2, hits.size)
+            assertEquals(books.map { it.title }.toSet(), hits.map { it.title }.toSet())
+            assertEquals(2, dao.getWorkSourcesForUrlsSync(books.map { it.url }).size)
+        }
+    }
+
+    @Test
+    fun `Latin transliteration reaches real indexed Ukrainian metadata offline`() = runBlocking {
+        write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/uk",
+            narrator = "Іван Начитувач")
+        write("t1", "Shevchenko", "English Author", "https://t1.example/latin")
+        write("t1", "Лісова пісня", "Леся Українка", "https://t1.example/lisova")
+        val repository = catalog()
+        assertEquals(listOf("Shevchenko", "Кобзар"), repository.searchAllSources("shevchenko").map { it.title })
+        assertEquals(listOf("Кобзар"), repository.searchAllSources("kobzar shevch").map { it.title })
+        assertEquals(listOf("Кобзар"), repository.searchAllSources("nachytuvach").map { it.title })
+        assertEquals(listOf("Лісова пісня"), repository.searchAllSources("lisova").map { it.title })
+        assertEquals(listOf("Shevchenko"), repository.searchAllSources("shevchnko").map { it.title })
+        assertEquals(listOf("Лісова пісня"), repository.searchAllSources("ukrainka").map { it.title })
+        assertTrue(repository.searchAllSources("lis").isEmpty())
+    }
+
+    @Test
+    fun `direct and transliterated matches rank above unrelated live results`() = runBlocking {
+        write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/uk")
+        write("t1", "Shevchenko", "English Author", "https://t1.example/latin")
+        val live = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> =
+                listOf(book("Абетка", "Інший автор", "https://t1.example/unrelated"))
+        }
+
+        val cards = catalog(live).searchAllSources("shevchenko")
+
+        assertEquals(listOf("Shevchenko", "Кобзар", "Абетка"), cards.map { it.title })
+    }
+
+    @Test
     fun `three local matches cannot hide books from any live source`() = runBlocking {
         write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/kobzar")
         write("t2", "Кобза", "Автор А", "https://t2.example/kobza")
@@ -519,6 +644,19 @@ class LocalSearchRoomTest {
     }
 
     @Test
+    fun `unfinished words with one typo find the indexed title and narrator`() = runBlocking {
+        write("t1", "Кобзареві думи", "Тарас Шевченко", "https://t1.example/prefix",
+            narrator = "Іван Начитувачевський")
+        write("t1", "Лісова пісня", "Леся Українка", "https://t1.example/other")
+        val repository = catalog()
+        for (query in listOf("кобсаре", "кобзааре", "кобаре", "кобзрае", "начитувча")) {
+            val results = repository.searchAllSources(query)
+            assertEquals("query=$query", listOf("Кобзареві думи"), results.map { it.title })
+        }
+        assertTrue(repository.searchAllSources("тобсаре").isEmpty())
+    }
+
+    @Test
     fun `second confirmed narrator is searchable without changing source ownership`() = runBlocking {
         write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/first", narrator = "Іван Перший")
         write("t2", "Кобзар", "Тарас Шевченко", "https://t2.example/second", narrator = "Дмитро Другий")
@@ -651,6 +789,52 @@ class LocalSearchRoomTest {
     }
 
     @Test
+    fun `correction pages agree on distinct voices and keep library entry collisions out of the projection`() = runBlocking {
+        val sql = db.openHelper.writableDatabase
+        fun edition(id: String, work: String, name: String) {
+            sql.execSQL(
+                "INSERT INTO editions(id, workId, language, narrator, totalChapters, totalDurationSeconds) VALUES(?, ?, 'uk', ?, 1, 1)",
+                arrayOf(id, work, name)
+            )
+        }
+        fun facet(id: String, work: String, name: String?) {
+            sql.execSQL("INSERT INTO edition_facets(editionId, workId, narratorId, updatedAt) VALUES(?, ?, ?, 0)",
+                arrayOf(id, work, name))
+        }
+        // Leave a rowid gap so the second query starts beyond the initial range.
+        repeat(5) { dao.insertWorkSearchRow("gap", "", "", "", "") }
+        for (id in listOf("anchor", "same", "split", "editions", "facets", "collision")) {
+            dao.insertWorkSearchRow(id, id, "", "", "")
+        }
+        dao.deleteWorkSearchRows("gap")
+        edition("a", "same", "Іван")
+        edition("b", "same", "")
+        facet("a", "same", "Іван")
+        facet("b", "same", null)
+        facet("c", "same", "")
+        edition("d", "split", "Іван")
+        facet("d", "split", "Олег")
+        edition("e", "editions", "Іван")
+        edition("f", "editions", "Олег")
+        facet("g", "facets", "Іван")
+        facet("h", "facets", "Олег")
+        dao.upsertLibraryEntry("collision", "split", false, 0L, 0f)
+        edition("i", "collision", "Марія")
+        edition("j", "collision", "Анна")
+
+        suspend fun page(after: Long, size: Int) =
+            dao.workSearchCorrectionCandidates("%anchor%", "%missing%", "%absent%", size, after)
+        val all = page(0, 10)
+        assertEquals(listOf("anchor", "split", "editions", "facets", "collision"), all.map { it.workId })
+        assertEquals(setOf("Іван", "Олег", "Марія", "Анна"), all[1].narrator.trim().split(" ").toSet())
+        assertTrue(all.last().narrator.isBlank())
+        val first = page(0, 1)
+        val rest = page(first.single().rowId, 4)
+        assertEquals(all, first + rest)
+        assertTrue(page(rest.last().rowId, 4).isEmpty())
+    }
+
+    @Test
     fun `legacy first narrator projection discovers the other confirmed rendition`() = runBlocking {
         val repository = catalog()
         val work = repository.writeWorkEdition("t1", "Кобзар", "Тарас Шевченко", "Іван Перший",
@@ -680,6 +864,230 @@ class LocalSearchRoomTest {
         val result = repository.searchAllSources("Олег Другий").single()
         assertEquals("Перша історія", result.title)
         assertEquals(listOf("Марко Перший"), result.narrators)
+    }
+
+    @Test
+    fun `language selection fills the window with visible works after fifty hidden matches`() = runBlocking {
+        repeat(50) { i ->
+            write("t1", "Quartz", "Author $i", "https://t1.example/en/$i", language = "en")
+        }
+        write("t1", "Quartz абетка", "Автор", "https://t1.example/uk", language = "uk")
+        val repository = catalog(selection = setOf("uk"))
+        assertEquals(51, dao.matchWorkSearch(SearchIndexNormalize.matchQuery("Quartz")!!, 100).size)
+        assertEquals(listOf("Quartz абетка"), repository.searchAllSources("Quartz").map { it.title })
+        assertEquals(listOf("Quartz абетка"), repository.searchAllSources("Quartz абетка").map { it.title })
+    }
+
+    @Test
+    fun `keyboard and transliteration page beyond hidden matches`() = runBlocking {
+        repeat(50) { i ->
+            write("t1", "Темна", "Author $i", "https://t1.example/en/$i", language = "en")
+        }
+        write("t1", "Темна ріка", "Автор", "https://t1.example/uk", language = "uk")
+        val repository = catalog(selection = setOf("uk"))
+        for (query in listOf("ntvyf", "temna")) {
+            assertEquals(query, listOf("Темна ріка"), repository.searchAllSources(query).map { it.title })
+        }
+    }
+
+    @Test
+    fun `index evidence is reserved for hidden genre description and series number`() = runBlocking {
+        val repository = catalog()
+        val work = repository.writeWorkEdition("t1", "Ріка", "Автор", "Особливий Голос", "https://t1.example/river",
+            seriesTitle = "Обрії", seriesIndex = 7, language = "uk", genreTexts = listOf("Фантастика")).work
+        dao.insertAudiobooks(listOf(com.slukhayka.audiobooks.data.db.AudiobookEntity(
+            id = "owned-hidden-fields", title = "Ріка", author = "Автор", narrator = "Особливий Голос",
+            description = "Обсерваторія", coverDrawableRes = 0, genre = "", sourceUrl = "https://t1.example/owned-river"
+        )))
+        dao.upsertLibraryEntry("owned-hidden-fields", work.id, false, 0L, 0f)
+        dao.refreshWorkSearchIndex(work.id)
+        for (query in listOf("Ріка", "Автор", "Особливий Голос", "Обрії")) {
+            val card = repository.searchAllSources(query).single()
+            assertEquals("Ріка", card.title)
+            assertTrue("query=$query is explainable from the card", !card.indexedMatch)
+        }
+        for (query in listOf("Фантастика", "Обсерваторія", "Обрії 7")) {
+            val card = repository.searchAllSources(query).single()
+            assertEquals("Ріка", card.title)
+            assertTrue("query=$query needs hidden index evidence", card.indexedMatch)
+            assertNull(card.correctedQuery)
+        }
+    }
+
+    @Test
+    fun `series number retains direct index evidence after hydration`() = runBlocking {
+        val repository = catalog()
+        repository.writeWorkEdition("t1", "Ріка", "Автор", "", "https://t1.example/river",
+            seriesTitle = "Обрії", seriesIndex = 7, language = "uk")
+        val result = repository.searchAllSources("Обрії 7").single()
+        assertTrue(result.indexedMatch)
+        assertNull(result.correctedQuery)
+    }
+
+    @Test
+    fun `tombstones cannot fill the window ahead of a visible indexed work`() = runBlocking {
+        repeat(50) { i ->
+            val title = "Quartz"
+            val author = "Author $i"
+            write("t1", title, author, "https://t1.example/deleted/$i")
+            dao.insertTombstone(TombstoneEntity(bookId = MergeKey.keyFor(title, author)))
+        }
+        write("t1", "Quartz абетка", "Автор", "https://t1.example/visible")
+        assertEquals(listOf("Quartz абетка"), catalog().searchAllSources("Quartz").map { it.title })
+    }
+
+    @Test
+    fun `window eligibility keeps unknown and mixed language works visible`() = runBlocking {
+        repeat(50) { i ->
+            write("t1", "Quartz", "Author $i", "https://t1.example/en/$i", language = "en")
+        }
+        write("t1", "Quartz невідомий", "Автор А", "https://t1.example/unknown", language = "")
+        write("t1", "Quartz двомовний", "Автор Б", "https://t1.example/mixed-uk", language = "uk")
+        write("t2", "Quartz двомовний", "Автор Б", "https://t2.example/mixed-en", language = "en")
+        assertEquals(setOf("Quartz невідомий", "Quartz двомовний"),
+            catalog(selection = setOf("uk")).searchAllSources("Quartz").map { it.title }.toSet())
+    }
+
+    @Test
+    fun `local preview publishes before the source debounce opens`() = runBlocking {
+        write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/local")
+        val releaseSources = CompletableDeferred<Unit>()
+        val localPreview = CompletableDeferred<GlobalSearchUpdate>()
+        var sourceRequests = 0
+        val adapter = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> {
+                sourceRequests++
+                return emptyList()
+            }
+        }
+        val request = async {
+            catalog(adapter).searchAllSources("Кобзар", beforeSources = { releaseSources.await() }) { update ->
+                localPreview.complete(update)
+            }
+        }
+        try {
+            val preview = withTimeout(10_000) { localPreview.await() }
+            assertEquals(listOf("Кобзар"), preview.results.map { it.title })
+            assertTrue(preview.isSearchingSources)
+            assertEquals(0, sourceRequests)
+            assertTrue(!request.isCompleted)
+        } finally {
+            releaseSources.complete(Unit)
+            request.await()
+        }
+        assertEquals(1, sourceRequests)
+    }
+
+    @Test
+    fun `cancelling during source debounce never sends the obsolete query`() = runBlocking {
+        val waitingForSources = CompletableDeferred<Unit>()
+        val releaseSources = CompletableDeferred<Unit>()
+        var sourceRequests = 0
+        val adapter = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> {
+                sourceRequests++
+                return emptyList()
+            }
+        }
+        val request = async {
+            catalog(adapter).searchAllSources("Кобзар", beforeSources = {
+                waitingForSources.complete(Unit)
+                releaseSources.await()
+            })
+        }
+        withTimeout(10_000) { waitingForSources.await() }
+        request.cancel()
+        request.join()
+        releaseSources.complete(Unit)
+        assertEquals(0, sourceRequests)
+    }
+
+    @Test
+    fun `concurrent public source requests share transport but later retry fetches again`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val adapter = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override val accessMode = com.slukhayka.audiobooks.data.source.SourceAccessMode.DIRECT
+            override suspend fun search(query: String): List<SourceBook> {
+                calls.incrementAndGet()
+                started.complete(Unit)
+                release.await()
+                return listOf(book("Кобзар", "Тарас Шевченко", "https://t1.example/shared"))
+            }
+        }
+        val repository = catalog(adapter)
+        val first = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            repository.searchSource(adapter, "Кобзар")
+        }
+        withTimeout(10_000) { started.await() }
+        val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            repository.searchSource(adapter, "Кобзар")
+        }
+        first.cancel()
+        first.join()
+        release.complete(Unit)
+        assertEquals(listOf("Кобзар"), second.await().map { it.title })
+        assertEquals(1, calls.get())
+        assertEquals(listOf("Кобзар"), repository.searchSource(adapter, "Кобзар").map { it.title })
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun `catalog only Latin phrase recovers a silent soft sign through another full word anchor`() = runBlocking {
+        val repository = catalog(selection = setOf("uk"))
+        val expected = listOf(
+            "pekelnyi fonohraf" to "Пекельний фонограф",
+            "z avstraliiskykh pryhod" to "З австралійських пригод",
+            // Independent fixture, absent from the replay corpus.
+            "silskyi teleskop" to "Сільський телескоп",
+        )
+        // Force anchor pagination past wrong-word candidates before the right cards.
+        repeat(60) { index ->
+            for (anchor in listOf("фонограф", "пригод", "телескоп")) {
+                repository.writeWorkEdition("t1", "Зелений $anchor $index", "Інший автор $index", "",
+                    "https://t1.example/anchor/$anchor/$index", language = "uk")
+            }
+        }
+        expected.forEachIndexed { index, (_, title) ->
+            repository.writeWorkEdition("t1", title, "Контрольний автор", "",
+                "https://t1.example/soft/$index", seriesTitle = "Архів", seriesIndex = 7, language = "uk")
+        }
+        repository.writeWorkEdition("t1", "Зелений телескоп", "Чужий автор", "",
+            "https://t1.example/wrong-number", seriesTitle = "Архів", seriesIndex = 8, language = "uk")
+        assertTrue("these are mirror Works, not owned library fallback candidates", dao.getAllAudiobooksOnce().isEmpty())
+        repeat(2) {
+            for ((query, title) in expected) {
+                assertEquals(query, listOf(title), repository.searchAllSources(query).map { it.title })
+            }
+            assertEquals(listOf("Сільський телескоп"),
+                repository.searchAllSources("silskyi teleskop 7").map { it.title })
+            assertTrue("wrong part number must not pass anchor-only retrieval",
+                repository.searchAllSources("silskyi teleskop 8").isEmpty())
+            assertTrue("the full phrase remains mandatory",
+                repository.searchAllSources("silskyi fonohraf").isEmpty())
+        }
+    }
+
+    @Test
+    fun `token fallback does not reload documents already read by full phrase`() = runBlocking {
+        write("t1", "Garden of Stars", "Author", "https://t1.example/hydration/exact")
+        write("t1", "Garden of Clouds", "Author", "https://t1.example/hydration/other")
+        val loadedIds = mutableListOf<String>()
+        val trackedDao = object : AudiobookDao by dao {
+            override suspend fun workSearchDocuments(ids: List<String>) =
+                dao.workSearchDocuments(ids).also { loadedIds.addAll(ids) }
+        }
+        val repository = SourceCatalog(trackedDao, emptyList(), LibraryImport(trackedDao, context, emptyList()))
+        repeat(2) {
+            loadedIds.clear()
+            val result = repository.searchAllSources("garden of stars")
+            assertEquals(listOf("Garden of Stars"), result.map { it.title })
+            val targetIds = dao.matchWorkSearch(SearchIndexNormalize.matchQuery("garden of stars")!!, 50)
+            assertEquals(1, targetIds.size)
+            assertEquals("the direct FTS document is hydrated once despite two token fallback hits",
+                1, loadedIds.count { it == targetIds.single() })
+        }
     }
 
 }

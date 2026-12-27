@@ -49,12 +49,20 @@ class AppearancePreferencesStore(context: Context) {
 
     private val _themeMode = MutableStateFlow(
         runCatching { AppThemeMode.valueOf(prefs.getString(KEY_THEME, null).orEmpty()) }
-            .getOrDefault(AppThemeMode.AUTO)
+            .getOrDefault(AppThemeMode.INK)
     )
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
 
     private val _playerAlwaysInk = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_INK, true))
     val playerAlwaysInk: StateFlow<Boolean> = _playerAlwaysInk.asStateFlow()
+
+    private val _glass = MutableStateFlow(prefs.getBoolean(KEY_GLASS, true))
+    val glass: StateFlow<Boolean> = _glass.asStateFlow()
+
+    fun setGlass(enabled: Boolean) {
+        _glass.value = enabled
+        prefs.edit().putBoolean(KEY_GLASS, enabled).apply()
+    }
 
     private val _density = MutableStateFlow(
         runCatching { ContentDensity.valueOf(prefs.getString(KEY_DENSITY, null).orEmpty()) }
@@ -82,6 +90,7 @@ class AppearancePreferencesStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "appearance"
+        const val KEY_GLASS = "horizon_glass"
         const val KEY_THEME = "theme_mode"
         const val KEY_PLAYER_INK = "player_always_ink"
         const val KEY_DENSITY = "content_density"

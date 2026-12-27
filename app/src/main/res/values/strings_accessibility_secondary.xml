@@ -14,4 +14,6 @@
     <string name="secondary_people_empty">У цьому списку поки нікого немає.</string>
     <string name="secondary_person_books_error">Не вдалося завантажити книги. Перевірте з’єднання.</string>
     <string name="secondary_person_books_empty">Для цієї людини поки немає книг.</string>
+    <string name="series_known_progress">Завершено %1$d з %2$d відомих творів серії</string>
+    <string name="series_number_gaps">Пропуски у відомій нумерації: %1$s</string>
 </resources>

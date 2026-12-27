@@ -77,6 +77,9 @@ internal fun browserRecoverySurface(
     else -> BrowserRecoverySurface.HIDDEN
 }
 
+internal fun browserHandlesBack(surface: BrowserRecoverySurface, hasHistory: Boolean, playerOpen: Boolean): Boolean =
+    surface == BrowserRecoverySurface.FULL_BROWSER && hasHistory && !playerOpen
+
 /** Conservative Cloudflare challenge recognition from WebView-owned signals. */
 internal fun isCloudflareChallenge(
     url: String?,
@@ -278,6 +281,13 @@ fun WebSourceBrowserScreen(
         java.util.Collections.synchronizedList(mutableListOf<String>())
     }
     val recoverySurface = browserRecoverySurface(automaticRecovery, cloudflareChallenge)
+    val playerOpen by viewModel.showFullPlayer.collectAsState()
+    androidx.activity.compose.BackHandler(
+        enabled = browserHandlesBack(recoverySurface, canGoBack && webViewInstance != null, playerOpen)
+    ) {
+        val browser = webViewInstance
+        if (browser != null && browser.canGoBack()) browser.goBack() else onClose()
+    }
 
     // Cloudflare widgets can appear after the top-level page has finished.
     // Keep observing while automatic recovery owns the WebView so the only
@@ -542,7 +552,7 @@ fun WebSourceBrowserScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .horizonBackground(PaperInkPalette.CatalogGlow)
             .alpha(if (recoverySurface == BrowserRecoverySurface.HIDDEN) 0f else 1f)
             .testTag(
                 if (recoverySurface == BrowserRecoverySurface.CLOUDFLARE_ONLY) {
@@ -554,8 +564,8 @@ fun WebSourceBrowserScreen(
     ) {
         if (recoverySurface == BrowserRecoverySurface.FULL_BROWSER) {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+            shape = RoundedCornerShape(bottomStart = PaperInkDimens.RadiusLarge, bottomEnd = PaperInkDimens.RadiusLarge),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -572,7 +582,7 @@ fun WebSourceBrowserScreen(
                                 .semantics { contentDescription = actionLabels.closeSource }
                         ) {
                             Icon(
-                                imageVector = PaperInkIcons.ChevronLeft,
+                                imageVector = PaperInkIcons.Close,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
@@ -645,7 +655,7 @@ fun WebSourceBrowserScreen(
                         },
                         enabled = !isImporting,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(AppDimens.RadiusCard),
+                        shape = RoundedCornerShape(AppDimens.RadiusPill),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(
@@ -1063,6 +1073,16 @@ fun WebSourceBrowserScreen(
                         webViewClient = object : WebViewClient() {
                             private var replacingTechnicalErrorPage = false
 
+                            private fun updateHistoryState(view: WebView?) {
+                                canGoBack = view?.canGoBack() ?: false
+                                canGoForward = view?.canGoForward() ?: false
+                            }
+
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                updateHistoryState(view)
+                            }
+
                             private fun showFriendlyMainFrameFailure(
                                 view: WebView?,
                                 isForMainFrame: Boolean,
@@ -1137,8 +1157,7 @@ fun WebSourceBrowserScreen(
                                     currentWebUrl = it
                                     urlInput = it
                                 }
-                                canGoBack = view?.canGoBack() ?: false
-                                canGoForward = view?.canGoForward() ?: false
+                                updateHistoryState(view)
                             }
 
                             override fun shouldInterceptRequest(
@@ -1180,8 +1199,7 @@ fun WebSourceBrowserScreen(
                                     currentWebUrl = it
                                     urlInput = it
                                 }
-                                canGoBack = view?.canGoBack() ?: false
-                                canGoForward = view?.canGoForward() ?: false
+                                updateHistoryState(view)
                                 view?.evaluateJavascript(
                                     sourceBrowserAdCleanupScript(), null
                                 )

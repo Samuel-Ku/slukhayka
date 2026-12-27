@@ -55,6 +55,21 @@ class SocialStoreTest {
     @After
     fun tearDown() = db.close()
 
+    @Test
+    fun `answers only apply once to unblocked incoming requests`() = runBlocking {
+        store.setState("olena", FriendshipState.INCOMING)
+        assertTrue(store.answerRequest("olena", true))
+        assertFalse(store.answerRequest("olena", false))
+        assertTrue("olena" in store.read().friendsNow)
+        store.recordBlockedBy("ihor")
+        store.setState("ihor", FriendshipState.INCOMING)
+        assertFalse(store.answerRequest("ihor", true))
+        store.setState("ira", FriendshipState.INCOMING)
+        assertTrue(store.answerRequest("ira", false))
+        assertFalse("ira" in store.read().incomingRequests)
+        assertFalse("ira" in store.read().friendsNow)
+    }
+
     // --- the four states --------------------------------------------------
 
     @Test

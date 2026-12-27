@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.File
 
 /**
  * #615 Local Source T2 — new files join a local-only Edition at the END:
@@ -148,7 +149,7 @@ class LocalSourceAppendTest {
         assertEquals(storedFirst.id, after.first().id)
         assertEquals(storedFirst.chapterIndex, after.first().chapterIndex)
         assertEquals("01", after.first().title)
-        // The old private copy survived; the new bytes got their own Chapter.
+        // The old track remains as provenance; the new bytes get their own Chapter.
         val trackHashes = dao.getTracksForSourceSync(localSource.id).mapNotNull { it.contentHash }
         assertTrue(trackHashes.contains(storedFirstTrackHash))
         assertEquals(3, after.size)
@@ -231,7 +232,9 @@ class LocalSourceAppendTest {
 
     @Test
     fun `a changed file is re-read and then reused by its new metadata`() = runBlocking {
-        importKobzar("01.mp3" to 1, "02.mp3" to 2) // обидва по 16 байт — як у скані
+        val bookId = importKobzar("01.mp3" to 1, "02.mp3" to 2)
+        val source = dao.getSourcesForBookSync(bookId).single { it.type == "local" }
+        val originalTracks = dao.getTracksForSourceSync(source.id).sortedBy { it.trackIndex }
         val opens = mutableMapOf<String, Int>()
         fun counted(name: String, byte: Int, size: Int, lastModified: Long) = LocalAudioEntry(
             fileName = name,
@@ -263,6 +266,12 @@ class LocalSourceAppendTest {
         assertEquals("змінений файл читається один раз — лише заради хешу", 1, opens["01.mp3"])
         assertEquals(1, changed.newChapters)
         assertEquals("старий вміст 01.mp3 зник із теки", 1, changed.missingFiles)
+        val changedTracks = dao.getTracksForSourceSync(source.id).sortedBy { it.trackIndex }
+        assertEquals(originalTracks, changedTracks.take(originalTracks.size))
+        assertEquals("content://test/01.mp3", changedTracks.last().url)
+        assertTrue(changedTracks.all { it.localFilePath == null })
+        assertTrue(File(context.filesDir, LibraryImport.LOCAL_AUDIO_DIR)
+            .walkTopDown().none { it.isFile })
 
         // 3) Після зміни обидва шляхи мають поточний хеш і свіжі метадані —
         //    наступний скан не читає жодного файла.
@@ -272,6 +281,10 @@ class LocalSourceAppendTest {
             TREE
         )
         assertEquals("після перезапису метаданих читати нічого", emptyMap<String, Int>(), opens)
+        assertEquals(changedTracks, dao.getTracksForSourceSync(source.id).sortedBy { it.trackIndex })
+        assertEquals(listOf(bookId), dao.getAllAudiobooksOnce().map { it.id })
+        assertTrue(File(context.filesDir, LibraryImport.LOCAL_AUDIO_DIR)
+            .walkTopDown().none { it.isFile })
     }
 
     companion object {

@@ -104,6 +104,18 @@ class HttpFetcherRangeTest {
         assertEquals("https://sound-books.net/", server.lastReferer)
     }
 
+    @Test
+    fun `full and ranged audio expose etag and preserve if-range on wire`() {
+        server.etag = "\"audio-v1\""
+        server.partialBytes = ByteArray(8) { 1 }
+        server.partialTotal = 100
+        val full = fetcher.getSizedStreamResult(url()).sizedStream!!
+        full.stream.use { assertEquals(server.etag, full.etag) }
+        val ranged = fetcher.getRangeStream(url(), mapOf("Range" to "bytes=5-12", "If-Range" to server.etag!!))!!
+        ranged.stream.use { assertEquals(server.etag, ranged.etag) }
+        assertEquals(server.etag, server.lastIfRange)
+    }
+
     private fun url(): String = "http://127.0.0.1:${server.listeningPort}/audio.mp3"
 
     /** Minimal controllable upstream: records what actually arrived on wire. */
@@ -113,12 +125,15 @@ class HttpFetcherRangeTest {
         var partialTotal: Long = -1L
         var statusToServe: Int = 0
         var requiredReferer: String? = null
+        var etag: String? = null
+        var lastIfRange: String? = null
 
         var lastRangeHeader: String? = null
         var lastReferer: String? = null
 
         override fun serve(session: IHTTPSession): Response {
             lastRangeHeader = session.headers["range"]
+            lastIfRange = session.headers["if-range"]
             lastReferer = session.headers["referer"]
             return when {
                 requiredReferer != null && lastReferer != requiredReferer -> newFixedLengthResponse(
@@ -138,7 +153,7 @@ class HttpFetcherRangeTest {
                     Response.Status.OK, "audio/mpeg",
                     fullBytes.inputStream(), fullBytes.size.toLong()
                 )
-            }
+            }.apply { etag?.let { addHeader("ETag", it) } }
         }
     }
 }

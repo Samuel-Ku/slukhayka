@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -83,7 +84,7 @@ internal fun ListenScreen(
      */
     onDismissBook: (String) -> Unit,
     /** ADR-0049 / #860 — the gear opens Settings from THIS root. */
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
 ) {
     val state = shelves.state.collectAsState().value
     LaunchedEffect(state.heroBook?.id) {
@@ -104,6 +105,7 @@ internal fun ListenScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .horizonBackground()
                 .testTag("listen_screen")
         ) {
             ListenTabHeader(landscapePhone = landscapePhone, onOpenSettings = onOpenSettings)
@@ -126,6 +128,7 @@ internal fun ListenScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .horizonBackground()
             .testTag("listen_screen"),
         // Міні-плеєр на цьому екрані сховано (є hero-картка «Продовжити
         // слухати»), тож резервувати під нього 120 dp нема сенсу. Нижній
@@ -221,6 +224,31 @@ internal fun ListenScreen(
             }
         }
 
+        // A first listen can exhaust the local queue. Keep discovery within reach.
+        if (state.displayBlocks.singleOrNull()?.id == ListenComposer.BlockId.HERO) {
+            item(key = "find-next-book") {
+                TextButton(
+                    onClick = onBrowseClick,
+                    modifier = Modifier
+                        .padding(horizontal = ListenPageInset)
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("listen_find_next_book"),
+                    contentPadding = PaddingValues(vertical = PaperInkDimens.SpaceMd),
+                ) {
+                    Icon(PaperInkIcons.Compass, null, modifier = Modifier.size(PaperInkIconSizes.Chrome))
+                    Spacer(Modifier.width(PaperInkDimens.SpaceMd))
+                    Text(
+                        text = stringResource(R.string.profile_view_catalogue),
+                        style = PaperInkType.BodyStrong,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(PaperInkIcons.ArrowRight, null, modifier = Modifier.size(PaperInkIconSizes.Chrome))
+                }
+            }
+        }
+
         // v1.4 E1 / UI: the ONE shelf-management door — always the LAST
         // element of the tab, after every shelf. Раніше воно стояло одразу
         // під hero, через що внизу лишалася порожня чорна смуга, а сама
@@ -240,9 +268,6 @@ internal fun ListenScreen(
             )
         }
 
-        // spec-28 (#192): discovery left the tab — the cross-source
-        // «Новинки» rail and the «Більше книг на Sluhay» CTA now live on
-        // Огляд, and the 4read sections render there only.
     }
 }
 
@@ -268,6 +293,7 @@ private fun ListenTabHeader(
     PaperInkTabHeader(
         title = stringResource(R.string.nav_listen),
         headingTestTag = "listen_heading",
+        brandAsTitle = true,
         compact = landscapePhone,
         onSettingsClick = onOpenSettings,
     )
@@ -668,8 +694,8 @@ fun ListenHeroCard(
         0f
     }
 
-    val listenedLabel = if (hasDuration) {
-        val percent = (positionSec.coerceAtMost(totalSec) * 100.0 / totalSec).toInt()
+    val percent = if (hasDuration) (positionSec.coerceAtMost(totalSec) * 100.0 / totalSec).toInt() else null
+    val listenedLabel = if (percent != null) {
         stringResource(R.string.lib_progress_percent, percent)
     } else {
         val elapsed = if (positionSec < 60) {
@@ -685,17 +711,9 @@ fun ListenHeroCard(
     // «Слухати далі» on every hero in the app.
     val resumeDescription = stringResource(R.string.a11y_resume_work, book.title)
 
-    // F29 of the 2026-10-28 device audit — the hero is the app's MAIN card, and
-    // it drew a letter tile while the same Work had real art on the shelves,
-    // the book page and the player. The card now takes the artwork from the
-    // same sources (`coverDrawableRes` for local imports, the shared Coil route
-    // for remote covers) and keeps the paper letter only as the real fallback.
-    // The hero takes the SAME shared Coil route every other surface uses. A
-    // raw `painterResource(coverDrawableRes)` is NOT used here on purpose: a
-    // seeded drawable can fail to decode on device (verified: a bad JPG in the
-    // import fixture threw ResourceResolutionException and killed the app on
-    // launch), while Coil degrades to the placeholder instead. Drawable-backed
-    // imports keep the paper letter until the hero loader handles resource ids.
+    // Use the shelf's Coil path. A corrupt local drawable can crash
+    // painterResource (#997), so imports without a URL keep the fallback.
+    var accent by remember(book.id, book.coverImageUrl) { mutableStateOf<Color?>(null) }
     val heroCover: (@Composable () -> Unit)? =
         if (!book.coverImageUrl.isNullOrBlank()) {
             {
@@ -703,7 +721,9 @@ fun ListenHeroCard(
                     book = book,
                     semantics = BookCoverSemantics.Decorative,
                     modifier = Modifier.fillMaxSize(),
-                    // The hero states title/author beside the art; a typographic
+                    contentScale = ContentScale.Fit,
+                    onImageLoaded = { accent = extractArtworkAccent(it) },
+                    // The hero states title/author below the art; a typographic
                     // fallback there would repeat them (and collide at 200 %).
                     typographicFallback = false,
                 )
@@ -712,9 +732,6 @@ fun ListenHeroCard(
             null
         }
 
-    // Plan 2026-2027, step 3: the hero is the first block migrated block by
-    // block. It carries its own «Папір і голос» theme until the whole tab
-    // switches at the root.
     PaperInkThemedContent {
         PaperInkHeroCard(
             title = book.title,
@@ -741,15 +758,17 @@ fun ListenHeroCard(
             progress = progressFraction.takeIf { hasDuration },
             onPlayClick = onResumeClick,
             modifier = Modifier
-                .padding(horizontal = ListenPageInset, vertical = 10.dp)
+                .padding(horizontal = ListenPageInset, vertical = PaperInkDimens.SpaceMd)
                 .testTag("listen_hero_panel"),
             progressLabel = listenedLabel,
+            shortProgressLabel = percent?.let { stringResource(R.string.listen_progress_percent, it) },
             progressDescription = stringResource(R.string.listen_book_progress, listenedLabel),
             onClick = onBookClick,
             playContentDescription = resumeDescription,
             cardContentDescription = stringResource(R.string.a11y_open_work, book.title),
             eyebrow = stringResource(R.string.listen_hero_overline),
             eyebrowHeading = true,
+            artworkAccent = accent,
             cover = heroCover
         )
     }
@@ -797,10 +816,6 @@ fun RecentlyListenedRow(
 }
 
 /**
- * Fresh-install state: a placeholder hero card ("your current book will appear
- * here") plus two CTAs — browse the catalogue or import your own files.
- */
-/**
  * The tab's page inset — the SAME [PaperInkDimens.SpacePage] the tab header and
  * the other roots use (#1724). The hero panel, the shelf `contentPadding` and
  * the «Керувати полицями» door all sit on it; a block heading that starts at
@@ -825,7 +840,12 @@ internal fun ListenBlockHeading(
         title = title,
         subtitle = subtitle,
         modifier = Modifier
-            .padding(horizontal = ListenPageInset)
+            .padding(
+                start = ListenPageInset,
+                end = ListenPageInset,
+                top = PaperInkDimens.SpaceLg,
+                bottom = PaperInkDimens.SpaceMd,
+            )
             .testTag(testTag),
     )
 }

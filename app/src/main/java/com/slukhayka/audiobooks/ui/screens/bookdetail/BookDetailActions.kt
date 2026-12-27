@@ -118,6 +118,7 @@ internal fun bookDetailDownloadAction(
  * visible and semantic controls are the same in both layouts;
  * nothing is hidden behind a TalkBack-only branch.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookDetailPrimaryActions(
     workTitle: String,
@@ -131,6 +132,7 @@ internal fun BookDetailPrimaryActions(
     modifier: Modifier = Modifier,
     editionBook: AudiobookEntity? = null,
     resumeChapterLabel: String? = null,
+    heroEditionId: String? = null,
 ) {
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val progressPercent = (downloadProgress.coerceIn(0f, 1f) * 100).toInt()
@@ -165,38 +167,55 @@ internal fun BookDetailPrimaryActions(
     val playAction = stringResource(R.string.book_detail_play_action, playLabel, workTitle)
     val bookmarkAction = stringResource(R.string.book_detail_add_bookmark, workTitle)
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        editionBook?.let { edition ->
-            val facts = buildList {
-                if (edition.displayNarrator.isNotBlank()) {
-                    add(stringResource(R.string.book_detail_narrator_label, edition.displayNarrator))
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (editionBook != null || !resumeChapterLabel.isNullOrBlank()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                editionBook?.let { edition ->
+                    val shownInHero = edition.id == heroEditionId
+                    val facts = buildList {
+                        if (!shownInHero && edition.displayNarrator.isNotBlank()) {
+                            add(stringResource(R.string.book_detail_narrator_label, edition.displayNarrator))
+                        }
+                        if (edition.language.isNotBlank()) add(contentLanguageLabel(edition.language))
+                        if (!shownInHero && edition.totalDurationSeconds > 0L) add(MainViewModel.formatTime(edition.totalDurationSeconds))
+                    }
+                    if (facts.isNotEmpty()) {
+                        Text(
+                            text = facts.joinToString(" · "),
+                            textAlign = TextAlign.Start,
+                            style = PaperInkType.Meta,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("book_detail_playback_edition"),
+                        )
+                    }
                 }
-                if (edition.language.isNotBlank()) add(contentLanguageLabel(edition.language))
-                if (edition.totalDurationSeconds > 0L) add(MainViewModel.formatTime(edition.totalDurationSeconds))
-            }
-            if (facts.isNotEmpty()) {
-                Text(
-                    text = facts.joinToString(" · "),
-                    style = PaperInkType.Meta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("book_detail_playback_edition"),
-                )
+                if (!resumeChapterLabel.isNullOrBlank()) {
+                    Text(
+                        text = resumeChapterLabel,
+                        style = PaperInkType.Label,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
-        if (!resumeChapterLabel.isNullOrBlank()) {
-            Text(
-                text = resumeChapterLabel,
-                style = PaperInkType.Label,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // #382: довгий лейбл сам по собі привід складати дії вертикально —
             // у рядку «Продовжити з HH:MM:SS» слову бракує місця навіть із
             // обтягнутим contentPadding. Короткі («Слухати», «Пауза») далі живуть
             // в одному рядку.
             val playLabelIsLong = playLabel.length > PLAY_LABEL_ROW_LIMIT
-            val stackActions = fontScale >= 1.5f || playLabelIsLong || maxWidth < 340.dp
+            val compactControls = LocalPaperInkDesign.current && fontScale < 1.25f &&
+                (downloadAction == BookDetailDownloadAction.Start || downloadAction == BookDetailDownloadAction.Remove)
+            val minimumRow = if (compactControls) 274.dp else 340.dp
+            val stackActions = fontScale >= 1.5f || playLabelIsLong || maxWidth < minimumRow
             if (stackActions) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BookDetailPlayButton(
@@ -223,7 +242,11 @@ internal fun BookDetailPrimaryActions(
                     )
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     BookDetailPlayButton(
                         label = playLabel,
                         actionDescription = playAction,
@@ -237,13 +260,15 @@ internal fun BookDetailPrimaryActions(
                             actionDescription = downloadActionDescription,
                             state = downloadState,
                             onClick = onDownload,
-                            modifier = Modifier.weight(1f)
+                            modifier = if (compactControls) Modifier.size(48.dp) else Modifier.weight(1f),
+                            iconOnly = compactControls,
                         )
                     }
                     BookDetailBookmarkButton(
                         actionDescription = bookmarkAction,
                         onClick = onAddBookmark,
-                        showLabel = false
+                        showLabel = false,
+                        modifier = Modifier.size(48.dp),
                     )
                 }
             }
@@ -262,25 +287,10 @@ private fun BookDetailPlayButton(
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (paperInk) {
-                MaterialTheme.colorScheme.tertiary
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
-            contentColor = if (paperInk) {
-                MaterialTheme.colorScheme.onTertiary
-            } else {
-                MaterialTheme.colorScheme.onPrimary
-            },
+            containerColor = if (paperInk) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary,
+            contentColor = if (paperInk) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimary,
         ),
-        // #885 (wave 1) — «основна кнопка повністю заокруглена» (спека:99);
-        // прототип пише `border-radius:999px`. Це Головна дія сторінки, тож
-        // вона бере пігулку, а не радіус панелі.
-        shape = if (paperInk) {
-            RoundedCornerShape(PaperInkDimens.RadiusLarge)
-        } else {
-            RoundedCornerShape(AppDimens.RadiusPill)
-        },
+        shape = RoundedCornerShape(AppDimens.RadiusPill),
         // #382: дефолтні 24dp по горизонталі плюс іконка з'їдали ширину слова
         // «Продовжити»; паддінг однаковий з download-кнопкою, підлога ширини
         // тримає найдовший лейбл на вузьких панелях.
@@ -294,13 +304,11 @@ private fun BookDetailPlayButton(
         Icon(
             imageVector = PaperInkIcons.Play,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onTertiary,
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onTertiary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -314,13 +322,14 @@ private fun BookDetailDownloadButton(
     actionDescription: String,
     state: String,
     onClick: () -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    iconOnly: Boolean = false
 ) {
     val paperInk = LocalPaperInkDesign.current
     OutlinedButton(
         onClick = onClick,
         shape = if (paperInk) {
-            RoundedCornerShape(PaperInkDimens.RadiusLarge)
+            RoundedCornerShape(AppDimens.RadiusPill)
         } else {
             RoundedCornerShape(AppDimens.RadiusPanel)
         },
@@ -330,6 +339,7 @@ private fun BookDetailDownloadButton(
             else MaterialTheme.colorScheme.outlineVariant
         ),
         colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .065f),
             contentColor = if (action == BookDetailDownloadAction.Remove) MaterialTheme.colorScheme.secondary
             else MaterialTheme.colorScheme.onSurface
         ),
@@ -343,7 +353,13 @@ private fun BookDetailDownloadButton(
                 stateDescription = state
             }
     ) {
-        if (action == BookDetailDownloadAction.Cancel) {
+        if (iconOnly) {
+            Icon(
+                imageVector = if (action == BookDetailDownloadAction.Remove) PaperInkIcons.Downloaded else PaperInkIcons.Download,
+                contentDescription = null,
+                modifier = Modifier.size(com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes.Chrome),
+            )
+        } else if (action == BookDetailDownloadAction.Cancel) {
             CircularProgressIndicator(
                 progress = { downloadProgress.coerceIn(0.05f, 0.95f) },
                 modifier = Modifier.size(18.dp),
@@ -396,11 +412,13 @@ private fun BookDetailBookmarkButton(
     OutlinedButton(
         onClick = onClick,
         shape = if (paperInk) {
-            RoundedCornerShape(PaperInkDimens.RadiusLarge)
+            RoundedCornerShape(AppDimens.RadiusPill)
         } else {
             RoundedCornerShape(AppDimens.RadiusPanel)
         },
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .065f)),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier = modifier
             .heightIn(min = 50.dp)
             .testTag("bookmark_button")

@@ -144,6 +144,83 @@ class LocalCopyMigrationTest {
         dao.getTracksForSourceSync("local-$bookId").single()
 
     @Test
+    fun `one unreadable document keeps its copy pending while a verified sibling migrates`() = runBlocking {
+        val good = copy("good-private.mp3")
+        val blocked = copy("blocked-private.mp3").apply { writeBytes(ByteArray(16) { 2 }) }
+        seedBook("read-retry", tree, listOf(hash to good, otherHash to blocked))
+        var denied = true
+        var scans = 0
+        var blockedReads = 0
+        val migrator = migration {
+            scans++
+            listOf(entry("good.mp3", hash), LocalAudioEntry(
+                fileName = "blocked.mp3", parentFolder = "Кобзар",
+                uri = "$tree/blocked.mp3", sizeBytes = 16L, lastModifiedMs = 100L,
+                openStream = {
+                    blockedReads++
+                    if (denied) throw SecurityException("synthetic document grant revoked")
+                    ByteArrayInputStream(ByteArray(16) { 2 })
+                }))
+        }
+        val first = migrator.runOnce()
+        assertTrue("a failed document read must leave the migration retryable", first.retryPlanned)
+        assertEquals(1, first.relinkedTracks)
+        assertEquals(1, first.keptTracks)
+        assertEquals(16L, first.freedBytes)
+        val firstTracks = dao.getTracksForSourceSync("local-read-retry").associateBy { it.contentHash }
+        assertEquals("$tree/good.mp3", firstTracks.getValue(hash).url)
+        assertNull(firstTracks.getValue(hash).localFilePath)
+        assertFalse(good.exists())
+        assertEquals(blocked.absolutePath, firstTracks.getValue(otherHash).localFilePath)
+        assertTrue("never delete the unreadable document's only copy", blocked.exists())
+        assertEquals(1, blockedReads)
+        denied = false
+        val second = migrator.runOnce()
+        assertFalse(second.alreadyRan)
+        assertFalse(second.retryPlanned)
+        assertEquals(1, second.relinkedTracks)
+        assertEquals(0, second.keptTracks)
+        assertEquals(16L, second.freedBytes)
+        val restored = dao.getTracksForSourceSync("local-read-retry").single { it.contentHash == otherHash }
+        assertEquals("$tree/blocked.mp3", restored.url)
+        assertNull(restored.localFilePath)
+        assertFalse(blocked.exists())
+        assertEquals(2, blockedReads)
+        assertEquals(2, scans)
+        assertTrue(migrator.runOnce().alreadyRan)
+        assertEquals("completed pass must not walk the tree again", 2, scans)
+        assertEquals(2, blockedReads)
+    }
+
+    @Test
+    fun `document read cancellation propagates without deletion or completion marker`() = runBlocking {
+        val file = copy("cancel-private.mp3")
+        seedBook("cancel-read", tree, listOf(hash to file))
+        var cancelRead = true
+        val migrator = migration {
+            listOf(entry("cancel.mp3", hash, onRead = {
+                if (cancelRead) throw kotlinx.coroutines.CancellationException("controlled document cancellation")
+            }))
+        }
+        var cancelled = false
+        try {
+            migrator.runOnce()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+        }
+        assertTrue("cancellation must not become an ordinary read miss", cancelled)
+        assertTrue(file.exists())
+        assertEquals(file.absolutePath, trackOf("cancel-read").localFilePath)
+        cancelRead = false
+        val retried = migrator.runOnce()
+        assertFalse("cancelled pass must not write completion", retried.alreadyRan)
+        assertEquals(1, retried.relinkedTracks)
+        assertNull(trackOf("cancel-read").localFilePath)
+        assertFalse(file.exists())
+        assertTrue(migrator.runOnce().alreadyRan)
+    }
+
+    @Test
     fun `migrates a copied tree import from remembered metadata and frees the copy`() = runBlocking {
         val file = copy("01.mp3")
         seedBook("b1", tree, listOf(hash to file))
@@ -333,4 +410,29 @@ class LocalCopyMigrationTest {
         assertEquals(0, second.relinkedTracks)
         assertFalse("маркер у пам'яті корекцій", dao.getCorrectionsForMergeKey("local-copy-migration").isEmpty())
     }
+    @Test
+    fun `explicit partial scan keeps private copy and retries after provider completes`() = runBlocking {
+        val file = copy("pending-01.mp3")
+        seedBook("partial", tree, listOf(hash to file))
+        seedMemory("partial", listOf(FolderRescan.RescanFile("01.mp3", "Кобзар", hash, 16L, 100L)))
+        val before = trackOf("partial")
+        val firstPass = migration { throw LocalFolderScanner.PartialDocumentsException() }
+        val deferred = firstPass.runOnce()
+        assertTrue(deferred.retryPlanned)
+        assertEquals(1, deferred.unavailableTrees)
+        assertEquals(0, deferred.relinkedTracks)
+        assertEquals(0L, deferred.freedBytes)
+        assertEquals(before, trackOf("partial"))
+        assertTrue(file.exists())
+        // A new migration object represents the following launch, using the same Room state.
+        val after = migration { listOf(entry("01.mp3", hash)) }.runOnce()
+        assertFalse(after.alreadyRan)
+        assertFalse(after.retryPlanned)
+        assertEquals(1, after.relinkedTracks)
+        assertEquals("$tree/01.mp3", trackOf("partial").url)
+        assertNull(trackOf("partial").localFilePath)
+        assertFalse(file.exists())
+        assertTrue(migration { error("completed migration must not scan") }.runOnce().alreadyRan)
+    }
+
 }

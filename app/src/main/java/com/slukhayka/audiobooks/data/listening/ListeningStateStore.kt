@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import com.slukhayka.audiobooks.data.imports.ChapterOrder
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * ADR-0002 — Listening State Store: the deep module that owns every piece of
@@ -55,6 +57,8 @@ class ListeningStateStore(
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> java.util.TimeZone = java.util.TimeZone::getDefault
 ) : ProgressMirror {
+
+    private val progressMutationMutex = Mutex()
 
     // --- Progress (keyed by Edition, ADR-0007) -----------------------------
 
@@ -97,17 +101,19 @@ class ListeningStateStore(
         saveAnchoredProgress(bookId, ChapterOrder.anchorIndex(dao, bookId, chapterIndex), positionSeconds)
 
     /** Capture the stable Chapter before launching an asynchronous player save. */
-    suspend fun updateProgressForChapter(bookId: String, chapterId: String, positionSeconds: Long) {
+    suspend fun updateProgressForChapter(bookId: String, chapterId: String, positionSeconds: Long, consumedPauseAt: Long? = null) {
         val anchor = ChapterOrder.anchorIndexForChapter(dao, bookId, chapterId) ?: return
-        saveAnchoredProgress(bookId, anchor, positionSeconds)
+        saveAnchoredProgress(bookId, anchor, positionSeconds, consumedPauseAt)
     }
 
-    private suspend fun saveAnchoredProgress(bookId: String, anchorIndex: Int, positionSeconds: Long) =
+    private suspend fun saveAnchoredProgress(bookId: String, anchorIndex: Int, positionSeconds: Long, consumedPauseAt: Long? = null) =
         updateRow(bookId) { row ->
             row.copy(
                 currentChapterIndex = anchorIndex,
                 currentPositionSeconds = positionSeconds,
-                lastListenedAt = System.currentTimeMillis()
+                lastListenedAt = System.currentTimeMillis(),
+                lastPausedAtEpochMs = if (consumedPauseAt != null && row.lastPausedAtEpochMs == consumedPauseAt)
+                    null else row.lastPausedAtEpochMs
             )
         }
 
@@ -129,16 +135,17 @@ class ListeningStateStore(
     private suspend fun updateRow(
         bookId: String,
         transform: (PlaybackProgressEntity) -> PlaybackProgressEntity
-    ) {
-        val editionId = editionIdOf(bookId) ?: return
+    ) = progressMutationMutex.withLock {
+        val editionId = editionIdOf(bookId) ?: return@withLock
         val existing = dao.getPlaybackProgressSyncByEdition(editionId)
             ?: PlaybackProgressEntity(editionId = editionId, bookId = bookId)
         dao.savePlaybackProgress(transform(existing))
     }
 
     /** Last-pause marker for the smart rewind (wayfinder #25); null clears it. */
-    suspend fun updatePausedAt(bookId: String, pausedAt: Long?) =
+    suspend fun updatePausedAt(bookId: String, pausedAt: Long?) = progressMutationMutex.withLock {
         dao.updatePausedAt(bookId, pausedAt)
+    }
 
     // --- Progress Sync (ADR-0051, spec-43 T6) --------------------------------
     // The three members below are the store's ProgressMirror face: the narrow
@@ -163,7 +170,7 @@ class ListeningStateStore(
         bookId: String,
         state: RemoteListeningState,
         nowMs: Long
-    ) {
+    ) = progressMutationMutex.withLock {
         val existing = dao.getPlaybackProgressSyncByEdition(state.editionId)
         val entity = PlaybackProgressEntity(
             editionId = state.editionId,
@@ -278,7 +285,9 @@ class ListeningStateStore(
      * preference. ADR-0009: the preference lives on the Listening State row
      * (`playback_progress`, keyed by the Edition) — not on the book row.
      */
-    suspend fun setPreferredSpeed(bookId: String, speed: Float?) = dao.updatePreferredSpeed(bookId, speed)
+    suspend fun setPreferredSpeed(bookId: String, speed: Float?) = progressMutationMutex.withLock {
+        dao.updatePreferredSpeed(bookId, speed)
+    }
 
     /** Real chapter duration discovered during playback (replaces unknown 0). */
     suspend fun updateChapterDuration(chapterId: String, durationSeconds: Long) =

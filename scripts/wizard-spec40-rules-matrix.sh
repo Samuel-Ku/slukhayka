@@ -187,7 +187,7 @@ finish() {
 
 # ──────────────────────────────────────────────────────────────────────────
 # STAGES — spec-40 #283: контрольна матриця правил Firestore на staging.
-# 14 рядків: book_reviews (10) + device_bindings (4), Rules playground.
+# 25 рядків: book_reviews (10) + device_bindings (15), Rules playground.
 # ──────────────────────────────────────────────────────────────────────────
 
 TOTAL_STAGES=4
@@ -268,16 +268,30 @@ for row in "${MATRIX_REVIEWS[@]}"; do
   fi
 done
 
-# ── Stage 3: матриця device_bindings (4 рядки) ────────────────────────────
+# ── Stage 3: матриця device_bindings (15 рядків) ────────────────────────────
 stage "Матриця device_bindings — Rules playground" 4
-say "Та сама панель playground. Тіло для CREATE:"
+say "Та сама панель playground. LIST перевіряє всю колекцію device_bindings."
+note "   D1 потребує на staging наявного синтетичного документа за наведеним похідним id."
+note "   D5/D15 — наявного синтетичного документа 0123456789abcdef; D12 — відсутнього fedcba9876543210."
+say "Тіло для CREATE:"
 note '   {"uid":"uid-alice","cred":"sealed-bytes"}'
 
 MATRIX_BINDINGS=(
-  "D1|device_bindings/qa_d1|GET|signed-out|OFF|-|ALLOW|читання публічне (до auth)"
-  "D2|device_bindings/qa_d2|CREATE|uid-alice|ON|uid=uid-alice|ALLOW|свій uid"
-  "D3|device_bindings/qa_d3|CREATE|uid-bob|ON|uid=uid-alice|DENY|чужий uid"
-  "D4|device_bindings/qa_d4|CREATE|uid-alice|OFF|uid=uid-alice|DENY|нема AppCheck-токена"
+  "D1|device_bindings/c31fdccc8c3e3502f819f15774dfbe7f617e54b0db6a38c5135dac4631a1ee7b|GET|signed-out|OFF|-|ALLOW|точкове відновлення до auth"
+  "D2|device_bindings/0000000000000000000000000000000000000000000000000000000000000002|CREATE|uid-alice|ON|uid=uid-alice|ALLOW|свій uid"
+  "D3|device_bindings/0000000000000000000000000000000000000000000000000000000000000003|CREATE|uid-bob|ON|uid=uid-alice|DENY|чужий uid"
+  "D4|device_bindings/0000000000000000000000000000000000000000000000000000000000000004|CREATE|uid-alice|OFF|uid=uid-alice|DENY|нема AppCheck-токена"
+  "D5|device_bindings/0123456789abcdef|GET|signed-out|OFF|-|DENY|старий сирий id недоступний"
+  "D6|device_bindings|LIST|signed-out|OFF|-|DENY|перелік до auth заборонений"
+  "D7|device_bindings|LIST|uid-alice|OFF|-|DENY|перелік після auth заборонений"
+  "D8|device_bindings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|GET|signed-out|OFF|-|DENY|закороткий id"
+  "D9|device_bindings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|GET|signed-out|OFF|-|DENY|задовгий id"
+  "D10|device_bindings/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|GET|signed-out|OFF|-|DENY|верхній регістр"
+  "D11|device_bindings/gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg|GET|signed-out|OFF|-|DENY|не hex"
+  "D12|device_bindings/fedcba9876543210|CREATE|uid-alice|ON|uid=uid-alice|DENY|старий id не записується"
+  "D13|device_bindings/000000000000000000000000000000000000000000000000000000000000000d|CREATE|signed-out|ON|uid=uid-alice|DENY|нема auth"
+  "D14|device_bindings/0000000000000000000000000000000000000000000000000000000000000002|UPDATE|uid-alice|ON|uid=uid-alice|ALLOW|повторний bind свого uid"
+  "D15|device_bindings/0123456789abcdef|UPDATE|uid-alice|ON|uid=uid-alice|DENY|старий id не оновлюється"
 )
 
 for row in "${MATRIX_BINDINGS[@]}"; do

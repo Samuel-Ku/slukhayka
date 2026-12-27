@@ -1,5 +1,11 @@
 package com.slukhayka.audiobooks.data.listening
 
+import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import com.slukhayka.audiobooks.data.db.BookmarkEntity
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.TestDataFactory
 import kotlinx.coroutines.test.runTest
@@ -22,6 +28,73 @@ class ListeningStateStoreTest {
         chapters = TestDataFactory.dataChapters()
     )
     private val store = ListeningStateStore(dao)
+
+    @Test
+    fun `confirmed rewind writes one complete row and never clears a newer pause`() = runTest {
+        val chapter = TestDataFactory.chaptersFor(book)[0]
+        for (marker in listOf(1000L, 2000L)) {
+            store.updateProgress(book.id, chapterIndex = 0, positionSeconds = 30L)
+            val original = dao.getPlaybackProgressSync(book.id)!!
+            dao.savePlaybackProgress(original.copy(
+                lastPausedAtEpochMs = marker, preferredSpeed = 1.5f, isCompleted = true))
+            val writes = mutableListOf<PlaybackProgressEntity>()
+            val recordingDao = object : AudiobookDao by dao {
+                override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                    writes += progress
+                    dao.savePlaybackProgress(progress)
+                }
+                override suspend fun updatePausedAt(bookId: String, pausedAt: Long?) {
+                    error("rewind consumption must not use a separate marker update")
+                }
+            }
+            val recordingStore = ListeningStateStore(recordingDao)
+            recordingStore.updateProgressForChapter(book.id, chapter.id, 27L,
+                consumedPauseAt = 1000L)
+            assertEquals("one row write must contain position and marker together", 1, writes.size)
+            val committed = writes.single()
+            val expectedMarker: Long? = if (marker == 1000L) null else 2000L
+            assertEquals(27L, committed.currentPositionSeconds)
+            assertEquals(expectedMarker, committed.lastPausedAtEpochMs)
+            assertEquals(original.editionId, committed.editionId)
+            assertEquals(book.id, committed.bookId)
+            assertEquals(0, committed.currentChapterIndex)
+            assertEquals(1.5f, committed.preferredSpeed ?: 0f, 0.001f)
+            assertTrue(committed.isCompleted)
+            val persisted = dao.getPlaybackProgressSync(book.id)!!
+            assertEquals(committed, persisted)
+        }
+    }
+
+    @Test
+    fun `pause during a pending checkpoint survives the checkpoint write`() = runTest {
+        store.updateProgress(book.id, chapterIndex = 0, positionSeconds = 10L)
+        val checkpointRead = CompletableDeferred<Unit>()
+        val finishCheckpointRead = CompletableDeferred<Unit>()
+        var holdRead = true
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getPlaybackProgressSyncByEdition(editionId: String): PlaybackProgressEntity? {
+                val snapshot = dao.getPlaybackProgressSyncByEdition(editionId)
+                if (holdRead) {
+                    holdRead = false
+                    checkpointRead.complete(Unit)
+                    finishCheckpointRead.await()
+                }
+                return snapshot
+            }
+        }
+        val concurrentStore = ListeningStateStore(delayedDao)
+        val checkpoint = launch { concurrentStore.updateProgress(book.id, 0, 15L) }
+        checkpointRead.await()
+        val pause = launch { concurrentStore.updatePausedAt(book.id, 123_000L) }
+        runCurrent()
+        finishCheckpointRead.complete(Unit)
+        checkpoint.join()
+        pause.join()
+
+        val saved = dao.getPlaybackProgressSync(book.id)!!
+        assertEquals(15L, saved.currentPositionSeconds)
+        assertEquals(123_000L, saved.lastPausedAtEpochMs)
+    }
 
     @Test
     fun `saving progress preserves the book's preferred speed`() = runTest {
@@ -67,4 +140,45 @@ class ListeningStateStoreTest {
 
         assertTrue(dao.getPlaybackProgressSync(book.id)?.isCompleted == true)
     }
+
+    @Test
+    fun `explicit chapter anchor from another book cannot create a mixed bookmark`() = runTest {
+        val otherBook = TestDataFactory.dataBooks().first { it.id != book.id }
+        val foreignChapter = TestDataFactory.chaptersFor(otherBook)[1]
+        val bookmark = BookmarkEntity(
+            bookId = book.id,
+            chapterIndex = foreignChapter.chapterIndex,
+            chapterTitle = foreignChapter.title,
+            timestampSeconds = 2400L,
+            note = ""
+        )
+
+        store.addBookmark(bookmark, chapterId = foreignChapter.id)
+
+        assertTrue(dao.getBookmarksForBookSync(book.id).isEmpty())
+        assertTrue(dao.getBookmarksForBookSync(otherBook.id).isEmpty())
+    }
+
+    @Test
+    fun `explicit chapter anchor preserves selected book chapter and timestamp`() = runTest {
+        val chapter = TestDataFactory.chaptersFor(book)[1]
+        val bookmark = BookmarkEntity(
+            bookId = book.id,
+            // A stale display index must not override the explicit chapter.
+            chapterIndex = 0,
+            chapterTitle = chapter.title,
+            timestampSeconds = 83L,
+            note = "Місце"
+        )
+
+        store.addBookmark(bookmark, chapterId = chapter.id)
+
+        val saved = dao.getBookmarksForBookSync(book.id).single()
+        assertEquals(book.id, saved.bookId)
+        assertEquals(chapter.chapterIndex, saved.chapterIndex)
+        assertEquals(chapter.title, saved.chapterTitle)
+        assertEquals(83L, saved.timestampSeconds)
+        assertEquals(chapter.id, store.chapterIdForBookmark(saved))
+    }
+
 }

@@ -129,10 +129,12 @@ class ExploreAccessibilityTest {
         }
 
         compose.onNodeWithTag("home_search_input").assertTextContains("Шевченко")
+        compose.onNodeWithTag("home_refresh").assertDoesNotExist()
         compose.onNodeWithContentDescription("Очистити пошук")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(24.dp)
             .performClick()
+        compose.onNodeWithTag("home_refresh").assertIsDisplayed()
         compose.onNodeWithTag("home_search_input").assertIsDisplayed()
         compose.onNodeWithTag("home_search_input")
             .assertTextContains("Пошук книги або автора")

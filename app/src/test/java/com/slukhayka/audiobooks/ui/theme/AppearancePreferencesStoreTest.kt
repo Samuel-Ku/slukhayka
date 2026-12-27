@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 /**
  * Plan 2026-2027 — the appearance choices are persisted facts, not a session
  * memory: a new store over the same context has to see what the previous one
- * wrote. Defaults are the written ones: auto theme, comfortable density and
+ * wrote. Defaults are the written ones: ink theme, comfortable density and
  * the player's ink exception ON (decision A).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -21,11 +21,19 @@ class AppearancePreferencesStoreTest {
     private val app: App = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun `defaults are auto appearance comfortable density and ink player`() {
+    fun `defaults are ink appearance comfortable density and ink player`() {
         val store = AppearancePreferencesStore(app)
-        assertEquals(AppThemeMode.AUTO, store.themeMode.value)
+        assertEquals(AppThemeMode.INK, store.themeMode.value)
         assertEquals(ContentDensity.COMFORTABLE, store.density.value)
         assertEquals(true, store.playerAlwaysInk.value)
+    }
+
+    @Test
+    fun `solid controls persist independently of the chosen theme`() {
+        val store = AppearancePreferencesStore(app)
+        store.setGlass(false)
+        store.setThemeMode(AppThemeMode.PAPER)
+        assertEquals(false, AppearancePreferencesStore(app).glass.value)
     }
 
     @Test
@@ -38,9 +46,9 @@ class AppearancePreferencesStoreTest {
 
     @Test
     fun `theme choice survives a new store over the same context`() {
-        AppearancePreferencesStore(app).setThemeMode(AppThemeMode.INK)
+        AppearancePreferencesStore(app).setThemeMode(AppThemeMode.AUTO)
 
         val reopened = AppearancePreferencesStore(app)
-        assertEquals(AppThemeMode.INK, reopened.themeMode.value)
+        assertEquals(AppThemeMode.AUTO, reopened.themeMode.value)
     }
 }

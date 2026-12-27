@@ -16,6 +16,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,7 @@ class LibraryListRowInteractionBoundsTest {
                     id = BOOK_ID,
                     title = TITLE,
                     author = AUTHOR,
+                    sourceUrl = "",
                     isDownloaded = true
                 )
             ),
@@ -132,30 +134,45 @@ class LibraryListRowInteractionBoundsTest {
         )
     }
 
-    /**
-     * F30a's other half: the cover is BACK. The paper row returns a 58×87
-     * cover before the text column and keeps the row inside the direction's
-     * 112 dp (a delta of one divider is not a defect). A title that starts at
-     * the old dense-row 20 dp would mean the cover slot is empty again.
-     */
     @Test
-    fun the_row_returns_the_58_dp_cover_and_stays_within_120_dp() {
+    fun cover_and_text_fit_the_full_row_at_default_width() {
+        showTheRow()
+
+        val row = rowBounds()
+        val title = composeTestRule.onNodeWithTag(TITLE_TAG, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val author = composeTestRule.onNodeWithText(AUTHOR, useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+
+        // Keep the 58 × 87 dp cover and its insets. A wrapped title may grow the row.
+        assertTrue("the row must reserve room for the cover", row.height >= 104.dp)
+        assertEquals(16f + 58f + 12f, (title.left - row.left).value, TOLERANCE.value)
+        assertEquals(title.left.value, author.left.value, TOLERANCE.value)
+        assertTrue("the author follows the title inside the row",
+            title.top >= row.top && author.top >= title.bottom && author.bottom <= row.bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h800dp-420dpi", sdk = [36])
+    fun long_title_wraps_above_author_and_source_at_320_dp() {
         showTheRow()
 
         val row = rowBounds()
         val title = composeTestRule
             .onNodeWithTag(TITLE_TAG, useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
+        val author = composeTestRule.onNodeWithText(AUTHOR, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val sourceLabel = ApplicationProvider.getApplicationContext<Context>().getString(R.string.lib_source_local)
+        val source = composeTestRule.onNodeWithText(sourceLabel, useUnmergedTree = true).getUnclippedBoundsInRoot()
 
-        assertTrue(
-            "the list row is ${row.height} tall; the direction row is 112 dp",
-            row.height.value >= 104f && row.height.value <= 120f
-        )
-        // 20 dp page padding + the 58 dp cover + its 12 dp gap.
-        assertTrue(
-            "the title starts at ${title.left}, not after a cover — the 58 dp " +
-                "cover slot is missing",
-            title.left.value >= 20f + 58f + 12f - TOLERANCE.value
+        assertTrue("long title uses its second line", title.height > 30.dp)
+        assertEquals(4f, (author.top - title.bottom).value, TOLERANCE.value)
+        assertTrue("source stays inside the row below its author", source.top >= author.bottom && source.bottom <= row.bottom)
+        assertEquals(
+            "the title must follow one page inset, a 58 dp cover and its 12 dp gap",
+            16f + 58f + 12f,
+            (title.left - row.left).value,
+            TOLERANCE.value
         )
     }
 

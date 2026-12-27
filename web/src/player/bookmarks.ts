@@ -121,14 +121,14 @@ export class PlayerBookmarksStore {
   async forWork(workId: string): Promise<PlayerBookmark[]> {
     const db = await this.ready()
     if (db === null) return []
-    const all = await db.getAll<PlayerBookmark>(PLAYER_BOOKMARKS_STORE)
+    const all = await db.getAll<PlayerBookmark>(PLAYER_BOOKMARKS_STORE, { name: 'workId', key: workId })
     return sortBookmarksNewestFirst(all.filter((raw) => parsePlayerBookmarkValue(raw)?.workId === workId))
   }
 
   async forEdition(editionId: string): Promise<PlayerBookmark[]> {
     const db = await this.ready()
     if (db === null) return []
-    const all = await db.getAll<PlayerBookmark>(PLAYER_BOOKMARKS_STORE)
+    const all = await db.getAll<PlayerBookmark>(PLAYER_BOOKMARKS_STORE, { name: 'editionId', key: editionId })
     return sortBookmarksNewestFirst(all.filter((raw) => parsePlayerBookmarkValue(raw)?.editionId === editionId))
   }
 }

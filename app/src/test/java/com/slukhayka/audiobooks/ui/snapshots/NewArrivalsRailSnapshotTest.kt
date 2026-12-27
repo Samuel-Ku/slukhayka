@@ -96,14 +96,14 @@ class NewArrivalsRailSnapshotTest {
                 composeTestRule.onAllNodesWithText("Локальна").fetchSemanticsNodes().size
         )
         // #1546 — page grid and card width. The rail lives on the Огляд paper
-        // root, so it takes the direction's 20 dp page padding, and the shelf
+        // root, so it takes the direction's 16 dp page padding, and the shelf
         // card is the paper 132 dp (2:3), NOT the legacy 120 dp wrapper that
         // squeezed the cover to 120×198 and stretched its ratio.
         val firstCard = composeTestRule.onNodeWithTag("compact_book_a1")
             .getUnclippedBoundsInRoot()
         assertTrue(
-            "the first shelf card starts at ${firstCard.left}, expected 20 dp",
-            abs(firstCard.left.value - 20f) <= 0.5f
+            "the first shelf card starts at ${firstCard.left}, expected 16 dp",
+            abs(firstCard.left.value - 16f) <= 0.5f
         )
         assertTrue(
             "the paper shelf card is ${firstCard.width} wide, expected 132 dp",

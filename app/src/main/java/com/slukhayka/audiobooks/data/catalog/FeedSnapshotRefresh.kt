@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.catalog
 
+import com.slukhayka.audiobooks.data.source.SourceRequestStatus
 import com.slukhayka.audiobooks.data.source.SourceBook
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -11,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 /**
  * Spec-620 (#622) — one persisted feed snapshot: the cards and the moment they
@@ -42,7 +42,11 @@ data class PersistedFeedSnapshot(
 sealed interface FeedRefreshOutcome {
 
     /** Real cards, with the moment they were observed. */
-    data class Data(val books: List<SourceBook>, val observedAt: Long) : FeedRefreshOutcome
+    data class Data(
+        val books: List<SourceBook>,
+        val observedAt: Long,
+        val isPartial: Boolean = false
+    ) : FeedRefreshOutcome
 
     /** The source really answered with nothing — honest, and never cached. */
     data object Empty : FeedRefreshOutcome
@@ -176,13 +180,20 @@ class FeedSnapshotRefresh(
             }
             val existing = inFlight[identity]
             if (existing != null) {
-                existing.waiters.incrementAndGet()
+                // A zero count is terminal: a new caller cannot revive an abandoned fetch.
+                if (existing.deferred.isCompleted || existing.deferred.isCancelled ||
+                    existing.waiters.updateAndGet { if (it == 0) 0 else it + 1 } == 0
+                ) {
+                    // Completion-handler removal can lag behind the next explicit refresh.
+                    inFlight.remove(identity, existing)
+                    continue
+                }
                 return try {
                     existing.deferred.await()
                 } finally {
                     // The fetch dies only when the LAST waiter has left; a
                     // single cancelled surface never breaks another's refresh.
-                    if (existing.waiters.decrementAndGet() == 0) existing.deferred.cancel()
+                    releaseWaiter(identity, existing)
                 }
             }
             val deferred = scope.async(start = CoroutineStart.LAZY) {
@@ -198,8 +209,15 @@ class FeedSnapshotRefresh(
             return try {
                 deferred.await()
             } finally {
-                if (holder.waiters.decrementAndGet() == 0) deferred.cancel()
+                releaseWaiter(identity, holder)
             }
+        }
+    }
+
+    private fun releaseWaiter(identity: String, holder: InFlight) {
+        if (holder.waiters.decrementAndGet() == 0) {
+            inFlight.remove(identity, holder)
+            holder.deferred.cancel()
         }
     }
 
@@ -237,17 +255,19 @@ class FeedSnapshotRefresh(
         sessionGeneration: Long,
         fetch: suspend () -> List<SourceBook>
     ): FeedRefreshOutcome {
-        val books = try {
-            fetch()
+        val observation = try {
+            SourceRequestStatus.observe { fetch() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return FeedRefreshOutcome.Failure
         }
+        val books = observation.value
         // A successful empty answer belongs to THIS caller only: caching it
         // would freeze the emptiness for a whole TTL and hide the previous
         // good snapshot that is still there.
-        if (books.isEmpty()) return FeedRefreshOutcome.Empty
+        if (books.isEmpty()) return if (observation.incomplete) FeedRefreshOutcome.Failure
+            else FeedRefreshOutcome.Empty
 
         val sourceFeedKey = "$sourceId|$feedKey"
         val newest = latestGeneration[sourceFeedKey] ?: sessionGeneration
@@ -257,6 +277,11 @@ class FeedSnapshotRefresh(
             return FeedRefreshOutcome.Failure
         }
 
+        // A dry budget or unavailable page is not an empty success. Keep any
+        // parsed cards visible, but never refresh memory/Room with this prefix.
+        if (observation.incomplete) {
+            return FeedRefreshOutcome.Data(books, nowMillis(), isPartial = true)
+        }
         val observedAt = nowMillis()
         memory[sourceFeedKey] = MemoryEntry(books, observedAt, parameters)
         runCatching {

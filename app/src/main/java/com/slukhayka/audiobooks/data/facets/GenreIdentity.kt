@@ -1,6 +1,6 @@
 package com.slukhayka.audiobooks.data.facets
 
-import java.security.MessageDigest
+import com.slukhayka.audiobooks.data.sha256Hex
 import java.text.Normalizer
 import java.util.Locale
 
@@ -43,6 +43,7 @@ object GenreIdentity {
     private val canonical = mapOf(
         "фентезі" to NormalizedGenre("fantasy", "Фентезі"),
         "фантазія" to NormalizedGenre("fantasy", "Фентезі"),
+        "fantasy" to NormalizedGenre("fantasy", "Фентезі"),
         "фантастика" to NormalizedGenre("science-fiction", "Фантастика"),
         "наукова фантастика" to NormalizedGenre("science-fiction", "Фантастика"),
         "sci-fi" to NormalizedGenre("science-fiction", "Фантастика"),
@@ -68,16 +69,36 @@ object GenreIdentity {
     /** Published canonical identities by id — for callers that must not invent one. */
     val canonicalIdentities: Map<String, NormalizedGenre> = canonical.values.associateBy { it.id }
 
+    private val queryAliases = canonical.entries.groupBy { it.value.id }.map { (id, entries) ->
+        entries.map { (wording, _) ->
+            FacetIdentity.boundedId("genre", wording)
+        }.toSet() + id
+    }
+
+    /** Match hashed pre-vocabulary ids; arbitrary shared ids never derive meaning from their spelling. */
+    fun queryIds(selectedIds: Collection<String>): List<String> {
+        val selected = selectedIds.toSet()
+        val result = selected.toMutableSet()
+        queryAliases.forEach { aliases ->
+            if (selected.any { it in aliases }) result.addAll(aliases)
+        }
+        return result.toList()
+    }
+
     fun fromSourceText(rawText: String): List<NormalizedGenre> =
         rawText.split(separators)
             .mapNotNull(::normalizeOne)
             .distinctBy { it.id }
 
-    /** Keeps a shared canonical id while deriving its truthful bounded label from one raw claim. */
+    /** Known shared ids keep their vocabulary label; raw wording stays on the assertion. */
     fun fromCanonical(genreId: String, rawText: String): NormalizedGenre? {
         val candidates = fromSourceText(rawText)
-        return candidates.firstOrNull { it.id == genreId }
+        val claimed = candidates.firstOrNull { it.id == genreId }
             ?: candidates.singleOrNull()?.copy(id = genreId)
+            ?: return null
+        // A translated or older claim must not rename a shared facet for all
+        // Works. Unknown ids still derive their bounded label from the claim.
+        return canonicalIdentities[genreId] ?: claimed
     }
 
     /**
@@ -131,9 +152,5 @@ object FacetIdentity {
         .takeIf { it.isNotBlank() }
 
     fun boundedId(kind: String, normalized: String): String =
-        "$kind-${sha256(normalized).take(16)}"
-
-    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+        "$kind-${sha256Hex(normalized.toByteArray(Charsets.UTF_8), 8)}"
 }

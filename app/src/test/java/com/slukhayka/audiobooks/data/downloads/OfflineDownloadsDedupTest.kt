@@ -5,13 +5,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.contentHashOf
+import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
+import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
 import com.slukhayka.audiobooks.data.source.SourceChapter
+import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import com.slukhayka.audiobooks.testing.FakeFetcher
+import com.slukhayka.audiobooks.testing.TestDataFactory
 import com.slukhayka.audiobooks.ui.library.OutcomeMessages
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -48,6 +53,40 @@ class OfflineDownloadsDedupTest {
         db = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java)
             .allowMainThreadQueries()
             .build()
+    }
+
+    @Test
+    fun trackPathFollowsCurrentOwnerInRoom() = runBlocking { checkTrackPath(dao) }
+
+    @Test
+    fun trackPathFollowsCurrentOwnerInFake() = runBlocking { checkTrackPath(FakeAudiobookDao()) }
+
+    private suspend fun checkTrackPath(store: AudiobookDao) {
+        val book = TestDataFactory.dataBooks().first()
+        store.insertAudiobooks(listOf(book.copy(id = "a"), book.copy(id = "b")))
+        val source = SourceEntity(id = "first", bookId = "a", type = "WEB", url = "one")
+        store.insertSources(listOf(
+            source,
+            source.copy(id = "second", url = "two"),
+            source.copy(id = "other", bookId = "b", url = "three")
+        ))
+        val track = SourceTrackEntity("target", "second", 0, "audio")
+        store.insertSourceTrackRows(listOf(
+            track.copy(id = "neighbor", sourceId = "first", localFilePath = "/neighbor"),
+            track
+        ))
+
+        assertNull(store.getTrackLocalFilePath("a", "missing"))
+        assertNull(store.getTrackLocalFilePath("a", track.id))
+        store.updateTrackDownloadState(track.id, true, "/saved")
+        assertEquals("/saved", store.getTrackLocalFilePath("a", track.id))
+        assertNull(store.getTrackLocalFilePath("b", track.id))
+
+        store.insertSourceTrackRows(listOf(track.copy(sourceId = "other", localFilePath = "/moved")))
+        assertNull(store.getTrackLocalFilePath("a", track.id))
+        assertEquals("/moved", store.getTrackLocalFilePath("b", track.id))
+        store.updateTrackDownloadState(track.id, false, null)
+        assertNull(store.getTrackLocalFilePath("b", track.id))
     }
 
     @After

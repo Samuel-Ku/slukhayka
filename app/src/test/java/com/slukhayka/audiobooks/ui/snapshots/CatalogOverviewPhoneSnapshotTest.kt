@@ -35,7 +35,8 @@ class CatalogOverviewPhoneSnapshotTest {
         app.getSharedPreferences("catalog_overview", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         // The fixed corpus is installed below; avoid adding the bundled cold-start corpus mid-capture.
         com.slukhayka.audiobooks.data.collective.PrefsColdStartSeedFlag(app).markDone()
-        val viewModel = MainViewModel(app)
+        // The empty fixture catalog must also exclude live new-arrival rails above the seeded shelf.
+        val viewModel = MainViewModel(app, collectiveSources = { emptyList() })
         val catalog = com.slukhayka.audiobooks.data.catalog.SourceCatalog(app.audiobookDao, emptyList(), viewModel.libraryImport,
             collectionLists = listOf(com.slukhayka.audiobooks.data.collections.CollectionList("fixture-classics", "Класика",
                 entries = listOf(com.slukhayka.audiobooks.data.collections.CollectionEntry("Ліна Костенко")))))

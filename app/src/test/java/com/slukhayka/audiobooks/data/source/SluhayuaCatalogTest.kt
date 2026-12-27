@@ -17,7 +17,7 @@ import org.junit.Test
 class SluhayuaCatalogTest {
 
     private val page1 = """{"cards":[
-      {"_id":1,"slug":"a","bookName":"Книга А","bookAuthor":["Автор А"],"audioAuthor":["Диктор А"],"kindSrc":"/uploads/a.png"},
+      {"_id":1,"slug":"a","text":"Історія полярної експедиції.","bookName":"Книга А","bookAuthor":["Автор А"],"audioAuthor":["Диктор А"],"kindSrc":"/uploads/a.png"},
       {"_id":2,"slug":"b","bookName":"Книга Б","bookAuthor":["Автор Б"],"audioAuthor":["Диктор Б"],"kindSrc":"/uploads/b.png"}
     ],"pageCount":3}"""
 
@@ -54,6 +54,8 @@ class SluhayuaCatalogTest {
         val books = adapter.fetchCatalog(limit = 3)
 
         assertEquals(listOf("Книга А", "Книга Б", "Книга В"), books.map { it.title })
+        assertEquals("Історія полярної експедиції.", books.first().description)
+        assertEquals("", books[1].description)
         assertEquals("https://sluhay.com.ua/3:c", books[2].url)
         // The third book lives on page 2 — page 3 must not be requested.
         assertEquals(listOf(url(1), url(2)), fetcher.requested)

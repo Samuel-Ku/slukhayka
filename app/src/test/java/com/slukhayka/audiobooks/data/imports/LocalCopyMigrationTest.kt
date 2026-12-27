@@ -333,4 +333,29 @@ class LocalCopyMigrationTest {
         assertEquals(0, second.relinkedTracks)
         assertFalse("маркер у пам'яті корекцій", dao.getCorrectionsForMergeKey("local-copy-migration").isEmpty())
     }
+    @Test
+    fun `explicit partial scan keeps private copy and retries after provider completes`() = runBlocking {
+        val file = copy("pending-01.mp3")
+        seedBook("partial", tree, listOf(hash to file))
+        seedMemory("partial", listOf(FolderRescan.RescanFile("01.mp3", "Кобзар", hash, 16L, 100L)))
+        val before = trackOf("partial")
+        val firstPass = migration { throw LocalFolderScanner.PartialDocumentsException() }
+        val deferred = firstPass.runOnce()
+        assertTrue(deferred.retryPlanned)
+        assertEquals(1, deferred.unavailableTrees)
+        assertEquals(0, deferred.relinkedTracks)
+        assertEquals(0L, deferred.freedBytes)
+        assertEquals(before, trackOf("partial"))
+        assertTrue(file.exists())
+        // A new migration object represents the following launch, using the same Room state.
+        val after = migration { listOf(entry("01.mp3", hash)) }.runOnce()
+        assertFalse(after.alreadyRan)
+        assertFalse(after.retryPlanned)
+        assertEquals(1, after.relinkedTracks)
+        assertEquals("$tree/01.mp3", trackOf("partial").url)
+        assertNull(trackOf("partial").localFilePath)
+        assertFalse(file.exists())
+        assertTrue(migration { error("completed migration must not scan") }.runOnce().alreadyRan)
+    }
+
 }

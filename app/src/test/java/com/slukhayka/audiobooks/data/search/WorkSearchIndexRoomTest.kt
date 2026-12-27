@@ -12,6 +12,7 @@ import com.slukhayka.audiobooks.data.source.SourceRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,8 +60,10 @@ class WorkSearchIndexRoomTest {
 
     @Test
     fun `version three projection repair restores parenthetical text and keeps progress identity`() = runBlocking {
+        // FTS4 also indexes workId. Keep the parenthetical words after a subtitle
+        // separator so the legacy key cannot satisfy the query by itself.
         val written = catalog().writeWorkEdition(
-            "t1", "Обсерваторія (Коло 42)", "Орися Лугова", "Голос",
+            "t1", "Обсерваторія: ніч (Коло 42)", "Орися Лугова", "Голос",
             "https://t1.example/observatory", language = "uk")
         val work = written.work
         val claims = dao.getWorkSourcesForWorkSync(work.id)
@@ -74,7 +77,9 @@ class WorkSearchIndexRoomTest {
             lastPausedAtEpochMs = 7000L)
         dao.savePlaybackProgress(progress)
         dao.deleteWorkSearchRows(work.id)
-        dao.insertWorkSearchRow(work.id, "обсерваторія", "орися лугова", "", "голос")
+        dao.insertWorkSearchRow(work.id, "обсерваторія ніч", "орися лугова", "", "голос")
+        assertEquals(1, dao.workSearchRowCount())
+        assertFalse(work.id.contains("коло", ignoreCase = true))
         assertTrue(matchIds("Коло 42").isEmpty())
         var version = 3
         dao.repairWorkSearchIndex(version) { version = it }

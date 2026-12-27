@@ -1437,6 +1437,28 @@ class SourceCatalog(
                 offset += count
             }
         }
+        if (!completeTitleWindow() && queryTokens.size > 1) {
+            // The inverse spelling may omit a silent letter. Use two long words
+            // as retrieval hints only. consider() still verifies the entire phrase.
+            val tokenExpressions = queryTokens.distinct()
+                .filter { SearchMatch.latinTransliterationToken(it) }
+                .sortedByDescending { it.length }
+                .take(2)
+                .filter { SearchMatch.cyrillicCandidates(it).isNotEmpty() }
+                .mapNotNull { SearchIndexNormalize.matchQuery(it) }
+                .distinct()
+                .filterNot { it in firstPages }
+            for (expression in tokenExpressions) {
+                var offset = 0
+                do {
+                    currentCoroutineContext().ensureActive()
+                    val page = dao.matchWorkSearch(expression, localSearchLimit, offset)
+                    consider(dao.workSearchDocuments(page))
+                    offset += page.size
+                } while (page.size == localSearchLimit && !completeTitleWindow())
+                if (completeTitleWindow()) break
+            }
+        }
         val anchors = SearchMatch.anchors(query) ?: queryTokens.firstOrNull()?.let { token -> List(3) { "%$token%" } }
         if (!completeTitleWindow() && anchors != null) {
             var afterRowId = 0L

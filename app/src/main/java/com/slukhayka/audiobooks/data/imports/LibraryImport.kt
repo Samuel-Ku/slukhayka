@@ -2422,7 +2422,7 @@ class LibraryImport(
             LocalCopyMigration(
                 dao = dao,
                 copyRoot = File(ctx.filesDir, LOCAL_AUDIO_DIR),
-                scanTree = { tree -> LocalFolderScanner.scan(ctx, Uri.parse(tree)) },
+                scanTree = { tree -> LocalFolderScanner.scanForMigration(ctx, Uri.parse(tree)) },
                 writeBatchRunner = writeBatchRunner
             ).runOnce()
         }

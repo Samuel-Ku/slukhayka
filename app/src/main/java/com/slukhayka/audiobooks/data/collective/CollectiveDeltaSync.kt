@@ -1,6 +1,9 @@
 package com.slukhayka.audiobooks.data.collective
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,9 +59,8 @@ class SharedPreferencesCollectiveSyncCursorStore(context: Context) : CollectiveS
  * #522 / ADR-0041 — the bounded cursor delta of the collective catalogue: it
  * walks ordered pages, applies each accepted card to the local mirror through
  * the ordinary seam, and only then advances the durable cursor. A failing
- * page read leaves the cursor where it was (the next pass retries); a failing
- * single card never aborts the page or the cursor — the lane is best-effort by
- * contract and never throws.
+ * page read or local write leaves the cursor where it was for a retry.
+ * Deliberately rejected cards are skipped; cancellation propagates.
  */
 class CollectiveDeltaSync(
     private val store: CollectiveCardStore?,
@@ -78,16 +80,32 @@ class CollectiveDeltaSync(
         var applied = 0
         var pages = 0
         while (pages < maxPages.coerceAtLeast(1)) {
-            val page = runCatching { store.getCardsPage(cursor, bounded) }
-                .getOrElse { return@withContext applied }
+            currentCoroutineContext().ensureActive()
+            val page = try {
+                store.getCardsPage(cursor, bounded)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withContext applied
+            }
+            currentCoroutineContext().ensureActive()
             if (page.cards.isEmpty() && page.nextCursor == null) return@withContext applied
             // A page that does not move the cursor carries nothing new (the
             // transport pages strictly after the cursor): stop instead of
             // re-applying the same documents.
             if (cursor != null && page.nextCursor == cursor) return@withContext applied
             for (card in page.cards) {
-                if (runCatching { apply(card) }.getOrDefault(false)) applied++
+                currentCoroutineContext().ensureActive()
+                val mirrored = try {
+                    apply(card)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@withContext applied
+                }
+                if (mirrored) applied++
             }
+            currentCoroutineContext().ensureActive()
             val next = page.nextCursor ?: return@withContext applied
             // A terminal/short page still commits its high-water mark.
             cursorStore.save(next)

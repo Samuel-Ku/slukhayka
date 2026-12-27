@@ -3145,12 +3145,34 @@ class AudioPlayerManagerTest {
             clock.ms = 7000L
             manager.pause()
             runCurrent()
+            assertEquals(30L, dao.savedProgress.single().currentPositionSeconds)
+            assertEquals(30_000L, manager.playerState.value.currentPositionMs)
             assertEquals("old rewind must not clear the new pause", 7000L,
                 dao.savedProgress.single().lastPausedAtEpochMs)
             advanceTimeBy(1000)
             runCurrent()
             assertEquals(7000L, dao.savedProgress.single().lastPausedAtEpochMs)
             assertFalse(manager.playerState.value.isPlaying)
+        }
+    }
+
+    @Test
+    fun `final chapter ending before the first rewind tick persists completion`() {
+        val clock = TestClock().apply { ms = 1000L }
+        playerTest(clock = clock) { manager, factory ->
+            manager.loadAndPlayBook(book, chapters, playable = playable,
+                initialChapterIndex = chapters.lastIndex, autoPlay = true)
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            manager.seekTo(30_000L)
+            manager.pause()
+            runCurrent()
+            clock.ms = 6000L
+            manager.play()
+            engine.simulateEnded()
+            runCurrent()
+            assertEquals(90L, dao.savedProgress.single().currentPositionSeconds)
+            assertNull(dao.savedProgress.single().lastPausedAtEpochMs)
         }
     }
 

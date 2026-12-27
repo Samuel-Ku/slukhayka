@@ -28,6 +28,7 @@ DEFAULT_CHECKLIST = REPO / "scripts" / "device_gate_checklist.json"
 DEFAULT_SOURCES = REPO / "sources.json"
 DEFAULT_REPORT = REPO / "docs" / "releases" / "full-functional-gate.json"
 
+UNTESTED = "не прогнано"
 VERDICTS = ("pass", "fail", "blocked")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -107,13 +108,12 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
     if not isinstance(report.get("testedAt"), str) or not report["testedAt"].strip():
         failures.append("testedAt is missing")
     apk = report.get("apkSha256")
-    if apk is not None and not (isinstance(apk, str) and SHA256.match(apk)):
-        failures.append("apkSha256 must be null or a 64-hex SHA-256")
-    if apk_sha256 is not None:
-        if apk is None:
-            failures.append("apkSha256 is null but an APK was given to verify against")
-        elif apk != apk_sha256:
-            failures.append("report apkSha256 does not match the APK being released")
+    if apk is None:
+        failures.append("apkSha256 is null — record the tested APK digest")
+    elif not isinstance(apk, str) or not SHA256.fullmatch(apk):
+        failures.append("apkSha256 must be a 64-hex SHA-256")
+    elif apk_sha256 is not None and apk != apk_sha256:
+        failures.append("report apkSha256 does not match the APK being released")
     results = report.get("results")
     if not isinstance(results, list):
         failures.append("results must be a list")
@@ -138,6 +138,9 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
             continue
         if not isinstance(evidence, str) or not evidence.strip():
             failures.append(f"{item_id}: evidence is missing — a verdict without observation proves nothing")
+            continue
+        if verdict == "pass" and evidence.strip().casefold().startswith(UNTESTED):
+            failures.append(f"{item_id}: placeholder evidence is not an observation")
             continue
         if verdict == "pass" and len(evidence.strip()) < 20:
             failures.append(f"{item_id}: pass evidence is too thin ({len(evidence.strip())} chars, need a concrete observation)")
@@ -191,7 +194,7 @@ def scaffold(checklist, expected_ids, commit) -> dict:
         "device": {"serial": "", "model": "", "android": ""},
         "testedAt": "",
         "results": [
-            {"id": item_id, "verdict": "blocked", "evidence": f"не прогнано: {titles.get(item_id, item_id)}"}
+            {"id": item_id, "verdict": "blocked", "evidence": f"{UNTESTED}: {titles.get(item_id, item_id)}"}
             for item_id in expected_ids
         ],
     }

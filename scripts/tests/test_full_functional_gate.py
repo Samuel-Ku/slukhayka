@@ -33,7 +33,7 @@ def run_gate(*args, env=None):
     )
 
 
-def passing_report(expected_ids, commit=COMMIT, apk_sha256=None):
+def passing_report(expected_ids, commit=COMMIT, apk_sha256="b" * 64):
     return {
         "schemaVersion": 1,
         "versionName": "1.4.2",
@@ -79,6 +79,19 @@ class ValidatorTest(unittest.TestCase):
     def test_complete_pass_report_has_no_failures(self):
         self.assertEqual([], gate.validate_report(
             passing_report(self.expected), self.expected, COMMIT))
+
+    def test_template_evidence_cannot_be_promoted_to_pass(self):
+        report = passing_report(self.expected)
+        checklist = gate.load_json(gate.DEFAULT_CHECKLIST, "checklist")
+        report["results"] = gate.scaffold(checklist, self.expected, COMMIT)["results"]
+        for item in report["results"]:
+            item["verdict"] = "pass"
+        failures = gate.validate_report(report, self.expected, COMMIT, report["apkSha256"])
+        self.assertEqual(len(self.expected), len(failures))
+
+    def test_pre_release_requires_an_apk_digest(self):
+        report = passing_report(self.expected, apk_sha256=None)
+        self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
 
     def test_one_fail_verdict_blocks_the_gate(self):
         report = passing_report(self.expected)

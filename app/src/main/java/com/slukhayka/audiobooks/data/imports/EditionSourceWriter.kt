@@ -87,18 +87,26 @@ class EditionSourceWriter(
         writeBatchRunner {
             val url = detail.url.ifBlank { pageUrl }
             val sourceKey = "$sourceId-${proposedEdition.id}"
-            val matching = (dao.getSourcesForBookSync(bookId) + dao.getSourcesForEditionSync(proposedEdition.id))
+            val editionSources = dao.getSourcesForEditionSync(proposedEdition.id)
+            val matching = (dao.getSourcesForBookSync(bookId) + editionSources)
                 .distinctBy { it.id }
                 .filter { it.type == sourceId && it.url == url && it.editionId == proposedEdition.id }
             require(matching.size <= 1) { "Ambiguous source page identity" }
             val existingSource = matching.singleOrNull() ?: dao.getSourceById(sourceKey)
             val storedEdition = dao.getEditionById(proposedEdition.id)
-            require(dao.getAudiobookById(bookId) != null &&
-                (storedEdition != null || (existingEdition == null && existingSource == null)) &&
-                (storedEdition ?: draftEdition).workId == bookId) {
-                "Missing or reassigned Edition"
+            val book = requireNotNull(dao.getAudiobookById(bookId))
+            // A catalogue-only Edition still points at the Work. Only its first
+            // materialization may move that anchor to this Work's library card.
+            val fromCatalog = storedEdition != null && storedEdition.workId != bookId &&
+                storedEdition.workId == book.workId && existingEdition == null &&
+                editionSources.isEmpty() && dao.findBookByEditionId(proposedEdition.id) == null
+            val edition = if (storedEdition == null || fromCatalog) {
+                require(existingEdition == null && existingSource == null && draftEdition.workId == bookId)
+                draftEdition.copy(addedAt = storedEdition?.addedAt ?: draftEdition.addedAt)
+            } else {
+                require(storedEdition.workId == bookId) { "Edition belongs to another Book" }
+                storedEdition
             }
-            val edition = storedEdition ?: draftEdition
             require(existingSource == null || (existingSource.bookId == bookId &&
                 existingSource.editionId == edition.id && existingSource.type == sourceId)) {
                 "Source page belongs to another Book or Edition"
@@ -122,7 +130,7 @@ class EditionSourceWriter(
                 bookTitle = bookTitle,
                 chapters = detail.chapters
             )
-            if (storedEdition == null) dao.insertEdition(edition)
+            if (storedEdition == null || fromCatalog) dao.insertEdition(edition)
             // ADR-0007/0056: an Edition that already owns its logical chapters
             // keeps them exactly — this write only attaches the physical
             // Source and its tracks.

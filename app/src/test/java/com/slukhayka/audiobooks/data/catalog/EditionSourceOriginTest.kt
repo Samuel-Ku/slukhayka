@@ -294,6 +294,23 @@ class EditionSourceOriginTest {
         assertEquals("lihtar", source.type)
         assertEquals(1, dao.getTracksForSourceSync(source.id).size)
     }
+    @Test
+    fun `first import materializes the catalogue edition without changing discovery time`() = runBlocking {
+        val page = mergeDetail("https://sound-books.net/kobzar.html", "https://arch.sound-books.net/1.mp3")
+        val adapter = FakeSourceAdapter("soundbooks", page)
+        val importer = imports(adapter)
+        catalog(listOf(adapter), importer).writeWorkEdition(
+            "soundbooks", page.title, page.author, "Спільний диктор", page.url, language = "uk"
+        )
+        val key = com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(page.title, page.author)
+        val before = requireNotNull(dao.getEditionForWork(key))
+        val book = requireNotNull(importer.importBookFromSource("soundbooks", page))
+        val edition = requireNotNull(dao.getEditionById(before.id))
+        assertEquals(book.id, edition.workId)
+        assertEquals(before.addedAt, edition.addedAt)
+        assertEquals(book.id, dao.getSourcesForEditionSync(before.id).single().bookId)
+    }
+
     private suspend fun seedWriterEdition(): EditionEntity {
         seedChapterlessBook("writer-book", "https://sound-books.net/writer")
         val edition = EditionEntity(

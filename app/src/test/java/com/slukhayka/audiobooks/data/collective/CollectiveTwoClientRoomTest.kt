@@ -117,4 +117,73 @@ class CollectiveTwoClientRoomTest {
             databases.forEach { it.close() }
         }
     }
+    @Test
+    fun `persisted clients retain missing documents and resume removal updates after reopening`() = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val names = List(2) { "collective-restart-${java.util.UUID.randomUUID()}.db" }
+        val clients = names.map { name ->
+            object : android.content.ContextWrapper(context) {
+                override fun getApplicationContext(): Context = this
+                override fun getSharedPreferences(key: String, mode: Int): android.content.SharedPreferences =
+                    context.getSharedPreferences("$name-$key", mode)
+            }
+        }
+        fun open(index: Int) = Room.databaseBuilder(context, AudiobookDatabase::class.java, names[index])
+            .allowMainThreadQueries().build()
+        var databases = names.indices.map(::open)
+        try {
+            val shared = SharedDocuments()
+            val original = block("restart", listOf("Залишається", "Вилучається"))
+            val sibling = block("sibling", listOf("Інша добірка"))
+            shared.publish("a", original)
+            shared.publish("b", sibling)
+            for (index in names.indices) {
+                val cursor = SharedPreferencesCollectiveBlockSyncCursorStore(clients[index])
+                assertNull(cursor.load())
+                assertEquals(1, CollectiveBlockSync(shared.connection(),
+                    RoomCollectiveFeedBlockStore(databases[index].audiobookDao()), cursor, maxPages = 1).syncOnce(1))
+                assertEquals(CollectiveBlockCursor(1L, "a"), cursor.load())
+            }
+            databases.forEach { it.close() }
+            databases = names.indices.map(::open)
+            for (index in names.indices) {
+                val local = RoomCollectiveFeedBlockStore(databases[index].audiobookDao())
+                val cursor = SharedPreferencesCollectiveBlockSyncCursorStore(clients[index])
+                assertEquals(original, local.active(original.blockKey))
+                assertEquals(CollectiveBlockCursor(1L, "a"), cursor.load())
+                assertEquals(1, CollectiveBlockSync(shared.connection(), local, cursor).syncOnce(1))
+                assertNull(cursor.load())
+            }
+            // Even a confirmed end cannot turn an absent document into a deletion.
+            shared.documents.remove("a")
+            for (index in names.indices) {
+                val local = RoomCollectiveFeedBlockStore(databases[index].audiobookDao())
+                CollectiveBlockSync(shared.connection(), local,
+                    SharedPreferencesCollectiveBlockSyncCursorStore(clients[index])).syncOnce(1)
+                assertEquals(original, local.active(original.blockKey))
+                assertEquals(sibling, local.active(sibling.blockKey))
+            }
+            val removed = original.copy(cards = original.cards.take(1), revision = 2L, version = 2L)
+            shared.publish("a", removed)
+            for (index in names.indices) {
+                val local = RoomCollectiveFeedBlockStore(databases[index].audiobookDao())
+                val cursor = SharedPreferencesCollectiveBlockSyncCursorStore(clients[index])
+                assertEquals(1, CollectiveBlockSync(shared.connection(), local, cursor).syncOnce(1))
+                assertEquals(removed, local.active(original.blockKey))
+                // A late old publication cannot resurrect the removed card.
+                shared.publish("a", original)
+                assertEquals(0, CollectiveBlockSync(shared.connection(), local, cursor).syncOnce(1))
+                assertEquals(removed, local.active(original.blockKey))
+                shared.publish("a", removed)
+            }
+        } finally {
+            databases.forEach { it.close() }
+            names.forEach { context.deleteDatabase(it) }
+            clients.forEach {
+                it.getSharedPreferences(SharedPreferencesCollectiveBlockSyncCursorStore.PREFS_NAME,
+                    Context.MODE_PRIVATE).edit().clear().commit()
+            }
+        }
+    }
+
 }

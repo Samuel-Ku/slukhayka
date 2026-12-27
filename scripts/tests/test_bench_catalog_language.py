@@ -1,4 +1,6 @@
 """Run the catalog SQL from the DAO against the exported Room schema."""
+from contextlib import redirect_stdout
+from io import StringIO
 from itertools import product
 from pathlib import Path
 import re
@@ -21,6 +23,12 @@ class CatalogLanguageTest(unittest.TestCase):
     def rows(self, method, **options):
         sql = catalog.query(self.source, method)
         return self.db.execute(sql, catalog.bindings(sql, **options)).fetchall()
+
+    def test_empty_page_still_reports_a_timing(self):
+        with redirect_stdout(StringIO()) as output:
+            catalog.benchmark(self.db, self.source, 0)
+        self.assertIn("1 page empty ", output.getvalue())
+        self.assertIn("1 count 0 ", output.getvalue())
 
     def test_filter_and_matching_edition(self):
         db = self.db

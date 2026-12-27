@@ -84,7 +84,7 @@ def benchmark(db, source, size):
                     start = perf_counter()
                     rows = db.execute(statement, params).fetchall()
                     samples.append((perf_counter() - start) * 1000)
-                print(size, method, active, case, rows[0][0],
+                print(size, method, active, case, rows[0][0] if rows else "empty",
                       f"{median(samples[1:]):.3f} ms", flush=True)
 
 

@@ -92,8 +92,8 @@ class ListenScreenBlocksSnapshotTest {
         // Spec-24 T5 (#166): the mid-book hero shows the CUMULATIVE percent
         // (1680 / 1980 s = 84 %), never the in-chapter offset (420 s = 21 %)
         // that would read as 0 % early in a long chapter.
-        composeTestRule.onNodeWithText("Прослухано 84%").assertExists()
-        composeTestRule.onNodeWithText("Прослухано 21%").assertDoesNotExist()
+        composeTestRule.onNodeWithText("84%").assertExists()
+        composeTestRule.onNodeWithText("21%").assertDoesNotExist()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/listen_hero_card.png"
         )

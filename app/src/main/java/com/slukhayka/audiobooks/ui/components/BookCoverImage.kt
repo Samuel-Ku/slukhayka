@@ -4,15 +4,11 @@ import android.graphics.drawable.Drawable
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +22,7 @@ import coil.request.ImageRequest
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.source.AndroidSourceCookieProvider
 import com.slukhayka.audiobooks.data.source.coverHeadersFor
-import com.slukhayka.audiobooks.ui.displayAuthor
+import com.slukhayka.audiobooks.ui.components.paperink.HorizonCover
 import com.slukhayka.audiobooks.ui.theme.*
 
 /**
@@ -79,18 +75,7 @@ fun BookCoverImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     onImageLoaded: ((Drawable) -> Unit)? = null,
-    /**
-     * #995 — whether the no-art fallback draws the Work's IDENTITY (initials,
-     * title, author) or only its genre-tinted ground.
-     *
-     * On a shelf tile the typographic cover IS the identity, and it must stay.
-     * In the book-detail hero the summary is drawn ON TOP of this same box, so a
-     * fallback that repeats the title and author puts the same words in one
-     * viewport twice — and at `fontScale = 2f` the two copies collide outright,
-     * which is the defect. The hero therefore asks for the ground alone: the
-     * genre colour still says "that genre's book", and the identity is stated
-     * once, by the summary.
-     */
+    /** Suppress the cover title where the page already names the work (#995). */
     typographicFallback: Boolean = true,
     /**
      * A neutral ground for surfaces that are NOT a shelf tile, where the genre
@@ -134,81 +119,32 @@ fun BookCoverImage(
             }
         )
     } else {
-        // Fallback layout: genre-tinted typographic cover with book title &
-        // author (spec-22 T3). The genre tint is a soft glow behind the mark,
-        // NOT a full-height wash: on a shelf tile the old vertical gradient
-        // pooled into a brown band across the bottom third and read as dirt
-        // rather than as "that genre's book" (device review, 2026-09-16).
-        // spec-54 T11 (#862) — a FLAT fill with large typography, not a wash.
-        // A known genre carries its own colour; an unknown one gets the brand
-        // accent rather than a dead grey rectangle.
-        val fallbackAccent = placeholderAccentOverride
-            ?: genreAccentColor(book.genre)
-            ?: MaterialTheme.colorScheme.primary
-        // The text colour is PICKED BY MEASUREMENT, not by taste: white while it
-        // clears the 4.5:1 floor on this fill, otherwise near-black. Both
-        // candidates are checked, so no genre can produce unreadable type.
-        val onAccent = placeholderContentColorOverride ?: if (
-            com.slukhayka.audiobooks.ui.theme.ColorContrast.meetsTextFloor(Color.White, fallbackAccent)
-        ) {
-            Color.White
-        } else {
-            Color(0xFF101418)
-        }
-        val initials = book.title.trim()
-            .split(' ')
-            .filter { it.isNotBlank() }
-            .take(2)
-            .map { it.first().uppercaseChar() }
-            .joinToString("")
+        // A missing cover and a failed download use the same local illustration.
+        // Explicit neutral backgrounds remain available to condensed controls.
         Box(
             modifier = modifier
                 .clearAndSetSemantics {
                     resolvedContentDescription?.let { contentDescription = it }
                 }
-                .background(fallbackAccent),
-            contentAlignment = Alignment.Center
+                .then(if (placeholderAccentOverride != null) Modifier.background(placeholderAccentOverride) else Modifier),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // #995 — the ground is always drawn; the identity only where it is
-            // not already stated on top of this box.
+            if (placeholderAccentOverride == null) {
+                HorizonCover(book.title, Modifier.matchParentSize(), printed = typographicFallback)
+                return@Box
+            }
             if (!typographicFallback) return@Box
-            Column(
-                modifier = Modifier.padding(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                if (initials.isNotBlank()) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // Very small row thumbnails cannot fit a readable title.
+                if (maxWidth >= 96.dp) {
                     Text(
-                        text = initials,
-                        color = onAccent,
-                        // U7 — the serif family has ONE face; a Bold override
-                        // is a synthetic weight, not a heavier cut. In the
-                        // paper scheme this slot is Literata SemiBold.
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = book.title,
-                    color = onAccent,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-                if (book.displayAuthor.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = book.displayAuthor,
-                        // No alpha: the floor is measured against the FULL text
-                        // colour, so a faded line could silently fail it.
-                        color = onAccent,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
+                        text = book.title,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                        color = placeholderContentColorOverride ?: Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
                     )
                 }
             }

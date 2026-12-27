@@ -43,14 +43,15 @@ class BottomBarLargeTextLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
                 AudiobookTheme(darkTheme = true) {
                     Box(Modifier.width(320.dp).height(480.dp)) {
-                        // #956 — the bar's real four destinations; SETTINGS
-                        // has not been one since #860.
                         AppBottomBar(SelectedTab.LISTEN) { }
                     }
                 }
             }
         }
-        listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library, R.string.nav_friends).forEach { res ->
+        // ADR-0065 moves Friends into the profile.
+        rule.onNodeWithText(rule.activity.getString(R.string.nav_friends), useUnmergedTree = true)
+            .assertDoesNotExist()
+        listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library).forEach { res ->
             val label = rule.activity.getString(res)
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithText(label, useUnmergedTree = true)

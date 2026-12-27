@@ -198,13 +198,24 @@ class LibraryGridBreakpointTest {
     @Test
     @Config(qualifiers = "uk-rUA-w840dp-h1000dp-420dpi", sdk = [36])
     fun theVisibleIndicesResolveToExactlyTheWorksTheGridDraws() {
+        assertVisibleWorkMapping(LibraryFilter.ALL, expectedHeaders = 0)
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w840dp-h1000dp-420dpi", sdk = [36])
+    fun filteredGridKeepsTheSummaryOutsideTheWorkQueue() {
+        // Every fixture book is in progress, so only the summary shifts the indices.
+        assertVisibleWorkMapping(LibraryFilter.LISTENING, expectedHeaders = 1)
+    }
+
+    private fun assertVisibleWorkMapping(filter: LibraryFilter, expectedHeaders: Int) {
         val projection = projectLibraryBooks(
             books = keyedFixtureLibrary,
-            filter = LibraryFilter.ALL,
+            filter = filter,
             sort = LibrarySort.TITLE,
             query = "",
             gridMode = true,
-            denseTitle = "Усі"
+            denseTitle = if (filter == LibraryFilter.ALL) "Усі" else "Слухаю"
         )
         val entries = projection.entries("")
         lateinit var gridState: LazyGridState
@@ -234,8 +245,12 @@ class LibraryGridBreakpointTest {
         composeTestRule.waitForIdle()
 
         val indices = gridState.layoutInfo.visibleItemsInfo.map { it.index }
-        // The fixture's own cards plus the one dense section header.
-        assertEquals(keyedFixtureLibrary.size + 1, indices.size)
+        assertEquals((0 until keyedFixtureLibrary.size + expectedHeaders).toList(), indices)
+        assertEquals(
+            "only the filtered summary precedes the first Work",
+            listOf(keyedFixtureLibrary.first().book.mergeKey),
+            libraryWorkKeysAt(entries, 0..expectedHeaders)
+        )
 
         val keys = libraryWorkKeysAt(entries, indices)
         val drawnIds = drawnBookIds().toSet()
@@ -245,7 +260,7 @@ class LibraryGridBreakpointTest {
             keys.toSet()
         )
         assertEquals(
-            "the header is chrome and contributes no Work",
+            "each visible card contributes one Work, the summary contributes none",
             keyedFixtureLibrary.size,
             keys.size
         )

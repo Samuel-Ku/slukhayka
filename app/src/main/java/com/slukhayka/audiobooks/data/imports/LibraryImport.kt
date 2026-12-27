@@ -205,7 +205,7 @@ class LibraryImport(
                 .writesLibraryEntry(origin)
             // ADR-0010: the Work key is bibliographic (title|author) — the
             // narrator is an Edition property, never part of the Work.
-            val mergeKey = MergeKey.keyFor(detail.title, detail.author)
+            val mergeKey = MergeKey.catalogKeyFor(detail.title, detail.author, detail.series?.name)
             // #485: the resolved page is an observation — the source's
             // claimed rating persists as a provenance-bearing assertion
             // (best-effort; a failing write never breaks the import).
@@ -223,6 +223,13 @@ class LibraryImport(
             val language = com.slukhayka.audiobooks.data.LanguageCode.normalize(
                 detail.language.ifBlank { sourceAdapters.firstOrNull { it.sourceId == sourceId }?.contentLanguage.orEmpty() }
             ).orEmpty()
+            dao.reconcileCatalogVolume(WorkEntity(
+                id = mergeKey, mergeKey = mergeKey,
+                title = MetadataAssertions.normalizeTitle(detail.title, detail.author),
+                author = MetadataAssertions.normalizeClaimedText(detail.author).orEmpty(),
+                seriesTitle = detail.series?.name, seriesUrl = detail.series?.url,
+                seriesIndex = detail.series?.position, coverImageUrl = detail.coverImageUrl
+            ), sourceId, detail.url)
             // ADR-0011: the Edition id is the rendition identity and is
             // deterministic for mergeable books (the bookId fallback applies
             // only to blank keys), so the same narration resolves to its card
@@ -235,7 +242,16 @@ class LibraryImport(
                     } else null
             } else {
                 null
-            }
+            } ?: if (mergeKey != MergeKey.keyFor(detail.title, detail.author)) {
+                // A repaired saved volume keeps its original Edition id and
+                // all listening state; only its Work link changes.
+                dao.narrationsForWork(mergeKey).firstOrNull { candidate ->
+                    MergeKey.catalogKeyFor(candidate.title, candidate.author, detail.series?.name) == mergeKey &&
+                        MergeKey.normalizePerson(candidate.narrator) == MergeKey.normalizePerson(narrator) &&
+                        !dao.isBookTombstoned(candidate.id) &&
+                        dao.getEditionForWork(candidate.id)?.let { it.language.isBlank() || it.language == language } == true
+                }?.let { dao.getAudiobookById(it.id) }
+            } else null
             val bookId = existing?.id ?: adapterBookId(sourceId, detail.url)
             // The canonical Edition id the stored rows use (the same formula
             // as the Edition insert below) — the shared profile is keyed by it.
@@ -577,7 +593,13 @@ class LibraryImport(
                 val withCover = if (detail.coverImageUrl == null && known?.coverImageUrl != null) {
                     detail.copy(coverImageUrl = known.coverImageUrl)
                 } else detail
-                importBookFromSource(sourceId, withCover, origin = origin, onNewBookImported = onNewBookImported)
+                val withSeries = known?.takeIf { identity ->
+                    withCover.series == null && !identity.seriesTitle.isNullOrBlank() &&
+                        MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(withCover.title, withCover.author)) ==
+                            MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(identity.title, identity.author)) &&
+                        MergeKey.normalizePerson(withCover.author) == MergeKey.normalizePerson(identity.author)
+                }?.let { identity -> withCover.copy(series = SeriesRef(identity.seriesTitle!!)) } ?: withCover
+                importBookFromSource(sourceId, withSeries, origin = origin, onNewBookImported = onNewBookImported)
             } catch (e: Exception) {
                 // Fail-open: the re-fetch failed (source down / Cloudflare) —
                 // serve the STALE profile when one exists, never nothing, and
@@ -842,7 +864,7 @@ class LibraryImport(
      */
     private fun editionIdOf(sourceId: String, identity: KnownBookIdentity): String {
         val narrator = MetadataAssertions.normalizeClaimedText(identity.narrator) ?: "$sourceId narrator"
-        return EditionId.forBook(MergeKey.keyFor(identity.title, identity.author), "", narrator, "")
+        return EditionId.forBook(MergeKey.catalogKeyFor(identity.title, identity.author, identity.seriesTitle), "", narrator, "")
     }
 
     /** Materialises a cached profile back into the import seam's detail shape. */
@@ -862,7 +884,7 @@ class LibraryImport(
         totalDurationSeconds = profile.totalDurationSeconds,
         rating = profile.rating,
         genres = profile.genres,
-        series = profile.seriesTitle?.let { SeriesRef(name = it, position = profile.seriesIndex) },
+        series = (profile.seriesTitle ?: identity.seriesTitle)?.let { SeriesRef(name = it, position = profile.seriesIndex) },
         // #264: a profile read back from the shared base may predate the
         // description scrub — it passes the same rule before flowing on (the
         // import door below applies its fallback when this scrubs to empty).
@@ -1182,7 +1204,7 @@ class LibraryImport(
 
         // 2. Work identity.
         val existingBook = dao.getAudiobookById(bookId) ?: return@withContext null
-        val capturedMergeKey = MergeKey.keyFor(detail.title, detail.author)
+        val capturedMergeKey = MergeKey.catalogKeyFor(detail.title, detail.author, detail.series?.name)
         val storedMergeKey = existingBook.mergeKey ?: ""
         // Both blank is permitted only for legacy local rows — for 4read both are non-blank; any mismatch is refusal.
         if (capturedMergeKey != storedMergeKey) return@withContext null
@@ -1766,7 +1788,7 @@ class LibraryImport(
      * can open the Work. Idempotent by construction.
      */
     private suspend fun ensureWorkAndEntry(book: com.slukhayka.audiobooks.data.catalog.CatalogBook, bookId: String) {
-        val mergeKey = MergeKey.keyFor(book.title, book.author)
+        val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
         val work = if (mergeKey.isNotBlank()) {
             dao.findWorkByMergeKey(mergeKey) ?: WorkEntity(
                 id = mergeKey,
@@ -1790,6 +1812,7 @@ class LibraryImport(
                 sourceId = book.url.takeIf(String::isNotBlank)?.let(::sourceIdForUrl) ?: "catalog-union"
             )
         }
+        if (work != null) dao.reconcileCatalogVolume(work, sourceIdForUrl(book.url), book.url)
         // ADR-0063 — this is the automatic catalogue-section write, so a new
         // anchor row is CATALOG_SYNC (hidden from every personal surface). An
         // existing personal origin is never overwritten: a saved book stays
@@ -2399,7 +2422,7 @@ class LibraryImport(
             LocalCopyMigration(
                 dao = dao,
                 copyRoot = File(ctx.filesDir, LOCAL_AUDIO_DIR),
-                scanTree = { tree -> LocalFolderScanner.scan(ctx, Uri.parse(tree)) },
+                scanTree = { tree -> LocalFolderScanner.scanForMigration(ctx, Uri.parse(tree)) },
                 writeBatchRunner = writeBatchRunner
             ).runOnce()
         }
@@ -2561,6 +2584,7 @@ class LibraryImport(
                 }
                 val groups = linkedMapOf<String, MutableList<FolderRescan.RescanFile>>()
                 existingBooks.forEach { groups["book:${it.id}"] = mutableListOf() }
+                val legacyOwners = LegacyTitleOwners(existingBooks, memory)
                 val seenLiveHashes = mutableSetOf<String>()
                 for (file in scanned.sortedWith { a, b -> LocalImportGrouping.compareNatural(
                     LocalImportGrouping.fileKey(a.fileName, a.parentFolder), LocalImportGrouping.fileKey(b.fileName, b.parentFolder)
@@ -2576,8 +2600,7 @@ class LibraryImport(
                     val owners = ownersOfHash(file.contentHash).takeIf { it.isNotEmpty() }
                         ?: ownersOfClaim(fileOwners[path]).takeIf { it.isNotEmpty() }
                         ?: ownersOfClaim(groupOwners[key]).takeIf { it.isNotEmpty() }
-                        ?: existingBooks.filter { book -> memory.none { it.bookId == book.id } && book.title == legacyTitle }
-                            .map { it.id }.toSet()
+                        ?: legacyOwners[legacyTitle]
                     if (owners.size > 1) {
                         report = report.copy(structuralChangeRejected = true)
                         continue
@@ -3148,5 +3171,6 @@ data class KnownBookIdentity(
     // The card's own cover (the feed already parsed it) — carried into the
     // import as a fallback for sources whose book PAGE has no cover signal
     // (audiobook-mp3: the cover lives on the listing tile, not the page).
-    val coverImageUrl: String? = null
+    val coverImageUrl: String? = null,
+    val seriesTitle: String? = null
 )

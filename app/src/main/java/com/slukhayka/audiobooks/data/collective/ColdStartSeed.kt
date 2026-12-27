@@ -67,8 +67,8 @@ class ColdStartSeed(
             // emptiness means the read failed. Marking the flag here would disable
             // the cold start FOREVER and silently — leave it unset and retry.
             if (seed.isEmpty()) return@withLock false
-            val imported = try {
-                importer.importOnce(seed)
+            val result = try {
+                importer.importResult(seed)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -76,8 +76,8 @@ class ColdStartSeed(
                 // launch retries instead of pretending the cold start finished.
                 return@withLock false
             }
-            flag.markDone()
-            imported > 0
+            if (result.failed == 0) flag.markDone()
+            result.imported > 0
         }
     }
 }

@@ -11,16 +11,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * #527 / ADR-0028 — the thin Firestore transport of the shared block lane:
- * one `catalog_blocks` document per block identity (source + kind + canonical
- * provenance context), ordered by the SERVER revision. A re-publication
- * replaces its own row, so the lane never accumulates history and a reader's
- * cursor stays monotonic.
- *
- * #1238 — the order is `revision`, assigned by the conditional publish inside
- * the lease transaction, not by `fetchedAt`: a device clock is the observation
- * time, never the order of the shared lane. Rows written before #1238 carry no
- * revision and are outside this ordered page until an owner re-publishes them
- * under the lease; the local Room state is untouched either way.
+ * one `catalog_blocks` document per block identity. Pages use stable document
+ * ids and repeat after the end. Per-block revisions cannot form a global delta
+ * order, and publishing an update must not move its row past a scan cursor.
+ * The sweep also includes legacy rows without a revision.
  *
  * Degrade-never-throw: a missing document, a network failure, a timeout or an
  * unreadable document all yield an empty page / a no-op. Firebase is optional:
@@ -42,9 +36,8 @@ class FirestoreCollectiveBlockStore(
         if (bounded == 0) return CollectiveBlockPage(emptyList(), null)
         return try {
             var query = firestore.collection(COLLECTION)
-                .orderBy(CollectiveBlockCodec.FIELD_REVISION)
                 .orderBy(FieldPath.documentId())
-            if (after != null) query = query.startAfter(after.revision, after.documentId)
+            if (after != null) query = query.startAfter(after.documentId)
             val snapshot = query.limit((bounded + 1).toLong()).get().awaitOrNull()
                 ?: return CollectiveBlockPage(emptyList(), null)
             val pageDocuments = snapshot.documents.take(bounded)
@@ -56,7 +49,7 @@ class FirestoreCollectiveBlockStore(
                     ?.toLong() ?: 0L
                 CollectiveBlockCursor(revision, document.id)
             }
-            CollectiveBlockPage(blocks, nextCursor)
+            CollectiveBlockPage(blocks, nextCursor, endReached = snapshot.size() <= bounded)
         } catch (e: Exception) {
             CollectiveBlockPage(emptyList(), null)
         }

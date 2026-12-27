@@ -20,9 +20,15 @@ export interface StoreSpec {
   indexes?: Array<{ name: string; keyPath: string | string[] | Iterable<string> }>
 }
 
+interface IndexHint {
+  name: string
+  key: string | number
+}
+
 export interface IdbDatabase {
   get<T>(store: string, key: string | number): Promise<T | null>
-  getAll<T>(store: string): Promise<T[]>
+  /** Without the hinted index this returns every row. Callers must still filter. */
+  getAll<T>(store: string, hint?: IndexHint): Promise<T[]>
   put<T>(store: string, value: T, key?: string | number): Promise<void>
   delete(store: string, key: string | number): Promise<void>
   clear(store: string): Promise<void>
@@ -71,10 +77,13 @@ export function openListenerDatabase(version = 1, stores: StoreSpec[] = []): Pro
             }
           })
         },
-        getAll<T>(store: string): Promise<T[]> {
+        getAll<T>(store: string, hint?: IndexHint): Promise<T[]> {
           return new Promise((done) => {
             try {
-              const r = raw.transaction(store, 'readonly').objectStore(store).getAll()
+              const source = raw.transaction(store, 'readonly').objectStore(store)
+              const r = hint && source.indexNames.contains(hint.name)
+                ? source.index(hint.name).getAll(hint.key)
+                : source.getAll()
               r.onsuccess = () => done((r.result as T[]) ?? [])
               r.onerror = () => done([])
             } catch {

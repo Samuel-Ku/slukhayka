@@ -379,13 +379,13 @@ class HeadingLadderGuardTest {
             )
         }
         assertEquals(
-            "the page step is the ExtraBold screen title",
-            FontWeight.ExtraBold,
+            "the page step uses the Horizon SemiBold title",
+            FontWeight.SemiBold,
             PaperInkType.Heading.Page.fontWeight
         )
         assertEquals(
-            "the section step is the Bold section title",
-            FontWeight.Bold,
+            "the section step uses the Horizon SemiBold title",
+            FontWeight.SemiBold,
             PaperInkType.Heading.Section.fontWeight
         )
         assertEquals(

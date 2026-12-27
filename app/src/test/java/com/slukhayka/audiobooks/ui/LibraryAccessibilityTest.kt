@@ -742,4 +742,70 @@ class LibraryAccessibilityTest {
             }
         }
     }
+    @Test
+    fun awaitingPlaybackListenActionCoexistsWithRecheckAndKeepsOpeningSeparate() {
+        var listens = 0
+        var rechecks = 0
+        var opens = 0
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                LibraryBookCard(
+                    book = fixtureBook,
+                    grid = false,
+                    onClick = { opens++ },
+                    awaitingPlayback = true,
+                    onListenNow = { listens++ },
+                    availability = AvailabilityView(AvailabilityStatus.NOT_FOUND, "", 1_700_000_000_000L),
+                    onRecheck = { rechecks++ }
+                )
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val listenLabel = context.getString(R.string.submission_listen_now)
+        val recheckLabel = context.getString(R.string.a11y_library_recheck_sources, fixtureBook.book.title)
+        val openLabel = context.getString(R.string.a11y_library_open_book, fixtureBook.book.title)
+        val card = composeTestRule.onNodeWithTag("library_book_item_${fixtureBook.book.id}")
+        val config = card.fetchSemanticsNode().config
+        val actions = config[SemanticsActions.CustomActions]
+        assertEquals(listOf(recheckLabel, listenLabel), actions.map { it.label })
+        assertEquals(openLabel, config[SemanticsActions.OnClick].label)
+        composeTestRule.runOnIdle {
+            assertTrue(actions.single { it.label == listenLabel }.action())
+            assertEquals(1, listens)
+            assertEquals(0, opens)
+            assertEquals(0, rechecks)
+            assertTrue(actions.single { it.label == recheckLabel }.action())
+            assertEquals(1, rechecks)
+            assertEquals(1, listens)
+        }
+        card.performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.runOnIdle {
+            assertEquals(1, opens)
+            assertEquals(1, listens)
+        }
+    }
+
+    @Test
+    fun ordinaryCardMissingCallbackAndGridHaveNoAwaitingListenAction() {
+        var awaiting by mutableStateOf(false)
+        var hasCallback by mutableStateOf(true)
+        var grid by mutableStateOf(false)
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                LibraryBookCard(
+                    book = fixtureBook,
+                    grid = grid,
+                    onClick = {},
+                    awaitingPlayback = awaiting,
+                    onListenNow = if (hasCallback) ({ error("Unavailable listening action") }) else null
+                )
+            }
+        }
+        for ((pending, callback, gridMode) in listOf(Triple(false, true, false), Triple(true, false, false), Triple(true, true, true))) {
+            composeTestRule.runOnIdle { awaiting = pending; hasCallback = callback; grid = gridMode }
+            val card = composeTestRule.onNodeWithTag("library_book_item_${fixtureBook.book.id}").fetchSemanticsNode()
+            assertTrue(card.config.getOrNull(SemanticsActions.CustomActions).isNullOrEmpty())
+        }
+    }
+
 }

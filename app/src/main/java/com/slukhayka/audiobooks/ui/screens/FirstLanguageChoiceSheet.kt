@@ -2,12 +2,11 @@ package com.slukhayka.audiobooks.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -23,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -72,6 +70,7 @@ fun FirstLanguageChoiceSheet(
  * The sheet body, extracted so the harness pins it without hosting a
  * `ModalBottomSheet` window (the LibraryFilterSheet pattern).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun FirstLanguageChoiceContent(
     languages: List<String>,
@@ -115,30 +114,28 @@ fun FirstLanguageChoiceContent(
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(
+        androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.Center,
         ) {
             TextButton(onClick = onUkrainianOnly) {
                 Text(stringResource(R.string.first_language_choice_ukrainian_only))
             }
-            Spacer(Modifier.width(8.dp))
-            // «Усі» as an explicit quick action: keeps every language (the
-            // empty selection), never a neutral escape.
             TextButton(onClick = { onDone(emptySet()) }) {
                 Text(stringResource(R.string.first_language_choice_all))
             }
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    // Everything on IS «Усі» (the empty selection), so a later
-                    // language with content appears without another question.
-                    onDone(if (selected.size == languages.size) emptySet() else selected)
-                }
-            ) {
-                Text(stringResource(R.string.first_language_choice_done))
+        }
+        Button(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = MaterialTheme.colorScheme.surface,
+            ),
+            onClick = {
+                onDone(if (selected.size == languages.size) emptySet() else selected)
             }
+        ) {
+            Text(stringResource(R.string.first_language_choice_done))
         }
     }
 }

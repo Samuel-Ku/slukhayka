@@ -117,6 +117,14 @@ class OfflineDownloads(
     /** Null when neither an override nor a Context is available. */
     private fun resolveBaseDir(): File? = filesDirOverride ?: context?.filesDir
 
+    private fun downloadPermittedNow(sourceId: String): Boolean =
+        sourceId !in sourceAudioRefusal.value &&
+            downloadPermittedFor(sourceId, downloadPermissions, nowMillis())
+
+    private fun ensureDownloadPermitted(sourceId: String) {
+        if (!downloadPermittedNow(sourceId)) throw java.io.IOException("Download permission unavailable")
+    }
+
     /**
      * One generation per book per queue start (#507): a late tail of a
      * cancelled run must never overwrite the terminal state of a restarted
@@ -311,7 +319,11 @@ class OfflineDownloads(
         for (pc in playable) {
             val url = pc.track?.url ?: continue
             if (!url.startsWith("http")) continue
-            val len = try { fetcher.headContentLength(url, headersFor(sourceId, url)) } catch (_: Exception) { null }
+            val trackSourceId = pc.sourceId ?: sourceId
+            // A size preview is preparation for a download, not permission to
+            // probe a refused/stream-only source. Recheck each selected source.
+            if (!downloadPermittedNow(trackSourceId)) continue
+            val len = try { fetcher.headContentLength(url, headersFor(trackSourceId, url)) } catch (_: Exception) { null }
             if (len != null && len >= 0) {
                 total += len
                 known++
@@ -390,7 +402,7 @@ class OfflineDownloads(
             ?: "unknown"
         // #527 — stream-only/scam sources are always refused; a source with the
         // live-permission fact needs a FRESH ALLOWED verdict (fail closed).
-        if (!downloadPermittedFor(sourceId, downloadPermissions, nowMillis())) {
+        if (!downloadPermittedNow(sourceId)) {
             Log.w("OfflineDownloads", "downloadAudiobookOffline refused: no download permission for $sourceId")
             return OfflineDownloadResult(0, 0)
         }
@@ -409,7 +421,10 @@ class OfflineDownloads(
         // to filesDir/audiobooks, so Clear Cache never cleared anything.
         // Align every component on the same constant directory name.
         val audioDir = File(baseDir, OFFLINE_AUDIO_DIR)
-        if (!audioDir.exists()) audioDir.mkdirs()
+        if (!runCatching { (audioDir.isDirectory || audioDir.mkdirs()) && audioDir.canWrite() }.getOrDefault(false)) {
+            Log.w("OfflineDownloads", "downloadAudiobookOffline: audio directory unavailable")
+            return OfflineDownloadResult(0, 0)
+        }
 
         // #507 — this run owns terminal state only while its generation is
         // current; pause/cancel/restart bump the counter first.
@@ -504,6 +519,7 @@ class OfflineDownloads(
                             var isReused = false
                             var isShared = false
                             var computedHash: String? = null
+                            var resumeEtag: String? = null
 
                             // Once 4read tells us that the browser session is
                             // stale, pause the remaining queue. Already completed
@@ -585,16 +601,22 @@ class OfflineDownloads(
                                             audioDir,
                                             DownloadResumePolicy.resumeTempName(chapter.id, track.url)
                                         )
-                                        if (resumeTemp.exists() && resumeTemp.length() > 0 &&
+                                        val validatorFile = File(resumeTemp.path + ".etag")
+                                        resumeEtag = runCatching { DownloadResumePolicy.strongEtag(validatorFile.readText()) }.getOrNull()
+                                        if (resumeEtag != null && resumeTemp.exists() && resumeTemp.length() > 0 &&
                                             resumeTemp.renameTo(tempFile)
                                         ) {
                                             resumeFrom = tempFile.length()
-                                        } else if (resumeTemp.exists()) {
-                                            try { resumeTemp.delete() } catch (_: Exception) {}
+                                        } else {
+                                            resumeTemp.delete()
+                                            resumeEtag = null
                                         }
+                                        validatorFile.delete()
                                         // Spec 2026-08-26: YouTube watch URLs resolve
                                         // right before the fetch; null = honest
                                         // failed chapter (never a fabricated file).
+                                        val trackSourceId = playableChapter.sourceId ?: sourceId
+                                        ensureDownloadPermitted(trackSourceId)
                                         val streamUrl = runCatching { streamUrlResolver(track.url) }
                                             .onFailure { Log.w("OfflineDownloads", "resolve failed for ${track.url}: ${it.message}") }
                                             .getOrNull()
@@ -613,7 +635,11 @@ class OfflineDownloads(
                                             while (!pacing.allowsRequest(domainOf(streamUrl), nowMillis())) {
                                                 pauseFor(pacing.nextPauseMillis())
                                             }
-                                            val headers = headersFor(sourceId, streamUrl, cookieProvider())
+                                            // Consent can expire or be withdrawn while pacing suspends.
+                                            // Do not open even a Range request after that point.
+                                            ensureCurrentRun()
+                                            ensureDownloadPermitted(trackSourceId)
+                                            val headers = headersFor(trackSourceId, streamUrl, cookieProvider())
                                             // #387: a kept partial resumes through Range —
                                             // the 206 slice appends and verifies against
                                             // its own total. A 200/mismatched 206 falls
@@ -621,29 +647,29 @@ class OfflineDownloads(
                                             // failure keeps the partial and fails honest.
                                             var appendCopy = false
                                             var expectedOverride: Long? = null
-                                            var lenientMin = 100L
+                                            var rangeEndExclusive: Long? = null
                                             var rangeKeptFailure = false
                                             val response: HttpFetcher.SizedStreamResult
                                             if (resumeFrom > 0) {
                                                 val ranged = fetcher.getRangeStream(
                                                     streamUrl,
-                                                    headers + ("Range" to "bytes=$resumeFrom-")
+                                                    headers + mapOf("Range" to "bytes=$resumeFrom-", "If-Range" to requireNotNull(resumeEtag))
                                                 )
                                                 val decision = ranged?.let {
-                                                    DownloadResumePolicy.decide(resumeFrom, it.status, it.contentRange)
+                                                    DownloadResumePolicy.decide(resumeFrom, it.status, it.contentRange, resumeEtag, it.etag)
                                                 }
                                                 if (ranged != null && decision is DownloadResumePolicy.Decision.Resume) {
                                                     response = HttpFetcher.SizedStreamResult(
                                                         206,
-                                                        HttpFetcher.SizedStream(ranged.stream, -1)
+                                                        HttpFetcher.SizedStream(ranged.stream, -1, ranged.etag)
                                                     )
                                                     expectedOverride = decision.totalBytes
-                                                    lenientMin = resumeFrom
+                                                    rangeEndExclusive = decision.endBytes + 1
                                                     appendCopy = true
                                                 } else {
                                                     try { ranged?.stream?.close() } catch (_: Exception) {}
                                                     if (ranged == null) {
-                                                        stashResumeTemp(tempFile, chapter.id, track.url)
+                                                        stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                         Log.w(
                                                             "OfflineDownloads",
                                                             "Resume probe failed for chapter ${chapter.id}: " +
@@ -655,6 +681,7 @@ class OfflineDownloads(
                                                     } else {
                                                         try { tempFile.delete() } catch (_: Exception) {}
                                                         resumeFrom = 0
+                                                        ensureDownloadPermitted(trackSourceId)
                                                         response = fetcher.getSizedStreamResult(streamUrl, headers)
                                                     }
                                                 }
@@ -664,22 +691,33 @@ class OfflineDownloads(
                                                 response = fetcher.getSizedStreamResult(streamUrl, headers)
                                             }
                                             val sized = response.sizedStream
+                                            if (sized != null) resumeEtag = DownloadResumePolicy.strongEtag(sized.etag)
                                             if (sized != null) {
                                                 var streamClosed = false
+                                                var oversizedRange = false
                                                 try {
-                                                    BufferedInputStream(sized.stream, 65536).use { input ->
+                                                    (if (appendCopy) sized.stream else BufferedInputStream(sized.stream, 65536)).use { input ->
                                                         BufferedOutputStream(
                                                             if (appendCopy) FileOutputStream(tempFile, true)
                                                             else tempFile.outputStream(),
                                                             65536
                                                         ).use { output ->
                                                             val buffer = ByteArray(65536)
-                                                            var read: Int
+                                                            var copiedBytes = if (appendCopy) resumeFrom else 0L
                                                             while (true) {
-                                                                read = input.read(buffer)
+                                                                // Probe at most one byte beyond the declared slice.
+                                                                val limit = rangeEndExclusive?.let {
+                                                                    minOf(buffer.size.toLong(), it - copiedBytes + 1).toInt()
+                                                                } ?: buffer.size
+                                                                val read = input.read(buffer, 0, limit)
                                                                 ensureCurrentRun()
                                                                 if (read == -1) break
+                                                                if (rangeEndExclusive?.let { read.toLong() > it - copiedBytes } == true) {
+                                                                    oversizedRange = true
+                                                                    throw java.io.IOException("Range body exceeds declared end")
+                                                                }
                                                                 output.write(buffer, 0, read)
+                                                                copiedBytes += read
                                                             }
                                                             output.flush()
                                                         }
@@ -689,10 +727,14 @@ class OfflineDownloads(
                                                     ensureCurrentRun()
                                                     val expected = expectedOverride ?: sized.contentLength
                                                     val actual = tempFile.length()
-                                                    val valid = if (expected != null && expected >= 0) {
+                                                    // EOF ends a slice, not necessarily the representation.
+                                                    val unknownResumeTotal = appendCopy && expectedOverride == null
+                                                    val valid = if (unknownResumeTotal) {
+                                                        false
+                                                    } else if (expected != null && expected >= 0) {
                                                         actual == expected
                                                     } else {
-                                                        actual > lenientMin
+                                                        actual > 100L
                                                     }
                                                     if (valid) {
                                                         if (targetFile.exists()) {
@@ -739,7 +781,11 @@ class OfflineDownloads(
                                                             }
                                                         }
                                                     } else {
-                                                        try { tempFile.delete() } catch (_: Exception) {}
+                                                        if (unknownResumeTotal || (expected != null && actual in 1 until expected)) {
+                                                            stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
+                                                        } else {
+                                                            try { tempFile.delete() } catch (_: Exception) {}
+                                                        }
                                                         Log.w(
                                                             "OfflineDownloads",
                                                             "Verification failed for ${chapter.id}: expected=$expected actual=$actual"
@@ -747,12 +793,16 @@ class OfflineDownloads(
                                                         chapterOk = false
                                                     }
                                                 } catch (e: CancellationException) {
-                                                    stashResumeTemp(tempFile, chapter.id, track.url)
+                                                    stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     runCatching { sized.stream.close() }
                                                     throw e
                                                 } catch (e: Exception) {
                                                     Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
-                                                    stashResumeTemp(tempFile, chapter.id, track.url)
+                                                    if (oversizedRange) {
+                                                        // The response contradicted its slice. Retain only the prior prefix.
+                                                        java.io.RandomAccessFile(tempFile, "rw").use { it.setLength(resumeFrom) }
+                                                    }
+                                                    stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                                     if (!streamClosed) {
                                                         try { sized.stream.close() } catch (_: Exception) {}
                                                     }
@@ -773,7 +823,7 @@ class OfflineDownloads(
                                             // #387: an unresolvable URL keeps an adopted
                                             // partial (nothing was fetched to contradict
                                             // it) instead of deleting it.
-                                            stashResumeTemp(tempFile, chapter.id, track.url)
+                                            stashResumeTemp(tempFile, chapter.id, track.url, resumeEtag)
                                             chapterOk = false
                                         }
                                     }
@@ -783,11 +833,11 @@ class OfflineDownloads(
                                 // (or mid-stream) must stop the loop honestly, not
                                 // be miscounted as a failed chapter. The partial
                                 // stays as a resume temp for the next run.
-                                stashResumeTemp(tempFile, chapter.id, track?.url)
+                                stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
                                 throw e
                             } catch (e: Exception) {
                                 Log.w("OfflineDownloads", "Download failed for chapter ${chapter.id}: ${e.message}")
-                                stashResumeTemp(tempFile, chapter.id, track?.url)
+                                stashResumeTemp(tempFile, chapter.id, track?.url, resumeEtag)
                             }
 
                             ensureCurrentRun()
@@ -799,7 +849,7 @@ class OfflineDownloads(
                                 try {
                                     audioDir.listFiles()?.forEach { file ->
                                         if (file.name.startsWith("${chapter.id}.") &&
-                                            file.name.endsWith(".mp3.resume")
+                                            (file.name.endsWith(".mp3.resume") || file.name.endsWith(".mp3.resume.etag"))
                                         ) {
                                             try { file.delete() } catch (_: Exception) {}
                                         }
@@ -810,7 +860,7 @@ class OfflineDownloads(
                                         targetFile.exists() && targetFile.length() > 0 -> targetFile.length()
                                         isReused || isShared -> {
                                             val path = track?.let {
-                                                dao.getTracksForBookSync(bookId).firstOrNull { it.id == track.id }?.localFilePath
+                                                dao.getTrackLocalFilePath(bookId, it.id)
                                             } ?: targetFile.absolutePath
                                             try { File(path).length().takeIf { it > 0 } ?: 0L } catch (_: Exception) { 0L }
                                         }
@@ -884,8 +934,7 @@ class OfflineDownloads(
                             if (chapterOk && targetFile.exists() && track != null) {
                                 // If track was already downloaded but hash missing, we already stored hash.
                                 // Ensure track points to file if it was previously null (e.g., after clear but file remains? Not possible).
-                                val currentTrack = dao.getTracksForBookSync(bookId).firstOrNull { it.id == track.id }
-                                if (currentTrack?.localFilePath == null) {
+                                if (dao.getTrackLocalFilePath(bookId, track.id) == null) {
                                     ensureCurrentRun()
                                     dao.updateTrackDownloadState(track.id, true, targetFile.absolutePath)
                                 }
@@ -1167,7 +1216,7 @@ class OfflineDownloads(
      * (an orphan session temp is today's behavior, not a new leak: the
      * next run's cleanup removes it).
      */
-    private fun stashResumeTemp(tempFile: File, chapterId: String, trackUrl: String?) {
+    private fun stashResumeTemp(tempFile: File, chapterId: String, trackUrl: String?, etag: String?) {
         try {
             if (trackUrl.isNullOrBlank()) {
                 try { tempFile.delete() } catch (_: Exception) {}
@@ -1175,10 +1224,19 @@ class OfflineDownloads(
             }
             if (!tempFile.exists() || tempFile.length() <= 0) return
             val resumeTemp = File(tempFile.parentFile, DownloadResumePolicy.resumeTempName(chapterId, trackUrl))
+            val validatorFile = File(resumeTemp.path + ".etag")
+            validatorFile.delete()
+            val validator = DownloadResumePolicy.strongEtag(etag)
+            if (validator == null) {
+                tempFile.delete()
+                return
+            }
             if (tempFile.absolutePath == resumeTemp.absolutePath) return
             try { resumeTemp.delete() } catch (_: Exception) {}
             if (!tempFile.renameTo(resumeTemp)) {
                 try { tempFile.delete() } catch (_: Exception) {}
+            } else {
+                try { validatorFile.writeText(validator) } catch (_: Exception) { resumeTemp.delete() }
             }
         } catch (_: Exception) {
             try { tempFile.delete() } catch (_: Exception) {}
@@ -1280,7 +1338,7 @@ class OfflineDownloads(
         try {
             audioDir.listFiles()?.forEach { file ->
                 val name = file.name
-                val scratch = name.endsWith(".mp3.resume") || name.endsWith(".tmp")
+                val scratch = name.endsWith(".mp3.resume") || name.endsWith(".mp3.resume.etag") || name.endsWith(".tmp")
                 if (scratch && chapterIds.any { name.startsWith("$it.") }) {
                     try { file.delete() } catch (_: Exception) {}
                 }

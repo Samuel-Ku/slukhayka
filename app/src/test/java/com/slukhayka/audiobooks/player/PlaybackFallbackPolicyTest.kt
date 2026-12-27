@@ -47,4 +47,13 @@ class PlaybackFallbackPolicyTest {
         assertFalse(PlaybackFallbackPolicy.shouldAttempt(301, fallbackAttempts = 0))
         assertFalse(PlaybackFallbackPolicy.shouldAttempt(429, fallbackAttempts = 0))
     }
+    @Test
+    fun `cross Edition boundaries require positive equal durations not equal counts or totals`() {
+        assertTrue(PlaybackFallbackPolicy.sameChapterBoundaries(listOf(2400L, 1200L), listOf(2400L, 1200L)))
+        assertFalse(PlaybackFallbackPolicy.sameChapterBoundaries(listOf(2400L, 1200L), listOf(2100L, 1500L)))
+        assertFalse(PlaybackFallbackPolicy.sameChapterBoundaries(listOf(2400L, 1200L), listOf(1200L, 1200L, 1200L)))
+        assertFalse(PlaybackFallbackPolicy.sameChapterBoundaries(listOf(0L, 1200L), listOf(0L, 1200L)))
+        assertFalse(PlaybackFallbackPolicy.sameChapterBoundaries(emptyList(), emptyList()))
+    }
+
 }

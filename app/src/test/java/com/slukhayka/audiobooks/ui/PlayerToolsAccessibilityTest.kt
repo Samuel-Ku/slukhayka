@@ -161,7 +161,7 @@ class PlayerToolsAccessibilityTest {
     @Test
     fun chapterPickerNamesAndSelectsTheCurrentChapter() {
         val chapters = listOf(
-            ChapterEntity("chapter-1", "book", 0, "Початок", 600),
+            ChapterEntity("chapter-1", "book", 0, "Track_02_01", 600),
             ChapterEntity("chapter-2", "book", 1, "Зустріч", 660)
         )
         var selected = -1
@@ -177,6 +177,8 @@ class PlayerToolsAccessibilityTest {
         }
 
         composeTestRule.onNodeWithTag("chapter_sheet_heading").assertIsFocused()
+        composeTestRule.onNodeWithTag("chapter_option_0")
+            .assertContentDescriptionEquals("Розділ 1. Тривалість 10:00.")
         composeTestRule.onNodeWithTag("chapter_option_1")
             .assertIsSelected()
             .assertContentDescriptionEquals("Зустріч. Тривалість 11:00. Поточний розділ")

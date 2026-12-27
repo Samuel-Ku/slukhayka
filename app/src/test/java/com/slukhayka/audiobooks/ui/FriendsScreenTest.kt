@@ -76,6 +76,33 @@ class FriendsScreenTest {
         }
     }
 
+    @Test
+    fun contactsAndRequestsRespectBothBlockDirections() {
+        render(FriendsFeedState(
+            friendsNow = setOf(friend, "Hidden"),
+            incoming = setOf("Hidden", "Incoming"),
+            outgoing = setOf("Blocked"),
+            blocks = BlockState(blocked = setOf("Blocked"), blockedBy = setOf("Hidden")),
+        ))
+        composeTestRule.onNodeWithTag("friends_tab_1").performClick()
+        composeTestRule.onNodeWithText("Hidden").assertDoesNotExist()
+        composeTestRule.onNodeWithText(friend).performClick()
+        composeTestRule.onNodeWithTag("friends_empty_no_posts").assertExists()
+    }
+
+    @Test
+    fun requestsHideBlockedPeers() {
+        render(FriendsFeedState(
+            incoming = setOf("Hidden", "Incoming"),
+            outgoing = setOf("Blocked"),
+            blocks = BlockState(blocked = setOf("Blocked"), blockedBy = setOf("Hidden")),
+        ))
+        composeTestRule.onNodeWithTag("friends_tab_2").performClick()
+        composeTestRule.onNodeWithText("Incoming").assertExists()
+        composeTestRule.onNodeWithText("Hidden").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Blocked").assertDoesNotExist()
+    }
+
     // ---- empty states ----------------------------------------------------
 
     @Test

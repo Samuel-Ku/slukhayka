@@ -6,10 +6,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.ui.screens.CatalogNavRow
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -56,6 +59,7 @@ class NavigationChipSnapshotTest {
             }
         }
 
+        composeTestRule.onNodeWithTag("navigation_chip_Рейтинг").assertHeightIsAtLeast(48.dp)
         composeTestRule.onNodeWithText("Рейтинг").assertExists()
         composeTestRule.onNodeWithText("Серії").assertExists()
         composeTestRule.onRoot().captureRoboImage(

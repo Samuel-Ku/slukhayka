@@ -80,6 +80,8 @@ import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
 import com.slukhayka.audiobooks.ui.bookPersonPath
 import com.slukhayka.audiobooks.ui.reviewWorkIdFor
 import com.slukhayka.audiobooks.ui.components.BookmarkDialog
+import com.slukhayka.audiobooks.ui.components.paperink.horizonCoverAccent
+import androidx.compose.ui.graphics.Color
 import com.slukhayka.audiobooks.ui.components.BookCoverImage
 import com.slukhayka.audiobooks.ui.components.BookCoverSemantics
 import com.slukhayka.audiobooks.ui.components.AppSectionHeader
@@ -257,7 +259,6 @@ fun BookDetailScreen(
         .collectAsState(initial = emptyList())
 
     var activeTab by remember { mutableStateOf(0) } // 0 = Chapters, 1 = Bookmarks
-    var showAddBookmarkDialog by remember { mutableStateOf(false) }
     // Spec-51 (#689) — the listener's own collections, read from the local store.
     var showAddToCollection by remember { mutableStateOf(false) }
     val listenerCollections by viewModel.listenerCollections.collectAsState()
@@ -299,6 +300,7 @@ fun BookDetailScreen(
     val narrationRatingDeleteFocusRequester = remember { FocusRequester() }
 
     val currentBook = book ?: return
+    var bookmarkPosition by remember(currentBook.id) { mutableStateOf<BookDetailBookmarkPosition?>(null) }
     // #396 — price only the selected chapters, cancelably.
     LaunchedEffect(selectionMode, selectedChapterIds.toList()) {
         if (selectionMode) {
@@ -680,10 +682,11 @@ fun BookDetailScreen(
         }
     }
 
+    var artworkAccent by remember(currentBook.id, currentBook.coverImageUrl) { mutableStateOf<Color?>(null) }
     PaperInkThemedContent {
     Scaffold(
-        modifier = Modifier.accessibilityModalBackground(
-            modalVisible = showAddToCollection || showAddBookmarkDialog || showDeleteSheet || showDeleteDialog ||
+        modifier = Modifier.horizonBackground(artworkAccent ?: horizonCoverAccent(currentBook.title)).accessibilityModalBackground(
+            modalVisible = showAddToCollection || bookmarkPosition != null || showDeleteSheet || showDeleteDialog ||
                 showReviewForm || bookmarkToDelete != null || reviewToDelete != null ||
                 showNarrationRatingDeleteConfirm || chapterOrderSnapshot != null || showMetadataDialog
         ),
@@ -960,11 +963,12 @@ fun BookDetailScreen(
                     // opaque ground is invisible until something scrolls under
                     // it — and then it holds that content back, which is the
                     // job of chrome.
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 )
             )
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -975,9 +979,7 @@ fun BookDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                // ПРОТОТИП: верхній паддінг знято — hero-обкладинка заходить
-                // під прозорий тулбар і починається від самого верху.
-                .padding(bottom = padding.calculateBottomPadding())
+                .padding(padding)
                 .accessibilityPane(paneTitle)
                 .testTag("book_detail_screen"),
             contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
@@ -985,6 +987,58 @@ fun BookDetailScreen(
             // Book Header Section
             item {
                 BookDetailIdentityHeader(
+                        artworkAccent = artworkAccent ?: horizonCoverAccent(currentBook.title),
+                        onArtworkLoaded = { artworkAccent = extractArtworkAccent(it) },
+                        playbackActions = {
+                            BookDetailPrimaryActions(
+                                workTitle = currentBook.title,
+                                playLabel = when (playState) {
+                                    BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
+                                    BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
+                                    BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
+                                    is BookPlayState.InProgress -> stringResource(R.string.lib_continue_label)
+                                },
+                                streamOnly = streamOnly,
+                                downloadAction = downloadAction,
+                                downloadProgress = currentBook.downloadProgress,
+                                onPlay = {
+                                    when (playState) {
+                                        BookPlayState.Playing -> viewModel.playerManager.pause()
+                                        BookPlayState.Finished -> viewModel.relistenBook(currentBook)
+                                        else -> viewModel.playAudiobook(currentBook)
+                                    }
+                                    if (playState !is BookPlayState.Playing) {
+                                        viewModel.setShowFullPlayer(true)
+                                    }
+                                },
+                                onDownload = onDownloadClick,
+                                onAddBookmark = {
+                                    bookmarkPosition = bookDetailBookmarkPosition(
+                                        bookId = currentBook.id,
+                                        chapters = chapters,
+                                        playerBookId = playerState.currentBook?.id,
+                                        playerChapterIndex = playerState.currentChapterIndex,
+                                        playerPositionMs = playerState.currentPositionMs,
+                                        progress = progress
+                                    )
+                                },
+                                editionBook = currentBook,
+                                heroEditionId = currentBook.id,
+                                resumeChapterLabel = if (playState is BookPlayState.InProgress) {
+                                    val time = MainViewModel.formatTime(playState.resumePositionSeconds)
+                                    if (currentBook.totalChapters > 0) {
+                                        val chapter = stringResource(
+                                            R.string.listen_chapter_of,
+                                            (progress?.currentChapterIndex ?: 0) + 1,
+                                            currentBook.totalChapters,
+                                        )
+                                        "$chapter · $time"
+                                    } else {
+                                        stringResource(R.string.book_detail_play_resume, time)
+                                    }
+                                } else null,
+                            )
+                        },
                         book = currentBook,
                         presentation = detailPresentation,
                         genreFacets = genreFacets,
@@ -1094,50 +1148,13 @@ fun BookDetailScreen(
                     )
             }
 
-            // Решта сторінки лишається у власному відступі — hero вище
-            // навмисно full-bleed.
             item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = PaperInkDimens.SpacePage),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    BookDetailPrimaryActions(
-                        workTitle = currentBook.title,
-                        playLabel = when (val state = playState) {
-                            BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
-                            BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
-                            BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
-                            is BookPlayState.InProgress -> stringResource(
-                                R.string.book_detail_play_resume,
-                                MainViewModel.formatTime(state.resumePositionSeconds),
-                            )
-                        },
-                        streamOnly = streamOnly,
-                        downloadAction = downloadAction,
-                        downloadProgress = currentBook.downloadProgress,
-                        onPlay = {
-                            when (playState) {
-                                BookPlayState.Playing -> viewModel.playerManager.pause()
-                                BookPlayState.Finished -> viewModel.relistenBook(currentBook)
-                                else -> viewModel.playAudiobook(currentBook)
-                            }
-                            if (playState !is BookPlayState.Playing) {
-                                viewModel.setShowFullPlayer(true)
-                            }
-                        },
-                        onDownload = onDownloadClick,
-                        onAddBookmark = { showAddBookmarkDialog = true },
-                        editionBook = currentBook,
-                        resumeChapterLabel = if (playState is BookPlayState.InProgress && currentBook.totalChapters > 0) {
-                            stringResource(
-                                R.string.listen_chapter_of,
-                                (progress?.currentChapterIndex ?: 0) + 1,
-                                currentBook.totalChapters,
-                            )
-                        } else null,
-                    )
                     // Spec-51 (#689) — «Додати до добірки» without leaving the page.
                     androidx.compose.material3.TextButton(
                         onClick = {
@@ -1687,14 +1704,11 @@ fun BookDetailScreen(
         )
     }
 
-    if (showAddBookmarkDialog) {
-        val currentChapterIndex = playerState.currentChapterIndex
-        val currentChapterTitle = if (chapters.isNotEmpty() && currentChapterIndex in chapters.indices) {
-            chapters[currentChapterIndex].title
-        } else {
-            stringResource(R.string.book_detail_chapter_fallback, currentChapterIndex + 1)
-        }
-        val timestampSeconds = playerState.currentPositionMs / 1000L
+    val selectedBookmarkPosition = bookmarkPosition?.takeIf { it.chapter.bookId == currentBook.id }
+    if (selectedBookmarkPosition != null) {
+        val currentChapterIndex = selectedBookmarkPosition.chapterIndex
+        val currentChapterTitle = selectedBookmarkPosition.chapter.title
+        val timestampSeconds = selectedBookmarkPosition.timestampSeconds
         val timestampLabel = MainViewModel.formatTime(timestampSeconds)
         val bookmarkSavedMessage = stringResource(
             R.string.book_detail_bookmark_saved,
@@ -1710,7 +1724,7 @@ fun BookDetailScreen(
         BookmarkDialog(
             timestampSeconds = timestampSeconds,
             chapterTitle = currentChapterTitle,
-            onDismiss = { showAddBookmarkDialog = false },
+            onDismiss = { bookmarkPosition = null },
             onSave = { note ->
                 scope.launch {
                     runCatching {
@@ -1721,7 +1735,8 @@ fun BookDetailScreen(
                                 chapterTitle = currentChapterTitle,
                                 timestampSeconds = timestampSeconds,
                                 note = note.trim().ifBlank { defaultBookmarkNote }
-                            )
+                            ),
+                            chapterId = selectedBookmarkPosition.chapter.id
                         )
                     }.onSuccess {
                         snackbarHostState.showSnackbar(bookmarkSavedMessage)

@@ -1,7 +1,7 @@
 package com.slukhayka.audiobooks.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
+import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 
 /**
  * ADR-0018 — the canonical NAVIGATION chip: a filled pill with NO outline
@@ -35,23 +36,22 @@ fun NavigationChip(
 ) {
     val paperInk = com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign.current
     if (paperInk) {
-        // The direction: 36 dp pill, Label 12 — a navigation affordance, not a
-        // small button.
+        // Keep a full touch target and let the pill grow with accessibility text.
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(percent = 50),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = modifier
-                .height(36.dp)
+                .heightIn(min = PaperInkDimens.TouchTarget)
                 .testTag("navigation_chip_$title")
         ) {
             Box(
-                modifier = Modifier.padding(horizontal = 14.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = title,
-                    style = PaperInkType.Label,
+                    style = PaperInkType.Meta,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }

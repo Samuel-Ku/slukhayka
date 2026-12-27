@@ -14,7 +14,9 @@ import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,17 @@ class CatalogOverviewPhoneSnapshotTest {
                     "file:///snapshot-scroll-$index.wav", language = "uk", durationSeconds = 10800)
             }
             catalog.refreshCuratedCollections()
+            if (!isCatalog) {
+                // Room publishes the count independently of the curated and genre shelves.
+                // Render the fixture only once both overlapping shelves have their book.
+                withTimeout(15_000) {
+                    catalog.discoveryCollections.first { shelves ->
+                        listOf("Класика", "Історична проза").all { name ->
+                            shelves.any { it.name == name && it.books.any { book -> book.catalogWorkId == written.work.id } }
+                        }
+                    }
+                }
+            }
             written.work.id
         }
         viewModel.setCatalogOverviewMode(isCatalog)
@@ -73,10 +86,22 @@ class CatalogOverviewPhoneSnapshotTest {
 
     @Test fun mixedCollectionsKeepCatalogEntryVisible() {
         content(false)
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
-        compose.onAllNodesWithText("Переглянути всі").onFirst().assertIsDisplayed()
-        compose.onAllNodesWithText("Маруся Чурай").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Переглянути всі").onFirst().assertIsDisplayed()
+        val search = compose.onNodeWithTag("home_search_surface").getUnclippedBoundsInRoot()
+        val modes = compose.onNodeWithTag("overview_mode_catalog").getUnclippedBoundsInRoot()
+        val routes = compose.onNodeWithTag("navigation_chip_Рейтинг").getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue("The chips must clear the search field", modes.top >= search.bottom + 8.dp)
+        org.junit.Assert.assertEquals("Mode and navigation share one rail", modes.top, routes.top)
+        // The header can appear before the book row has been laid out.
+        val firstBook = compose.onAllNodesWithText("Маруся Чурай").onFirst()
+        try {
+            compose.waitUntil(15000) { firstBook.isDisplayed() }
+        } catch (e: Throwable) {
+            throw AssertionError(compose.onRoot().printToString(), e)
+        }
+        firstBook.assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_collections_phone.png")
     }
     @Test fun catalogKeepsSearchAndModeVisibleAfterScrollingBooks() {
@@ -113,10 +138,15 @@ class CatalogOverviewPhoneSnapshotTest {
         val workId = content(false)
         compose.onAllNodesWithTag("discovery_collection_list").assertCountEquals(0)
         val tag = "overview_see_all_Історична проза"
-        compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithTag("collection_book_${workId.hashCode()}").assertCountEquals(1)
+        // The second shelf header is a lazy item and may not exist until we scroll.
+        val cardTag = "collection_book_${workId.hashCode()}"
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(cardTag))
+        compose.onAllNodesWithTag(cardTag).assertCountEquals(1)
         compose.onNodeWithTag("home_screen").performScrollToNode(hasTestTag(tag))
-        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        // A whole shelf can be composed while its last row is still below the viewport.
+        compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertTextContains("1 книга").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("discovery_collection_list").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("discovery_collection_list").assertIsDisplayed()
         compose.onNodeWithTag("discovery_collection_book_$workId").assertIsDisplayed().assertTextContains("Маруся Чурай")

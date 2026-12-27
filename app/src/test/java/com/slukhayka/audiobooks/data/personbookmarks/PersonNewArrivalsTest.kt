@@ -12,6 +12,60 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PersonNewArrivalsTest {
+    private fun <T> unreadRows() = object : AbstractList<T>() {
+        override val size = 1
+        override fun get(index: Int): T = error("Unexpected row lookup")
+    }
+
+    @Test fun `without bookmarks neither detection nor projection reads any rows`() {
+        val projection = PersonNewArrivals.projectCatalog(
+            emptyList(), unreadRows(), unreadRows(), unreadRows(), unreadRows()
+        )
+        assertEquals(PersonNewArrivals.CatalogProjection(emptyList(), emptySet()), projection)
+    }
+
+    @Test fun `each role scans only its rows and only narrator arrivals need library entries`() {
+        val name = "Ігор Петренко"
+        fun bookmark(role: PersonRole) = PersonIdentity.from(role, name).let {
+            PersonBookmarkEntity(role.storageValue, it.id, it.displayName, it.normalizedName, lastSeenAt = 10)
+        }
+        val author = bookmark(PersonRole.AUTHOR)
+        val narrator = bookmark(PersonRole.NARRATOR)
+        val works = listOf(WorkEntity("w", "key", "Книга", name, addedAt = 11))
+        val editions = listOf(EditionEntity("e", "book", narrator = name, addedAt = 11))
+        val cards = listOf(GlobalSearchResult(
+            title = "Книга", author = name, mergeKey = "key",
+            sources = listOf(GlobalSearchSource("source", "S", "https://a.example/book"))
+        ))
+
+        assertEquals(
+            PersonNewArrivals.CatalogProjection(cards, setOf(PersonBookmarkKey(PersonRole.AUTHOR, author.id))),
+            PersonNewArrivals.projectCatalog(listOf(author), works, unreadRows(), cards, unreadRows())
+        )
+        assertEquals(
+            PersonNewArrivals.Result(emptySet(), setOf("e")),
+            PersonNewArrivals.detect(listOf(narrator), unreadRows(), editions)
+        )
+        assertEquals(
+            PersonNewArrivals.CatalogProjection(cards, setOf(PersonBookmarkKey(PersonRole.NARRATOR, narrator.id))),
+            PersonNewArrivals.projectCatalog(
+                listOf(narrator), works, editions, cards, listOf(LibraryEntryEntity("book", "w"))
+            )
+        )
+    }
+
+    @Test fun `already seen editions need no work library or catalog lookup`() {
+        val person = PersonIdentity.from(PersonRole.NARRATOR, "Ігор Петренко")
+        val bookmark = PersonBookmarkEntity(
+            person.role.storageValue, person.id, person.displayName, person.normalizedName, lastSeenAt = 11
+        )
+        val editions = listOf(EditionEntity("e", "book", narrator = person.displayName, addedAt = 11))
+        val projection = PersonNewArrivals.projectCatalog(
+            listOf(bookmark), unreadRows(), editions, unreadRows(), unreadRows()
+        )
+        assertEquals(PersonNewArrivals.CatalogProjection(emptyList(), emptySet()), projection)
+    }
+
     @Test fun `missing author and narrator metadata never crashes discovery or notifications`() {
         val person = PersonIdentity.from(PersonRole.AUTHOR, "Леся Українка")
         val bookmarks = listOf(PersonBookmarkEntity(

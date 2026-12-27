@@ -3,7 +3,7 @@ package com.slukhayka.audiobooks.ui.components
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
+import com.slukhayka.audiobooks.ui.theme.horizonBackground
 
 /** #1235 — below this header width the title gets its own full-width line. */
 val NarrowIndexHeaderMaxWidth = 280.dp
@@ -34,8 +35,8 @@ val NarrowIndexHeaderMaxWidth = 280.dp
  * Material 3 `TopAppBar`s — 21 sp system font over the legacy ground — one tap
  * from a «Папір і голос» root. They now sit in the paper theme (so the bodies
  * read the paper palette; their own type/layout migration stays a separate
- * step) and draw [PaperInkTabHeader] in its compact pushed mode, the same
- * header «Налаштування» already uses. The subtitle rides the header under the
+ * step) and draw [PaperInkTabHeader] with a large title when space allows.
+ * Narrow panes, short windows and large text use the compact header. The subtitle rides the header under the
  * title (v1.4 E6 / R10, ADR-0014 — rendered only when a real count exists).
  *
  * #1235 — a wide window's list pane is 192–208 dp, and the small TopAppBar
@@ -72,18 +73,19 @@ fun IndexScreenScaffold(
     PaperInkThemedContent {
         Scaffold(
             modifier = Modifier
+                .horizonBackground()
                 .testTag("secondary_screen_pane")
                 .accessibilityPane(title),
             topBar = {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val narrow = maxWidth < NarrowIndexHeaderMaxWidth
+                    val roomy = !narrow && maxHeight >= 560.dp &&
+                        androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f
                     PaperInkTabHeader(
                         title = title,
-                        // A pushed screen: compact, no wordmark (the brand
-                        // belongs to roots), the visible way back, the honest
-                        // count under the title.
-                        compact = true,
-                        showBrandMark = false,
+                        // In the expanded header the back button replaces the wordmark.
+                        compact = !roomy,
+                        showBrandMark = roomy,
                         subtitle = subtitle,
                         showSubtitleInCompact = true,
                         subtitleTestTag = "secondary_screen_subtitle",
@@ -102,7 +104,8 @@ fun IndexScreenScaffold(
                     )
                 }
             },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = Color.Transparent,
+            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
         ) { padding ->
             content(padding)
         }

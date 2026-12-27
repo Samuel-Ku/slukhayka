@@ -1,7 +1,9 @@
 package com.slukhayka.audiobooks.data.search
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -10,6 +12,26 @@ import org.junit.Test
  * listener's keystrokes become.
  */
 class SearchIndexNormalizeTest {
+
+    @Test
+    fun `title and query preserve meaningful post separator words`() {
+        assertEquals("ґенкі глаз шторму", SearchIndexNormalize.titleField("Ґенкі: Глаз шторму"))
+        assertEquals("ґенкі* глаз* шторму*", SearchIndexNormalize.matchQuery("Ґенкі: Глаз шторму"))
+        assertEquals("хроніки корума меч", SearchIndexNormalize.titleField("Хроніки Корума — Меч"))
+        assertEquals("хроніки* корума* меч*", SearchIndexNormalize.matchQuery("Хроніки Корума: Меч"))
+        assertEquals("пасажир", SearchIndexNormalize.titleField("Пасажир - аудіокнига слухати онлайн"))
+    }
+
+    @Test
+    fun `ambiguous inverse candidates reach FTS within the expression budget`() {
+        val query = SearchIndexNormalize.matchQuery("ukrainka mykhailo")!!
+        assertTrue(query.contains("українка*"))
+        assertTrue(query.contains("михайло*"))
+        assertTrue(query.startsWith("(ukrainka* OR "))
+        val capped = SearchIndexNormalize.matchQuery(List(100) { "iiii" }.joinToString(" "), 100)!!
+        assertEquals(90, capped.count { it == '*' })
+        assertEquals("\"near\"", SearchIndexNormalize.matchQuery("near"))
+    }
 
     @Test
     fun `title fold trims parenthetical annotations like the matcher`() {
@@ -56,4 +78,21 @@ class SearchIndexNormalizeTest {
         assertNull(SearchIndexNormalize.matchQuery("   "))
         assertNull(SearchIndexNormalize.matchQuery("—"))
     }
+    @Test fun `phrase index expansion includes short transliteration but preserves standalone and special tokens`() {
+        val phrase = SearchIndexNormalize.matchQuery("nich u lisakh")!!
+        assertTrue("ніч*" in phrase)
+        assertTrue("у" in phrase.split(' ', '(', ')'))
+        assertFalse("у*" in phrase)
+        assertEquals("lis*", SearchIndexNormalize.matchQuery("lis"))
+        val guarded = SearchIndexNormalize.matchQuery("richkoiu OR 12")!!
+        assertTrue("\"or\"" in guarded)
+        assertTrue(guarded.endsWith("12*"))
+        assertFalse("ор*" in guarded)
+        val unseen = SearchIndexNormalize.matchQuery("dim za richkoiu")!!
+        assertTrue("дім" in unseen)
+        assertFalse("дім*" in unseen)
+        assertTrue("за" in unseen)
+        assertFalse("за*" in unseen)
+    }
+
 }

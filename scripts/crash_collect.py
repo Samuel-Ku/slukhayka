@@ -169,33 +169,41 @@ class CrashlyticsV1AlphaReader:
         self.parent = f"projects/{project}/apps/{app}"
         self.access_token = access_token
 
-    def open_events(self) -> list[dict[str, Any]]:
-        """Read every page, or reject the run before it becomes incomplete."""
-        all_events: list[dict[str, Any]] = []
-        token: str | None = None
-        # A weekly run has a hard, visible bound rather than silently skipping
-        # old pages. `pageSize=100` means the cap still allows 10,000 events.
+    def _pages(self, resource: str, field: str, filters: dict[str, str]):
+        parameters = dict(filters, pageSize="100")
         for _ in range(100):
-            parameters = [("filter.issue.states", "OPEN"), ("pageSize", "100")]
-            if token is not None:
-                parameters.append(("pageToken", token))
-            url = f"https://firebasecrashlytics.googleapis.com/v1alpha/{self.parent}/events?{urllib.parse.urlencode(parameters)}"
+            url = f"https://firebasecrashlytics.googleapis.com/v1alpha/{self.parent}/{resource}?{urllib.parse.urlencode(parameters)}"
             request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.access_token}"})
             try:
                 with urllib.request.urlopen(request, timeout=30) as response:
-                    payload = _mapping(json.load(response), "event list")
+                    payload = _mapping(json.load(response), resource)
             except (OSError, ValueError, CollectError) as error:
                 raise CollectError("Crashlytics read failed") from error
-            values = payload.get("events", [])
-            token = payload.get("nextPageToken")
+            if field == "groups" and payload.get("name") != f"{self.parent}/{resource}":
+                raise CollectError("wrong aggregate report")
+            values = payload.get(field, [])
             if not isinstance(values, list) or any(not isinstance(value, dict) for value in values):
-                raise CollectError("unknown event list schema")
-            if token is not None and (not isinstance(token, str) or not token or len(token) > 512):
-                raise CollectError("unknown event page token")
-            all_events.extend(values)
+                raise CollectError("unknown response schema")
+            yield from values
+            token = payload.get("nextPageToken")
             if token is None:
-                return all_events
-        raise CollectError("Crashlytics event pagination exceeded the safe bound")
+                return
+            if not isinstance(token, str) or not token or len(token) > 512:
+                raise CollectError("unknown page token")
+            parameters["pageToken"] = token
+        raise CollectError("pagination limit exceeded")
+
+    def open_groups(self):
+        for group in self._pages("reports/topIssues", "groups", {"filter.issue.states": "OPEN"}):
+            issue = _mapping(group.get("issue"), "issue")
+            if issue.get("state") != "OPEN" or not re.fullmatch(r"[a-f0-9]{32}", issue.get("id", "")):
+                raise CollectError("invalid open issue")
+            yield group
+
+    def open_events(self):
+        # Mobile events.list requires filter.issue.id even for OPEN issues.
+        for group in self.open_groups():
+            yield from self._pages("events", "events", {"filter.issue.id": group["issue"]["id"]})
 
 
 def collect(reader: CrashlyticsV1AlphaReader) -> tuple[list[SanitizedGroup], int]:

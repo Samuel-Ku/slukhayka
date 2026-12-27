@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * spec-28 (#190) — snapshot pins for the «Колекції» index screen: the
- * per-collection header + cover rows and the no-collections placeholder.
+ * illustrated collection tiles and the no-collections placeholder.
  * Pure `@Composable` inputs ([CollectionsIndexContent] is stateless) — no
  * `MainViewModel`.
  */
@@ -93,12 +93,14 @@ class CollectionsIndexSnapshotTest {
             }
         }
 
-        // Self-verifying on top of the image: both collection headers (which
-        // the canonical section header renders uppercased) and a book title render.
+        // A phone fits two tiles side by side, with a direct route to each featured book.
         composeTestRule.onNodeWithText("Нобелівські лауреати", ignoreCase = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
         composeTestRule.onNodeWithText("Шевченківська премія", ignoreCase = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
+        val first = composeTestRule.onNodeWithText("Нобелівські лауреати").fetchSemanticsNode().boundsInRoot
+        val second = composeTestRule.onNodeWithText("Шевченківська премія").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("Collection tiles need a gutter", first.right < second.left)
         composeTestRule.onNodeWithText("Старий і море").assertExists()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/collections_index_populated.png"

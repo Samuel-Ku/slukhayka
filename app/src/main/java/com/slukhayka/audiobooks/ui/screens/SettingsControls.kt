@@ -77,7 +77,7 @@ fun SettingsSwitchRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall
@@ -177,7 +177,7 @@ fun SettingsRadioOption(
             modifier = Modifier.clearAndSetSemantics { }
         )
         Spacer(Modifier.width(4.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall
@@ -343,9 +343,9 @@ fun SettingsRadioPill(
         // from the colours below; the STATE comes from the row above.
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+            color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clearAndSetSemantics { }
         ) {

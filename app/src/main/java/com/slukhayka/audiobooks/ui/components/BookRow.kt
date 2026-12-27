@@ -161,7 +161,8 @@ fun BookRow(
     val displayGenre = genre?.let(::compactGenreLabel)?.takeIf(String::isNotBlank)
     val compact = LocalBookRowCompact.current
     val horizontalPadding = if (compact) AppDimens.SpaceSm else AppDimens.PageSides
-    val titleMaxLines = if (compact) 2 else 1
+    val hasProgressInColumn = progress != null && footnoteInColumn
+    val titleMaxLines = if (compact || hasProgressInColumn) 2 else 1
     // The title keeps a per-row tag when the caller already named the row, so a
     // test can read the text column's own bounds instead of the merged row's.
     val titleTag = testTag?.let { "${it}_title" }
@@ -251,25 +252,12 @@ fun BookRow(
                         coverBadge?.invoke(this)
                     }
                     Spacer(modifier = Modifier.width(AppDimens.SpaceMd))
-                } else if (paperInk) {
-                    // A paper row always shows its cover slot: a catalogue row
-                    // without artwork gets the direction's paper tile instead of
-                    // an empty gap that made feed rows look like a different
-                    // component.
-                    Box(modifier = paperCoverModifier) {
-                        com.slukhayka.audiobooks.ui.components.paperink.PaperInkCoverFlat(
-                            title = title,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(com.slukhayka.audiobooks.ui.theme.PaperInkDimens.RadiusSmall)),
-                            radius = com.slukhayka.audiobooks.ui.theme.PaperInkDimens.RadiusSmall,
-                        )
-                        coverBadge?.invoke(this)
-                    }
-                    Spacer(modifier = Modifier.width(AppDimens.SpaceMd))
-                } else if (!coverUrl.isNullOrBlank()) {
-                    // Catalogue rows (search, work feed) carry a cover URL, not a
-                    // library entity — the same slot, artwork or placeholder.
+                } else if (paperInk || !coverUrl.isNullOrBlank()) {
+                    // Try the real catalogue artwork first, even on a paper row.
+                    // CatalogCoverImage draws the illustrated fallback on failure.
+                    val coverRadius = if (paperInk) {
+                        com.slukhayka.audiobooks.ui.theme.PaperInkDimens.RadiusSmall
+                    } else AppDimens.RadiusCover
                     Box(modifier = paperCoverModifier) {
                         CatalogCoverImage(
                             coverImageUrl = coverUrl,
@@ -277,7 +265,7 @@ fun BookRow(
                             semantics = BookCoverSemantics.Decorative,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(AppDimens.RadiusCover))
+                                .clip(RoundedCornerShape(coverRadius))
                         )
                         coverBadge?.invoke(this)
                     }
@@ -349,6 +337,7 @@ fun BookRow(
                         }
                     }
                     if (!author.isNullOrBlank()) {
+                        if (hasProgressInColumn) Spacer(Modifier.height(4.dp))
                         Text(
                             text = author,
                             style = if (paperInk) {
@@ -398,7 +387,7 @@ fun BookRow(
                         LinearProgressIndicator(
                             progress = { progress.coerceIn(0f, 1f) },
                             modifier = Modifier
-                                .padding(top = AppDimens.SpaceXs)
+                                .padding(top = if (hasProgressInColumn) 8.dp else AppDimens.SpaceXs)
                                 .fillMaxWidth()
                                 .height(PosterProgressHairlineHeight)
                                 .clip(RoundedCornerShape(AppDimens.RadiusProgress))

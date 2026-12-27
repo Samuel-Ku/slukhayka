@@ -2,7 +2,7 @@
     <string name="app_name">Слухайка</string>
     <string name="nav_listen">Listen</string>
     <string name="nav_explore">Explore</string>
-    <string name="nav_library">My books</string>
+    <string name="nav_library">Library</string>
     <string name="nav_friends">Friends</string>
     <string name="pane_player">Player</string>
     <string name="empty_tag"></string>
@@ -246,7 +246,6 @@
     <string name="timer_remaining_countdown">Remaining: %1$d:%2$02d</string>
 
     <!-- v1.4 (ADR-0033): Listen hero chrome. -->
-    <string name="listen_hero_overline">Resume listening</string>
 
     <!-- #1478 — shelf titles and reasons come from resources, not ListenComposer code. -->
     <string name="listen_shelf_hero">Continue listening</string>
@@ -726,7 +725,6 @@
     <string name="lib_stats_today">Today</string>
     <string name="lib_stats_today_value">%1$d min</string>
     <string name="lib_stats_week">This week</string>
-    <string name="lib_stats_week_value">%1$s h</string>
     <string name="lib_stats_streak">Day streak</string>
     <string name="lib_stats_streak_value">%1$d days in a row</string>
     <string name="lib_stats_total">Total in the library</string>
@@ -974,4 +972,5 @@
     <string name="discovery_duration_five_ten">5–10 hours</string>
     <string name="discovery_duration_ten_twenty">10–20 hours</string>
     <string name="discovery_duration_over_twenty">20 hours or more</string>
+    <string name="listen_hero_overline">Resume listening</string>
 </resources>

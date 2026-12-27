@@ -178,10 +178,15 @@ class DownloadRangeResumeTest {
         val (chapterId, trackUrl) = chapterAndTrack(bookId)
         val resumeName = DownloadResumePolicy.resumeTempName(chapterId, trackUrl)
 
+        val stale = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "https://old.example/a"))
+        audioDir.mkdirs()
+        stale.writeText("previous URL")
+
         // First run dies mid-stream like the 80 MB YouTube chapter did.
         val first = downloads.downloadAudiobookOffline(bookId)
         val dirState = audioDir.listFiles()?.joinToString { it.name + ":" + it.length() }
         assertEquals("total=${first.totalChapters} sized=${fetcher.sizedCalls} dir=[$dirState]", 0, first.downloadedChapters)
+        assertTrue("failure keeps old keys", stale.exists())
         val kept = File(audioDir, resumeName)
         assertTrue("the partial is kept, not deleted", kept.exists())
         val keptBytes = kept.length()
@@ -261,11 +266,17 @@ class DownloadRangeResumeTest {
         val stale = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "https://old.example/a.mp3"))
             .also { audioDir.mkdirs() }
         stale.writeBytes(ByteArray(512) { 0x7F })
+        val older = File(audioDir, DownloadResumePolicy.resumeTempName(chapterId, "https://older.example/a"))
+        older.writeText("older")
+        val sibling = File(audioDir, DownloadResumePolicy.resumeTempName("$chapterId.extra", "https://other.example/a"))
+        sibling.writeText("other chapter")
 
         val result = downloads.downloadAudiobookOffline(bookId)
         assertEquals(1, result.downloadedChapters)
         assertTrue("no Range without an adopted partial", fetcher.rangeHeaders.isEmpty())
         assertArrayEquals(full, File(audioDir, "$chapterId.mp3").readBytes())
         assertTrue("stale key cleaned on completion", !stale.exists())
+        assertTrue("all stale keys cleaned", !older.exists())
+        assertEquals("other chapter", sibling.readText())
     }
 }

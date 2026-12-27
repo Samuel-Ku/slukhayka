@@ -420,7 +420,7 @@ class OfflineDownloads(
             if (!isCurrentGeneration(bookId, generation)) throw CancellationException("Superseded download")
         }
 
-        deleteTemporaryFilesForBook(bookId, generation)
+        val resumeFiles = deleteTemporaryFilesForBook(bookId, generation, collectResumeFiles = true)
         ensureCurrentRun()
         val readyCount = AtomicInteger(0)
         val successCount = AtomicInteger(0)
@@ -793,18 +793,10 @@ class OfflineDownloads(
                             ensureCurrentRun()
                             // #392 — MB progress: sum actual file lengths for completed chapters
                             if (chapterOk) {
-                                // #387: a completed chapter needs no resume
-                                // partials under any url key (a refreshed track
-                                // url orphans the previous key).
-                                try {
-                                    audioDir.listFiles()?.forEach { file ->
-                                        if (file.name.startsWith("${chapter.id}.") &&
-                                            file.name.endsWith(".mp3.resume")
-                                        ) {
-                                            try { file.delete() } catch (_: Exception) {}
-                                        }
-                                    }
-                                } catch (_: Exception) {}
+                                // #387: a refreshed URL can leave several old keys.
+                                resumeFiles[chapter.id]?.forEach { file ->
+                                    try { file.delete() } catch (_: Exception) {}
+                                }
                                 val bytesForChapter = try {
                                     when {
                                         targetFile.exists() && targetFile.length() > 0 -> targetFile.length()
@@ -1185,25 +1177,17 @@ class OfflineDownloads(
         }
     }
 
-    private suspend fun deleteTemporaryFilesForBook(bookId: String, beforeGeneration: Long) {
-        // Offline filenames are derived from logical Chapter IDs, not SourceTrack IDs.
+    // Only the queue start needs the index. Pause and cancel just remove old session temps.
+    private suspend fun deleteTemporaryFilesForBook(
+        bookId: String,
+        beforeGeneration: Long,
+        collectResumeFiles: Boolean = false,
+    ): Map<String, List<File>> {
         val chapterIds = dao.getChaptersListForBook(bookId).mapTo(mutableSetOf()) { it.id }
-        if (chapterIds.isEmpty()) return
-        val baseDir = resolveBaseDir() ?: return
+        if (chapterIds.isEmpty()) return emptyMap()
+        val baseDir = resolveBaseDir() ?: return emptyMap()
         val audioDir = File(baseDir, OFFLINE_AUDIO_DIR)
-        if (!audioDir.exists()) return
-
-        audioDir.listFiles()?.forEach { file ->
-            val legacy = file.name.endsWith(".mp3.tmp")
-            val chapterId = if (legacy) file.name.removeSuffix(".mp3.tmp") else file.name.substringBeforeLast(".mp3.", "")
-            val ownership = file.name.substringAfterLast(".mp3.", "").removeSuffix(".tmp").split('.')
-            val owner = ownership.lastOrNull()?.toLongOrNull()
-            val sameSession = ownership.size == 2 && ownership.first() == downloadSessionId
-            if (file.name.endsWith(".tmp") && chapterId in chapterIds &&
-                (legacy || !sameSession || (owner != null && owner < beforeGeneration))) {
-                try { file.delete() } catch (_: Exception) {}
-            }
-        }
+        return scanDownloadFiles(audioDir, chapterIds, downloadSessionId, beforeGeneration, collectResumeFiles)
     }
 
     /**
@@ -1498,4 +1482,36 @@ class OfflineDownloads(
  */
 data class AppStorageUsage(val downloadedBytes: Long, val localCopyBytes: Long) {
     val totalBytes: Long get() = downloadedBytes + localCopyBytes
+}
+
+// Build once before launching the chapter jobs. Their reads cannot pick up new
+// partials stashed by a failed or cancelled sibling during this run.
+private fun scanDownloadFiles(
+    audioDir: File,
+    chapterIds: Set<String>,
+    downloadSessionId: String,
+    beforeGeneration: Long,
+    collectResumeFiles: Boolean,
+): Map<String, List<File>> {
+    val resumeFiles = mutableMapOf<String, MutableList<File>>()
+    audioDir.list()?.forEach { name ->
+        if (collectResumeFiles && name.endsWith(".mp3.resume")) {
+            // Strip only the final URL key, since a chapter ID can contain dots.
+            val chapterId = name.removeSuffix(".mp3.resume").substringBeforeLast('.', "")
+            if (chapterId in chapterIds) {
+                resumeFiles.getOrPut(chapterId) { mutableListOf() }.add(File(audioDir, name))
+            }
+        }
+        if (!name.endsWith(".tmp")) return@forEach
+        val legacy = name.endsWith(".mp3.tmp")
+        val chapterId = if (legacy) name.removeSuffix(".mp3.tmp") else name.substringBeforeLast(".mp3.", "")
+        if (chapterId !in chapterIds) return@forEach
+        val ownership = name.substringAfterLast(".mp3.", "").removeSuffix(".tmp").split('.')
+        val owner = ownership.lastOrNull()?.toLongOrNull()
+        val sameSession = ownership.size == 2 && ownership.first() == downloadSessionId
+        if (legacy || !sameSession || (owner != null && owner < beforeGeneration)) {
+            try { File(audioDir, name).delete() } catch (_: Exception) {}
+        }
+    }
+    return resumeFiles
 }

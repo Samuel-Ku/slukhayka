@@ -142,6 +142,23 @@ class EditionSourceOriginTest {
     }
 
     @Test
+    fun `resolved import links only the carrier whose page supplied the rendition`() = runBlocking {
+        val page = "https://sound-books.net/kobzar.html"
+        val adapter = FakeSourceAdapter("soundbooks", mergeDetail(page, "https://audio.test/1.mp3"))
+        val cat = catalog(listOf(adapter), imports(adapter))
+        val work = cat.writeWorkEdition("soundbooks", "Кобзар", "Тарас Шевченко", "", page).work
+        cat.writeWorkEdition("other", "Кобзар", "Тарас Шевченко", "", "https://other.test/kobzar")
+        val book = imports(adapter).importBookFromSource(
+            "soundbooks", mergeDetail(page, "https://audio.test/1.mp3"), writeBackProfile = false
+        )
+        val edition = dao.getEditionForWork(book.id)!!
+        val claims = dao.getWorkSourcesForWorkSync(work.id).associateBy { it.sourceId }
+        assertEquals(edition.id, claims.getValue("soundbooks").editionId)
+        assertEquals("Спільний диктор", dao.getEditionById(claims.getValue("soundbooks").editionId!!)!!.narrator)
+        assertNull(claims.getValue("other").editionId)
+    }
+
+    @Test
     fun `confirmed mismatch removes playback and stored fallback only for its own Edition`() = runBlocking {
         val page = "https://sound-books.net/kobzar.html"
         val adapter = FakeSourceAdapter("soundbooks", detail(page, "https://arch.sound-books.net/1.mp3"))

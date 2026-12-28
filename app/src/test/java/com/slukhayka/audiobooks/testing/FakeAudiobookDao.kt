@@ -813,11 +813,11 @@ class FakeAudiobookDao(
         workSourcesState.update { current -> current.filterNot { it.workId == workId } }
     }
 
-    override suspend fun deleteEditionsForWork(workId: String) {
+    override suspend fun deleteEditionRowsForWork(workId: String) {
         editionsState.update { current -> current.filterNot { it.workId == workId } }
     }
 
-    override suspend fun deleteEditionById(editionId: String) {
+    override suspend fun deleteEditionRowById(editionId: String) {
         editionsState.update { current -> current.filterNot { it.id == editionId } }
     }
 
@@ -1108,7 +1108,25 @@ class FakeAudiobookDao(
         worksState.update { current -> current.filterNot { it.id == work.id } + work }
     }
 
-    override suspend fun upsertWorkSource(workSource: WorkSourceEntity) {
+    override suspend fun editionsForAnchor(workId: String): List<EditionEntity> =
+        editionsState.value.filter { it.workId == workId }
+
+    override suspend fun reparentWorkSourceEditions(oldId: String, newId: String?) {
+        workSourcesState.update { rows -> rows.map { if (it.editionId == oldId) it.copy(editionId = newId) else it } }
+    }
+
+    override suspend fun getWorkSourceById(id: String): WorkSourceEntity? =
+        workSourcesState.value.firstOrNull { it.id == id }
+
+    override suspend fun getWorkSourcesForCarrier(workId: String, sourceId: String, sourceUrl: String): List<WorkSourceEntity> =
+        workSourcesState.value.filter { it.workId == workId && it.sourceId == sourceId && it.sourceUrl == sourceUrl }
+
+    override suspend fun getEditionForDomainWork(editionId: String, workId: String): EditionEntity? =
+        editionsState.value.firstOrNull { it.id == editionId }?.takeIf { edition ->
+            edition.workId == workId || libraryEntriesState.value.any { it.id == edition.workId && it.workId == workId }
+        }
+
+    override suspend fun replaceWorkSource(workSource: WorkSourceEntity) {
         workSourcesState.update { current -> current.filterNot { it.id == workSource.id } + workSource }
     }
 
@@ -1119,8 +1137,12 @@ class FakeAudiobookDao(
 
     override suspend fun safeUpsertWorkSource(workSource: WorkSourceEntity): Boolean {
         if (worksState.value.none { it.id == workSource.workId }) return false
-        upsertWorkSource(workSource)
-        return true
+        return try {
+            upsertWorkSource(workSource)
+            true
+        } catch (_: IllegalArgumentException) {
+            false
+        }
     }
 
     // --- Пошуковий індекс (#823): in-memory mirror, no SQL semantics --------

@@ -133,7 +133,6 @@ class DuplicateWorkMerger(
         // When the survivor has no rendition yet, adopt the loser's edition —
         // its progress/bookmarks/sources stay keyed to that edition, which is
         // now the survivor's. Otherwise distinct editions transfer the state.
-        val adopted = survivorEdition == null && loserEdition != null
         val survivorEditionId: String? = when {
             survivorEdition != null -> survivorEdition.id
             loserEdition != null -> {
@@ -145,6 +144,10 @@ class DuplicateWorkMerger(
             else -> null
         }
         val distinctEditions = loserEdition != null && loserEdition.id != survivorEditionId
+
+        if (distinctEditions) {
+            dao.reparentWorkSourceEditions(loserEdition!!.id, survivorEditionId)
+        }
 
         // Listening state: progress + bookmarks.
         if (distinctEditions) {
@@ -217,8 +220,17 @@ class DuplicateWorkMerger(
                 dao.getWorkSourcesForWorkSync(loserWork).forEach { source ->
                     // Skip a carrier the survivor already has (same source + url) —
                     // the «N джерел» badge must not double-count one source.
-                    if (survivorWorkSources.none { it.sourceId == source.sourceId && it.sourceUrl == source.sourceUrl }) {
-                        dao.safeUpsertWorkSource(source.copy(workId = survivorWork))
+                    val target = survivorWorkSources.firstOrNull {
+                        it.sourceId == source.sourceId && it.sourceUrl == source.sourceUrl
+                    }
+                    if (target == null) {
+                        dao.upsertSubmissionWorkSource(source.copy(
+                            id = "$survivorWork|${source.sourceId}|${Integer.toHexString(source.sourceUrl.hashCode())}",
+                            workId = survivorWork
+                        ))
+                    } else if (source.editionId != null || source.editionEvidenceConflict) {
+                        dao.safeUpsertWorkSource(target.copy(editionId = source.editionId,
+                            editionEvidenceConflict = target.editionEvidenceConflict || source.editionEvidenceConflict))
                     }
                 }
             }

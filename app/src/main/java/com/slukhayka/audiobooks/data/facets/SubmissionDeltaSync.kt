@@ -214,6 +214,15 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
             ?: if (isPlayableMode) SUBMISSION_NARRATOR else ""
         val editionId = EditionId.forBook(mergeKey, workId, narrator)
         if (existingSource != null) {
+            // Only a voice explicitly supplied by this carrier can contradict its claim.
+            val voice = publication.narrator?.takeIf { it.isNotBlank() }
+            val edition = existingSource.editionId?.let { dao.getEditionForDomainWork(it, workId) }
+            if (existingSource.type == sourceType && voice != null && edition != null &&
+                edition.narrator.isNotBlank() && edition.narrator != voice
+            ) {
+                dao.invalidateWorkSourceEdition(workId, sourceType, normalizedUrl)
+                return
+            }
             if (isPlayableMode && existingSource.type == "youtube" &&
                 existingSource.bookId == workId && existingSource.editionId == editionId
             ) {
@@ -285,6 +294,7 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
                 streamOnly = false,
                 coverImageUrl = publication.coverUrl,
                 durationSeconds = publication.durationSeconds,
+                editionId = editionId,
                 addedAt = publication.submittedAt
             )
         )

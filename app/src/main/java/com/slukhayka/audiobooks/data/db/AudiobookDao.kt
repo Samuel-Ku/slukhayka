@@ -830,7 +830,81 @@ interface AudiobookDao {
     suspend fun upsertWork(work: WorkEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertWorkSource(workSource: WorkSourceEntity)
+    suspend fun replaceWorkSource(workSource: WorkSourceEntity)
+
+    @Query("SELECT * FROM work_sources WHERE id = :id LIMIT 1")
+    suspend fun getWorkSourceById(id: String): WorkSourceEntity?
+
+    @Query("SELECT * FROM work_sources WHERE workId = :workId AND sourceId = :sourceId AND sourceUrl = :sourceUrl")
+    suspend fun getWorkSourcesForCarrier(workId: String, sourceId: String, sourceUrl: String): List<WorkSourceEntity>
+
+    @Query("SELECT e.* FROM editions e WHERE e.id = :editionId AND (e.workId = :workId OR " +
+        "EXISTS (SELECT 1 FROM library_entries le WHERE le.id = e.workId AND le.workId = :workId))")
+    suspend fun getEditionForDomainWork(editionId: String, workId: String): EditionEntity?
+
+    /** Missing evidence preserves a known link; contradictory evidence clears it. */
+    @Transaction
+    suspend fun upsertWorkSource(workSource: WorkSourceEntity) {
+        val previous = getWorkSourceById(workSource.id)
+        require(previous == null || (previous.workId == workSource.workId &&
+            previous.sourceId == workSource.sourceId && previous.sourceUrl == workSource.sourceUrl)) {
+            "WorkSource ID belongs to another carrier: ${workSource.id}"
+        }
+        val priorEdition = previous?.editionId?.let { getEditionForDomainWork(it, workSource.workId) }
+        val claimedEdition = if (workSource.editionId == previous?.editionId) priorEdition
+            else workSource.editionId?.let { getEditionForDomainWork(it, workSource.workId) }
+        val editionId = when {
+            claimedEdition == null -> priorEdition?.id
+            priorEdition == null || priorEdition.id == claimedEdition.id -> claimedEdition.id
+            priorEdition.narrator.isNotBlank() && claimedEdition.narrator.isNotBlank() &&
+                priorEdition.narrator != claimedEdition.narrator -> null
+            priorEdition.language.isNotBlank() && claimedEdition.language.isNotBlank() &&
+                priorEdition.language != claimedEdition.language -> null
+            // A partial repeat cannot erase a voice or language already proved by this carrier.
+            (priorEdition.narrator.isNotBlank() && claimedEdition.narrator.isBlank()) ||
+                (priorEdition.language.isNotBlank() && claimedEdition.language.isBlank()) -> priorEdition.id
+            priorEdition.narrator.isBlank() && claimedEdition.narrator.isNotBlank() ||
+                priorEdition.language.isBlank() && claimedEdition.language.isNotBlank() -> claimedEdition.id
+            else -> null
+        }
+        val conflict = previous?.editionEvidenceConflict == true || workSource.editionEvidenceConflict ||
+            (priorEdition != null && claimedEdition != null && editionId == null)
+        replaceWorkSource(workSource.copy(editionId = editionId.takeUnless { conflict }, editionEvidenceConflict = conflict))
+    }
+
+    /** Update only this carrier after its physical Source has been materialized. */
+    @Transaction
+    suspend fun linkWorkSourceEdition(workId: String, sourceId: String, sourceUrl: String, editionId: String) {
+        getWorkSourcesForCarrier(workId, sourceId, sourceUrl).forEach { upsertWorkSource(it.copy(editionId = editionId)) }
+    }
+
+    /** Conflicting observations invalidate this page's proof, not its stored playback graph. */
+    @Transaction
+    suspend fun invalidateWorkSourceEdition(workId: String, sourceId: String, sourceUrl: String) {
+        getWorkSourcesForCarrier(workId, sourceId, sourceUrl).forEach { replaceWorkSource(it.copy(editionId = null, editionEvidenceConflict = true)) }
+    }
+
+    @Query("UPDATE work_sources SET editionId = :newId WHERE editionId = :oldId")
+    suspend fun reparentWorkSourceEditions(oldId: String, newId: String?)
+
+    /** Preserve catalogue identity when its personal anchor leaves the library. */
+    @Transaction
+    suspend fun retainCatalogEditionsForRemovedEntry(bookId: String) {
+        val entry = libraryEntryById(bookId) ?: return
+        if (getWorkById(entry.workId) == null) return
+        val proven = getWorkSourcesForWorkSync(entry.workId).mapNotNull { it.editionId }.toSet()
+        editionsForAnchor(bookId).filter { it.id in proven }.forEach { moveEditionToWork(it, entry.workId) }
+    }
+
+    @Transaction
+    suspend fun moveEditionToWork(edition: EditionEntity, workId: String) {
+        insertEdition(edition.copy(workId = workId))
+        getEditionFacet(edition.id)?.let { f ->
+            mergeEditionFacet(f.editionId, workId, f.narratorId, f.language, f.durationSeconds,
+                f.durationBucketId, f.chapterCount, f.isAbridged, f.availabilityAvailable,
+                f.availabilityObservedAtMillis, f.availabilityTtlSeconds, f.updatedAt)
+        }
+    }
 
     /**
      * #388 — transactional work+source pair. The `work_sources` FK requires
@@ -878,13 +952,11 @@ interface AudiobookDao {
     /** Publishes a catalogue claim without replacing an unrelated URL on an ID collision. */
     @Transaction
     suspend fun upsertSubmissionWorkSource(source: WorkSourceEntity): Boolean {
-        val existing = getWorkSourcesForWorkSync(source.workId)
-        val sameUrl = existing.firstOrNull { it.sourceId == source.sourceId && it.sourceUrl == source.sourceUrl }
+        val sameUrl = getWorkSourcesForCarrier(source.workId, source.sourceId, source.sourceUrl).firstOrNull()
         if (sameUrl != null) return safeUpsertWorkSource(source.copy(id = sameUrl.id))
-        val usedIds = existing.mapTo(hashSetOf()) { it.id }
         var id = source.id
         var suffix = 0
-        while (id in usedIds) {
+        while (getWorkSourceById(id) != null) {
             suffix++
             id = "${source.id}-$suffix"
         }
@@ -969,17 +1041,55 @@ interface AudiobookDao {
             !isBookTombstoned(book.id) &&
                 com.slukhayka.audiobooks.data.merge.MergeKey.catalogKeyFor(book.title, book.author, work.seriesTitle) == work.mergeKey
         }
-        val knownUrls = owned.map { it.sourceUrl }.filter(String::isNotBlank).toSet()
-        val targetIds = getWorkSourcesForWorkSync(work.id).mapTo(mutableSetOf()) { it.id }
+        val knownCarriers = owned.flatMap { book ->
+            getSourcesForBookSync(book.id).map { it.type to it.url } + listOf(
+                com.slukhayka.audiobooks.data.source.sourceIdForUrl(book.sourceUrl) to book.sourceUrl
+            )
+        }.filter { it.second.isNotBlank() }.toSet()
+        val movedEditions = mutableSetOf<String>()
+        val movedClaimIds = mutableSetOf<String>()
         for (claim in getWorkSourcesForWorkSync(legacy.id)) {
-            if (!(claim.sourceUrl in knownUrls || (claim.sourceId == sourceId && claim.sourceUrl == sourceUrl))) continue
-            val targetId = "${work.id}|${claim.sourceId}|${Integer.toHexString(claim.sourceUrl.hashCode())}"
-            // The observing writer may already have saved newer claim metadata.
-            // A failed transfer must roll back before the old claim is removed.
-            if (targetIds.add(targetId)) {
-                upsertWorkSource(claim.copy(id = targetId, workId = work.id))
+            if (!((claim.sourceId to claim.sourceUrl) in knownCarriers ||
+                    (claim.sourceId == sourceId && claim.sourceUrl == sourceUrl))) continue
+            val baseId = "${work.id}|${claim.sourceId}|${Integer.toHexString(claim.sourceUrl.hashCode())}"
+            var targetId = baseId
+            var target = getWorkSourceById(targetId)
+            var suffix = 0
+            while (target != null && (target.workId != work.id || target.sourceId != claim.sourceId ||
+                    target.sourceUrl != claim.sourceUrl)) {
+                suffix++
+                targetId = "$baseId-$suffix"
+                target = getWorkSourceById(targetId)
             }
+            // Retain newer metadata only when the occupied ID names this exact carrier.
+            val transferred = if (target == null) {
+                claim.copy(id = targetId, workId = work.id)
+            } else {
+                target.copy(editionEvidenceConflict = target.editionEvidenceConflict || claim.editionEvidenceConflict ||
+                    (target.editionId != null && claim.editionId != null && target.editionId != claim.editionId),
+                    editionId = when {
+                    target.editionEvidenceConflict || claim.editionEvidenceConflict -> null
+                    target.editionId == null -> claim.editionId
+                    claim.editionId == null || claim.editionId == target.editionId -> target.editionId
+                    else -> null
+                })
+            }
+            replaceWorkSource(transferred)
+            movedClaimIds += transferred.id
+            transferred.editionId?.let { movedEditions += it }
             if (claim.id != targetId) deleteWorkSourceClaim(claim.id)
+        }
+        for (editionId in movedEditions) {
+            val edition = getEditionById(editionId) ?: continue
+            if (edition.workId != legacy.id) continue
+            if (getWorkSourcesForWorkSync(legacy.id).any { it.editionId == editionId }) {
+                // A fused catalogue Edition still serves another volume. It is not proof for this one.
+                getWorkSourcesForWorkSync(work.id).filter { it.id in movedClaimIds && it.editionId == editionId }.forEach {
+                    replaceWorkSource(it.copy(editionId = null, editionEvidenceConflict = true))
+                }
+            } else {
+                moveEditionToWork(edition, work.id)
+            }
         }
         for (book in owned) {
             val entry = libraryEntryById(book.id) ?: continue
@@ -1636,7 +1746,16 @@ interface AudiobookDao {
     suspend fun deleteWork(workId: String)
 
     @Query("DELETE FROM editions WHERE workId = :workId")
-    suspend fun deleteEditionsForWork(workId: String)
+    suspend fun deleteEditionRowsForWork(workId: String)
+
+    @Transaction
+    suspend fun deleteEditionsForWork(workId: String) {
+        editionsForAnchor(workId).forEach { reparentWorkSourceEditions(it.id, null) }
+        deleteEditionRowsForWork(workId)
+    }
+
+    @Query("SELECT * FROM editions WHERE workId = :workId")
+    suspend fun editionsForAnchor(workId: String): List<EditionEntity>
 
     /**
      * ADR-0037 §4 (spec-49 T3) — the Narration Claim re-derives the Edition
@@ -1645,7 +1764,13 @@ interface AudiobookDao {
      * rendition (chapters re-parent onto the new id by the caller).
      */
     @Query("DELETE FROM editions WHERE id = :editionId")
-    suspend fun deleteEditionById(editionId: String)
+    suspend fun deleteEditionRowById(editionId: String)
+
+    @Transaction
+    suspend fun deleteEditionById(editionId: String) {
+        reparentWorkSourceEditions(editionId, null)
+        deleteEditionRowById(editionId)
+    }
 
     // Playback Progress (ADR-0007: keyed by Edition; the bookId variants are
     // book-scoped conveniences over the kept expand column).

@@ -47,6 +47,10 @@ for suite in "${suites[@]}"; do
   else
     printf '    RED — tail of %s/%s.log\n' "$report_dir" "${suite##*.}"
     tail -n 200 "$report_dir/${suite##*.}.log"
+    if [[ $(timeout -k 2s 5s adb get-state 2>/dev/null) != device ]]; then
+      echo "::error::Emulator disconnected during $suite. Remaining suites require a fresh emulator."
+      exit 75
+    fi
     failed+=("$suite")
   fi
 done

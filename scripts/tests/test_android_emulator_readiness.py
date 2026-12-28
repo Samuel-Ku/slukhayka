@@ -1,3 +1,4 @@
+import os
 import stat
 import subprocess
 import tempfile
@@ -138,6 +139,29 @@ class AndroidEmulatorReadinessTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("scripts/wait-for-android-package-service.sh", runner_script)
         self.assertIn("target: google_atd", workflow)
+
+    def test_dead_emulator_stops_the_journey_without_retrying(self):
+        source = REPO_ROOT / ".github" / "scripts" / "run-accessibility-test.sh"
+        runner = self.root / ".github" / "scripts" / source.name
+        runner.parent.mkdir(parents=True)
+        runner.write_bytes(source.read_bytes())
+        readiness = self.root / "scripts" / READY_SCRIPT.name
+        readiness.parent.mkdir()
+        for path, body in (
+            (readiness, "exit 0"),
+            (self.root / "timeout", 'shift 3; exec "$@"'),
+            (self.fake_adb, 'case "$*" in *"overlay list") echo "[x] com.android.internal.systemui.navbar.threebutton";; get-state) exit 1;; esac'),
+            (self.root / "gradlew", 'echo attempted >> attempts; exit 1'),
+        ):
+            path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+            path.chmod(0o755)
+        script = next(line.strip().removeprefix("script: ") for line in WORKFLOW.read_text().splitlines()
+                      if line.strip().startswith("script: bash .github/scripts/run-accessibility-test.sh"))
+        result = subprocess.run(["sh", "-c", script], cwd=self.root, text=True, capture_output=True,
+                                env={"PATH": f"{self.root}{os.pathsep}{os.defpath}"})
+        self.assertEqual(75, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Emulator disconnected during", result.stdout)
+        self.assertEqual(["attempted"], (self.root / "attempts").read_text().splitlines())
 
 
 if __name__ == "__main__":

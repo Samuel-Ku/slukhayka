@@ -1156,13 +1156,9 @@ jobs:
           # variables do not survive between lines. Keep status capture and
           # logcat collection in one repository script instead.
           #
-          # This leg fails before the tests now and then — the runner's `adb`
-          # never comes up and `connectedDebugAndroidTest` dies with it — and
-          # every such failure blocks a merge while telling you nothing about
-          # the diff. One retry on the already-booted emulator is cheap; a
-          # failure that happens while BOOTING the AVD still needs a rerun,
-          # because nothing here can reboot it.
-          script: bash .github/scripts/run-accessibility-test.sh || { echo "::warning::first attempt failed — retrying once (this leg flakes before the tests start)"; bash .github/scripts/run-accessibility-test.sh; }
+          # A retry can help if the emulator is still connected. Exit 75
+          # means it disappeared mid-suite and needs a fresh job.
+          script: bash .github/scripts/run-accessibility-test.sh || { status=$?; if [ "$status" -eq 75 ]; then exit "$status"; fi; echo "::warning::first attempt failed — retrying once"; bash .github/scripts/run-accessibility-test.sh; }
 
       - name: Upload API 35 accessibility results
         if: (always()) && needs.classify.outputs.android == 'true'

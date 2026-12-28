@@ -501,8 +501,8 @@ jobs:
       - id: timer
         run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-  # Keep the native Room cohorts isolated. Split the non-native cohort across
-  # four runners so coverage waits for the longest shard rather than every class.
+  # Keep native Room workers isolated. Shard SDK 36 and the non-native cohort
+  # so coverage waits for the longest shard rather than the entire cohort.
   # #1115 — the cap is 60, not 40. Measured: the `Room Robolectric-only` leg
   # needs ~20 min when it is fast (19m17s and 20m07s on release/v1.5) and ran
   # past 40 on a PR FOUR times in a row, each time ending `cancelled` with NO
@@ -518,8 +518,6 @@ jobs:
   # a diagnosis. #1115 keeps the investigation.
   jvm-partitions:
     name: ${{ matrix.name }}
-    env:
-      JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [timing-start, classify]
@@ -544,6 +542,17 @@ jobs:
             ic: native-sdk36.ic
             needs-robolectric: true
             uploads-worker-id: true
+            cohort: native-sdk36
+            shard: '0'
+            shard-count: '2'
+          - id: room-native-sdk36-2
+            name: Room native SDK 36 (2/2)
+            tasks: ":app:validateTestPartitions :app:testRoomNativeSdk36"
+            ic: native-sdk36-2.ic
+            needs-robolectric: true
+            cohort: native-sdk36
+            shard: '1'
+            shard-count: '2'
           - id: room-native-default
             name: Room native default SDK
             tasks: ":app:validateTestPartitions :app:testRoomNativeDefault"
@@ -554,25 +563,33 @@ jobs:
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-1.ic
             needs-robolectric: true
+            cohort: non-native
             shard: '0'
+            shard-count: '4'
           - id: room-robolectric-only-2
             name: Room Robolectric-only (2/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-2.ic
             needs-robolectric: true
+            cohort: non-native
             shard: '1'
+            shard-count: '4'
           - id: room-robolectric-only-3
             name: Room Robolectric-only (3/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-3.ic
             needs-robolectric: true
+            cohort: non-native
             shard: '2'
+            shard-count: '4'
           - id: room-robolectric-only-4
             name: Room Robolectric-only (4/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-4.ic
             needs-robolectric: true
+            cohort: non-native
             shard: '3'
+            shard-count: '4'
           - id: compose-roborazzi
             name: Compose + Roborazzi
             tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
@@ -627,17 +644,49 @@ jobs:
         if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
         uses: actions/cache@v6
         with:
-          # Robolectric resolves its ~100 MB-per-SDK android-all jars at test
-          # runtime into the local Maven repo, which setup-gradle does not
-          # cache. Without this every Robolectric leg re-downloads ~0.5 GB.
+          # Every job prepares the same SDK set. Whichever finishes first
+          # seeds a complete cache for all shards and subsequent PRs.
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-androidall-v1-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: robolectric-androidall-v1-
+          key: robolectric-androidall-v3-${{ hashFiles('.github/robolectric-sdks.txt') }}
+          restore-keys: |
+            robolectric-androidall-v2-${{ matrix.id }}-
+            robolectric-androidall-v2-room-native-sdk36-
+            robolectric-androidall-v1-
+
+      - name: Prepare offline Robolectric SDKs
+        if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
+        timeout-minutes: 10
+        run: |
+          # A cold cache used to leave every test worker fetching its own
+          # missing SDK metadata. A Maven 429 then failed class setup in
+          # otherwise unrelated tests (#2131). Fetch once per SDK and runner.
+          local_repo="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          offline_dir="$RUNNER_TEMP/robolectric-jars"
+          maven="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented"
+          mkdir -p "$offline_dir"
+          while read -r version; do
+            [[ -z "$version" || "$version" == \#* ]] && continue
+            jar="android-all-instrumented-$version.jar"
+            destination="$local_repo/$version"
+            if [[ ! -s "$destination/$jar" ]]; then
+              mkdir -p "$destination"
+              url="$maven/$version/$jar"
+              curl -fsSL --retry 5 --connect-timeout 10 --max-time 120 "$url" -o "$destination/$jar.part"
+              checksum=$(curl -fsSL --retry 5 --connect-timeout 10 --max-time 30 "$url.sha512")
+              printf '%s  %s\n' "$checksum" "$destination/$jar.part" | sha512sum -c
+              mv "$destination/$jar.part" "$destination/$jar"
+            fi
+            ln -s "$destination/$jar" "$offline_dir/$jar"
+          done < .github/robolectric-sdks.txt
+          echo "JAVA_TOOL_OPTIONS=-Drobolectric.offline=true -Drobolectric.dependency.dir=$offline_dir" >> "$GITHUB_ENV"
 
       - name: Run ${{ matrix.name }}
         if: needs.classify.outputs.android == 'true'
         env:
+          ROOM_COHORT: ${{ matrix.cohort }}
           ROOM_SHARD: ${{ matrix.shard }}
+          ROOM_SHARD_COUNT: ${{ matrix.shard-count }}
+          ROOM_SHARD_ZERO_CLASS: ${{ matrix.cohort == 'native-sdk36' && 'com.slukhayka.audiobooks.data.metadata.StoredMetadataScrubRoomTest' || '' }}
         run: |
           started_at=$(date +%s)
           mkdir -p app/build/kover/partition
@@ -661,11 +710,14 @@ jobs:
           shard_args=()
           if [ -n "$ROOM_SHARD" ]; then
             set -o pipefail
-            # One sorted list and four disjoint stripes. New classes are
-            # included automatically and a failed selector fails the job.
-            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric --cohort non-native \
+            # Sorted disjoint stripes include new classes automatically. The
+            # SDK 36 worker identity is uploaded by shard zero.
+            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric --cohort "$ROOM_COHORT" \
               | LC_ALL=C sort \
-              | awk -v shard="$ROOM_SHARD" '(NR - 1) % 4 == shard' \
+              | awk -v shard="$ROOM_SHARD" -v count="$ROOM_SHARD_COUNT" -v first="$ROOM_SHARD_ZERO_CLASS" '
+                  $0 == first { if (shard == 0) print; next }
+                  (offset++) % count == shard
+                ' \
               | paste -sd, -)
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
@@ -729,6 +781,11 @@ jobs:
           # what fails the job when a record adds a golden that was never committed.
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             if ! git diff --exit-code --stat -- app/src/test/snapshots; then
+              # Record mode overwrites the baseline in place. Keep the actual
+              # renders with the report so a byte mismatch can be inspected.
+              mkdir -p app/build/outputs/roborazzi/changed
+              git diff --name-only --diff-filter=M -z -- 'app/src/test/snapshots/*.png' |
+                xargs -0 -r cp --parents -t app/build/outputs/roborazzi/changed --
               echo "::error::snapshot gate: a fresh record differs from the committed goldens (see the diff above)"
               exit 1
             fi
@@ -835,7 +892,7 @@ jobs:
 
       - name: Require all partition reports
         if: needs.classify.outputs.android == 'true'
-        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 9
+        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 10
 
       - name: Require both native worker probes
         if: needs.classify.outputs.android == 'true'
@@ -1104,13 +1161,9 @@ jobs:
           # variables do not survive between lines. Keep status capture and
           # logcat collection in one repository script instead.
           #
-          # This leg fails before the tests now and then — the runner's `adb`
-          # never comes up and `connectedDebugAndroidTest` dies with it — and
-          # every such failure blocks a merge while telling you nothing about
-          # the diff. One retry on the already-booted emulator is cheap; a
-          # failure that happens while BOOTING the AVD still needs a rerun,
-          # because nothing here can reboot it.
-          script: bash .github/scripts/run-accessibility-test.sh || { echo "::warning::first attempt failed — retrying once (this leg flakes before the tests start)"; bash .github/scripts/run-accessibility-test.sh; }
+          # A retry can help if the emulator is still connected. Exit 75
+          # means it disappeared mid-suite and needs a fresh job.
+          script: bash .github/scripts/run-accessibility-test.sh || { status=$?; if [ "$status" -eq 75 ]; then exit "$status"; fi; echo "::warning::first attempt failed — retrying once"; bash .github/scripts/run-accessibility-test.sh; }
 
       - name: Upload API 35 accessibility results
         if: (always()) && needs.classify.outputs.android == 'true'

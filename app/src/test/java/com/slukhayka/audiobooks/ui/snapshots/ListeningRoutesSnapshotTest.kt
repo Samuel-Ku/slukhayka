@@ -86,8 +86,6 @@ class ListeningRoutesSnapshotTest {
 
     @Test fun searchLocalLibrary() {
         val vm = library()
-        // A single letter exercises local search without dispatching a network request.
-        vm.updateSearchQuery("Н")
         compose.setContent {
             PaperInkTheme(darkTheme = true) {
                 Surface(Modifier.fillMaxSize()) {
@@ -97,6 +95,9 @@ class ListeningRoutesSnapshotTest {
                 }
             }
         }
+        // Let HomeScreen subscribe to Room before changing the query, as on a real tap.
+        // One letter keeps the search local.
+        compose.runOnIdle { vm.updateSearchQuery("Н") }
         // The query, the library and the result rows arrive independently.
         // Capture the complete local result, not a title during the first layout.
         val expected = listOf("У вашій медіатеці (2)", "451° за Фаренгейтом", "Нейромант")

@@ -1749,6 +1749,8 @@ class WorkFeedPagingTest {
         }
         val first = WorkFacetFilter(sourceIds = setOf("sluhayua"))
         expect(first, expected)
+        // Spec-45 language preferences apply to the Work, unlike the catalog filter.
+        expect(first.copy(languages = setOf("pl")), expected)
         expect(first.copy(catalogLanguages = setOf("pl")), emptySet())
         expect(first.copy(narratorIds = setOf("soundbooks")), emptySet())
         expect(first.copy(durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName)), emptySet())

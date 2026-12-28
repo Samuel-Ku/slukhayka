@@ -35,7 +35,11 @@ data class WorkFacetFilter(
     val unabridgedOnly: Boolean = false,
     /** No listening state or completed pass on any rendition of the Work. */
     val unplayedOnly: Boolean = false,
-    /** Any selected source may carry the Work. Rendition filters require evidence on that source. */
+    /**
+     * Any selected source may carry the Work. [languages] is the global Work
+     * preference (Spec-45). Use [catalogLanguages] for the selected rendition.
+     * [playableNow] excludes shared Editions when a site cannot be identified.
+     */
     val sourceIds: Set<String> = emptySet()
 ) {
     init {

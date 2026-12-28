@@ -120,6 +120,35 @@ class CatalogLanguageTest(unittest.TestCase):
                 self.assertEqual([], self.rows(method, **active, catalogLanguageActive=1, catalogLanguages="pl"))
         self.assertEqual(0, self.rows(catalog.COUNT, **dict(active, availabilityNowMillis=31000))[0][0])
 
+    def test_source_cannot_claim_shared_availability_or_another_catalog_language(self):
+        catalog.work(self.db, "w", "Book", 1)
+        for key, lang in (("ed", "en"), ("uk-ed", "uk")):
+            catalog.edition(self.db, key, "w", lang)
+            self.db.execute("""INSERT INTO edition_facets
+                (editionId,workId,language,updatedAt,availabilityAvailable,
+                 availabilityObservedAtMillis,availabilityTtlSeconds)
+                VALUES(?,'w',?,1,1,1000,30)""", (key, lang))
+        self.db.execute("UPDATE work_sources SET editionId='ed' WHERE id='w'")
+        self.db.execute("""INSERT INTO work_sources
+            (id,workId,sourceId,sourceUrl,streamOnly,addedAt,editionId)
+            VALUES('alt','w','other','https://example.org/uk',1,0,'uk-ed')""")
+        site = dict(sourceActive=1, sourceIds="s", availabilityNowMillis=2000)
+        for method in (*catalog.SORTS, catalog.COUNT):
+            def count(**filters):
+                rows = self.rows(method, **site, **filters)
+                return rows[0][0] if method == catalog.COUNT else len(rows)
+            self.assertEqual(1, count(langActive=1, languages="uk"))
+            self.assertEqual(0, count(catalogLanguageActive=1, catalogLanguages="uk"))
+            self.assertEqual(1, count(playableNow=1))
+        self.db.execute("UPDATE work_sources SET editionId='ed' WHERE id='alt'")
+        for source in ("s", "other"):
+            site["sourceIds"] = source
+            self.assertEqual(1, self.rows(catalog.COUNT, **site)[0][0])
+            self.assertEqual(0, self.rows(catalog.COUNT, **site, playableNow=1)[0][0])
+            for method in catalog.SORTS:
+                self.assertEqual([], self.rows(method, **site, playableNow=1))
+            self.assertEqual([], self.rows("observeAvailabilityBoundaries", **site))
+
     def test_selected_narrator_must_own_the_available_language(self):
         catalog.work(self.db, "w", "Book", 1)
         for voice, language in (("a", "uk"), ("b", "pl")):

@@ -1476,7 +1476,7 @@ class FakeAudiobookDao(
             }
             val playableEdition = if (playableNow != 0) {
                 editionFacetsState.value.filter { facet ->
-                    facet.workId == work.id && facet.availabilityAvailable == true &&
+                    facet.workId == work.id && hasSourceAvailability(facet, sourceActive) &&
                         facet.availabilityObservedAtMillis?.let { observedAt ->
                             facet.availabilityTtlSeconds?.let { ttl ->
                                 EditionAvailabilityPolicy.isFresh(observedAt, ttl, availabilityNowMillis)
@@ -1538,7 +1538,7 @@ class FakeAudiobookDao(
                 editionsState.value.firstOrNull { it.workId == book.id }?.totalDurationSeconds
             }
             val narratorDurations = narratorEditions.filter { facet ->
-                playableNow == 0 || (facet.availabilityAvailable == true &&
+                playableNow == 0 || (hasSourceAvailability(facet, sourceActive) &&
                     facet.availabilityObservedAtMillis?.let { observed ->
                         facet.availabilityTtlSeconds?.let { ttl ->
                             EditionAvailabilityPolicy.isFresh(observed, ttl, availabilityNowMillis)
@@ -1874,7 +1874,7 @@ class FakeAudiobookDao(
             .load(PagingSource.LoadParams.Refresh(null, Int.MAX_VALUE, false)) as PagingSource.LoadResult.Page
         val workIds = eligible.data.map { it.workId }.toSet()
         facets.filter { facet ->
-            facet.workId in workIds && facet.availabilityAvailable == true &&
+            facet.workId in workIds && hasSourceAvailability(facet, sourceActive) &&
                 sources.any { it.workId == facet.workId } && tombstones.none { it.bookId == facet.workId } &&
                 editionMatchesFeedFilter(facet, languages, langActive, catalogLanguages, catalogLanguageActive,
                     durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly, sourceIds, sourceActive)
@@ -1886,6 +1886,11 @@ class FakeAudiobookDao(
             else emptyList()
         }.filter { it > availabilityNowMillis }.distinct().sorted()
     }
+
+    private fun hasSourceAvailability(facet: EditionFacetEntity, sourceActive: Int): Boolean =
+        facet.availabilityAvailable == true && (sourceActive == 0 || workSourcesState.value
+            .filter { it.workId == facet.workId && it.editionId == facet.editionId }
+            .map { it.sourceId }.distinct().size <= 1)
 
     private fun sourceOwnsEdition(workId: String, editionId: String, sourceIds: List<String>, sourceActive: Int): Boolean {
         if (sourceActive == 0) return true

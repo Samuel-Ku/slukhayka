@@ -18,8 +18,18 @@ interface AudiobookDao {
     companion object {
         // #2053: one Edition must satisfy language, duration and a fresh
         // positive availability assertion. Page queries and count share it.
+        // A TTL belongs to the Edition. When several sites carry it, the
+        // observation cannot establish which site was reachable.
+        private const val UNAMBIGUOUS_AVAILABILITY_SOURCE = """
+            AND ((SELECT active FROM source_filter)=0 OR NOT EXISTS (
+                SELECT 1 FROM work_sources carrier
+                WHERE carrier.workId=ef.workId AND carrier.editionId=ef.editionId
+                GROUP BY carrier.workId HAVING COUNT(DISTINCT carrier.sourceId)>1
+            ))
+        """
         private const val FRESH_EDITION_AVAILABILITY = """
             ef.availabilityAvailable=1
+            $UNAMBIGUOUS_AVAILABILITY_SOURCE
             AND ef.availabilityObservedAtMillis>=0
             AND ef.availabilityObservedAtMillis<=:availabilityNowMillis
             AND ef.availabilityTtlSeconds BETWEEN 1 AND ${EditionAvailabilityPolicy.MAX_TTL_SECONDS}
@@ -39,7 +49,7 @@ interface AudiobookDao {
             AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
         """
         private const val SOURCE_FILTER_CTE = """
-        WITH selected_sources AS (
+        WITH source_filter(active) AS (SELECT :sourceActive), selected_sources AS (
             SELECT * FROM work_sources WHERE sourceId IN (:sourceIds)
         ), source_editions AS (
             SELECT DISTINCT ws.workId, e.id AS editionId
@@ -2709,6 +2719,7 @@ interface AudiobookDao {
         CROSS JOIN (SELECT 0 AS expiry UNION ALL SELECT 1) edge
         $WORK_FEED_FILTER
         $MATCHING_EDITION_FILTER
+        $UNAMBIGUOUS_AVAILABILITY_SOURCE
           AND ef.availabilityAvailable=1 AND ef.availabilityObservedAtMillis>=0
           AND ef.availabilityTtlSeconds BETWEEN 1 AND 2592000
           AND ef.availabilityObservedAtMillis <= 9223372036854775807 - ef.availabilityTtlSeconds * 1000

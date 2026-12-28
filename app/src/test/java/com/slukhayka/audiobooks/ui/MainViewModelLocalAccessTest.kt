@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.ui
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.net.Uri
 import android.os.Looper
@@ -13,6 +14,8 @@ import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.imports.LocalAccessRecovery
 import com.slukhayka.audiobooks.testing.TestDataFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -53,7 +56,7 @@ class MainViewModelLocalAccessTest {
             if (viewModel.bookLocalAccess.value?.localFilesUnreadable == unreadable) return
             Thread.sleep(10)
         }
-        fail("Local access did not become unreadable=$unreadable")
+        fail("Local access did not become unreadable=$unreadable, state=${viewModel.bookLocalAccess.value}")
     }
 
     @Test
@@ -61,11 +64,15 @@ class MainViewModelLocalAccessTest {
         val app = ApplicationProvider.getApplicationContext<App>()
         val file = File.createTempFile("local-access", ".mp3", app.cacheDir)
         val provider = DocumentProvider(file)
+        provider.attachInfo(app, ProviderInfo().apply { authority = "local-access.test" })
         ShadowContentResolver.registerProviderInternal("local-access.test", provider)
         val book = TestDataFactory.dataBooks().first().copy(sourceTreeUri = "content://local-access.test/tree/book")
         val source = SourceEntity("access-source", book.id, type = "local", url = book.sourceTreeUri!!)
         val track = SourceTrackEntity("access-track", source.id, 0,
             url = "content://local-access.test/document/chapter.mp3")
+        withContext(Dispatchers.IO) {
+            checkNotNull(app.contentResolver.openInputStream(Uri.parse(track.url))).close()
+        }
         val dao = app.audiobookDao
         dao.insertAudiobooks(listOf(book))
         dao.insertSources(listOf(source))

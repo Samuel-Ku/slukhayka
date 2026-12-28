@@ -38,6 +38,9 @@ internal class ListenerCollectionVotes(
 
     private var owner: String? = null
     private val votes = mutableMapOf<String, Vote>()
+    // An in-flight write survives a listener switch. A returning listener must
+    // queue behind it even though the displayed Vote has been replaced.
+    private val pendingWrites = mutableMapOf<Pair<String, String>, Mutex>()
 
     fun forCollection(uid: String?, collection: PublishedCollection): Vote {
         if (owner != uid) {
@@ -59,7 +62,6 @@ internal class ListenerCollectionVotes(
         private val isOwn = authorId.isNotBlank() && authorId == CuratorIdentity.authorId(uid)
         private val confirmed = MutableStateFlow<Int?>(null)
         val stars = confirmed.asStateFlow()
-        private val writes = Mutex()
         private var revision = 0L
 
         private fun current() = uid == currentUid() && votes[documentId] === this
@@ -77,20 +79,25 @@ internal class ListenerCollectionVotes(
         fun save(stars: Int, title: String, bookId: String? = null) {
             if (!current() || isOwn) return
             scope.launch {
-                // A later tap on this document must also reach the store last.
-                writes.withLock {
-                    if (!current()) return@withLock
-                    val stored = voterKey.isNotEmpty() && withContext(io) {
-                        gate.vote(documentId, voterKey, stars) == PublishResult.Published
+                val key = voterKey to documentId
+                val writes = pendingWrites.getOrPut(key) { Mutex() }
+                try {
+                    writes.withLock {
+                        if (!current()) return@withLock
+                        val stored = voterKey.isNotEmpty() && withContext(io) {
+                            gate.vote(documentId, voterKey, stars) == PublishResult.Published
+                        }
+                        if (!current()) return@withLock
+                        if (stored) {
+                            revision++
+                            confirmed.value = stars
+                            onStored(bookId)
+                        } else {
+                            refusals.send(Failure(uid, title))
+                        }
                     }
-                    if (!current()) return@withLock
-                    if (stored) {
-                        revision++
-                        confirmed.value = stars
-                        onStored(bookId)
-                    } else {
-                        refusals.send(Failure(uid, title))
-                    }
+                } finally {
+                    if (!writes.isLocked) pendingWrites.remove(key, writes)
                 }
             }
         }

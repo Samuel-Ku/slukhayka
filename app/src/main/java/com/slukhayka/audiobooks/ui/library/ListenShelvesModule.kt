@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import java.util.Collections
 
 internal data class ListenShelvesState(
     val content: ListenContent = ListenContent.Loading,
@@ -60,18 +59,7 @@ internal class ListenShelvesModule(
 
     /** Both arrows name the same ordered pair in the sheet, including hidden rows. */
     fun swapAdjacent(above: BlockId, below: BlockId) {
-        val managed = state.value.managementBlocks.map { it.id }
-        fun List<BlockId>.hasPair() = zipWithNext().any { (a, b) -> a == above && b == below }
-
-        // Eligibility may have changed since rendering. A previous tap may also
-        // have reached preferences before the next snapshot reaches this flow.
-        if (!managed.hasPair()) return
-        val order = ListenComposer.effectiveOrder(prefs.order).toMutableList()
-        if (!order.filter { it in managed }.hasPair()) return
-
-        // Temporarily ineligible shelves keep their exact slots when they return.
-        Collections.swap(order, order.indexOf(above), order.indexOf(below))
-        prefs.persistOrder(order)
+        prefs.swapAdjacent(state.value.managementBlocks.map { it.id }, above, below)
     }
 
     fun hideBlock(id: BlockId) = prefs.hideBlock(id)

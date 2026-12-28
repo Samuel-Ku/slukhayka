@@ -2,11 +2,13 @@ package com.slukhayka.audiobooks.ui.library
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
+import java.util.Collections
 
 internal data class ListenPrefsSnapshot(
     override val order: List<ListenComposer.BlockId>,
@@ -71,7 +73,21 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
         prefs.edit().putStringSet(KEY_DISMISSED, dismissedBookIds - bookId).apply()
     }
 
-    internal fun persistOrder(order: List<ListenComposer.BlockId>) {
+    internal fun swapAdjacent(managed: List<BlockId>, above: BlockId, below: BlockId) {
+        fun List<BlockId>.hasPair() = zipWithNext().any { (a, b) -> a == above && b == below }
+
+        // Eligibility may have changed since rendering. A previous tap may also
+        // have reached preferences before the next snapshot reaches this flow.
+        if (!managed.hasPair()) return
+        val order = ListenComposer.effectiveOrder(this.order).toMutableList()
+        if (!order.filter { it in managed }.hasPair()) return
+
+        // Temporarily ineligible shelves keep their exact slots when they return.
+        Collections.swap(order, order.indexOf(above), order.indexOf(below))
+        persistOrder(order)
+    }
+
+    private fun persistOrder(order: List<ListenComposer.BlockId>) {
         prefs.edit().putString(KEY_ORDER, order.joinToString(DELIMITER) { it.name }).apply()
     }
 

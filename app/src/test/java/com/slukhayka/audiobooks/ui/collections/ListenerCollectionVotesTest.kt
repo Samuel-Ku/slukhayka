@@ -111,6 +111,34 @@ class ListenerCollectionVotesTest {
     }
 
     @Test
+    fun `returning listener saves after their previous pending vote while another listener can still vote`() = runTest {
+        val votes = module()
+        val a = publish("A")
+        val release = CompletableDeferred<Unit>()
+        beforeWrite = { if (it == 1) release.await() }
+        votes.forCollection(uid, a).save(1, a.title)
+        runCurrent()
+
+        uid = "other"
+        votes.forCollection(uid, a).save(3, a.title)
+        runCurrent()
+        assertEquals(3, store.myVote(CollectionIdentity.voterKey(uid, "A")))
+
+        uid = "reader"
+        val reopened = votes.forCollection(uid, a)
+        reopened.save(5, a.title)
+        runCurrent()
+        assertEquals(listOf(1, 3), writes)
+        assertNull(reopened.stars.value)
+
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(1, 3, 5), writes)
+        assertEquals(5, store.myVote(CollectionIdentity.voterKey(uid, "A")))
+        assertEquals(5, reopened.stars.value)
+    }
+
+    @Test
     fun `offline refusal names the original collection once across navigation and leaves stars alone`() = runTest {
         val votes = module()
         val a = publish("A")

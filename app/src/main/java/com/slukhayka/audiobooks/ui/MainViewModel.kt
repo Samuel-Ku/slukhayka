@@ -183,8 +183,7 @@ data class SelectedWebSource(
 ) {
     internal fun acceptsPage(pageUrl: String): Boolean {
         val request = catalogRequest ?: return true
-        val expected = KnownSourceLinkResolver.canonicalUrl(request.source.url) ?: return false
-        return expected == KnownSourceLinkResolver.canonicalUrl(pageUrl)
+        return KnownSourceLinkResolver.sameCatalogPage(request.source.url, pageUrl)
     }
 
     internal suspend fun validateImport(
@@ -1867,6 +1866,7 @@ class MainViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val book = try {
                 val imported = libraryImport.importWebSourcePage(sourceId, url, html, capturedAudioUrls,
+                    catalogPageUrl = browser.catalogRequest?.source?.url,
                     onNewBookImported = if (searchImport) ({ _: AudiobookEntity ->
                         App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                     }) else null)

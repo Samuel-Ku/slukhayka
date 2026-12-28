@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.data.ingest.KnownSourceLinkResolver
 import com.slukhayka.audiobooks.data.authors.AuthorIndex
 import com.slukhayka.audiobooks.data.authors.RoomAuthorIndex
 import com.slukhayka.audiobooks.data.EditionId
@@ -1023,14 +1024,24 @@ class LibraryImport(
         url: String,
         html: String,
         capturedAudioUrls: List<String> = emptyList(),
+        catalogPageUrl: String? = null,
         onNewBookImported: ((AudiobookEntity) -> Unit)? = null
     ): AudiobookEntity? =
         withContext(Dispatchers.IO) {
+            if (catalogPageUrl != null && !KnownSourceLinkResolver.sameCatalogPage(catalogPageUrl, url)) {
+                return@withContext null
+            }
             val adapter = sourceAdapters.firstOrNull { it.sourceId == sourceId }
                 ?: return@withContext null
             try {
+                // Resolve relative media links against the actual browser location. Only
+                // the saved carrier uses the exact URL under which the catalog knows it.
                 val parsed = adapter.parseCapturedPage(html, url) ?: return@withContext null
-                val detail = parsed.withCapturedAudioUrls(capturedAudioUrls)
+                val page = if (catalogPageUrl == null) parsed else {
+                    if (!KnownSourceLinkResolver.sameCatalogPage(catalogPageUrl, parsed.url)) return@withContext null
+                    parsed.copy(url = catalogPageUrl)
+                }
+                val detail = page.withCapturedAudioUrls(capturedAudioUrls)
                 if (detail.chapters.isEmpty()) return@withContext null
                 if (detail.chapters.any { !it.streamUrl.isPlayableSourceUrl() }) return@withContext null
                 // ADR-0039 §8 — a captured page comes from the live cookie

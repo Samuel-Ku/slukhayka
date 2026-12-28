@@ -70,9 +70,15 @@ class LibraryImportDirectPageTest {
 
     private class FakeBrowserAdapter(
         override val sourceId: String,
+        private val capturedUrl: (String) -> String = { it },
         private val page: () -> SourceBookDetail
     ) : SourceAdapter {
         var fetchCalls = 0
+        val capturedUrls = mutableListOf<String>()
+        override suspend fun parseCapturedPage(html: String, url: String): SourceBookDetail {
+            capturedUrls += url
+            return page().copy(url = capturedUrl(url))
+        }
         override suspend fun search(query: String): List<SourceBook> = emptyList()
         override suspend fun fetchBookPage(url: String): SourceBookDetail {
             fetchCalls += 1
@@ -156,6 +162,64 @@ class LibraryImportDirectPageTest {
             val disputed = requireNotNull(dao.getWorkSourceById(claim.id))
             assertNull(disputed.editionId)
             assertTrue(disputed.editionEvidenceConflict)
+        }
+    }
+
+    @Test
+    fun `captured slash and fragment retain the exact selected catalogue carrier`() = runBlocking {
+        val page = detail().copy(language = "uk")
+        val adapter = FakeBrowserAdapter("sluhay") { page }
+        val importer = imports(adapter)
+        val catalog = SourceCatalog(dao, emptyList(), importer)
+        val work = catalog.writeWorkEdition(
+            sourceId = "sluhay", title = page.title, author = page.author,
+            narrator = "", sourceUrl = page.url, language = "uk"
+        ).work
+        val selected = requireNotNull(dao.getWorkSourcesForWorkSync(work.id).single().editionId)
+        val candidate = SourceEntity("selected", work.id, selected, "sluhay", page.url)
+        val captured = page.url + "/#player"
+
+        val book = requireNotNull(importer.importWebSourcePage(
+            "sluhay", captured, "captured", catalogPageUrl = page.url
+        ))
+
+        assertEquals(0, adapter.fetchCalls)
+        assertEquals(listOf(captured), adapter.capturedUrls)
+        val carrier = dao.getWorkSourcesForWorkSync(work.id).single()
+        val edition = requireNotNull(dao.getEditionForWork(book.id))
+        assertNotEquals(selected, edition.id)
+        assertEquals(page.url, carrier.sourceUrl)
+        assertEquals(edition.id, carrier.editionId)
+        assertEquals(page.url, dao.getSourcesForBookSync(book.id).single().url)
+        assertTrue(catalog.confirmedCatalogImport(work.id, selected, candidate, book.id))
+    }
+
+    @Test
+    fun `captured different query or adapter page cannot write into selected catalogue carrier`() = runBlocking {
+        for (differentAdapterPage in listOf(false, true)) {
+            val page = detail().copy(
+                language = "uk", url = "https://sluhay.com/bovari-" + if (differentAdapterPage) "adapter" else "query"
+            )
+            val adapter = FakeBrowserAdapter("sluhay", capturedUrl = { received ->
+                if (differentAdapterPage) "https://sluhay.com/another-book" else received
+            }) { page }
+            val importer = imports(adapter)
+            val catalog = SourceCatalog(dao, emptyList(), importer)
+            val work = catalog.writeWorkEdition(
+                sourceId = "sluhay", title = page.title, author = page.author,
+                narrator = "", sourceUrl = page.url, language = "uk"
+            ).work
+            val claims = dao.getWorkSourcesForWorkSync(work.id)
+            val editions = dao.observeEditions().first()
+            val captured = if (differentAdapterPage) page.url + "/#player" else page.url + "?book=other"
+
+            val result = importer.importWebSourcePage("sluhay", captured, "captured", catalogPageUrl = page.url)
+
+            assertNull(result)
+            assertEquals(0, adapter.fetchCalls)
+            assertTrue(dao.getAllAudiobooks().first().isEmpty())
+            assertEquals(claims, dao.getWorkSourcesForWorkSync(work.id))
+            assertEquals(editions, dao.observeEditions().first())
         }
     }
 

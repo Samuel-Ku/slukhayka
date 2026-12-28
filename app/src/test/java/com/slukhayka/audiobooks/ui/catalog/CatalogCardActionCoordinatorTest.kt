@@ -32,6 +32,10 @@ class CatalogCardActionCoordinatorTest {
         assertTrue(browser.acceptsPage(source.url + "/#player"))
         assertFalse(browser.acceptsPage("https://4read.org/book-2"))
         assertFalse(browser.acceptsPage("https://4read.org/"))
+        assertFalse(browser.acceptsPage(source.url + "?book=another"))
+        assertFalse(browser.acceptsPage("https://4read.org:8443/book-1"))
+        assertFalse(browser.acceptsPage("http://4read.org/book-1"))
+        assertFalse(browser.acceptsPage("https://someone@4read.org/book-1"))
         val rejected = browser.validateImport(book) { selected, candidate, imported ->
             assertEquals(target, selected)
             assertEquals(source, candidate)

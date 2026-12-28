@@ -22,9 +22,9 @@ mkdir -p "$report_dir"
 # waiting for 45 minutes, and the next attempt also needs a live device.
 timeout -k 5s 180s scripts/wait-for-android-package-service.sh || exit 1
 # #408: deterministic 3-button navigation for the emulator journey.
-timeout -k 5s 15s adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
-timeout -k 5s 15s adb shell cmd overlay list | grep -F "[x] com.android.internal.systemui.navbar.threebutton"
-timeout -k 5s 15s adb logcat -c
+timeout -k 5s 15s adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || exit 1
+timeout -k 5s 15s adb shell cmd overlay list | grep -F "[x] com.android.internal.systemui.navbar.threebutton" || exit 1
+timeout -k 5s 15s adb logcat -c || exit 1
 
 suites=(
   com.slukhayka.audiobooks.accessibility.MainActivityAccessibilityTest

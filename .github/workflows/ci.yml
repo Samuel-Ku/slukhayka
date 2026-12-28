@@ -867,7 +867,11 @@ jobs:
 
       - name: Download e5 model
         if: needs.classify.outputs.android == 'true'
-        run: ./gradlew :app:downloadE5Model --no-daemon
+        run: |
+          assets=app/src/main/assets/models/e5
+          if [[ ! -f "$assets/model.onnx" || ! -f "$assets/tokenizer.json" ]]; then
+            ./gradlew :app:downloadE5Model --no-daemon
+          fi
 
       - name: Generate merged reports and enforce thresholds
         if: needs.classify.outputs.android == 'true'
@@ -940,7 +944,11 @@ jobs:
 
       - name: Download e5 model
         if: needs.classify.outputs.android == 'true'
-        run: ./gradlew :app:downloadE5Model --no-daemon
+        run: |
+          assets=app/src/main/assets/models/e5
+          if [[ ! -f "$assets/model.onnx" || ! -f "$assets/tokenizer.json" ]]; then
+            ./gradlew :app:downloadE5Model --no-daemon
+          fi
 
       - name: Recommendation eval gate (real ONNX model)
         if: needs.classify.outputs.android == 'true'
@@ -1178,7 +1186,11 @@ jobs:
           key: e5-model-v1
 
       - name: Download e5 model
-        run: ./gradlew :app:downloadE5Model --no-daemon --no-configuration-cache
+        run: |
+          assets=app/src/main/assets/models/e5
+          if [[ ! -f "$assets/model.onnx" || ! -f "$assets/tokenizer.json" ]]; then
+            ./gradlew :app:downloadE5Model --no-daemon --no-configuration-cache
+          fi
 
       - name: Build signed release APK
         env:

@@ -266,7 +266,7 @@ class SubmissionSeederTest {
     @Test
     fun `item source ids are deterministic per watch url`() {
         val seeder = seederWith().seeder
-        assertEquals(seeder.itemSourceId(v1), seeder.itemSourceId(v1))
+        assertEquals(seeder.itemSourceId(v1), seeder.itemSourceId("  $v1  "))
         assertTrue(seeder.itemSourceId(v1).startsWith("seed-youtube-"))
         assertTrue(seeder.itemSourceId(v1) != seeder.itemSourceId(v2))
     }

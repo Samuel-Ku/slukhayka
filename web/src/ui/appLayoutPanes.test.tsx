@@ -178,14 +178,20 @@ describe("#1236 the list-detail split", () => {
         )
       )[0]!
     );
-    await waitFor(() =>
-      expect(document.querySelector(".list-detail")).not.toBeNull()
+    // The split mounts before the list finishes its IndexedDB read.
+    await waitFor(
+      () => {
+        expect(document.querySelector(".list-detail")).not.toBeNull();
+        expect(document.querySelector(".list-pane")?.textContent).toContain(
+          "Старий і море"
+        );
+        const detail = document.querySelector(".detail-pane");
+        expect(detail?.textContent).toContain("Старий і море");
+        expect(detail?.textContent).toContain("Розділ 1");
+      },
+      { timeout: BOOT_TIMEOUT_MS }
     );
-    const list = document.querySelector(".list-pane") as HTMLElement;
     const pane = document.querySelector(".detail-pane") as HTMLElement;
-    expect(list.textContent).toContain("Старий і море");
-    expect(pane.textContent).toContain("Старий і море");
-    expect(pane.textContent).toContain("Розділ 1");
     // Opening a detail moves focus to the page; Back hands it to the row.
     await waitFor(() => expect(document.activeElement).toBe(pane));
     await user.click(screen.getByRole("button", { name: "← Назад" }));

@@ -1388,9 +1388,9 @@ class FakeAudiobookDao(
         authorIds: List<String>, authorActive: Int,
         languages: List<String>, langActive: Int,
         sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int,
-        playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int
+        playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sourceIds: List<String>, sourceActive: Int
     ): PagingSource<Int, WorkFeedRow> =
-        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sortByTitle = false)
+        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sourceIds, sourceActive, sortByTitle = false)
 
     override fun pagedWorksFeedByTitle(
         genreIds: List<String>, genreActive: Int,
@@ -1398,9 +1398,9 @@ class FakeAudiobookDao(
         authorIds: List<String>, authorActive: Int,
         languages: List<String>, langActive: Int,
         sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int,
-        playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int
+        playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sourceIds: List<String>, sourceActive: Int
     ): PagingSource<Int, WorkFeedRow> =
-        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sortByTitle = true)
+        fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive, languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sourceIds, sourceActive, sortByTitle = true)
 
     override fun observeCatalogWorks(): Flow<List<WorkEntity>> = combine(worksState, workSourcesState, tombstonesState) { works, sources, tombstones ->
         works.filter { work -> sources.any { it.workId == work.id } && tombstones.none { it.bookId == work.id } }
@@ -1422,11 +1422,11 @@ class FakeAudiobookDao(
         genreIds: List<String>, genreActive: Int, durationBucketIds: List<String>, durationActive: Int,
         authorIds: List<String>, authorActive: Int, languages: List<String>, langActive: Int,
         sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int,
-        playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int
+        playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sourceIds: List<String>, sourceActive: Int
     ): Flow<Int> = combine(worksState, workSourcesState, workGenresState, editionFacetsState, readthroughs) { _, _, _, _, _ -> Unit }.combine(progressState) { _, _ -> Unit }
         .combine(libraryEntriesState) { _, _ -> Unit }.combine(editionsState) { _, _ -> Unit }.map {
         val page = fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive,
-            languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, false)
+            languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sourceIds, sourceActive, false)
             .load(PagingSource.LoadParams.Refresh(null, Int.MAX_VALUE, false))
         (page as PagingSource.LoadResult.Page).data.size
     }
@@ -1440,7 +1440,7 @@ class FakeAudiobookDao(
         sharedLibraryOnly: Int,
         hideFinished: Int = 0, catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0, includeUnknown: Int = 0,
         playableNow: Int, availabilityNowMillis: Long,
-        narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sortByTitle: Boolean
+        narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sourceIds: List<String>, sourceActive: Int, sortByTitle: Boolean
     ): PagingSource<Int, WorkFeedRow> {
         // Spec-45 (#405) T4 (#492): mirrors the real feed SQL — a Work hides
         // only when it carries a known language signal and none is selected;
@@ -1457,11 +1457,23 @@ class FakeAudiobookDao(
         }
         val rows = worksState.value.mapNotNull { work ->
             if (workSourcesState.value.none { it.workId == work.id } || tombstonesState.value.any { it.bookId == work.id }) return@mapNotNull null
-            val narratorEditions = if (narratorActive != 0 || unabridgedOnly != 0) editionFacetsState.value.filter { facet ->
-                facet.workId == work.id && editionMatchesFeedFilter(facet, languages, langActive,
-                    catalogLanguages, catalogLanguageActive, durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly)
+            if (sourceActive != 0 && workSourcesState.value.none { it.workId == work.id && it.sourceId in sourceIds }) return@mapNotNull null
+            val sourceStrict = sourceActive != 0 && (catalogLanguageActive != 0 || durationActive != 0)
+            val narratorEditions = if (narratorActive != 0 || unabridgedOnly != 0 || sourceActive != 0) editionFacetsState.value.filter { facet ->
+                facet.workId == work.id && editionMatchesFeedFilter(facet, languages,
+                    if (sourceActive != 0 && playableNow == 0 && narratorActive == 0 && unabridgedOnly == 0) 0 else langActive,
+                    catalogLanguages, catalogLanguageActive, durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly, sourceIds, sourceActive)
             } else emptyList()
-            if ((narratorActive != 0 || unabridgedOnly != 0) && narratorEditions.isEmpty()) return@mapNotNull null
+            if ((narratorActive != 0 || unabridgedOnly != 0 || sourceStrict) && narratorEditions.isEmpty()) {
+                val legacyMatch = narratorActive == 0 && unabridgedOnly == 0 && playableNow == 0 && sourceActive != 0 &&
+                    editionsState.value.any { edition ->
+                        sourceOwnsEdition(work.id, edition.id, sourceIds, sourceActive) &&
+                            editionFacetsState.value.none { it.editionId == edition.id } &&
+                            (durationActive == 0 || includeUnknown != 0) &&
+                            (catalogLanguageActive == 0 || edition.language in catalogLanguages || (includeUnknown != 0 && edition.language.isEmpty()))
+                    }
+                if (!legacyMatch) return@mapNotNull null
+            }
             val playableEdition = if (playableNow != 0) {
                 editionFacetsState.value.filter { facet ->
                     facet.workId == work.id && facet.availabilityAvailable == true &&
@@ -1471,7 +1483,7 @@ class FakeAudiobookDao(
                             }
                         } == true &&
                         editionMatchesFeedFilter(facet, languages, langActive, catalogLanguages,
-                            catalogLanguageActive, durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly)
+                            catalogLanguageActive, durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly, sourceIds, sourceActive)
                 }.sortedWith(compareByDescending<EditionFacetEntity> { it.updatedAt }.thenBy { it.editionId })
                     .firstOrNull()
             } else null
@@ -1547,8 +1559,8 @@ class FakeAudiobookDao(
                 addedAt = work.addedAt,
                 sourceCount = workSourcesState.value.count { it.workId == work.id },
                 genre = libraryGenre,
-                durationSeconds = if (narratorActive != 0 || unabridgedOnly != 0) narratorDurations.minOrNull() else durationSeconds,
-                durationMaxSeconds = if (narratorActive != 0 || unabridgedOnly != 0) narratorDurations.maxOrNull() else null,
+                durationSeconds = if (narratorActive != 0 || unabridgedOnly != 0 || sourceActive != 0) narratorDurations.minOrNull() else durationSeconds,
+                durationMaxSeconds = if (narratorActive != 0 || unabridgedOnly != 0 || sourceActive != 0) narratorDurations.maxOrNull() else null,
                 matchingEditionId = playableEdition?.editionId ?: narratorEditions.sortedWith(compareByDescending<EditionFacetEntity> { it.updatedAt }.thenBy { it.editionId }).firstOrNull()?.editionId
             )
         }
@@ -1851,21 +1863,21 @@ class FakeAudiobookDao(
         genreIds: List<String>, genreActive: Int, durationBucketIds: List<String>, durationActive: Int,
         authorIds: List<String>, authorActive: Int, languages: List<String>, langActive: Int,
         sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int,
-        includeUnknown: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int
+        includeUnknown: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sourceIds: List<String>, sourceActive: Int
     ): Flow<List<Long>> = combine(editionFacetsState, workSourcesState, tombstonesState,
         observeFilteredWorkCount(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive,
             languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive,
-            includeUnknown, 0, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly)) { facets, sources, tombstones, _ ->
+            includeUnknown, 0, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sourceIds, sourceActive)) { facets, sources, tombstones, _ ->
         val eligible = fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive,
             languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive,
-            includeUnknown, 0, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, false)
+            includeUnknown, 0, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sourceIds, sourceActive, false)
             .load(PagingSource.LoadParams.Refresh(null, Int.MAX_VALUE, false)) as PagingSource.LoadResult.Page
         val workIds = eligible.data.map { it.workId }.toSet()
         facets.filter { facet ->
             facet.workId in workIds && facet.availabilityAvailable == true &&
                 sources.any { it.workId == facet.workId } && tombstones.none { it.bookId == facet.workId } &&
                 editionMatchesFeedFilter(facet, languages, langActive, catalogLanguages, catalogLanguageActive,
-                    durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly)
+                    durationBucketIds, durationActive, includeUnknown, narratorIds, narratorActive, unabridgedOnly, sourceIds, sourceActive)
         }.flatMap { facet ->
             val observed = facet.availabilityObservedAtMillis
             val ttl = facet.availabilityTtlSeconds
@@ -1875,15 +1887,23 @@ class FakeAudiobookDao(
         }.filter { it > availabilityNowMillis }.distinct().sorted()
     }
 
+    private fun sourceOwnsEdition(workId: String, editionId: String, sourceIds: List<String>, sourceActive: Int): Boolean {
+        if (sourceActive == 0) return true
+        val edition = editionsState.value.firstOrNull { it.id == editionId } ?: return false
+        val ownerMatches = edition.workId == workId || libraryEntriesState.value.any { it.id == edition.workId && it.workId == workId }
+        return ownerMatches && workSourcesState.value.any { it.workId == workId && it.sourceId in sourceIds &&
+            !it.editionEvidenceConflict && it.editionId == editionId }
+    }
+
     private fun editionMatchesFeedFilter(
         facet: EditionFacetEntity, languages: List<String>, langActive: Int,
         catalogLanguages: List<String>, catalogLanguageActive: Int,
         durationBucketIds: List<String>, durationActive: Int, includeUnknown: Int,
-        narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int
+        narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, sourceIds: List<String>, sourceActive: Int
     ): Boolean {
         val language = facet.language?.takeIf { it.isNotEmpty() }
             ?: editionsState.value.firstOrNull { it.id == facet.editionId }?.language
-        return (unabridgedOnly == 0 || facet.isAbridged == false) &&
+        return sourceOwnsEdition(facet.workId, facet.editionId, sourceIds, sourceActive) && (unabridgedOnly == 0 || facet.isAbridged == false) &&
             (narratorActive == 0 || (!facet.narratorId.isNullOrEmpty() && facet.narratorId in narratorIds)) &&
             (langActive == 0 || language.isNullOrEmpty() || language in languages) &&
             (catalogLanguageActive == 0 || language in catalogLanguages || (includeUnknown != 0 && language.isNullOrEmpty())) &&

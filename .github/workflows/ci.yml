@@ -781,6 +781,11 @@ jobs:
           # what fails the job when a record adds a golden that was never committed.
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             if ! git diff --exit-code --stat -- app/src/test/snapshots; then
+              # Record mode overwrites the baseline in place. Keep the actual
+              # renders with the report so a byte mismatch can be inspected.
+              mkdir -p app/build/outputs/roborazzi/changed
+              git diff --name-only --diff-filter=M -z -- 'app/src/test/snapshots/*.png' |
+                xargs -0 -r cp --parents -t app/build/outputs/roborazzi/changed --
               echo "::error::snapshot gate: a fresh record differs from the committed goldens (see the diff above)"
               exit 1
             fi

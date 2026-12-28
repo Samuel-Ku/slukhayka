@@ -49,18 +49,30 @@ if [ "$(git rev-parse FETCH_HEAD)" != "$sha" ]; then
   exit 1
 fi
 git checkout -q --detach FETCH_HEAD
-echo "Running Room native SDK 36 on dragonborn at $sha"
-# A test failure or connection loss must remain visible to the caller.
-if ! "${options[@]}" python3 scripts/build-slot-guard.py --floor-mb 3500 -- \
-    ./gradlew "${gradle_options[@]}" :app:validateTestPartitions :app:testRoomNativeSdk36 \
-    :app:testDebugUnitTest --rerun --no-daemon --stacktrace; then
-  exit 1
+room_ci_started=$(mktemp "$TMPDIR/gradle-started.XXXXXX") || exit 75
+trap 'rm -f -- "$room_ci_started"' EXIT
+guard_status=0
+"${options[@]}" python3 scripts/build-slot-guard.py --floor-mb 3500 -- \
+  bash -ec '
+    printf "started\n" > "$1"
+    echo "Running Room native SDK 36 on dragonborn at $2"
+    shift 2
+    exec "$@"
+  ' \
+  _ "$room_ci_started" "$sha" ./gradlew "${gradle_options[@]}" \
+  :app:validateTestPartitions :app:testRoomNativeSdk36 \
+  :app:testDebugUnitTest --rerun --no-daemon --stacktrace || guard_status=$?
+# The guard uses 3 for a preflight refusal, and Gradle may also exit 3.
+# Once Gradle is launched, report its failure without dispatching a second run.
+if [ "$guard_status" -eq 3 ] && [ ! -s "$room_ci_started" ]; then
+  exit 75
 fi
+[ "$guard_status" -eq 0 ] || exit 1
 REMOTE
 
   case "$status" in
     0) exit 0 ;;
-    75) echo "dragonborn busy or unconfigured" ;;
+    75) echo "dragonborn busy or unable to start the build" ;;
     *) exit "$status" ;;
   esac
 else

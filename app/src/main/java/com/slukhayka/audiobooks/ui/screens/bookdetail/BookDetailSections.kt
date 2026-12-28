@@ -37,7 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import com.slukhayka.audiobooks.ui.adaptive.rememberIsLandscapePhoneWindow
+import com.slukhayka.audiobooks.ui.screens.contentLanguageLabel
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,6 +75,7 @@ import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.screens.BookDetailLinkOrigin
 import com.slukhayka.audiobooks.ui.screens.PersonBookmarkControl
 import com.slukhayka.audiobooks.ui.screens.BookDetailPresentation
@@ -141,21 +142,19 @@ fun BookDetailIdentityHeader(
             .fillMaxWidth()
             .testTag("book_detail_cover")
             .padding(horizontal = PaperInkDimens.SpacePage)
-            .padding(top = 16.dp, bottom = 8.dp),
+            .padding(top = 8.dp, bottom = 4.dp),
     ) {
-        // Keep the compact summary on short windows and at accessibility scales.
-        val compact = LocalDensity.current.fontScale >= 1.5f || rememberIsLandscapePhoneWindow()
-        val sideBySide = compact || maxWidth >= 560.dp
+        val inlineCover = maxWidth >= 300.dp && LocalDensity.current.fontScale < 1.5f
         val coverWidth = when {
-            compact -> PaperInkDimens.CoverPageWidth
-            sideBySide -> (maxWidth * 0.36f).coerceAtMost(335.dp)
-            else -> (maxWidth * 0.55f).coerceAtMost(204.dp)
+            !inlineCover -> 96.dp
+            maxWidth < 340.dp -> maxWidth * .31f
+            else -> (maxWidth * .35f).coerceAtMost(164.dp)
         }
         var aspect by remember(book.id, book.coverImageUrl) { mutableStateOf(2f / 3f) }
         val cover: @Composable () -> Unit = {
             val shape = RoundedCornerShape(12.dp)
-            val glow = if (LocalHorizonGlass.current && !compact) artworkAccent else null
-            val intensity = if (LocalPaperInkDarkTheme.current) .74f else .24f
+            val glow = if (LocalHorizonGlass.current) artworkAccent else null
+            val intensity = if (LocalPaperInkDarkTheme.current) .52f else .16f
             BookCoverImage(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
@@ -164,7 +163,7 @@ fun BookDetailIdentityHeader(
                     .aspectRatio(aspect)
                     .drawBehind {
                         if (glow != null) {
-                            val radius = size.maxDimension * .83f
+                            val radius = size.maxDimension * 1.15f
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     0f to glow.copy(alpha = intensity),
@@ -189,7 +188,7 @@ fun BookDetailIdentityHeader(
                 typographicFallback = false,
             )
         }
-        val identity: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
             BookDetailCanonicalSummary(
                 presentation = presentation,
                 startAligned = true,
@@ -215,34 +214,11 @@ fun BookDetailIdentityHeader(
                 narratorBookmark = narratorBookmark,
                 genreFacets = genreFacets,
                 onGenreClick = onGenreClick,
-                playbackActions = if (compact) null else playbackActions,
+                playbackActions = playbackActions,
+                cover = cover,
+                inlineCover = inlineCover,
+                language = book.language,
             )
-        }
-        if (sideBySide) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(PaperInkDimens.SpacePage),
-                    verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
-                ) {
-                    cover()
-                    Column(Modifier.weight(1f)) { identity() }
-                }
-                // Do not constrain the three controls to the narrow accessible text column.
-                if (compact && playbackActions != null) {
-                    Spacer(Modifier.height(AppDimens.SpaceLg))
-                    playbackActions()
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                cover()
-                Spacer(Modifier.height(PaperInkDimens.SpaceLg))
-                Column(Modifier.fillMaxWidth()) { identity() }
-            }
         }
     }
 }
@@ -280,6 +256,9 @@ fun BookDetailCanonicalSummary(
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
     playbackActions: (@Composable () -> Unit)? = null,
+    cover: (@Composable () -> Unit)? = null,
+    inlineCover: Boolean = false,
+    language: String = "",
 ) {
     val currentEditionState = stringResource(R.string.book_detail_current_edition)
     val titleFocusRequester = remember(entryFocusKey) { FocusRequester() }
@@ -303,124 +282,195 @@ fun BookDetailCanonicalSummary(
         }
         if (restored) onReturnFocusRestored(origin)
     }
-    Text(
-        text = presentation.title,
-        // Unslop audit 2026-11-01 (U7): no weight override. In the paper
-        // scheme `headlineMedium` is `PaperInkType.BookTitlePlayer` — Literata
-        // at SemiBold — and the family ships exactly one face
-        // (`literata_semibold.ttf`), so `FontWeight.Bold` only asked the
-        // renderer to fake a second one. A book title stays the serif's own
-        // weight, never a synthetic one.
-        style = if (startAligned && LocalDensity.current.fontScale < 1.5f) {
-            PaperInkType.BookTitlePlayer.copy(fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-.7).sp)
-        } else MaterialTheme.typography.headlineMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = if (startAligned) 3 else 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
-        modifier = Modifier
-            .testTag("book_detail_title")
-            .focusRequester(titleFocusRequester)
-            .focusable()
-            .semantics { heading() }
-    )
-    // The links already provide 48 dp touch targets; do not add empty rows between people.
-    if (presentation.author.isNotBlank()) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = if (startAligned) Alignment.CenterStart else Alignment.Center
-        ) {
-            val textMaxWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.book_detail_author_label, presentation.author),
-                    style = if (startAligned) PaperInkType.Body else PaperInkType.SectionTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
-                    modifier = Modifier
-                        .then(if (startAligned) Modifier.width(textMaxWidth) else Modifier.widthIn(max = textMaxWidth))
-                        .focusRequester(authorFocusRequester)
-                        .focusProperties { canFocus = true }
-                        // #766 B — ORDER MATTERS: with heightIn applied BEFORE
-                        // clickable, the touch target measured the text's natural
-                        // height (~40dp) even though the layout box was 48dp, and
-                        // ATF (TouchTargetSizeCheck) flagged it. The clickable must
-                        // wrap the constrained layout.
-                        .testTag("book_detail_author_link")
-                        .clickable {
-                            onChildRouteOpened(BookDetailLinkOrigin.AUTHOR)
-                            onAuthorClick(presentation.author)
-                        }
-                        .heightIn(min = 48.dp)
-                        .wrapContentHeight(Alignment.CenterVertically)
-                )
-                PersonBookmarkButton(
-                    isBookmarked = authorBookmark.isBookmarked,
-                    notifyEnabled = authorBookmark.notifyEnabled,
-                    personName = presentation.author,
-                    onToggle = authorBookmark.onToggle,
-                    onToggleNotify = authorBookmark.onToggleNotify,
-                    testTag = "book_detail_author_bookmark"
-                )
+    val identity: @Composable () -> Unit = {
+        Text(
+            text = presentation.title,
+            style = when {
+                inlineCover -> PaperInkType.BookTitlePlayer.copy(fontSize = 25.sp, lineHeight = 29.sp)
+                else -> MaterialTheme.typography.headlineMedium
+            },
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = if (startAligned) Int.MAX_VALUE else 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
+            modifier = Modifier
+                .testTag("book_detail_title")
+                .focusRequester(titleFocusRequester)
+                .focusable()
+                .semantics { heading() }
+        )
+        if (presentation.author.isNotBlank()) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = if (startAligned) Alignment.CenterStart else Alignment.Center
+            ) {
+                val textMaxWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (startAligned) presentation.author
+                            else stringResource(R.string.book_detail_author_label, presentation.author),
+                        style = if (startAligned) PaperInkType.Body else PaperInkType.SectionTitle,
+                        color = if (startAligned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
+                        modifier = Modifier
+                            .widthIn(max = textMaxWidth)
+                            .focusRequester(authorFocusRequester)
+                            .focusProperties { canFocus = true }
+                            // #766 B — ORDER MATTERS: with heightIn applied BEFORE
+                            // clickable, the touch target measured the text's natural
+                            // height (~40dp) even though the layout box was 48dp, and
+                            // ATF (TouchTargetSizeCheck) flagged it. The clickable must
+                            // wrap the constrained layout.
+                            .testTag("book_detail_author_link")
+                            .clickable {
+                                onChildRouteOpened(BookDetailLinkOrigin.AUTHOR)
+                                onAuthorClick(presentation.author)
+                            }
+                            .heightIn(min = 48.dp)
+                            .wrapContentHeight(Alignment.CenterVertically)
+                    )
+                    PersonBookmarkButton(
+                        isBookmarked = authorBookmark.isBookmarked,
+                        notifyEnabled = authorBookmark.notifyEnabled,
+                        personName = presentation.author,
+                        onToggle = authorBookmark.onToggle,
+                        onToggleNotify = authorBookmark.onToggleNotify,
+                        testTag = "book_detail_author_bookmark"
+                    )
+                }
             }
+        }
+        FlowRow(
+            modifier = Modifier.testTag("book_detail_metadata_chips"),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(
+                8.dp,
+                if (startAligned) Alignment.Start else Alignment.CenterHorizontally,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val genres = if (!genreFacets.isNullOrEmpty()) {
+                genreFacets.map { NormalizedGenre(it.id, it.label) }.distinctBy { it.id }
+            } else {
+                com.slukhayka.audiobooks.ui.components.sourceGenreLabels(presentation.genre)
+            }
+            genres.forEach { genre ->
+                // The whole target stays at least 48 dp; the visual label hugs its text.
+                Box(
+                    modifier = Modifier
+                        .testTag("book_detail_genre_${genre.id}")
+                        .then(if (onGenreClick != null) Modifier
+                            .clickable(role = Role.Button) { onGenreClick(genre.id) }
+                            .sizeIn(minWidth = AppDimens.TouchTarget, minHeight = AppDimens.TouchTarget)
+                        else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = genre.label,
+                            style = PaperInkType.Meta,
+                            color = if (onGenreClick != null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (onGenreClick != null) {
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                PaperInkIcons.ChevronRight,
+                                null,
+                                Modifier.size(PaperInkIconSizes.CompactDisclosure),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+            if (language.isNotBlank()) {
+                Text(contentLanguageLabel(language), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (presentation.narrator.isNotBlank()) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = if (startAligned) Alignment.CenterStart else Alignment.Center
+            ) {
+                val textMaxWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(
+                            if (startAligned) R.string.player_narrated_by else R.string.book_detail_narrator_label,
+                            presentation.narrator
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
+                        modifier = Modifier
+                            .widthIn(max = textMaxWidth)
+                            .focusRequester(narratorFocusRequester)
+                            .focusProperties { canFocus = true }
+                            // #766 B — ORDER MATTERS: with heightIn applied BEFORE
+                            // clickable, the touch target measured the text's natural
+                            // height (~40dp) even though the layout box was 48dp, and
+                            // ATF (TouchTargetSizeCheck) flagged it. The clickable must
+                            // wrap the constrained layout.
+                            .testTag("book_detail_narrator_link")
+                            .clickable {
+                                onChildRouteOpened(BookDetailLinkOrigin.NARRATOR)
+                                onNarratorClick(presentation.narrator)
+                            }
+                            .heightIn(min = 48.dp)
+                            .wrapContentHeight(Alignment.CenterVertically)
+                            .semantics { stateDescription = currentEditionState }
+                    )
+                    PersonBookmarkButton(
+                        isBookmarked = narratorBookmark.isBookmarked,
+                        notifyEnabled = narratorBookmark.notifyEnabled,
+                        personName = presentation.narrator,
+                        onToggle = narratorBookmark.onToggle,
+                        onToggleNotify = narratorBookmark.onToggleNotify,
+                        testTag = "book_detail_narrator_bookmark"
+                    )
+                }
+            }
+        }
+        val chaptersKnown = presentation.totalChapters > 0
+        val durationKnown = presentation.totalDurationSeconds > 0L
+        val facts = buildList {
+            if (chaptersKnown) add(pluralStringResource(
+                R.plurals.chapter_count, presentation.totalChapters, presentation.totalChapters
+            ))
+            if (durationKnown) add(MainViewModel.formatTime(presentation.totalDurationSeconds))
+        }
+        if (facts.isNotEmpty()) {
+            Text(
+                text = facts.joinToString(" · "),
+                style = PaperInkType.Meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("book_detail_playback_edition"),
+            )
         }
     }
-    if (presentation.narrator.isNotBlank()) {
-        BoxWithConstraints(
-            modifier = Modifier
-                // #766 B — the -8dp overlap (#561 follow-up) does NOT keep
-                // every target its full 48dp: the next row draws over this one,
-                // so ATF's TouchTargetSizeCheck measures the AUTHOR row as
-                // 140px/40dp instead of the 168px/48dp the layout claims (the
-                // unmerged tree shows the row at 48dp, ATF at 40dp —
-                // the 8dp overlap is exactly the difference). No offset: the
-                // rows sit flush and each keeps its real 48dp target.
-                .fillMaxWidth(),
-            contentAlignment = if (startAligned) Alignment.CenterStart else Alignment.Center
+    if (cover != null && inlineCover) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val textMaxWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.book_detail_narrator_label, presentation.narrator),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = if (startAligned) TextAlign.Start else TextAlign.Center,
-                    modifier = Modifier
-                        .then(if (startAligned) Modifier.width(textMaxWidth) else Modifier.widthIn(max = textMaxWidth))
-                        .focusRequester(narratorFocusRequester)
-                        .focusProperties { canFocus = true }
-                        // #766 B — ORDER MATTERS: with heightIn applied BEFORE
-                        // clickable, the touch target measured the text's natural
-                        // height (~40dp) even though the layout box was 48dp, and
-                        // ATF (TouchTargetSizeCheck) flagged it. The clickable must
-                        // wrap the constrained layout.
-                        .testTag("book_detail_narrator_link")
-                        .clickable {
-                            onChildRouteOpened(BookDetailLinkOrigin.NARRATOR)
-                            onNarratorClick(presentation.narrator)
-                        }
-                        .heightIn(min = 48.dp)
-                        .wrapContentHeight(Alignment.CenterVertically)
-                        .semantics { stateDescription = currentEditionState }
-                )
-                PersonBookmarkButton(
-                    isBookmarked = narratorBookmark.isBookmarked,
-                    notifyEnabled = narratorBookmark.notifyEnabled,
-                    personName = presentation.narrator,
-                    onToggle = narratorBookmark.onToggle,
-                    onToggleNotify = narratorBookmark.onToggleNotify,
-                    testTag = "book_detail_narrator_bookmark"
-                )
-            }
+            cover()
+            Column(Modifier.weight(1f)) { identity() }
         }
+    } else {
+        if (cover != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover() }
+            Spacer(Modifier.height(12.dp))
+        }
+        identity()
     }
     playbackActions?.let { actions ->
-        Box(Modifier.fillMaxWidth().padding(vertical = PaperInkDimens.SpaceSm)) {
-            actions()
-        }
+        Spacer(Modifier.height(12.dp))
+        actions()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
     }
-    // ADR-0023 (#348): the narration rating lives beside the narrator's name —
-    // crowd average + this listener's stars, never in the book headline.
+    // ADR-0023: only the current narration is rated here.
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = if (startAligned) Alignment.CenterStart else Alignment.Center,
@@ -434,68 +484,13 @@ fun BookDetailCanonicalSummary(
             onRate = onRateNarration,
             onDeleteOwn = onDeleteNarrationRating,
             deleteFocusRequester = narrationRatingDeleteFocusRequester,
-            // The hero's column is ~182 dp on a 360 dp phone: start-aligned and
-            // wrapping, so the rating line cannot clip beside the cover.
             startAligned = startAligned,
             compact = startAligned,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(vertical = 4.dp)
         )
     }
-    Spacer(modifier = Modifier.height(AppDimens.SpaceSm))
-    val chaptersKnown = presentation.totalChapters > 0
-    val durationKnown = presentation.totalDurationSeconds > 0L
-    if (chaptersKnown || durationKnown) {
-        val chaptersLabel = pluralStringResource(
-            R.plurals.chapter_count,
-            presentation.totalChapters,
-            presentation.totalChapters
-        )
-        // F31 — `chapter_count` already carries the number («%1$d
-        // розділів»); prefixing the count again produced «15 15 розділів».
-        Text(
-            text = when {
-                chaptersKnown && durationKnown ->
-                    "$chaptersLabel • ${MainViewModel.formatTime(presentation.totalDurationSeconds)}"
-                chaptersKnown -> chaptersLabel
-                else -> MainViewModel.formatTime(presentation.totalDurationSeconds)
-            },
-            style = PaperInkType.Meta,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    FlowRow(
-        modifier = Modifier.testTag("book_detail_metadata_chips"),
-        itemVerticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(
-            8.dp,
-            if (startAligned) Alignment.Start else Alignment.CenterHorizontally,
-        ),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        val genres = if (genreFacets != null) {
-            genreFacets.map { NormalizedGenre(it.id, it.label) }.distinctBy { it.id }
-        } else {
-            com.slukhayka.audiobooks.ui.components.sourceGenreLabels(presentation.genre)
-        }
-        genres.forEach { genre ->
-            // The whole target stays at least 48 dp; the visual label hugs its text.
-            Box(
-                modifier = Modifier
-                    .testTag("book_detail_genre_${genre.id}")
-                    .then(if (onGenreClick != null) Modifier
-                        .clickable(role = Role.Button) { onGenreClick(genre.id) }
-                        .sizeIn(minWidth = AppDimens.TouchTarget, minHeight = AppDimens.TouchTarget)
-                    else Modifier),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = genre.label,
-                    style = PaperInkType.Meta,
-                    color = if (onGenreClick != null) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+    if (playbackActions != null && (canRateNarration || narrationAverage != null)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
     }
     universeName?.takeIf(String::isNotBlank)?.let { name ->
         Spacer(modifier = Modifier.height(AppDimens.SpaceSm))
@@ -528,13 +523,37 @@ fun BookDetailCanonicalSummary(
 
 @Composable
 fun BookDetailDescription(presentation: BookDetailPresentation) {
-    if (presentation.description.isNotBlank()) {
-        Text(
-            text = presentation.description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("book_detail_description")
-        )
+    val description = presentation.description
+    if (description.isBlank()) return
+    var expanded by rememberSaveable(description) { mutableStateOf(false) }
+    var truncated by remember(description) { mutableStateOf(false) }
+    AppSectionHeader(
+        title = stringResource(R.string.book_detail_about),
+        horizontalPadding = 0.dp,
+        topPadding = 8.dp
+    )
+    Text(
+        text = description,
+        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = if (expanded) Int.MAX_VALUE else 5,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow },
+        modifier = Modifier.testTag("book_detail_description")
+    )
+    if (expanded || truncated) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("book_detail_description_toggle")
+        ) {
+            Text(stringResource(if (expanded) R.string.book_detail_less else R.string.book_detail_read_more))
+            Icon(
+                if (expanded) PaperInkIcons.ChevronUp else PaperInkIcons.ChevronDown,
+                null,
+                Modifier.size(PaperInkIconSizes.CompactAction)
+            )
+        }
     }
 }
 

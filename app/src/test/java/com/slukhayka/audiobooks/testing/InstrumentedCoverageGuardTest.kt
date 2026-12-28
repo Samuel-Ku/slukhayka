@@ -181,7 +181,8 @@ class InstrumentedCoverageGuardTest {
             "AudioPlayback" + "EspressoTest",
             "UiSurface" + "AuditTest",
             "Settings" + "NavigationTest",
-            "BottomBar" + "LargeText" + "LayoutTest"
+            "BottomBar" + "LargeText" + "LayoutTest",
+            "BookDetail" + "RatingGestureTest"
         )
 
         /**
@@ -200,7 +201,7 @@ class InstrumentedCoverageGuardTest {
             "BookDetail" + "PeopleLayout",
             "BookFeedback" + "Ui",
             // #1826: opt-in journeys on the dedicated physical test phone;
-            // the hosted five-suite CI set is unchanged.
+            // these journeys are outside the hosted CI set.
             "CatalogReturn" + "Navigation",
             "EditionLanguageFilter" + "Device",
             "LanguageFilter" + "Layout",

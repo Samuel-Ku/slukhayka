@@ -77,7 +77,7 @@ class ListeningRoutesSnapshotTest {
         vm.selectBook(books.first().id)
         compose.setContent {
             PaperInkTheme(darkTheme = true) {
-                BookDetailScreen(vm, vm.listeningState, vm.offlineDownloads, vm.libraryEntries, vm.personBookmarks, {})
+                BookDetailScreen(vm, vm.listeningState, vm.offlineDownloads, vm.libraryEntries, vm.personBookmarks)
             }
         }
         capture("route_book", hasTestTag("play_book_button"))

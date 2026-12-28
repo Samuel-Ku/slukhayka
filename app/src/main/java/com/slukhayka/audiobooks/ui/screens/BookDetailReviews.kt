@@ -15,6 +15,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.AlertDialog
@@ -81,18 +100,12 @@ import java.util.Locale
  * Rating seam shared by read-only cards and the editor. Read-only ratings
  * are one spoken value; editing exposes exactly five RadioButton choices.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ReviewStarsRow(
     rating: Int,
     modifier: Modifier = Modifier,
     starSize: Int = 16,
     interactive: Boolean = false,
-    // F31 review: five 48 dp touch boxes are 240 dp — wider than the compact
-    // hero's column (182 dp on a 360 dp phone), where the last star used to be
-    // clamped away. `wrap` lays them out as a FlowRow of at most three per
-    // line (3+2), keeping every 48 dp target.
-    wrap: Boolean = false,
     onRatingChange: (Int) -> Unit = {}
 ) {
     val ratingSummary = stringResource(R.string.book_detail_review_rating_summary, rating)
@@ -127,20 +140,11 @@ fun ReviewStarsRow(
             }
         }
     }
-    if (interactive && wrap) {
-        androidx.compose.foundation.layout.FlowRow(
-            modifier = rowModifier,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Start,
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp),
-            maxItemsInEachRow = 3,
-        ) { content() }
-    } else {
-        Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) { content() }
-    }
+    Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 @Composable
-private fun StarIcon(filled: Boolean, size: Int) {
+private fun StarIcon(filled: Boolean, size: Int, modifier: Modifier = Modifier) {
     Icon(
         imageVector = if (filled) PaperInkIcons.Star else PaperInkIcons.StarOutline,
         contentDescription = null,
@@ -149,7 +153,7 @@ private fun StarIcon(filled: Boolean, size: Int) {
         } else {
             MaterialTheme.colorScheme.secondary
         },
-        modifier = Modifier.size(size.dp)
+        modifier = modifier.size(size.dp)
     )
 }
 
@@ -419,9 +423,6 @@ fun NarrationRatingRow(
      * is the case where the stars above look tappable but are read-only.
      */
     unavailableReasonRes: Int? = null,
-    // F31 review: the compact book-page hero puts this row BESIDE the cover,
-    // in a ~182 dp column on a 360 dp phone. The default centred layout
-    // overflows there, so the hero asks for a start-aligned, wrapping variant.
     startAligned: Boolean = false,
     compact: Boolean = false,
     modifier: Modifier = Modifier
@@ -485,50 +486,136 @@ fun NarrationRatingRow(
             // The rater block always names itself («Оцінити начитку») — with
             // no own rating yet these five outline stars are an invitation to
             // rate, never a displayed value.
-            val raterLine: @Composable () -> Unit = {
-                Text(
-                    text = stringResource(R.string.book_detail_review_rate_narration),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.size(if (compact) 4.dp else 6.dp))
-                ReviewStarsRow(
-                    rating = ownRating ?: 0,
-                    starSize = starSize,
-                    interactive = true,
-                    wrap = compact,
-                    onRatingChange = onRate,
-                    modifier = Modifier.testTag("narration_rating_own_stars")
-                )
-                if (ownRating != null && onDeleteOwn != null) {
-                    IconButton(
-                        onClick = onDeleteOwn,
-                        modifier = Modifier
-                            .then(
-                                deleteFocusRequester?.let { Modifier.focusRequester(it) }
-                                    ?: Modifier
-                            )
-                            .size(48.dp)
-                            .testTag("narration_rating_delete")
-                    ) {
-                        Icon(
-                            PaperInkIcons.Trash,
-                            contentDescription = stringResource(R.string.book_detail_narration_rating_delete),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.book_detail_review_rate_narration),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (ownRating != null) {
+                        Text(
+                            text = "$ownRating/${ListenerReviewLimits.MAX_RATING}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(start = 8.dp)
                         )
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NarrationStarScale(ownRating, onRate)
+                    if (ownRating != null && onDeleteOwn != null) {
+                        IconButton(
+                            onClick = onDeleteOwn,
+                            modifier = Modifier
+                                .then(
+                                    deleteFocusRequester?.let { Modifier.focusRequester(it) }
+                                        ?: Modifier
+                                )
+                                .size(48.dp)
+                                .testTag("narration_rating_delete")
+                        ) {
+                            Icon(
+                                PaperInkIcons.Trash,
+                                contentDescription = stringResource(R.string.book_detail_narration_rating_delete),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
-            if (compact) {
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp),
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) { raterLine() }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) { raterLine() }
+        }
+    }
+}
+
+/** One adjustable control. Only the release commits a choice, never the intermediate stars. */
+@Composable
+private fun NarrationStarScale(rating: Int?, onRate: (Int) -> Unit) {
+    val count = ListenerReviewLimits.MAX_RATING
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var preview by remember(rating) { mutableIntStateOf(0) }
+    val shown = preview.takeIf { it > 0 } ?: rating ?: 0
+    val label = stringResource(R.string.book_detail_review_rate_narration)
+    val summary = stringResource(R.string.book_detail_review_rating_summary, shown)
+    val commit by rememberUpdatedState<(Int) -> Unit> { value ->
+        if (value != rating) onRate(value)
+    }
+    val choices = (1..count).map { value ->
+        CustomAccessibilityAction(stringResource(R.string.book_detail_review_rating_choice, value)) {
+            commit(value)
+            true
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .height(48.dp)
+            .testTag("narration_rating_own_stars")
+            .semantics {
+                contentDescription = label
+                stateDescription = summary
+                progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), 0f..count.toFloat(), count - 1)
+                setProgress { requested ->
+                    val value = requested.roundToInt().coerceIn(1, count)
+                    if (value == rating) false else {
+                        commit(value)
+                        true
+                    }
+                }
+                customActions = choices
             }
+            .onKeyEvent { event ->
+                val delta = when (event.key) {
+                    Key.DirectionRight -> if (rtl) -1 else 1
+                    Key.DirectionLeft -> if (rtl) 1 else -1
+                    else -> return@onKeyEvent false
+                }
+                if (event.type == KeyEventType.KeyDown) commit(((rating ?: 0) + delta).coerceIn(1, count))
+                true
+            }
+            .focusable()
+            .pointerInput(rating, rtl) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    fun valueAt(x: Float): Int {
+                        val index = (x * count / size.width).toInt().coerceIn(0, count - 1)
+                        return if (rtl) count - index else index + 1
+                    }
+                    var dragging = false
+                    preview = valueAt(down.position.x)
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (change.id != down.id || change.isConsumed) break
+                            val movement = change.position - down.position
+                            if (!dragging && movement.getDistance() > viewConfiguration.touchSlop) {
+                                if (abs(movement.y) >= abs(movement.x)) break
+                                dragging = true
+                            }
+                            if (dragging || !change.pressed) change.consume()
+                            preview = valueAt(change.position.x)
+                            if (!change.pressed) {
+                                commit(preview)
+                                break
+                            }
+                        }
+                    } finally {
+                        preview = 0
+                    }
+                }
+            }
+    ) {
+        for (position in 1..count) {
+            StarIcon(
+                filled = position <= shown,
+                size = 30,
+                modifier = Modifier.testTag("rating_star_$position")
+            )
         }
     }
 }

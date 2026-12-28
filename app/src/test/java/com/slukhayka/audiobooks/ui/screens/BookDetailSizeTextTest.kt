@@ -42,7 +42,7 @@ class BookDetailSizeTextTest {
             }
         }
 
-        composeTestRule.onNodeWithText("120 МБ").assertExists()
+        composeTestRule.onNodeWithText("Розмір файлу · 120 МБ").assertExists()
         composeTestRule.onNodeWithText("невідомо").assertDoesNotExist()
     }
 

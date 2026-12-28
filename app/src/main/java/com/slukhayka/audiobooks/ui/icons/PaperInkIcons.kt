@@ -499,6 +499,12 @@ object PaperInkIcons {
  * stroke, which is the weight of the 12-13 sp label type beside it.
  */
 object PaperInkIconSizes {
+    /** Compact disclosure next to metadata. */
+    val CompactDisclosure = 16.dp
+
+    /** Compact text actions on the book page. */
+    val CompactAction = 18.dp
+
     /** Inline with label/body type: chips, metadata rows. */
     val Inline = 20.dp
 

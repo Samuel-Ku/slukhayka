@@ -2,9 +2,9 @@
 #
 # The CI door for the instrumented suites (#852, #1017).
 #
-# CI runs the same five classes the local door runs
+# CI runs the same classes the local door runs
 # (`scripts/run-instrumented-suites.sh`), one gradle invocation per class.
-# Per class, not one run for all five, because every instrumentation run gets
+# Per class, not one run for all classes, because every instrumentation run gets
 # its own database: `IsolatedDatabaseTestRunner` deletes the scratch file in
 # `onCreate`. Sharing one run would let `MainActivityAccessibilityTest` — which
 # deliberately wipes and reseeds the database — decide another class's
@@ -32,6 +32,7 @@ suites=(
   com.slukhayka.audiobooks.accessibility.UiSurfaceAuditTest
   com.slukhayka.audiobooks.accessibility.SettingsNavigationTest
   com.slukhayka.audiobooks.accessibility.BottomBarLargeTextLayoutTest
+  com.slukhayka.audiobooks.accessibility.BookDetailRatingGestureTest
 )
 
 failed=()

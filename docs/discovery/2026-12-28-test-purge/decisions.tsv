@@ -588,7 +588,7 @@ app/src/test/java/com/slukhayka/audiobooks/testing/FakeAudiobookOriginTest.kt	27
 app/src/test/java/com/slukhayka/audiobooks/testing/InstrumentedCoverageGuardTest.kt	64,88	-	-
 app/src/test/java/com/slukhayka/audiobooks/testing/LocaleStringParityTest.kt	43,57,73	-	89
 app/src/test/java/com/slukhayka/audiobooks/testing/LocalizationFourScreensGuardTest.kt	41	-	-
-app/src/test/java/com/slukhayka/audiobooks/testing/PaperInkHeaderGlyphGuardTest.kt	61,115,151,190,344,360	244,321	267
+app/src/test/java/com/slukhayka/audiobooks/testing/PaperInkHeaderGlyphGuardTest.kt	61,115,151,190,244,321,344,360	-	267
 app/src/test/java/com/slukhayka/audiobooks/testing/PartitionCoverageProbePureTest.kt	7	-	-
 app/src/test/java/com/slukhayka/audiobooks/testing/PartitionTaskNamesGuardTest.kt	51	-	-
 app/src/test/java/com/slukhayka/audiobooks/testing/PolishBookBatchGuardTest.kt	-	-	142,152,182,209
@@ -997,7 +997,7 @@ scripts/tests/test_test_count_guard.py	112,122,130,139,147,157,166,177,192,202,2
 scripts/tests/test_test_partitions.py	68,84,97,116,135,152,173,196,216,244,263,282,298,315,328,355,370,381,388,407,424	-	-
 scripts/tests/test_test_wrappers.py	158,192,231,252,274,293,302,316,333,356,386,399,423,448,537,555,672,792,819	-	-
 scripts/tests/test_tmp_budget.py	50,55,59,63,74,84,95,117,141,150,171,174,186,198,202,224,232,240,249,259,276,291,333,347,359,369,395,404,419,433,451,464,472,484,508,525,529,543,550,557,580,587,603	-	-
-scripts/tests/test_ui_ux_patrol.py	96,103,115,122,132,139,149,158,170,193,209,214,224,230,235,240,244,259,283,286,290,294,298,303,309,314,324,328,336,340,345,351,362,371,376,379,387,394,398,410,415,428,439,448,454,461,482,492,506,516,526,554,564,571,585,594,602,619,667,705,744,780,793,797,800,807,816,822,834,839,845	-	91
+scripts/tests/test_ui_ux_patrol.py	96,103,115,122,132,139,149,158,170,193,209,214,224,230,235,240,244,259,283,286,290,294,298,303,309,314,324,328,336,340,345,351,362,371,376,379,387,394,398,410,415,428,439,448,454,461,482,492,506,516,526,554,564,571,585,594,602,619,667,705,744,780,793,797,800,807,816,822,834,839,845	91	-
 scripts/tests/test_verdict_field_mutants.py	122,137,157,171,191,195,204,212,228,245,257,284,292,310,350,358,386,394,410,418,429,441,467,493,528,556,599,613,619,643,651,662,690,700,710,725,736,745,754,778,788,806,857,903,920,937,961,985,1020,1057,1066,1072,1094,1108,1113,1336	-	-
 scripts/tests/test_verify_partition_coverage.py	30,37	-	-
 scripts/tests/test_whereami.py	115,127,141,174,187,199,205,213,221,226,235	-	-

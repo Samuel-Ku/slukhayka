@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.testing
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -243,6 +244,7 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun remainingMigratedSurfacesUseFamilyOrOutlinedGlyphs() {
         // A deleted map entry would silently shrink coverage; pin the count.
+        assertEquals(10, migratedSurfaceRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in migratedSurfaceRules) {
@@ -309,6 +311,7 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun lastMigratedSurfaceStragglersUseFamilyOrOutlinedGlyphs() {
         // Same non-vacuity contract as the #1656 map: deleting an entry must fail.
+        assertEquals(14, stragglerRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in stragglerRules) {

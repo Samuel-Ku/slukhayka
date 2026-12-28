@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -139,6 +141,7 @@ class AudioPlaybackEspressoTest {
                 manager.stopAndClear()
                 // stopAndClear stops the engine but retains its Media3 queue.
                 manager.player.clearMediaItems()
+                assertEmptyPlayer("after")
             }
             runBlocking {
                 val database = AudiobookDatabase.getDatabase(app)
@@ -155,6 +158,10 @@ class AudioPlaybackEspressoTest {
                         dao.deleteLibraryEntry(bookId)
                         dao.deleteAudiobook(bookId)
                     }
+                    for (bookId in listOf(fixtureBookId, siblingId)) {
+                        check(dao.getAudiobookById(bookId) == null)
+                        check(dao.getPlaybackProgressSync(bookId) == null)
+                    }
                     dao.deleteWorkSearchRows(fixtureWorkKey)
                     dao.deleteWork(fixtureWorkKey)
                 }
@@ -165,9 +172,18 @@ class AudioPlaybackEspressoTest {
         }
     }
 
+    private fun assertEmptyPlayer(phase: String) {
+        val manager = (app as App).playerManager
+        val player = manager.player
+        check(manager.playerState.value.currentBook == null) { "Previous book restored at $phase" }
+        check(player.mediaItemCount == 0 && player.currentMediaItem == null) { "Queue retained at $phase" }
+        android.util.Log.i("AudioFixture", "$phase $fixtureId book=null queue=0")
+    }
+
     @Before
     fun seedDeterministicLibrary() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertEmptyPlayer("before")
             val manager = (app as App).playerManager
             manager.stopAndClear()
             manager.player.clearMediaItems()
@@ -410,7 +426,11 @@ class AudioPlaybackEspressoTest {
             .onNodeWithTag("book_detail_chapter_$fixtureChapterId")
             .performScrollTo()
             .assertIsDisplayed()
-            .performClick()
+            // The chapter can move when other renditions finish loading.
+            // Invoke the displayed row's own action once, without a stale touch coordinate.
+            .performSemanticsAction(SemanticsActions.OnClick) { click ->
+                check(click()) { "Chapter rejected the click" }
+            }
         composeTestRule.waitForIdle()
 
     }

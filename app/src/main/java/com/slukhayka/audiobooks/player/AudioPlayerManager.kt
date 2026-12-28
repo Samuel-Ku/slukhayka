@@ -2728,6 +2728,20 @@ class AudioPlayerManager(
     private val localProgressWrites = java.util.ArrayDeque<LocalProgressWrite>()
     private var localProgressWorker: Job? = null
 
+    /** A quick return to the previous voice must read its last local write, without waiting for cloud sync. */
+    internal suspend fun awaitPendingLocalProgress() {
+        val saved = synchronized(localProgressLock) {
+            if (localProgressWorker == null && localProgressWrites.isEmpty()) return
+            val barrier = CompletableDeferred<Unit>()
+            enqueueLocalProgress {
+                barrier.complete(Unit)
+                false
+            }
+            barrier
+        }
+        saved.await()
+    }
+
     /** Enqueue before dispatch: the DAO mutex cannot recover an already reordered anchor read. */
     private fun enqueueLocalProgress(
         periodicKey: Pair<String, String>? = null,

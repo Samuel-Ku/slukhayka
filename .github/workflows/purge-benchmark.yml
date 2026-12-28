@@ -57,7 +57,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
           # HEAD^ is the baseline-growth comparison base on push and
           # workflow_dispatch, where there is no base_ref to fetch.
           fetch-depth: 2
@@ -172,7 +172,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -355,7 +355,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -573,7 +573,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -691,7 +691,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -756,7 +756,7 @@ jobs:
         if: needs.classify.outputs.web == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Setup Node 22
         if: needs.classify.outputs.web == 'true'
@@ -803,7 +803,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Run the script unit tests
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
@@ -829,7 +829,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
-          ref: 59323ca9d63a81cf5610d2fa64ba25b5243e9aab
+          ref: c88e4fc6b387d7d6469160257be6b2609553b309
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'

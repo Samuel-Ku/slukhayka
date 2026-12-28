@@ -460,6 +460,11 @@ CASES = (
         programs=(Program("FactoryReviewBenchmarkTest.run_benchmark: dsh", "--patch"),),
     ),
     StandIn(
+        name="підставні gh і gradlew для pre-release.sh",
+        where=("scripts/tests/test_full_functional_gate.py",),
+        programs=(Program("ProcessTest.test_pre_release_requires_both_runs_for_the_candidate: path", "echo 0"),),
+    ),
+    StandIn(
         name="підставний gh фікстури test_issue_premise",
         where=("scripts/tests/test_issue_premise.py",),
         programs=(
@@ -596,11 +601,6 @@ CASES = (
         where=("scripts/tests/test_empty_shape_mutants.py",),
         reads=("HEAD_REF",),
         programs=(Program("SAMPLE", "detached HEAD"),),
-    ),
-    StandIn(
-        name="підставні gh і gradlew для pre-release.sh",
-        where=("scripts/tests/test_full_functional_gate.py",),
-        programs=(Program("ProcessTest.test_pre_release_requires_both_runs_for_the_candidate: path", "echo 0"),),
     ),
     StandIn(
         # #1666 — --check ганяє `bootstrap-worker.sh` у тимчасовому корені з

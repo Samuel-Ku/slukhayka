@@ -149,6 +149,17 @@ class CatalogLanguageTest(unittest.TestCase):
                 self.assertEqual([], self.rows(method, **site, playableNow=1))
             self.assertEqual([], self.rows("observeAvailabilityBoundaries", **site))
 
+        self.db.execute("DELETE FROM work_sources WHERE id='alt'")
+        self.db.execute("""INSERT INTO sources (id,bookId,editionId,type,url,streamOnly,addedAt)
+                           VALUES('copy','book','ed','local','file:///copy',0,0)""")
+        site["sourceIds"] = "s"
+        self.assertEqual(0, self.rows(catalog.COUNT, **site, playableNow=1)[0][0])
+        for method in catalog.SORTS:
+            self.assertEqual([], self.rows(method, **site, playableNow=1))
+        self.assertEqual([], self.rows("observeAvailabilityBoundaries", **site))
+        self.db.execute("UPDATE sources SET type='s' WHERE id='copy'")
+        self.assertEqual(1, self.rows(catalog.COUNT, **site, playableNow=1)[0][0])
+
     def test_selected_narrator_must_own_the_available_language(self):
         catalog.work(self.db, "w", "Book", 1)
         for voice, language in (("a", "uk"), ("b", "pl")):

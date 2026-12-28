@@ -1424,7 +1424,7 @@ class FakeAudiobookDao(
         sharedLibraryOnly: Int, hideFinished: Int, catalogLanguages: List<String>, catalogLanguageActive: Int, includeUnknown: Int,
         playableNow: Int, availabilityNowMillis: Long, narratorIds: List<String>, narratorActive: Int, unabridgedOnly: Int, unplayedOnly: Int, sourceIds: List<String>, sourceActive: Int
     ): Flow<Int> = combine(worksState, workSourcesState, workGenresState, editionFacetsState, readthroughs) { _, _, _, _, _ -> Unit }.combine(progressState) { _, _ -> Unit }
-        .combine(libraryEntriesState) { _, _ -> Unit }.combine(editionsState) { _, _ -> Unit }.map {
+        .combine(sourcesState) { _, _ -> Unit }.combine(libraryEntriesState) { _, _ -> Unit }.combine(editionsState) { _, _ -> Unit }.map {
         val page = fakeFeed(genreIds, genreActive, durationBucketIds, durationActive, authorIds, authorActive,
             languages, langActive, sharedLibraryOnly, hideFinished, catalogLanguages, catalogLanguageActive, includeUnknown, playableNow, availabilityNowMillis, narratorIds, narratorActive, unabridgedOnly, unplayedOnly, sourceIds, sourceActive, false)
             .load(PagingSource.LoadParams.Refresh(null, Int.MAX_VALUE, false))
@@ -1888,9 +1888,10 @@ class FakeAudiobookDao(
     }
 
     private fun hasSourceAvailability(facet: EditionFacetEntity, sourceActive: Int): Boolean =
-        facet.availabilityAvailable == true && (sourceActive == 0 || workSourcesState.value
-            .filter { it.workId == facet.workId && it.editionId == facet.editionId }
-            .map { it.sourceId }.distinct().size <= 1)
+        facet.availabilityAvailable == true && (sourceActive == 0 || (
+            workSourcesState.value.filter { it.workId == facet.workId && it.editionId == facet.editionId }
+                .map { it.sourceId } + sourcesState.value.filter { it.editionId == facet.editionId }.map { it.type }
+            ).distinct().size <= 1)
 
     private fun sourceOwnsEdition(workId: String, editionId: String, sourceIds: List<String>, sourceActive: Int): Boolean {
         if (sourceActive == 0) return true

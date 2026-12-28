@@ -23,8 +23,10 @@ interface AudiobookDao {
         private const val UNAMBIGUOUS_AVAILABILITY_SOURCE = """
             AND ((SELECT active FROM source_filter)=0 OR NOT EXISTS (
                 SELECT 1 FROM work_sources carrier
+                LEFT JOIN sources physical ON physical.editionId=carrier.editionId
                 WHERE carrier.workId=ef.workId AND carrier.editionId=ef.editionId
                 GROUP BY carrier.workId HAVING COUNT(DISTINCT carrier.sourceId)>1
+                    OR MAX(physical.type<>carrier.sourceId)=1
             ))
         """
         private const val FRESH_EDITION_AVAILABILITY = """

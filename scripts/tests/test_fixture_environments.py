@@ -603,6 +603,11 @@ CASES = (
         programs=(Program("SAMPLE", "detached HEAD"),),
     ),
     StandIn(
+        name="підставні команди маршрутизації Room SDK 36",
+        where=("scripts/tests/test_room_ci.py",),
+        programs=(Program("RoomCiDispatchTest.executable: path", "/bin/bash"),),
+    ),
+    StandIn(
         # #1666 — --check ганяє `bootstrap-worker.sh` у тимчасовому корені з
         # підставними інструментами: `gh auth status` (мусить сказати «ок») і
         # `pgrep -c` (мусить поводитись як справжній: «0» + код 1).
@@ -929,6 +934,7 @@ class RegistryTest(unittest.TestCase):
              "scripts/tests/test_review_clone.py",
              "scripts/tests/test_review_gate.py",
              "scripts/tests/test_review_pass.py",
+             "scripts/tests/test_room_ci.py",
              "scripts/tests/test_swarm_bootstrap_check.py",
              "scripts/tests/test_test_wrappers.py",
              "scripts/tests/test_wide_window.py"],

@@ -1,0 +1,63 @@
+name: Room SDK 36 fallback
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Selected main commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: room-sdk36-fallback-${{ inputs.sha }}
+  cancel-in-progress: false
+
+jobs:
+  room-native-sdk36:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout the selected commit
+        env:
+          SELECTED_SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SELECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SELECTED_SHA" HEAD
+          git checkout --detach "$SELECTED_SHA"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-androidall-v3-${{ hashFiles('.github/robolectric-sdks.txt') }}
+          restore-keys: |
+            robolectric-androidall-v2-room-native-sdk36-
+            robolectric-androidall-v1-
+
+      - name: Prepare offline Robolectric SDKs
+        timeout-minutes: 10
+        run: bash .github/scripts/prepare-robolectric.sh
+
+      - run: ./gradlew :app:validateTestPartitions :app:testRoomNativeSdk36 --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: room-native-sdk36-results
+          path: app/build/test-results/

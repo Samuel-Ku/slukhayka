@@ -852,7 +852,9 @@ interface AudiobookDao {
                 priorEdition.language.isBlank() && claimedEdition.language.isNotBlank() -> claimedEdition.id
             else -> null
         }
-        replaceWorkSource(workSource.copy(editionId = editionId))
+        val conflict = previous?.editionEvidenceConflict == true || workSource.editionEvidenceConflict ||
+            (priorEdition != null && claimedEdition != null && editionId == null)
+        replaceWorkSource(workSource.copy(editionId = editionId.takeUnless { conflict }, editionEvidenceConflict = conflict))
     }
 
     /** Update only this carrier after its physical Source has been materialized. */
@@ -864,7 +866,7 @@ interface AudiobookDao {
     /** Conflicting observations invalidate this page's proof, not its stored playback graph. */
     @Transaction
     suspend fun invalidateWorkSourceEdition(workId: String, sourceId: String, sourceUrl: String) {
-        getWorkSourcesForCarrier(workId, sourceId, sourceUrl).forEach { replaceWorkSource(it.copy(editionId = null)) }
+        getWorkSourcesForCarrier(workId, sourceId, sourceUrl).forEach { replaceWorkSource(it.copy(editionId = null, editionEvidenceConflict = true)) }
     }
 
     @Query("UPDATE work_sources SET editionId = :newId WHERE editionId = :oldId")
@@ -1048,7 +1050,10 @@ interface AudiobookDao {
             val transferred = if (target == null) {
                 claim.copy(id = targetId, workId = work.id)
             } else {
-                target.copy(editionId = when {
+                target.copy(editionEvidenceConflict = target.editionEvidenceConflict || claim.editionEvidenceConflict ||
+                    (target.editionId != null && claim.editionId != null && target.editionId != claim.editionId),
+                    editionId = when {
+                    target.editionEvidenceConflict || claim.editionEvidenceConflict -> null
                     target.editionId == null -> claim.editionId
                     claim.editionId == null || claim.editionId == target.editionId -> target.editionId
                     else -> null
@@ -1065,7 +1070,7 @@ interface AudiobookDao {
             if (getWorkSourcesForWorkSync(legacy.id).any { it.editionId == editionId }) {
                 // A fused catalogue Edition still serves another volume. It is not proof for this one.
                 getWorkSourcesForWorkSync(work.id).filter { it.id in movedClaimIds && it.editionId == editionId }.forEach {
-                    replaceWorkSource(it.copy(editionId = null))
+                    replaceWorkSource(it.copy(editionId = null, editionEvidenceConflict = true))
                 }
             } else {
                 moveEditionToWork(edition, work.id)

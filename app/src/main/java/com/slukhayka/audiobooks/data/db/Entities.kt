@@ -621,7 +621,8 @@ data class WorkSourceEntity(
     val catalogDescription: String? = null,
     // Explicit rendition evidence from this source, never inferred from another carrier.
     // Edition writes use REPLACE, so deletes/rekeys clear/move this link through the DAO.
-    val editionId: String? = null
+    val editionId: String? = null,
+    @ColumnInfo(defaultValue = "0") val editionEvidenceConflict: Boolean = false
 )
 
 /**

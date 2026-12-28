@@ -232,6 +232,7 @@ abstract class AudiobookDatabase : RoomDatabase() {
         internal val MIGRATION_57_58 = object : Migration(57, 58) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE work_sources ADD COLUMN editionId TEXT")
+                db.execSQL("ALTER TABLE work_sources ADD COLUMN editionEvidenceConflict INTEGER NOT NULL DEFAULT 0")
             }
         }
 

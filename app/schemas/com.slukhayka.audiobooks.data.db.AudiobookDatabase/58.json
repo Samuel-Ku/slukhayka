@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 58,
-    "identityHash": "0b4a7fafc75a7d01613fa2611c88026d",
+    "identityHash": "bf29a2307dc1492b39cb9cf270b47b70",
     "entities": [
       {
         "tableName": "achievements",
@@ -1329,7 +1329,7 @@
       },
       {
         "tableName": "work_sources",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `workId` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `sourceUrl` TEXT NOT NULL, `streamOnly` INTEGER NOT NULL, `coverImageUrl` TEXT, `durationSeconds` INTEGER, `addedAt` INTEGER NOT NULL, `catalogDescription` TEXT, `editionId` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`workId`) REFERENCES `works`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `workId` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `sourceUrl` TEXT NOT NULL, `streamOnly` INTEGER NOT NULL, `coverImageUrl` TEXT, `durationSeconds` INTEGER, `addedAt` INTEGER NOT NULL, `catalogDescription` TEXT, `editionId` TEXT, `editionEvidenceConflict` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), FOREIGN KEY(`workId`) REFERENCES `works`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1386,6 +1386,13 @@
             "fieldPath": "editionId",
             "columnName": "editionId",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "editionEvidenceConflict",
+            "columnName": "editionEvidenceConflict",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -2598,7 +2605,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0b4a7fafc75a7d01613fa2611c88026d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'bf29a2307dc1492b39cb9cf270b47b70')"
     ]
   }
 }

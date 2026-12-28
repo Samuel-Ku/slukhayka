@@ -228,8 +228,9 @@ class DuplicateWorkMerger(
                             id = "$survivorWork|${source.sourceId}|${Integer.toHexString(source.sourceUrl.hashCode())}",
                             workId = survivorWork
                         ))
-                    } else if (source.editionId != null) {
-                        dao.safeUpsertWorkSource(target.copy(editionId = source.editionId))
+                    } else if (source.editionId != null || source.editionEvidenceConflict) {
+                        dao.safeUpsertWorkSource(target.copy(editionId = source.editionId,
+                            editionEvidenceConflict = target.editionEvidenceConflict || source.editionEvidenceConflict))
                     }
                 }
             }

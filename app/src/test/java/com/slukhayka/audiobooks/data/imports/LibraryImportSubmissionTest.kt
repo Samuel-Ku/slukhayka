@@ -350,7 +350,7 @@ class LibraryImportSubmissionTest {
             titleOverride = "Кобзар", authorOverride = "Тарас Шевченко", narratorOverride = "Голос два")
 
         assertEquals(SubmittedImportResult.ALREADY_ADDED, result.result)
-        assertEquals(claim.copy(editionId = null), dao.getWorkSourcesForWorkSync(work.id).single())
+        assertEquals(claim.copy(editionId = null, editionEvidenceConflict = true), dao.getWorkSourcesForWorkSync(work.id).single())
         assertEquals(source, dao.getSourceByUrl(playlistUrl))
         assertEquals(edition, dao.getEditionById(edition.id))
         assertEquals(entry, dao.libraryEntryById(source.bookId))

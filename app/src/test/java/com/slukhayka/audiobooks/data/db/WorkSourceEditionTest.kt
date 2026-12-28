@@ -90,6 +90,21 @@ class WorkSourceEditionTest {
     }
 
     @Test
+    fun `automatic A B B and A B A repeats cannot clear a carrier conflict`() = runBlocking {
+        val workId = write("first", "Голос A", "uk")
+        write("second", "Інший голос", "en")
+        val other = dao.getWorkSourcesForWorkSync(workId).first { it.sourceId == "second" }
+        write("first", "Голос B", "uk")
+        for (voice in listOf("Голос B", "Голос A", "", "Голос B")) {
+            write("first", voice, "uk")
+            val disputed = dao.getWorkSourcesForWorkSync(workId).first { it.sourceId == "first" }
+            assertNull(disputed.editionId)
+            assertTrue(disputed.editionEvidenceConflict)
+            assertEquals(other, dao.getWorkSourceById(other.id))
+        }
+    }
+
+    @Test
     fun `known language can acquire a voice from the same carrier`() = runBlocking {
         val workId = write("first", "", "uk")
         write("first", "Голос один", "uk")

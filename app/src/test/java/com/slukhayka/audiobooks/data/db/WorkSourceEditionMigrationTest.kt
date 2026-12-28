@@ -64,11 +64,20 @@ class WorkSourceEditionMigrationTest {
             val sql = migrated.openHelper.writableDatabase
             tables.forEach { assertEquals(it, before.getValue(it), snapshot(sql, "SELECT * FROM $it")) }
             val after = snapshot(sql, "SELECT * FROM work_sources ORDER BY id")
-            assertEquals(carriers, after.map { it.dropLast(1) })
-            after.forEach { assertNull(it.last()) }
+            assertEquals(carriers, after.map { it.dropLast(2) })
+            after.forEach { assertNull(it[it.lastIndex - 1]); assertEquals("0", it.last()) }
             // No URL-based backfill, even where an old card and Edition appear to match.
             assertEquals(2, after.size)
             sql.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            sql.execSQL("UPDATE work_sources SET editionEvidenceConflict=1 WHERE id='first'")
+            kotlinx.coroutines.runBlocking {
+                val dao = migrated.audiobookDao()
+                val conflicted = dao.getWorkSourceById("first")!!
+                org.junit.Assert.assertTrue(conflicted.editionEvidenceConflict)
+                dao.upsertWorkSource(conflicted.copy(editionEvidenceConflict = false))
+                org.junit.Assert.assertTrue(dao.getWorkSourceById("first")!!.editionEvidenceConflict)
+                assertNull(dao.getWorkSourceById("first")!!.editionId)
+            }
         } finally {
             migrated.close()
             context.deleteDatabase(name)

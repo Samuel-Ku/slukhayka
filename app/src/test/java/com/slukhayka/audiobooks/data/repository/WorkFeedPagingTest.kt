@@ -9,7 +9,9 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.EditionEntity
+import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkFeedRow
+import com.slukhayka.audiobooks.data.db.WorkSourceEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.facets.GenreFacetAssertion
 import com.slukhayka.audiobooks.data.facets.CanonicalGenreFacetAssertion
@@ -530,6 +532,65 @@ class WorkFeedPagingTest {
         assertEquals(1, collectAll(catalog.pagedWorkFeedRecent(
             WorkFacetFilter(languages = setOf("uk"), playableNow = true)
         )).size)
+    }
+
+    @Test
+    fun `Room page bounds and matching editions agree with the catalog language count`() = runBlocking {
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            feedNowMillis = { 10_000L })
+        // All dates tie. The title tie for c/e crosses the playable page boundary.
+        for ((id, title) in listOf("f" to "D", "e" to "C", "d" to "B", "c" to "C", "b" to "A", "a" to "Z")) {
+            dao.upsertWorkWithSource(
+                WorkEntity(id, id, title, "Автор", addedAt = 1L),
+                WorkSourceEntity(id, id, "4read", "https://4read/$id")
+            )
+        }
+        dao.upsertLibraryEntry(id = "copy", workId = "b", isFavorite = false,
+            createdAt = 1L, downloadProgress = 0f)
+        dao.insertEdition(EditionEntity("audio-a", "a", "uk"))
+        dao.insertEdition(EditionEntity("audio-b", "copy", "pl"))
+        dao.insertEdition(EditionEntity("audio-f", "f", "en"))
+        // A fresh English facet cannot make a's unfaceted Ukrainian edition playable.
+        for (id in listOf("a", "c", "d", "e")) {
+            val edition = if (id == "a") "english" else "audio-$id"
+            dao.insertEdition(EditionEntity(edition, id, if (id == "a") "en" else "uk"))
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(
+                work = WorkFacetDelta(id),
+                editions = listOf(EditionFacetDelta(
+                    editionId = edition, workId = id, language = null,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 9_000L,
+                    availabilityTtlSeconds = 9L, updatedAt = 9_000L
+                ))
+            )))
+        }
+
+        suspend fun checkPages(source: PagingSource<Int, WorkFeedRow>, order: String) {
+            var key: Int? = null
+            for ((index, ids) in order.chunked(2).withIndex()) {
+                val result = source.load(if (index == 0) {
+                    PagingSource.LoadParams.Refresh(null, 2, false)
+                } else {
+                    PagingSource.LoadParams.Append(requireNotNull(key), 2, false)
+                })
+                assertTrue("expected a page, got $result", result is PagingSource.LoadResult.Page)
+                val page = result as PagingSource.LoadResult.Page
+                assertEquals(ids.map { it.toString() }, page.data.map { it.workId })
+                assertEquals(ids.map { "audio-$it" }, page.data.map { it.matchingEditionId })
+                assertEquals(index * 2, page.itemsBefore)
+                assertEquals(order.length - index * 2 - ids.length, page.itemsAfter)
+                key = page.nextKey
+            }
+            assertNull(key)
+        }
+
+        val filter = WorkFacetFilter(catalogLanguages = setOf("uk", "pl"))
+        val playable = filter.copy(playableNow = true)
+        assertEquals(5, catalog.filteredWorkCount(filter).first())
+        checkPages(catalog.pagedWorkFeedRecent(filter), "abcde")
+        checkPages(catalog.pagedWorkFeedByTitle(filter), "bdcea")
+        assertEquals(3, catalog.filteredWorkCount(playable).first())
+        checkPages(catalog.pagedWorkFeedRecent(playable), "cde")
+        checkPages(catalog.pagedWorkFeedByTitle(playable), "dce")
     }
 
     @Test

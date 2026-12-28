@@ -107,6 +107,126 @@ class CatalogLanguageTest(unittest.TestCase):
                 rows = self.rows(method, **options)
                 self.assertEqual(expected, [row["matchingEditionId"] for row in rows])
 
+    def test_full_narration_owns_all_constraints_and_deadlines(self):
+        catalog.work(self.db, "w", "Book", 1)
+        for key, abridged, language, duration, ttl in (
+                ("full", 0, "uk", 3600, 60),
+                ("shortened", 1, "pl", 7200, 30),
+                ("unknown", None, "uk", 10800, 90)):
+            catalog.edition(self.db, key, "w", language)
+            self.db.execute("""INSERT INTO edition_facets
+                (editionId,workId,narratorId,isAbridged,language,durationSeconds,
+                 durationBucketId,updatedAt,availabilityAvailable,
+                 availabilityObservedAtMillis,availabilityTtlSeconds)
+                VALUES(?,'w',?,?,?,?,'short',1,1,1000,?)""",
+                            (key, key, abridged, language, duration, ttl))
+        options = dict(unabridgedOnly=1, playableNow=1, availabilityNowMillis=2000)
+        for extra, expected in (({}, ["full"]),
+                (dict(catalogLanguageActive=1, catalogLanguages="pl"), []),
+                (dict(narratorActive=1, narratorIds="shortened"), []),
+                (dict(durationActive=1, durationBucketIds="long", includeUnknown=1), []),
+                (dict(availabilityNowMillis=61000), [])):
+            params = {**options, **extra}
+            self.assertEqual(len(expected), self.rows(catalog.COUNT, **params)[0][0])
+            for method in catalog.SORTS:
+                rows = self.rows(method, **params)
+                self.assertEqual(expected, [r["matchingEditionId"] for r in rows])
+                if rows:
+                    self.assertEqual((3600, 3600), (rows[0]["durationSeconds"], rows[0]["durationMaxSeconds"]))
+        self.assertEqual([61000], [r[0] for r in self.rows(
+            "observeAvailabilityBoundaries", unabridgedOnly=1, availabilityNowMillis=2000)])
+        self.db.execute("UPDATE edition_facets SET isAbridged=NULL WHERE editionId='full'")
+        self.assertEqual(0, self.rows(catalog.COUNT, unabridgedOnly=1, includeUnknown=1)[0][0])
+        self.assertEqual(1, self.rows(catalog.COUNT)[0][0])
+
+    def test_unplayed_excludes_zero_state_and_completed_pass_through_every_key(self):
+        for route in ("direct", "entry", "facet", "book", "work-pass", "entry-pass", "edition-pass"):
+            with self.subTest(route=route):
+                self.db.execute("DELETE FROM playback_progress")
+                self.db.execute("DELETE FROM readthroughs")
+                self.db.execute("DELETE FROM edition_facets")
+                self.db.execute("DELETE FROM editions")
+                self.db.execute("DELETE FROM library_entries")
+                self.db.execute("DELETE FROM work_sources")
+                self.db.execute("DELETE FROM works")
+                catalog.work(self.db, "w", "Book", 1)
+                catalog.entry(self.db, "copy", "w")
+                catalog.edition(self.db, "e", "copy" if route == "entry" else "w", "uk")
+                if route == "facet":
+                    self.db.execute("UPDATE editions SET workId='elsewhere'")
+                    self.db.execute("INSERT INTO edition_facets(editionId,workId,updatedAt) VALUES('e','w',1)")
+                if route.endswith("pass"):
+                    self.db.execute("""INSERT INTO readthroughs
+                        (id,libraryEntryId,workId,format,state,startedAt,finishedAt,editionId,unit,unitValue,journalJson)
+                        VALUES('rt',?,?,'AUDIO','FINISHED',0,1,?,'seconds',0,'[]')""",
+                        ("copy" if route == "entry-pass" else "other",
+                         "w" if route == "work-pass" else "other",
+                         "e" if route == "edition-pass" else None))
+                else:
+                    self.db.execute("""INSERT INTO playback_progress
+                        (editionId,bookId,currentChapterIndex,currentPositionSeconds,lastListenedAt,isCompleted)
+                        VALUES(?,?,0,0,0,0)""", ("other" if route == "book" else "e", "copy" if route == "book" else "other"))
+                self.assertEqual(0, self.rows(catalog.COUNT, unplayedOnly=1)[0][0])
+                for method in catalog.SORTS:
+                    self.assertEqual([], self.rows(method, unplayedOnly=1))
+                self.assertEqual(1, self.rows(catalog.COUNT)[0][0])
+                if not route.endswith("pass"):
+                    self.assertEqual(1, self.rows(catalog.COUNT, hideFinished=1)[0][0])
+
+    def test_expanded_filters_execute_under_999_positional_bind_limit(self):
+        sizes = dict(genreIds=56, durationBucketIds=24, authorIds=24,
+                     languages=24, catalogLanguages=24, narratorIds=24)
+        self.db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+        for method in (*catalog.SORTS, catalog.COUNT, "observeAvailabilityBoundaries"):
+            sql = catalog.query(self.source, method)
+            sql = re.sub(r"--[^\n]*", "", sql)
+            args = []
+
+            def positional(match):
+                size = sizes.get(match[1], 1)
+                args.extend([0] * size)
+                return ",".join(["?"] * size)
+
+            sql = re.sub(r":(\w+)", positional, sql)
+            if method in catalog.SORTS:
+                sql += " LIMIT ? OFFSET ?"
+                args.extend((25, 0))
+            self.assertLessEqual(len(args), 999, method)
+            self.db.execute(sql, args).fetchall()
+
+    def test_completed_edition_lookup_materializes_uncorrelated_lists(self):
+        for method in (*catalog.SORTS, catalog.COUNT, "observeAvailabilityBoundaries"):
+            sql = catalog.query(self.source, method)
+            plan = self.db.execute("EXPLAIN QUERY PLAN " + sql,
+                                   catalog.bindings(sql, unplayedOnly=1)).fetchall()
+            nodes = {row[0]: (row[1], row[3]) for row in plan}
+            # Completed passes are scanned once for the global Work exclusion list.
+            scans = [row for row in plan if row[3] == "SCAN rt"]
+            self.assertEqual(3, len(scans), method)
+            for row in scans:
+                parent = row[1]
+                while parent:
+                    parent, detail = nodes[parent]
+                    self.assertNotIn("CORRELATED", detail, plan)
+                    if detail.startswith("LIST SUBQUERY"):
+                        break
+                else:
+                    self.fail(f"Completed-pass scan has no uncorrelated list: {plan}")
+
+    def test_completed_work_exclusion_keys_are_non_null(self):
+        for table in ("works", "editions", "library_entries", "edition_facets"):
+            key = "id" if table == "works" else "workId"
+            columns = {row[1]: row for row in self.db.execute(f"PRAGMA table_info({table})")}
+            self.assertEqual(1, columns[key][3], (table, key))
+        catalog.work(self.db, "w", "Book", 1)
+        self.db.execute("""INSERT INTO readthroughs
+            (id,libraryEntryId,workId,editionId,format,state,startedAt,
+             finishedAt,unit,unitValue,journalJson)
+            VALUES('other','other','other',NULL,'PAPER','FINISHED',1,2,'pages',1,'[]')""")
+        self.assertEqual(1, self.rows(catalog.COUNT, unplayedOnly=1)[0][0])
+        for method in catalog.SORTS:
+            self.assertEqual(["w"], [row["workId"] for row in self.rows(method, unplayedOnly=1)])
+
     def legacy_query(self, method):
         # Restore only the ownership predicate from 4a159a40. Keep the rest of
         # the DAO query identical, even in a shallow checkout without Git history.
@@ -116,7 +236,8 @@ class CatalogLanguageTest(unittest.TestCase):
             "WHERE le.id=e.workId AND le.workId=w.id))",
             catalog.query(self.source, method),
         )
-        self.assertEqual(3 if method == catalog.COUNT else 4, replacements)
+        # One extra ownership lookup belongs to unplayed listening state.
+        self.assertEqual(4 if method == catalog.COUNT else 5, replacements)
         return sql
 
     def test_pages_and_count_match_legacy_ownership(self):
@@ -161,6 +282,44 @@ class CatalogLanguageTest(unittest.TestCase):
                         page = db.execute(sql + " LIMIT 7 OFFSET :offset",
                                           dict(args, offset=offset)).fetchall()
                         self.assertEqual(expected[offset:offset + 7], page, offset)
+
+    def test_unplayed_growth_tracks_works_instead_of_works_times_completed_passes(self):
+        def measure(method):
+            batches = 0
+
+            def tick():
+                nonlocal batches
+                batches += 1
+                return 0
+
+            self.db.set_progress_handler(tick, 100)
+            try:
+                rows = self.rows(method, unplayedOnly=1)
+            finally:
+                self.db.set_progress_handler(None, 0)
+            self.assertEqual(size * 9 // 10,
+                             rows[0][0] if method == catalog.COUNT else len(rows))
+            return batches
+
+        previous = 0
+        for size in (100, 1000):
+            for i in range(previous, size):
+                work, edition, entry = f"w{i}", f"e{i}", f"l{i}"
+                catalog.work(self.db, work, work, i)
+                catalog.entry(self.db, entry, work)
+                catalog.edition(self.db, edition, entry, "uk")
+                if i % 10 == 0:
+                    self.db.execute("""INSERT INTO readthroughs
+                        (id,libraryEntryId,workId,editionId,format,state,startedAt,
+                         finishedAt,unit,unitValue,journalJson)
+                        VALUES(?,?,?,?,'AUDIO','FINISHED',1,2,'seconds',0,'[]')""",
+                                    (edition, entry, work, edition))
+            measured = {method: measure(method) for method in (*catalog.SORTS, catalog.COUNT)}
+            if previous:
+                for method, batches in measured.items():
+                    self.assertLess(batches, small[method] * 20, method)
+            small = measured
+            previous = size
 
     def test_ten_times_more_works_stays_below_quadratic_growth(self):
         # Count SQLite VM instructions in batches, independent of host load.

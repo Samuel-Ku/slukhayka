@@ -2706,7 +2706,8 @@ class SourceCatalog(
             filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
             if (filter.includeUnknown) 1 else 0,
             if (filter.playableNow) 1 else 0, feedNowMillis(),
-            filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1
+            filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1,
+        if (filter.unabridgedOnly) 1 else 0, if (filter.unplayedOnly) 1 else 0
         )
 
     /** Endless feed, sorted by title (stable tiebreak: newest first). */
@@ -2723,7 +2724,8 @@ class SourceCatalog(
             filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
             if (filter.includeUnknown) 1 else 0,
             if (filter.playableNow) 1 else 0, feedNowMillis(),
-            filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1
+            filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1,
+        if (filter.unabridgedOnly) 1 else 0, if (filter.unplayedOnly) 1 else 0
         )
 
     val catalogWorkCount = dao.observeCatalogWorkCount()
@@ -2757,7 +2759,8 @@ class SourceCatalog(
                     if (filter.sharedLibraryOnly) 1 else 0, if (filter.hideFinished) 1 else 0,
                     filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
                     if (filter.includeUnknown) 1 else 0, feedNowMillis(),
-                    filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1
+                    filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1,
+                    if (filter.unabridgedOnly) 1 else 0, if (filter.unplayedOnly) 1 else 0
                 ).distinctUntilChanged(), feedNowMillis))
             else emit(feedNowMillis())
         }
@@ -2775,7 +2778,8 @@ class SourceCatalog(
         filter.catalogLanguages.toList(), if (filter.catalogLanguages.isEmpty()) 0 else 1,
         if (filter.includeUnknown) 1 else 0,
         if (filter.playableNow) 1 else 0, now,
-        filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1
+        filter.narratorIds.toList(), if (filter.narratorIds.isEmpty()) 0 else 1,
+        if (filter.unabridgedOnly) 1 else 0, if (filter.unplayedOnly) 1 else 0
     )
 
     /** The Sources carrying one Work, in the shared capability order. */

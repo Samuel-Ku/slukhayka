@@ -60,6 +60,62 @@ class SwarmPromptContractTest(unittest.TestCase):
         self.assertIn("git push -u origin t4242-probe", prompt)
         self.assertIn(".worktrees/w4242", prompt)
 
+    def render_goal(self, body):
+        result = build(
+            ["--issue", "4242", "--worker", "worker-a", "--slug", "probe", "--base", BASE],
+            {**ISSUE, "body": body},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.split("--- тіло тікета ---", 1)[0]
+
+    def test_goal_names_this_run_and_uses_the_current_dsh_revision(self):
+        goal = self.render_goal("Опис без критеріїв.")
+        self.assertTrue(goal.startswith("/goal Проба сварму: контракт задачі"))
+        self.assertIn("get_goal", goal)
+        self.assertIn("create_goal", goal)
+        self.assertIn("max_goal_rounds=16", goal)
+        self.assertIn("goal_id", goal)
+        self.assertIn("revision", goal)
+        self.assertIn("action=complete", goal)
+        self.assertIn("action=blocked", goal)
+        self.assertIn("щонайменше три", goal)
+        self.assertNotIn("action=edit", goal)
+        self.assertIn("Якщо тікет не містить критеріїв", goal)
+
+    def test_goal_keeps_numbered_nested_and_late_acceptance_criteria(self):
+        criteria = [f"{index}. Вимога {index}" for index in range(1, 15)]
+        body = "\n".join([
+            "## Умови приймання",
+            *criteria,
+            "### Додаткова перевірка",
+            "- [ ] Звірити ID",
+            "  - Також звірити порядок",
+            "## Джерела",
+            "Текст поза критеріями",
+        ])
+        goal = self.render_goal(body)
+        for line in criteria + ["### Додаткова перевірка", "- [ ] Звірити ID", "  - Також звірити порядок"]:
+            self.assertIn(line, goal)
+        self.assertNotIn("Текст поза критеріями", goal)
+
+    def test_goal_uses_acceptance_headings_outside_fenced_examples(self):
+        body = "\n".join([
+            "~~~markdown",
+            "## Acceptance criteria",
+            "- Хибний заголовок",
+            "~~~",
+            "## Acceptance criteria",
+            "- Перший справжній критерій",
+            "```text",
+            "## Це приклад, а не кінець розділу",
+            "```",
+            "- Другий справжній критерій",
+        ])
+        goal = self.render_goal(body)
+        self.assertIn("- Перший справжній критерій", goal)
+        self.assertIn("- Другий справжній критерій", goal)
+        self.assertNotIn("Хибний заголовок", goal)
+
     def test_verification_gate_is_mandatory_and_shared_files_are_named(self):
         result = build(
             ["--issue", "4242", "--worker", "worker-a", "--slug", "probe", "--base", BASE],

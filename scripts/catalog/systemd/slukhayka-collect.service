@@ -1,0 +1,43 @@
+[Unit]
+Description=Read public Ukrainian audiobook metadata
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/data -/mnt -/media -/srv -/var/lib/docker -/run/docker.sock -/run/containerd
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=12
+LimitCORE=0
+DynamicUser=yes
+User=slukhfeed
+RestrictAddressFamilies=AF_INET AF_INET6
+SocketBindDeny=any
+IPAddressDeny=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=127.0.0.53
+InaccessiblePaths=/var/lib/slukhayka-catalog /var/lib/slukhayka-snapshot /etc/slukhayka-catalog
+StandardOutput=truncate:/var/lib/slukhayka-input/rows.json
+StandardError=journal
+LimitFSIZE=1M
+ExecStart=/usr/bin/python3 -EsB /opt/slukhayka-catalog/scripts/catalog/collect.py

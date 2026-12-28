@@ -28,7 +28,7 @@ internal class CatalogSnapshot private constructor(val revision: Long, val rows:
         private const val URL = "https://openclaw-home.tail10002e.ts.net:10000/catalog-v1.tsv"
         private const val MAX_BYTES = 8 * 1024 * 1024
         private val verifier = GraphSignatureVerifier(
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEK4ZjgEN7YSy+ZaIgQ5cCQ2W0i+jqLOWiNuctPkO4YUnH1+5ppTz29I8JaeqIxcKBOArbTUxT3pFsY55G8UO1g=="
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEy5uPSFJUm5rEbypPNiMHSH/2cDYGqcV6pNkBFbfu87sjerF6MmvR9hbug0GY2HZHWN6d9/Z1ymMZFj3ce59w7w=="
         )
         private val archivePage = Regex("https://archive[.]org/details/[A-Za-z0-9][A-Za-z0-9_.-]*")
 

@@ -3,6 +3,9 @@ import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import subprocess
+import tempfile
+import base64
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "catalog"))
 import update as publisher
@@ -64,19 +67,39 @@ class CatalogTests(unittest.TestCase):
             [("Крила",)],
         )
 
-    def test_unexpected_master_is_never_overwritten(self):
-        import tempfile
-
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.object(publisher, "ROOT", Path(directory)),
-            patch.object(publisher, "ssh", return_value=b"changed") as ssh,
-        ):
-            stage = Path(directory) / "pending"
-            stage.mkdir()
-            (stage / "previous").write_text('{"catalog.sqlite":"expected"}')
-            (stage / "catalog.sqlite").write_bytes(b"new")
-            with self.assertRaises(RuntimeError):
-                publisher.publish()
-            self.assertEqual(ssh.call_count, 1)
-            self.assertTrue(stage.exists())
+    def test_rotate_and_resume_without_new_links(self):
+        with tempfile.TemporaryDirectory() as work, sqlite3.connect(":memory:") as db:
+            db.execute(
+                "CREATE TABLE links(source_id,page_url,language,duration_seconds,title,author)"
+            )
+            db.execute("INSERT INTO links VALUES (?,?,?,?,?,?)", ROW)
+            key = Path(work) / "test.pem"
+            snapshot = Path(work) / "snapshot.tsv"
+            subprocess.run(
+                [
+                    "openssl",
+                    "genpkey",
+                    "-algorithm",
+                    "EC",
+                    "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1",
+                    "-out",
+                    str(key),
+                ],
+                check=True,
+            )
+            public = subprocess.check_output(
+                ["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"]
+            )
+            with self.assertRaises(ValueError):
+                publisher.publish(db, snapshot, key)
+            self.assertFalse(snapshot.exists())
+            with patch.object(publisher, "PIN", base64.b64encode(public).decode()):
+                self.assertTrue(publisher.publish(db, snapshot, key))
+                first = snapshot.read_bytes()
+                self.assertFalse(publisher.publish(db, snapshot, key))
+                self.assertEqual(first, snapshot.read_bytes())
+                snapshot.chmod(0o600)
+                snapshot.write_bytes(b"YWJj" + first[first.index(b"\n") :])
+                self.assertTrue(publisher.publish(db, snapshot, key))
+                self.assertFalse(publisher.publish(db, snapshot, key))

@@ -16,6 +16,8 @@ import com.slukhayka.audiobooks.data.imports.ChapterReorderResult
 @Dao
 interface AudiobookDao {
     companion object {
+        private const val BOOK_CHAPTER_ORDER = "SELECT c.*, (SELECT value FROM corrections WHERE kind = 'FIELD' AND mergeKey = 'chapter-order:' || c.bookId ORDER BY updatedAt DESC LIMIT 1) AS orderMemory FROM chapters c WHERE c.bookId = :bookId ORDER BY c.chapterIndex"
+
         // #2053: one Edition must satisfy language, duration and a fresh
         // positive availability assertion. Page queries and count share it.
         private const val FRESH_EDITION_AVAILABILITY = """
@@ -2226,7 +2228,10 @@ interface AudiobookDao {
     @Query("SELECT c.*, (SELECT value FROM corrections WHERE kind = 'FIELD' AND mergeKey = 'chapter-order:' || c.bookId ORDER BY updatedAt DESC LIMIT 1) AS orderMemory FROM chapters c ORDER BY c.bookId, c.chapterIndex")
     fun observeChapterOrderRows(): Flow<List<ChapterOrderRow>>
 
-    @Query("SELECT c.*, (SELECT value FROM corrections WHERE kind = 'FIELD' AND mergeKey = 'chapter-order:' || c.bookId ORDER BY updatedAt DESC LIMIT 1) AS orderMemory FROM chapters c WHERE c.bookId = :bookId ORDER BY c.chapterIndex")
+    @Query(BOOK_CHAPTER_ORDER)
+    fun observeChapterOrderRowsForBook(bookId: String): Flow<List<ChapterOrderRow>>
+
+    @Query(BOOK_CHAPTER_ORDER)
     suspend fun getChapterOrderRows(bookId: String): List<ChapterOrderRow>
 
     // --- Corrections (wayfinder #54 Q9, stage-2 S1) ------------------------

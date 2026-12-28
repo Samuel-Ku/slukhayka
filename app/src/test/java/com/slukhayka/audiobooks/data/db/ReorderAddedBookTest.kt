@@ -2,7 +2,10 @@ package com.slukhayka.audiobooks.data.db
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -65,7 +68,7 @@ class ReorderAddedBookTest {
         )
         dao.insertEdition(EditionEntity(id = editionId, workId = bookId, narrator = "", totalChapters = 3))
         dao.insertChapters(
-            (0..2).map { i ->
+            (2 downTo 0).map { i ->
                 ChapterEntity(
                     id = "ch-$i",
                     bookId = bookId,
@@ -98,6 +101,31 @@ class ReorderAddedBookTest {
                 )
             }
         )
+    }
+
+    @Test
+    fun `book order observes corrections without reading other books`() = runBlocking {
+        seedThreeChapters()
+        dao.insertChapters(listOf(ChapterEntity("other-0", "other", 0, "Інша", 100)))
+        assertEquals(emptyList<ChapterOrderRow>(), dao.observeChapterOrderRowsForBook("missing").first())
+        assertEquals(4, dao.observeChapterOrderRows().first().size)
+
+        val order = dao.observeChapterOrderRowsForBook(bookId)
+        val initial = order.first()
+        assertEquals(listOf("ch-0", "ch-1", "ch-2"), initial.map { it.chapter.id })
+        assertEquals(listOf(null, null, null), initial.map { it.orderMemory })
+
+        val key = "chapter-order:$bookId"
+        dao.upsertCorrection(CorrectionEntity(key, "FIELD", "old", updatedAt = 1))
+        val updated = withTimeout(5_000) {
+            order.onEach { rows ->
+                if (rows.first().orderMemory == "old") {
+                    dao.upsertCorrection(CorrectionEntity(key, "FIELD", "new", updatedAt = 2))
+                }
+            }.first { it.first().orderMemory == "new" }
+        }
+        assertEquals(initial.map { it.copy(orderMemory = "new") }, updated)
+        assertEquals(dao.getChapterOrderRows(bookId), updated)
     }
 
     @Test

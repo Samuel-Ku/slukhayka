@@ -1,6 +1,9 @@
 package com.slukhayka.audiobooks.data.listening
 
 import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.CorrectionEntity
+import com.slukhayka.audiobooks.data.imports.ChapterOrder
+import kotlinx.coroutines.flow.first
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -28,6 +31,28 @@ class ListeningStateStoreTest {
         chapters = TestDataFactory.dataChapters()
     )
     private val store = ListeningStateStore(dao)
+
+    @Test
+    fun `progress and bookmarks observe only the requested book and retain their anchors`() = runTest {
+        val scoped = ListeningStateStore(object : AudiobookDao by dao {
+            override fun observeChapterOrderRows(): Nothing = error("Unexpected library-wide subscription")
+        })
+        store.updateProgress(book.id, 0, 42L)
+        store.addBookmark(BookmarkEntity(bookId = book.id, chapterIndex = 0, chapterTitle = "Глава", timestampSeconds = 12, note = ""))
+        val ids = TestDataFactory.chaptersFor(book).map { it.id }
+        assertEquals(ids, dao.observeChapterOrderRowsForBook(book.id).first().map { it.chapter.id })
+        val progress = scoped.observeProgress(book.id)
+        val bookmarks = scoped.observeBookmarks(book.id)
+        val saved = progress.first()!!
+        val bookmark = bookmarks.first().single()
+        val key = ChapterOrder.key(book.id)
+        dao.upsertCorrection(CorrectionEntity(key, "FIELD", ChapterOrder.encode(ids.reversed()), updatedAt = 1))
+        assertEquals(saved.copy(currentChapterIndex = 2), progress.first())
+        assertEquals(bookmark.copy(chapterIndex = 2), bookmarks.first().single())
+        dao.upsertCorrection(CorrectionEntity(key, "FIELD", "!", updatedAt = 2))
+        assertEquals(saved, progress.first())
+        assertEquals(bookmark, bookmarks.first().single())
+    }
 
     @Test
     fun `confirmed rewind writes one complete row and never clears a newer pause`() = runTest {

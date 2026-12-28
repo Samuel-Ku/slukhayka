@@ -60,7 +60,7 @@ class AchievementNoticeLifecycleTest {
         compose.waitUntil(15_000L) {
             runBlocking { app.achievementStore.earned().single { it.id == "first_not_interested" }.seenAt != null }
         }
-        compose.mainClock.advanceTimeBy(500L)
+        waitUiFrame { compose.onNodeWithText(text).isDisplayed() }
         compose.onNodeWithText(text).assertIsDisplayed()
         compose.activityRule.scenario.recreate()
         compose.mainClock.advanceTimeBy(500L)

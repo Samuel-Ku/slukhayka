@@ -631,8 +631,12 @@ jobs:
           # runtime into the local Maven repo, which setup-gradle does not
           # cache. Without this every Robolectric leg re-downloads ~0.5 GB.
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-androidall-v1-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: robolectric-androidall-v1-
+          # An immutable cache saved by a different SDK can lack this
+          # partition's jars. Seed from v1 once, then save independently.
+          key: robolectric-androidall-v2-${{ matrix.id }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-androidall-v2-${{ matrix.id }}-
+            robolectric-androidall-v1-
 
       - name: Run ${{ matrix.name }}
         if: needs.classify.outputs.android == 'true'

@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +31,18 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp-normal-long-notround-any-420dpi-keyshidden-nonav")
 class CatalogOverviewPhoneSnapshotTest {
     @get:Rule val compose = createComposeRule()
+
+    private val preferences = ApplicationProvider.getApplicationContext<App>().recommendationPreferences
+    private val originalPersonalization = preferences.settings.value.localPersonalizationEnabled
+
+    @Before fun isolateCatalog() {
+        // Recommendations read Room independently of the fixture's empty source list.
+        preferences.setLocalEnabled(false)
+    }
+
+    @After fun restorePersonalization() {
+        preferences.setLocalEnabled(originalPersonalization)
+    }
 
     private fun content(isCatalog: Boolean, extraBooks: Int = 0): String {
         val app = ApplicationProvider.getApplicationContext<App>()

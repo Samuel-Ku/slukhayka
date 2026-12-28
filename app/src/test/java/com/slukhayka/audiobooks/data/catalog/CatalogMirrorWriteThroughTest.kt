@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.data.catalog
 import android.content.Context
 import androidx.paging.PagingSource
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
@@ -261,5 +262,58 @@ class CatalogMirrorWriteThroughTest {
         )
         val rows = (page as PagingSource.LoadResult.Page).data
         assertEquals(listOf("Кобзар"), rows.map { it.title })
+    }
+
+    @Test
+    fun `catalogue resumes at a committed row and preserves alternative sources`() = runBlocking {
+        val repository = catalog()
+        val rows = sequenceOf("librivox\thttps://archive.org/details/a\ten\t100\tOne\tAuthor", "librivox\thttps://archive.org/details/b\ten\t123\tTwo\tAuthor")
+        var checkpoint = 0
+        repository.importSnapshot(rows, 1) { checkpoint = it }
+        assertEquals(2, checkpoint)
+        assertEquals(1, dao.countWorks())
+        repository.importSnapshot(rows, 0) {}
+        repository.importSnapshot(rows, 0) {}
+        assertEquals(2, dao.countWorks())
+        assertEquals(2, dao.workSearchRowCount())
+        assertEquals(2, dao.countWorkSources())
+        val key = MergeKey.keyFor("Two", "Author")
+        assertEquals("https://archive.org/details/b", dao.getWorkSourcesForWorkSync(key).single().sourceUrl)
+    }
+
+    @Test
+    fun `a full first source cannot displace the next sources search and genre links`() = runBlocking {
+        val first = object : FakeAdapter("soundbooks", emptyList()) {
+            override suspend fun search(query: String) = (1..21).map { book("Book $it", "Author", sourceId) }
+        }
+        val second = object : FakeAdapter("lihtar", emptyList()) {
+            override suspend fun search(query: String) = listOf(book("Book 1", "Author", sourceId))
+            override suspend fun fetchGenrePage(genrePath: String, cursor: String?, limit: Int) =
+                com.slukhayka.audiobooks.data.source.GenrePage(listOf(book("Novel", "Author", sourceId)))
+        }
+        val repository = catalog(first, second)
+        repository.searchAllSources("Book")
+        assertEquals(2, dao.getWorkSourcesForWorkSync(MergeKey.keyFor("Book 1", "Author")).size)
+        repository.collectiveGenreBlockFetch("lihtar", "/genre/")
+        assertNotNull(dao.findWorkByMergeKey(MergeKey.keyFor("Novel", "Author")))
+    }
+
+    @Test
+    fun `bundled catalogue has over ten thousand searchable works with source pages`() = runBlocking {
+        val repository = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            writeBatchRunner = { block -> db.withTransaction { block() } })
+        val file = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
+            .map { java.io.File(it, "app/src/main/assets/catalog-v1.tsv") }.first { it.isFile }
+        var committed = 0
+        val text = file.readText()
+        assertTrue(runCatching { CatalogSnapshot.parse(text.replaceFirst("Monte Cristo", "Tampered")) }.isFailure)
+        val snapshot = CatalogSnapshot.parse(text)
+        repository.importSnapshot(snapshot.rows.asSequence(), 0) { committed = it }
+        val visible = dao.observeCatalogWorkCount().first()
+        println("Imported $committed links, $visible visible works, " + dao.workSearchRowCount() + " indexed")
+        assertTrue(visible > 10000)
+        assertEquals(visible, dao.workSearchRowCount())
+        assertEquals(committed, dao.countWorkSources())
+        assertTrue(repository.searchAllSources("Monte Cristo").any { it.title == "Count of Monte Cristo" })
     }
 }

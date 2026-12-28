@@ -45,7 +45,7 @@ import re
 import sys
 
 heading = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)")
-criteria_title = re.compile(r"^(acceptance criteria|критерії приймання|умови приймання)(?:[\s:–—]|$)", re.IGNORECASE)
+criteria_title = re.compile(r"^(acceptance criteria|критерії приймання|умови приймання|приймальні критерії|перевірки та приймання)(?:[\s:–—]|$)", re.IGNORECASE)
 fence_marker = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 section_level = None
 open_fence = None

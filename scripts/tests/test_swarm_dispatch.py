@@ -82,6 +82,13 @@ class SwarmPromptContractTest(unittest.TestCase):
         self.assertNotIn("action=edit", goal)
         self.assertIn("Якщо тікет не містить критеріїв", goal)
 
+    def test_goal_includes_ukrainian_acceptance_sections_used_in_issues(self):
+        for heading in ("Приймальні критерії", "Перевірки та приймання", "Критерії приймання"):
+            with self.subTest(heading=heading):
+                goal = self.render_goal(f"## {heading}\n- Звірити результат\n## Далі\n- Окремий крок")
+                self.assertIn("- Звірити результат", goal)
+                self.assertNotIn("- Окремий крок", goal)
+
     def test_goal_keeps_numbered_nested_and_late_acceptance_criteria(self):
         criteria = [f"{index}. Вимога {index}" for index in range(1, 15)]
         body = "\n".join([

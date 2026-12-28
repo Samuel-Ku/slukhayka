@@ -2122,7 +2122,8 @@ class App : Application() {
                     applySnapshot(CatalogSnapshot.parse(text))
                 }
                 val now = System.currentTimeMillis()
-                if (now - prefs.getLong("checked", 0L) !in 0L until 86_400_000L) {
+                val pending = prefs.getLong("pending", 0L)
+                if (CatalogSnapshot.shouldCheckForUpdate(now, prefs.getLong("checked", 0L), installed, pending)) {
                     prefs.edit().putLong("checked", now).apply()
                     CatalogSnapshot.newer(HttpFetcher(), installed)?.let { applySnapshot(it) }
                 }

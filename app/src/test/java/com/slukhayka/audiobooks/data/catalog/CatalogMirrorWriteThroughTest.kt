@@ -277,12 +277,22 @@ class CatalogMirrorWriteThroughTest {
         ).work
         val before = dao.getWorkSourcesForWorkSync(work.id).single()
         assertNotNull(before.editionId)
+        dao.upsertWorkSource(before.copy(addedAt = 1234L))
         val rows = sequenceOf("soundbooks\t$page\tuk\t0\tКрила\tЛіна Костенко")
         repository.importSnapshot(rows, 0) {}
         val after = dao.getWorkSourcesForWorkSync(work.id).single()
         assertEquals(cover, after.coverImageUrl)
         assertEquals(123L, after.durationSeconds)
         assertEquals(before.editionId, after.editionId)
+        assertEquals(1234L, after.addedAt)
+    }
+
+    @Test
+    fun `pending remote import resumes before the next daily update check`() {
+        val checked = 100_000_000L
+        assertTrue(CatalogSnapshot.shouldCheckForUpdate(checked + 1, checked, installed = 10, pending = 11))
+        assertEquals(false, CatalogSnapshot.shouldCheckForUpdate(checked + 1, checked, installed = 11, pending = 0))
+        assertTrue(CatalogSnapshot.shouldCheckForUpdate(checked + 86_400_000L, checked, installed = 11, pending = 0))
     }
 
     @Test

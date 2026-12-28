@@ -44,6 +44,10 @@ internal class CatalogSnapshot private constructor(val revision: Long, val rows:
             return CatalogSnapshot(revision, rows)
         }
 
+        // Resume a partially committed import even on the same day.
+        fun shouldCheckForUpdate(now: Long, checked: Long, installed: Long, pending: Long): Boolean =
+            pending > installed || now - checked !in 0L until 86_400_000L
+
         // A cheap range probe can suppress a download, never authorize one.
         suspend fun newer(fetcher: HttpFetcher, installed: Long): CatalogSnapshot? {
             val probe = fetcher.getRangeStream(URL, mapOf("Range" to "bytes=0-191")) ?: return null

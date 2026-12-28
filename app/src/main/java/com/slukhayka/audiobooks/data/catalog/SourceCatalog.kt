@@ -2376,7 +2376,7 @@ class SourceCatalog(
             streamOnly = streamOnly,
             coverImageUrl = known?.coverImageUrl?.takeIf { it.isNotBlank() } ?: coverImageUrl,
             durationSeconds = known?.durationSeconds?.takeIf { it > 0 } ?: durationSeconds,
-            addedAt = System.currentTimeMillis()
+            addedAt = known?.addedAt ?: System.currentTimeMillis()
         )
         // #388 — use safe/transactional upsert. If the Work was just
         // created, both rows are written atomically; if it already

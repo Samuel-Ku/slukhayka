@@ -99,6 +99,9 @@ class RoomSubmissionProjectionWriterTest {
         writer.apply(listOf(second))
         val secondSource = dao.getSourceByUrl(second.sourceUrl)!!
         val secondEditionId = secondSource.editionId!!
+        val claims = dao.getWorkSourcesForWorkSync(firstSource.bookId).associateBy { it.sourceUrl }
+        assertEquals(firstEditionId, claims.getValue(first.sourceUrl).editionId)
+        assertEquals(secondEditionId, claims.getValue(second.sourceUrl).editionId)
         val secondChapters = dao.getChaptersListForEdition(secondEditionId)
         assertEquals(firstSource.bookId, secondSource.bookId)
         assertTrue(firstEditionId != secondEditionId)
@@ -114,6 +117,30 @@ class RoomSubmissionProjectionWriterTest {
         writer.apply(listOf(first, second))
         assertEquals(firstChapters, dao.getChaptersListForEdition(firstEditionId))
         assertEquals(secondChapters, dao.getChaptersListForEdition(secondEditionId))
+    }
+
+    @Test
+    fun `same URL with conflicting known voices withdraws proof and preserves playback state`() = runBlocking {
+        val first = publication("https://www.youtube.com/playlist?list=PLsamePage")
+        writer.apply(listOf(first))
+        val source = dao.getSourceByUrl(first.sourceUrl)!!
+        val edition = dao.getEditionById(source.editionId!!)!!
+        val chapters = dao.getChaptersListForEdition(edition.id)
+        val tracks = dao.getTracksForSourceSync(source.id)
+        val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+            edition.id, source.bookId, currentPositionSeconds = 123, lastListenedAt = 42, preferredSpeed = 1.5f
+        )
+        dao.savePlaybackProgress(progress)
+        val conflicting = first.copy(narrator = "Інший відомий голос")
+
+        writer.apply(listOf(conflicting, conflicting, first))
+
+        assertNull(dao.getWorkSourcesForWorkSync(source.bookId).single().editionId)
+        assertEquals(source, dao.getSourceByUrl(first.sourceUrl))
+        assertEquals(edition, dao.getEditionById(edition.id))
+        assertEquals(chapters, dao.getChaptersListForEdition(edition.id))
+        assertEquals(tracks, dao.getTracksForSourceSync(source.id))
+        assertEquals(progress, dao.getPlaybackProgressSyncByEdition(edition.id))
     }
 
     @Test

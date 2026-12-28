@@ -141,6 +141,7 @@ class EditionSourceWriter(
                 dao.getChaptersListForBook(bookId)
             }
             dao.insertSources(listOf(source))
+            dao.linkWorkSourceEdition(book.workId ?: bookId, sourceId, url, edition.id)
             val previous = if (existingSource == null) emptyMap()
                 else dao.getTracksForSourceSync(source.id).associateBy { it.id }
             val tracks = materialized.tracks.map { track ->

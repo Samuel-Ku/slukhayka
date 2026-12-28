@@ -2391,7 +2391,9 @@ class SourceCatalog(
         // Every persisted Work immediately participates in the canonical
         // cross-Source author index. This is idempotent and entirely local.
         authorIndex.indexWorks(listOf(work), sourceId)
-        val previousSource = dao.getWorkSourcesForWorkSync(work.id).firstOrNull { it.id == workSourceId }
+        val previousSource = dao.getWorkSourceById(workSourceId)?.takeIf {
+            it.workId == work.id && it.sourceId == sourceId && it.sourceUrl == sourceUrl
+        }
         val workSource = WorkSourceEntity(
             id = workSourceId,
             catalogDescription = MetadataAssertions.pickBestBlurb(listOf(description.take(8000)))
@@ -2439,8 +2441,13 @@ class SourceCatalog(
         // facet projection through the shared seam, so the Work participates
         // in the feed's language dimension from the moment it is written.
         if (language.isNotBlank()) {
-            val editionId = EditionId.forBook(mergeKey, work.id, narrator, language)
-            if (dao.getEditionById(editionId) == null) {
+            val proven = dao.getWorkSourceById(workSourceId)?.takeIf {
+                it.workId == work.id && it.sourceId == sourceId && it.sourceUrl == sourceUrl
+            }?.editionId?.let { dao.getEditionForDomainWork(it, work.id) }
+            val editionId = proven?.takeIf {
+                (narrator.isBlank() || it.narrator == narrator) && it.language == language
+            }?.id ?: EditionId.forBook(mergeKey, work.id, narrator, language)
+            if (proven?.id != editionId && dao.getEditionById(editionId) == null) {
                 dao.insertEdition(
                     EditionEntity(
                         id = editionId,
@@ -2452,6 +2459,7 @@ class SourceCatalog(
                     )
                 )
             }
+            dao.linkWorkSourceEdition(work.id, sourceId, sourceUrl, editionId)
             val observedAt = System.currentTimeMillis()
             facetWriter.apply(listOf(LocalFacetDelta(
                 work = WorkFacetDelta(workId = work.id, updatedAt = observedAt),

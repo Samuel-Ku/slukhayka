@@ -229,6 +229,46 @@ class DuplicateWorkMergerRoomTest {
     }
 
     @Test
+    fun `verified distinct edition merge moves only its proof and retains an unrelated rendition`() = runBlocking {
+        seedDuplicatePair()
+        val raw = dao.getWorkSourcesForWorkSync(RAW_OLD_KEY).single()
+        dao.upsertWorkSource(raw.copy(editionId = RAW_EDITION))
+        val otherEdition = EditionEntity("other-voice", CLEAN_KEY, narrator = "Інший голос", language = "en")
+        dao.insertEdition(otherEdition)
+        val otherClaim = WorkSourceEntity("other-claim", CLEAN_KEY, "other", SOURCE_URL, editionId = otherEdition.id)
+        dao.upsertWorkSource(otherClaim)
+        val otherProgress = PlaybackProgressEntity(otherEdition.id, "other-book", currentPositionSeconds = 456, lastListenedAt = 42)
+        dao.savePlaybackProgress(otherProgress)
+        seedProgress(RAW_ID, RAW_EDITION, 300L, lastListenedAt = 2_000L)
+
+        assertEquals(1, merger().mergeOnce())
+
+        val claims = dao.getWorkSourcesForWorkSync(CLEAN_KEY).associateBy { it.sourceId }
+        assertEquals(CLEAN_EDITION, claims.getValue("4read").editionId)
+        assertEquals(otherClaim, claims.getValue("other"))
+        assertEquals(otherEdition, dao.getEditionById(otherEdition.id))
+        assertEquals(otherProgress, dao.getPlaybackProgressSyncByEdition(otherEdition.id))
+        assertEquals(300L, dao.getPlaybackProgressSyncByEdition(CLEAN_EDITION)!!.currentPositionSeconds)
+        assertEquals(null, dao.getEditionById(RAW_EDITION))
+    }
+
+    @Test
+    fun `an editionless survivor cannot adopt a narration without the duplicate proof required by the gate`() = runBlocking {
+        seedDuplicatePair()
+        val raw = dao.getWorkSourcesForWorkSync(RAW_OLD_KEY).single().copy(editionId = RAW_EDITION)
+        dao.upsertWorkSource(raw)
+        dao.deleteEditionById(CLEAN_EDITION)
+        seedProgress(RAW_ID, RAW_EDITION, 300L, lastListenedAt = 2_000L)
+        val progress = dao.getPlaybackProgressSyncByEdition(RAW_EDITION)
+
+        assertEquals(0, merger().mergeOnce())
+
+        assertEquals(raw, dao.getWorkSourcesForWorkSync(RAW_OLD_KEY).single())
+        assertEquals(progress, dao.getPlaybackProgressSyncByEdition(RAW_EDITION))
+        assertPairPreserved()
+    }
+
+    @Test
     fun `spec27 - duplicate rows collapse into one card with the clean title`() = runBlocking {
         seedDuplicatePair()
         seedProgress(CLEAN_ID, CLEAN_EDITION, 100L, lastListenedAt = 1_000L)

@@ -618,7 +618,10 @@ data class WorkSourceEntity(
     val coverImageUrl: String? = null,
     val durationSeconds: Long? = null,
     val addedAt: Long = System.currentTimeMillis(),
-    val catalogDescription: String? = null
+    val catalogDescription: String? = null,
+    // Explicit rendition evidence from this source, never inferred from another carrier.
+    // Edition writes use REPLACE, so deletes/rekeys clear/move this link through the DAO.
+    val editionId: String? = null
 )
 
 /**

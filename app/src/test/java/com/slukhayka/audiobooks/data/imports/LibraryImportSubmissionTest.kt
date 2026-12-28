@@ -328,6 +328,38 @@ class LibraryImportSubmissionTest {
     }
 
     @Test
+    fun `repeated submitted URL with a different known voice clears proof without changing the saved copy`() = runBlocking {
+        libraryImport.importSubmittedYouTube(playlistUrl, playlistJson, "@youtube",
+            titleOverride = "Кобзар", authorOverride = "Тарас Шевченко", narratorOverride = "Голос один")
+        val source = dao.getSourceByUrl(playlistUrl)!!
+        val edition = dao.getEditionById(source.editionId!!)!!
+        val work = dao.findWorkByMergeKey(MergeKey.keyFor("Кобзар", "Тарас Шевченко"))!!
+        val claim = com.slukhayka.audiobooks.data.db.WorkSourceEntity(
+            "youtube-claim", work.id, "youtube", playlistUrl, editionId = edition.id
+        )
+        dao.upsertWorkSource(claim)
+        val entry = dao.libraryEntryById(source.bookId)
+        val chapters = dao.getChaptersListForEdition(edition.id)
+        val tracks = dao.getTracksForSourceSync(source.id)
+        val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+            edition.id, source.bookId, currentPositionSeconds = 123, lastListenedAt = 42, preferredSpeed = 1.5f
+        )
+        dao.savePlaybackProgress(progress)
+
+        val result = libraryImport.importSubmittedYouTube(playlistUrl, playlistJson, "@youtube",
+            titleOverride = "Кобзар", authorOverride = "Тарас Шевченко", narratorOverride = "Голос два")
+
+        assertEquals(SubmittedImportResult.ALREADY_ADDED, result.result)
+        assertEquals(claim.copy(editionId = null), dao.getWorkSourcesForWorkSync(work.id).single())
+        assertEquals(source, dao.getSourceByUrl(playlistUrl))
+        assertEquals(edition, dao.getEditionById(edition.id))
+        assertEquals(entry, dao.libraryEntryById(source.bookId))
+        assertEquals(chapters, dao.getChaptersListForEdition(edition.id))
+        assertEquals(tracks, dao.getTracksForSourceSync(source.id))
+        assertEquals(progress, dao.getPlaybackProgressSyncByEdition(edition.id))
+    }
+
+    @Test
     fun `same claimed narration as a different variant lands in the same edition - a second source`() = runBlocking {
         libraryImport.importSubmittedYouTube("https://www.youtube.com/playlist?list=PLking1", kingPlaylistJson, "@stivenkingua")
         val firstBookId = dao.getAllBookTitleRows().single().id

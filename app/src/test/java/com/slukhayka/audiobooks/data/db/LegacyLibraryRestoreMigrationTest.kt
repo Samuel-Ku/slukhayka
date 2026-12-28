@@ -115,7 +115,7 @@ class LegacyLibraryRestoreMigrationTest {
         AudiobookDatabase.MIGRATION_52_53,
         AudiobookDatabase.MIGRATION_53_54,
         AudiobookDatabase.MIGRATION_54_55,
-        AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57,
+        AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58,
     )
 
     /** Counts exactly what the library screen counts — the same predicate the DAO uses. */
@@ -145,7 +145,7 @@ class LegacyLibraryRestoreMigrationTest {
             assertEquals("fixture must reproduce the owner's library", seededBooks, before)
 
             for (migration in migrations46ToCurrent) migration.migrate(db)
-            db.version = 57
+            db.version = 58
 
             assertEquals(
                 "every book the owner had must survive the migration into the library",
@@ -172,7 +172,7 @@ class LegacyLibraryRestoreMigrationTest {
         val db = rawDb(name, 46)
         try {
             for (migration in migrations46ToCurrent) migration.migrate(db)
-            db.version = 57
+            db.version = 58
 
             db.query("SELECT COUNT(*) FROM library_entries WHERE isFavorite = 1")
                 .use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }

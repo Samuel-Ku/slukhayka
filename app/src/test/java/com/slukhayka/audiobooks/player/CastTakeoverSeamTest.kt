@@ -112,7 +112,14 @@ class CastTakeoverSeamTest {
         }
 
     @Test
-    fun `progress tracker ignores the local engine while the receiver is active`() = runTest(dispatcher) {
+    fun `progress tracker ignores the local engine while the receiver is active`() =
+        switchCastBook(freshSeek = false)
+
+    @Test
+    fun `switch preserves a newly confirmed backward Cast seek`() =
+        switchCastBook(freshSeek = true)
+
+    private fun switchCastBook(freshSeek: Boolean) = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val book = TestDataFactory.dataBooks().first()
         val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
@@ -146,6 +153,7 @@ class CastTakeoverSeamTest {
                 )
             }
 
+            manager.reportActualCastPlayback(true, false, book.id, 0, 3_000L)
             // The receiver says 5 s; a stale/local engine claims 125 s. A
             // tracker that reads the local engine would persist 125 s.
             engine.simulatePlayback(125_000L)
@@ -158,6 +166,11 @@ class CastTakeoverSeamTest {
                 5L,
                 listening.getProgressSync(book.id)?.currentPositionSeconds
             )
+            if (freshSeek) manager.reportActualCastPlayback(true, false, book.id, 0, 2_000L)
+            val next = book.copy(id = book.id + "-next")
+            manager.loadAndPlayBook(next, chapters, playable, autoPlay = false)
+            runCurrent()
+            assertEquals(if (freshSeek) 2L else 5L, listening.getProgressSync(book.id)?.currentPositionSeconds)
         } finally {
             manager.release()
         }

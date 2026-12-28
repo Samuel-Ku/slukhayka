@@ -185,6 +185,24 @@ class SpeedAndRewindManagerTest {
     }
 
     @Test
+    fun `an abandoned structure reload does not pause the outgoing book`() =
+        managerTest(reloadBook = { null }) { manager, factory ->
+            seedListeningStateRow()
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            factory.current.simulateReady(1_800_000L)
+            factory.current.notifyIsPlayingChanged(true)
+            testScheduler.runCurrent()
+            assertTrue(manager.playerState.value.isPlaying)
+            val other = book.copy(id = book.id + "-missing")
+            val version = manager.chapterStructureVersion(other.id)
+            manager.clearCommittedChapterOrder(other.id)
+            manager.loadAndPlayBook(other, chapters, playable = playable, expectedChapterStructureVersion = version)
+            testScheduler.runCurrent()
+            assertEquals(book.id, manager.playerState.value.currentBook?.id)
+            assertNull(requireNotNull(dao.getPlaybackProgressSync(book.id)).lastPausedAtEpochMs)
+        }
+
+    @Test
     fun `a newer Play wins over an invalidated queue reload`() = managerTest(reloadPlayable = { playable }) { manager, _ ->
         val version = manager.chapterStructureVersion(book.id)
         manager.clearCommittedChapterOrder(book.id)

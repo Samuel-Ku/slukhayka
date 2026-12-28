@@ -553,20 +553,66 @@ interface AudiobookDao {
     @Query("DELETE FROM sources WHERE id = :sourceId")
     suspend fun deleteSourceById(sourceId: String)
 
-    /** ADR-0035 / #607 — removes one work's whole source surface (shared-tombstone consumption). */
     @Query("DELETE FROM work_sources WHERE workId = :workId")
-    suspend fun deleteWorkSourcesForWork(workId: String)
+    suspend fun deleteWorkSourcesForWorkRaw(workId: String)
 
-    /** ADR-0035 / #607 — removes ONE source's catalog claim by its URL. */
     @Query("DELETE FROM work_sources WHERE id = :id")
-    suspend fun deleteWorkSourceClaim(id: String)
+    suspend fun deleteWorkSourceClaimRaw(id: String)
 
     @Query("DELETE FROM work_sources WHERE workId = :workId AND sourceUrl = :sourceUrl")
-    suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String)
+    suspend fun deleteWorkSourceForUrlRaw(workId: String, sourceUrl: String)
 
-    /** The scam purge — removes every catalog claim of the scam source types. */
-    @Query("DELETE FROM work_sources WHERE sourceId IN (:types)")
-    suspend fun deleteWorkSourcesBySourceIds(types: List<String>)
+    @Query("DELETE FROM work_sources WHERE sourceId IN (:types) AND workId IN (:workIds)")
+    suspend fun deleteWorkSourceTypesForWorksRaw(types: List<String>, workIds: List<String>)
+
+    @Query("SELECT workId FROM work_sources WHERE id = :id LIMIT 1")
+    suspend fun workIdForSourceClaim(id: String): String?
+
+    @Query("SELECT DISTINCT workId FROM work_sources WHERE sourceId IN (:types) AND workId > :afterWorkId ORDER BY workId LIMIT :limit")
+    suspend fun workIdsForSourceTypesPage(types: List<String>, afterWorkId: String, limit: Int): List<String>
+
+    /** Claim removal and its searchable projection become visible together. */
+    @Transaction
+    suspend fun deleteWorkSourcesForWork(workId: String) {
+        deleteWorkSourcesForWorkRaw(workId)
+        deleteWorkSearchRows(workId)
+    }
+
+    @Transaction
+    suspend fun deleteWorkSourceClaim(id: String) {
+        val workId = workIdForSourceClaim(id) ?: return
+        deleteWorkSourceClaimRaw(id)
+        refreshWorkSearchIndex(workId)
+    }
+
+    @Transaction
+    suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String) {
+        deleteWorkSourceForUrlRaw(workId, sourceUrl)
+        refreshWorkSearchIndex(workId)
+    }
+
+    /** Bound transaction size; refresh each affected Work once, not once per physical claim. */
+    @Transaction
+    suspend fun deleteWorkSourceTypesPage(types: List<String>, afterWorkId: String): List<String> {
+        val ids = workIdsForSourceTypesPage(types, afterWorkId, 100)
+        if (ids.isNotEmpty()) {
+            deleteWorkSourceTypesForWorksRaw(types, ids)
+            ids.forEach { refreshWorkSearchIndex(it) }
+        }
+        return ids
+    }
+
+    /** The scam purge retains searchable mixed-source Works and yields between bounded pages. */
+    suspend fun deleteWorkSourcesBySourceIds(types: List<String>) {
+        if (types.isEmpty()) return
+        var after = ""
+        while (true) {
+            val ids = deleteWorkSourceTypesPage(types, after)
+            if (ids.isEmpty()) return
+            after = ids.last()
+            kotlinx.coroutines.yield()
+        }
+    }
 
     @Query("SELECT * FROM sources WHERE id = :sourceId LIMIT 1")
     suspend fun getSourceById(sourceId: String): SourceEntity?

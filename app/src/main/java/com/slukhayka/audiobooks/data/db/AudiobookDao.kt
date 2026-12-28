@@ -7,6 +7,8 @@ import com.slukhayka.audiobooks.data.authors.AuthorSummary
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
 import com.slukhayka.audiobooks.data.entries.PERSONAL_ORIGIN_SQL_LIST
 import com.slukhayka.audiobooks.data.source.SourceRegistry
+import com.slukhayka.audiobooks.data.source.SourceAccessMode
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.flow.Flow
 import com.slukhayka.audiobooks.data.imports.ChapterOrder
 import com.slukhayka.audiobooks.data.imports.ChapterReorderResult
@@ -212,6 +214,25 @@ interface AudiobookDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSources(sources: List<SourceEntity>)
+
+    /** A deduplicated Source is visible only with its complete initial track set. */
+    @Transaction
+    suspend fun insertSourceWithTracksIfAbsent(source: SourceEntity, tracks: List<SourceTrackEntity>): Boolean {
+        require(tracks.all { it.sourceId == source.id })
+        if (getSourceByUrl(source.url) != null) return false
+        var allocatedId = source.id
+        var suffix = 0
+        while (getSourceById(allocatedId) != null) {
+            suffix++
+            allocatedId = "${source.id}-$suffix"
+        }
+        insertSources(listOf(if (allocatedId == source.id) source else source.copy(id = allocatedId)))
+        insertTracks(if (allocatedId == source.id) tracks else tracks.map { track ->
+            track.copy(sourceId = allocatedId,
+                id = com.slukhayka.audiobooks.data.metadata.MetadataAssertions.trackId(allocatedId, track.trackIndex))
+        })
+        return true
+    }
 
     /** The book a source belongs to — the dedupe lookup of an existing track's owner. */
     @Query("SELECT bookId FROM sources WHERE id = :sourceId LIMIT 1")
@@ -448,6 +469,12 @@ interface AudiobookDao {
     )
     suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity>
 
+    @Query(
+        "SELECT st.localFilePath FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +
+            "WHERE st.id = :trackId AND s.bookId = :bookId"
+    )
+    suspend fun getTrackLocalFilePath(bookId: String, trackId: String): String?
+
     /** The tracks of every source of a book as a Flow — per-chapter offline state (#397). */
     @Query(
         "SELECT st.* FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +
@@ -549,20 +576,66 @@ interface AudiobookDao {
     @Query("DELETE FROM sources WHERE id = :sourceId")
     suspend fun deleteSourceById(sourceId: String)
 
-    /** ADR-0035 / #607 — removes one work's whole source surface (shared-tombstone consumption). */
     @Query("DELETE FROM work_sources WHERE workId = :workId")
-    suspend fun deleteWorkSourcesForWork(workId: String)
+    suspend fun deleteWorkSourcesForWorkRaw(workId: String)
 
-    /** ADR-0035 / #607 — removes ONE source's catalog claim by its URL. */
     @Query("DELETE FROM work_sources WHERE id = :id")
-    suspend fun deleteWorkSourceClaim(id: String)
+    suspend fun deleteWorkSourceClaimRaw(id: String)
 
     @Query("DELETE FROM work_sources WHERE workId = :workId AND sourceUrl = :sourceUrl")
-    suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String)
+    suspend fun deleteWorkSourceForUrlRaw(workId: String, sourceUrl: String)
 
-    /** The scam purge — removes every catalog claim of the scam source types. */
-    @Query("DELETE FROM work_sources WHERE sourceId IN (:types)")
-    suspend fun deleteWorkSourcesBySourceIds(types: List<String>)
+    @Query("DELETE FROM work_sources WHERE sourceId IN (:types) AND workId IN (:workIds)")
+    suspend fun deleteWorkSourceTypesForWorksRaw(types: List<String>, workIds: List<String>)
+
+    @Query("SELECT workId FROM work_sources WHERE id = :id LIMIT 1")
+    suspend fun workIdForSourceClaim(id: String): String?
+
+    @Query("SELECT DISTINCT workId FROM work_sources WHERE sourceId IN (:types) AND workId > :afterWorkId ORDER BY workId LIMIT :limit")
+    suspend fun workIdsForSourceTypesPage(types: List<String>, afterWorkId: String, limit: Int): List<String>
+
+    /** Claim removal and its searchable projection become visible together. */
+    @Transaction
+    suspend fun deleteWorkSourcesForWork(workId: String) {
+        deleteWorkSourcesForWorkRaw(workId)
+        deleteWorkSearchRows(workId)
+    }
+
+    @Transaction
+    suspend fun deleteWorkSourceClaim(id: String) {
+        val workId = workIdForSourceClaim(id) ?: return
+        deleteWorkSourceClaimRaw(id)
+        refreshWorkSearchIndex(workId)
+    }
+
+    @Transaction
+    suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String) {
+        deleteWorkSourceForUrlRaw(workId, sourceUrl)
+        refreshWorkSearchIndex(workId)
+    }
+
+    /** Bound transaction size; refresh each affected Work once, not once per physical claim. */
+    @Transaction
+    suspend fun deleteWorkSourceTypesPage(types: List<String>, afterWorkId: String): List<String> {
+        val ids = workIdsForSourceTypesPage(types, afterWorkId, 100)
+        if (ids.isNotEmpty()) {
+            deleteWorkSourceTypesForWorksRaw(types, ids)
+            ids.forEach { refreshWorkSearchIndex(it) }
+        }
+        return ids
+    }
+
+    /** The scam purge retains searchable mixed-source Works and yields between bounded pages. */
+    suspend fun deleteWorkSourcesBySourceIds(types: List<String>) {
+        if (types.isEmpty()) return
+        var after = ""
+        while (true) {
+            val ids = deleteWorkSourceTypesPage(types, after)
+            if (ids.isEmpty()) return
+            after = ids.last()
+            kotlinx.coroutines.yield()
+        }
+    }
 
     @Query("SELECT * FROM sources WHERE id = :sourceId LIMIT 1")
     suspend fun getSourceById(sourceId: String): SourceEntity?
@@ -738,6 +811,22 @@ interface AudiobookDao {
         }
     }
 
+    /** Publishes a catalogue claim without replacing an unrelated URL on an ID collision. */
+    @Transaction
+    suspend fun upsertSubmissionWorkSource(source: WorkSourceEntity): Boolean {
+        val existing = getWorkSourcesForWorkSync(source.workId)
+        val sameUrl = existing.firstOrNull { it.sourceId == source.sourceId && it.sourceUrl == source.sourceUrl }
+        if (sameUrl != null) return safeUpsertWorkSource(source.copy(id = sameUrl.id))
+        val usedIds = existing.mapTo(hashSetOf()) { it.id }
+        var id = source.id
+        var suffix = 0
+        while (id in usedIds) {
+            suffix++
+            id = "${source.id}-$suffix"
+        }
+        return safeUpsertWorkSource(source.copy(id = id))
+    }
+
     // --- Пошуковий індекс: FTS4 projection of the mirror (#822, #823) ------
     //
     // One row per mergeable Work, folded by SearchIndexNormalize on BOTH
@@ -761,7 +850,13 @@ interface AudiobookDao {
     @Query("SELECT workId, title, author, series, narrator FROM works_fts WHERE workId IN (:ids)")
     suspend fun workSearchDocuments(ids: List<String>): List<WorkSearchFtsEntity>
 
-    /** Bounded reads of the SAME index for one-edit recovery; no independent vocabulary cache. */
+    /**
+     * Bounded reads of the same index for one-edit recovery. Grouping is cheaper on
+     * a miss. Keep it through the first page-sized rowid range: if every initial row
+     * matched an anchor, the first query skipped grouping and the tail may be a miss.
+     * Beyond that range probe both indexes only for unanchored works. Both branches
+     * require two distinct nonempty names across editions and facets.
+     */
     @Query(
         "SELECT rowid AS rowId, workId, title, author, series, narrator || ' ' || " +
             "COALESCE((SELECT GROUP_CONCAT(e.narrator, ' ') FROM editions e WHERE " +
@@ -773,9 +868,14 @@ interface AudiobookDao {
             "author LIKE :a OR author LIKE :b OR author LIKE :c OR " +
             "series LIKE :a OR series LIKE :b OR series LIKE :c OR " +
             "narrator LIKE :a OR narrator LIKE :b OR narrator LIKE :c OR " +
-            "workId IN (SELECT workId FROM (SELECT workId, narrator AS name FROM editions WHERE narrator != '' " +
-            "UNION SELECT workId, narratorId AS name FROM edition_facets WHERE narratorId IS NOT NULL AND narratorId != '') " +
-            "GROUP BY workId HAVING COUNT(DISTINCT name) > 1) " +
+            "CASE WHEN :afterRowId <= :limit THEN workId IN (" +
+            "SELECT workId FROM (SELECT workId, narrator AS name FROM editions WHERE narrator != '' " +
+            "UNION ALL SELECT workId, narratorId AS name FROM edition_facets WHERE narratorId != '') " +
+            "GROUP BY workId HAVING MIN(name) != MAX(name)) " +
+            "ELSE (SELECT COUNT(DISTINCT name) FROM (" +
+            "SELECT narrator AS name FROM editions WHERE workId = works_fts.workId AND narrator != '' " +
+            "UNION ALL SELECT narratorId AS name FROM edition_facets WHERE workId = works_fts.workId AND narratorId != ''" +
+            ")) > 1 END " +
             ") ORDER BY rowid LIMIT :limit"
     )
     suspend fun workSearchCorrectionCandidates(a: String, b: String, c: String, limit: Int, afterRowId: Long): List<WorkSearchCandidateRow>
@@ -879,19 +979,6 @@ interface AudiobookDao {
     suspend fun firstFacetNarrator(workId: String): String?
 
     /**
-     * #824 — every rendition language the mirror holds for one Work, for the
-     * local search card. Both carriers: catalogue/domain editions anchor the
-     * Work id, library editions anchor the library row — the facets (always
-     * domain-anchored) cover the latter.
-     */
-    @Query(
-        "SELECT DISTINCT language FROM edition_facets WHERE workId = :workId AND language IS NOT NULL AND language != '' " +
-            "UNION " +
-            "SELECT DISTINCT language FROM editions WHERE workId = :workId AND language != ''"
-    )
-    suspend fun editionLanguagesForWork(workId: String): List<String>
-
-    /**
      * Rewrites one Work's index row from the owning rows. Idempotent:
      * re-writing an unchanged Work yields the same row. Works without an
      * identity (blank mergeKey) are never indexed — a leftover row is
@@ -908,26 +995,35 @@ interface AudiobookDao {
     @Transaction
     suspend fun refreshWorkSearchIndex(workId: String) {
         val work = getWorkById(workId) ?: return
+        val sourceClaims = getWorkSourcesForWorkSync(workId)
         if (work.mergeKey.isBlank() || isBookTombstoned(work.id) ||
-            !isIndexableWork(getWorkSourcesForWorkSync(workId))
+            !isIndexableWork(sourceClaims)
         ) {
             deleteWorkSearchRows(workId)
             return
         }
         val narrator = workSearchNarrators(workId).joinToString(" ")
         val knownEntries = narrationsForWork(workId)
+        // A public claim may contribute text only while its Source row exists.
+        // Account/session-backed and local descriptions cannot lend a hidden
+        // match to a different public Source of the same Work.
+        val catalogDescriptions = sourceClaims.asSequence().filter { claim ->
+            !SourceRegistry.isScam(claim.sourceId) && claim.sourceId != "local" &&
+                SourceRegistry.modeFor(claim.sourceId) == SourceAccessMode.DIRECT &&
+                claim.sourceUrl.toHttpUrlOrNull()?.let { it.username.isEmpty() && it.password.isEmpty() } == true
+        }.mapNotNull { it.catalogDescription?.take(4000)?.takeIf(String::isNotBlank) }.toList()
         // The FTS series column is secondary search text only. Actual series
         // display and membership continue to read works/series_members.
         val secondary = (listOfNotNull(work.seriesTitle, work.seriesIndex?.toString()) +
             catalogGenresForKeys(listOf(workId)).map { it.label } +
-            knownEntries.flatMap { listOf(it.genre, it.description) })
+            knownEntries.flatMap { listOf(it.genre, it.description) } + catalogDescriptions)
             .filter { it.isNotBlank() }.distinct().joinToString(" ")
         deleteWorkSearchRows(workId)
         insertWorkSearchRow(
             workId = workId,
-            title = SearchIndexNormalize.titleField(work.title),
+            title = SearchIndexNormalize.searchableTitleField(work.title),
             author = SearchIndexNormalize.personField(work.author),
-            series = SearchIndexNormalize.titleField(secondary),
+            series = SearchIndexNormalize.searchableTitleField(secondary),
             narrator = SearchIndexNormalize.personField(narrator)
         )
     }
@@ -1078,24 +1174,52 @@ interface AudiobookDao {
     @Query("SELECT * FROM works w WHERE EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id) AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id) ORDER BY w.addedAt DESC,w.id ASC")
     fun observeCatalogWorks(): Flow<List<WorkEntity>>
 
-    /**
-     * #484 — the genre/description already known per Work, in ONE bulk read:
-     * the recommendation embedding text gains them without a per-candidate
-     * lookup. A Work without an owned entry simply has no facts row.
-     */
+    /** Only explicit refusals count. An unrecognised carrier remains a possible alternative. */
     @Query(
         """
-        SELECT w.mergeKey AS mergeKey,
-               MAX(a.genre) AS genre,
-               MAX(a.description) AS description
-        FROM works w
-        JOIN library_entries le ON le.workId = w.id
-        JOIN audiobooks a ON a.id = le.id
-        WHERE w.mergeKey != '' AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)
-        GROUP BY w.mergeKey
+        SELECT DISTINCT COALESCE(NULLIF(w.mergeKey, ''), w.id)
+        FROM work_sources blocked JOIN works w ON w.id = blocked.workId
+        WHERE blocked.sourceId IN (:refused)
+          AND NOT EXISTS (
+              SELECT 1 FROM work_sources other
+              WHERE other.workId = w.id AND other.sourceId NOT IN (:refused)
+          )
         """
     )
-    fun observeWorkFacts(): Flow<List<WorkFacts>>
+    fun observeRefusedOnlyWorkKeys(refused: List<String>): Flow<List<String>>
+
+    /** Mirror genres are available before import. Keep personal descriptions bounded. */
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(w.mergeKey, ''), w.id) AS mergeKey,
+               COALESCE(facets.genre, personal.genre) AS genre,
+               COALESCE(NULLIF(TRIM(personal.description), ''), public.description) AS description
+        FROM works w
+        LEFT JOIN (
+            SELECT workId, GROUP_CONCAT(displayName, ' · ') AS genre
+            FROM (
+                SELECT DISTINCT wg.workId, gf.displayName
+                FROM work_genres wg JOIN genre_facets gf ON gf.id = wg.genreId
+                WHERE TRIM(gf.displayName) != ''
+                ORDER BY wg.workId, gf.displayName
+            )
+            GROUP BY workId
+        ) facets ON facets.workId = w.id
+        LEFT JOIN (
+            SELECT le.workId, MAX(a.genre) AS genre,
+                   MAX(CASE WHEN :withDescriptions THEN SUBSTR(a.description, 1, 1200) END) AS description
+            FROM library_entries le JOIN audiobooks a ON a.id = le.id
+            WHERE le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)
+            GROUP BY le.workId
+        ) personal ON personal.workId = w.id
+        LEFT JOIN (
+            SELECT workId, MAX(SUBSTR(catalogDescription, 1, 1200)) AS description
+            FROM work_sources WHERE :withDescriptions AND catalogDescription IS NOT NULL GROUP BY workId
+        ) public ON public.workId = w.id
+        WHERE facets.workId IS NOT NULL OR personal.workId IS NOT NULL OR public.description IS NOT NULL
+        """
+    )
+    fun observeWorkFacts(withDescriptions: Boolean = true): Flow<List<WorkFacts>>
 
     @Query("SELECT COUNT(*) FROM works")
     suspend fun countWorks(): Int

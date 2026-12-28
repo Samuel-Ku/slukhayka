@@ -36,6 +36,77 @@ class CancelDownloadTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test
+    fun `completion cleans only unchanged URL keys of the exact dotted chapter`() = runTest {
+        val dao = FakeAudiobookDao()
+        val base = "https://sound-books.net/dotted"
+        seedBook(dao, "b.1", 2, base)
+        audioDir().mkdirs()
+        fun partial(id: String, url: String) =
+            File(audioDir(), DownloadResumePolicy.resumeTempName(id, url)).apply { writeText("old") }
+        val stale = partial("b.1-ch1", "stale")
+        val replaced = partial("b.1-ch1", "replaced")
+        val audio = partial("b.1-ch1", "audio").apply { writeBytes(ByteArray(4096)) }
+        val audioTag = File(audio.path + ".etag").apply { writeText("\"v1\"") }
+        val tagged = partial("b.1-ch1", "tagged")
+        val tag = File(tagged.path + ".etag").apply { writeText("\"v1\"") }
+        val other = partial("b.1-ch1.extra", "other")
+        val malformed = File(audioDir(), "b.1-ch1.bad.mp3.resume").apply { writeText("keep") }
+        val gate = CompletableDeferred<Unit>()
+        val pauses = mutableListOf<Int>()
+        val streams = (0..1).associate { "$base/$it.mp3" to (ByteArray(2048) { i -> i.toByte() } to 2048L) }
+        val downloads = downloader(dao, CountingFetcher(streams), gate, pauses)
+        val run = async { downloads.downloadAudiobookOffline("b.1") }
+        runCurrent()
+        assertEquals(2, pauses.size)
+        replaced.writeText("a later attempt")
+        // Simulate an independent writer that bypasses the in-process owner token.
+        fun replacePreservingMetadata(file: File, bytes: ByteArray) {
+            assertEquals(file.length(), bytes.size.toLong())
+            val replacement = File(audioDir(), "replacement")
+            replacement.writeBytes(bytes)
+            assertTrue(replacement.setLastModified(file.lastModified()))
+            assertTrue(replacement.renameTo(file))
+        }
+        val newerAudio = ByteArray(4096).apply { this[lastIndex] = 1 }
+        replacePreservingMetadata(audio, newerAudio)
+        replacePreservingMetadata(tag, "\"v2\"".toByteArray())
+        val late = partial("b.1-ch1", "late")
+        gate.complete(Unit)
+        run.await()
+        assertFalse(stale.exists())
+        assertEquals("a later attempt", replaced.readText())
+        org.junit.Assert.assertArrayEquals(newerAudio, audio.readBytes())
+        assertEquals("\"v1\"", audioTag.readText())
+        assertEquals("old", tagged.readText())
+        assertEquals("\"v2\"", tag.readText())
+        assertEquals("old", late.readText())
+        assertEquals("old", other.readText())
+        assertEquals("keep", malformed.readText())
+    }
+
+    @Test
+    fun `a changed validator before adoption prevents Range and preserves both files`() = runTest {
+        val dao = FakeAudiobookDao()
+        val base = "https://sound-books.net/changed"
+        seedBook(dao, "b1", 2, base)
+        audioDir().mkdirs()
+        val partial = File(audioDir(), DownloadResumePolicy.resumeTempName("b1-ch1", "$base/1.mp3"))
+        partial.writeText("old")
+        val tag = File(partial.path + ".etag").apply { writeText("\"v1\"") }
+        val modified = tag.lastModified()
+        val fetcher = CountingFetcher((0..1).associate { "$base/$it.mp3" to (ByteArray(2048) to 2048L) })
+        val downloads = downloader(dao, fetcher, CompletableDeferred(Unit), mutableListOf()) {
+            tag.writeText("\"v2\"")
+            assertTrue(tag.setLastModified(modified))
+        }
+        downloads.downloadAudiobookOffline("b1")
+        assertTrue(fetcher.rangeStreamRequests.isEmpty())
+        assertTrue("$base/1.mp3" in fetcher.sizedStreamRequests)
+        assertEquals("old", partial.readText())
+        assertEquals("\"v2\"", tag.readText())
+    }
+
     @Test fun `cancel removes orphan temps from a previous process regardless of generation`() = runTest {
         val dao = FakeAudiobookDao()
         seedBook(dao, "b1", 1, "https://sound-books.net/b1")
@@ -91,6 +162,8 @@ class CancelDownloadTest {
             try { downloads.downloadAudiobookOffline("b1") }
             finally { downloads.unregisterDownloadJob("b1", owner) }
         }
+        val stale = File(audioDir(), DownloadResumePolicy.resumeTempName("b1-ch1", "old"))
+        stale.writeText("retain until success")
         val old = start()
         try {
             assertTrue(entered[0].await(10, java.util.concurrent.TimeUnit.SECONDS))
@@ -102,11 +175,13 @@ class CancelDownloadTest {
                 val replacementTemp = audioDir().listFiles()!!.single { it.name.endsWith(".tmp") }
                 release[0].countDown()
                 old.join()
+                assertEquals("retain until success", stale.readText())
                 assertTrue("Old finally must not unregister replacement", downloads.isDownloading("b1"))
                 assertTrue("Old cleanup must not delete replacement temp", replacementTemp.exists())
                 assertEquals(DownloadState.DOWNLOADING, dao.getAudiobookById("b1")?.downloadState)
                 release[1].countDown()
                 replacement.await()
+                assertFalse(stale.exists())
                 assertTrue(File(audioDir(), "b1-ch1.mp3").readBytes().contentEquals(ByteArray(1024) { 21 }))
                 assertTrue(File(audioDir(), "b1-ch0.mp3").readBytes().contentEquals(ByteArray(1024) { 7 }))
             } finally { release[1].countDown(); replacement.cancel(); replacement.join() }
@@ -177,7 +252,8 @@ class CancelDownloadTest {
         dao: FakeAudiobookDao,
         fetcher: CountingFetcher,
         pauseGate: CompletableDeferred<Unit>,
-        pauseCalls: MutableList<Int>
+        pauseCalls: MutableList<Int>,
+        firstPause: () -> Unit = {},
     ): OfflineDownloads {
         val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, null, emptyList()))
         return OfflineDownloads(
@@ -188,6 +264,7 @@ class CancelDownloadTest {
             pacing = PacingPolicy(PacingParams(0, 0, 1000, 60_000), kotlin.random.Random(0)),
             pauseFor = {
                 pauseCalls += 1
+                if (pauseCalls.size == 1) firstPause()
                 // Park every pacing pause after the first: workers run inline
                 // on Unconfined, so chapter 0 always completes first while
                 // chapters 1..N wait here — the cancel lands mid-queue with

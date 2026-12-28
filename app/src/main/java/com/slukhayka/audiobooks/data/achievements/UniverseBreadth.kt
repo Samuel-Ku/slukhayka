@@ -27,16 +27,22 @@ import com.slukhayka.audiobooks.data.universe.UniverseMatcher
  */
 object UniverseBreadth {
 
-    fun largest(books: List<OwnLibraryBook>, universes: List<UniverseList>): Long =
-        books.mapNotNull { book ->
-            UniverseMatcher.resolve(universes, book.seriesTitle.orEmpty(), book.seriesUrl)
-                ?.let { match -> match.universe.id to book.workId }
+    fun largest(books: List<OwnLibraryBook>, universes: List<UniverseList>): Long {
+        if (books.isEmpty() || universes.isEmpty()) return 0L
+
+        val index = UniverseMatcher.Index(universes)
+        // A missing title used to resolve as "". Even a curated alias can fold to that key.
+        val untitled = index.resolve("", null)
+        val works = HashMap<String, MutableSet<String>>()
+        for (book in books) {
+            val match = if (book.seriesTitle == null && book.seriesUrl == null) {
+                untitled
+            } else {
+                index.resolve(book.seriesTitle.orEmpty(), book.seriesUrl)
+            }
+            val id = match?.universe?.id ?: continue
+            works.getOrPut(id) { HashSet() }.add(book.workId)
         }
-            .distinct()
-            .groupingBy { it.first }
-            .eachCount()
-            .values
-            .maxOrNull()
-            ?.toLong()
-            ?: 0L
+        return works.values.maxOfOrNull { it.size.toLong() } ?: 0L
+    }
 }

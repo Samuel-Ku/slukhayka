@@ -420,8 +420,19 @@ class App : Application() {
 
     /** #290 — local personalization controls; shared upload is not part of this graph. */
     val recommendationSettings: RecommendationSettingsStore by lazy {
-        RecommendationSettingsStore(this)
+        RecommendationSettingsStore(this) { recommendationJournal.clear() }
     }
+    internal val recommendationJournal: com.slukhayka.audiobooks.data.recommend.RecommendationJournal by lazy {
+        // Deliberately absent from both Android backup allowlists.
+        val prefs = getSharedPreferences("local_recommendation_shelf", MODE_PRIVATE)
+        com.slukhayka.audiobooks.data.recommend.RecommendationJournal(
+            read = { prefs.getString("shelf", null) },
+            write = { prefs.edit().putString("shelf", it).apply() },
+            owner = { listenerReviews?.currentListenerId() },
+            enabled = { recommendationSettings.state.value.localPersonalizationEnabled }
+        )
+    }
+
     val recommendationPreferences: RecommendationPreferences by lazy {
         RecommendationPreferences(audiobookDao, recommendationSettings,
             onNotInterestedAccepted = { recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.NOT_INTERESTED_CHOSEN) })
@@ -813,6 +824,10 @@ class App : Application() {
      * 4read profile. A successful local WebView session is never itself a
      * reason to publish its URLs to another listener.
      */
+    val sourceContentAssessments by lazy {
+        com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentStore(this)
+    }
+
     private val cleanProfileProber: CleanProfileProber by lazy {
         val fetcher = HttpFetcher()
         CleanProfileProber { url, headers ->
@@ -835,11 +850,11 @@ class App : Application() {
     }
 
     internal val verifiedSourceProfilePublisher: VerifiedSourceProfilePublisher by lazy {
-        VerifiedSourceProfilePublisher(sharedMetaStore, cleanProfileProber)
+        VerifiedSourceProfilePublisher(sharedMetaStore, cleanProfileProber, contentAssessments = sourceContentAssessments)
     }
 
     internal val verifiedSourceProfileReader: VerifiedSourceProfileReader by lazy {
-        VerifiedSourceProfileReader(sharedMetaStore, cleanProfileProber)
+        VerifiedSourceProfileReader(sharedMetaStore, cleanProfileProber, contentAssessments = sourceContentAssessments)
     }
 
     /**
@@ -1419,6 +1434,7 @@ class App : Application() {
             database.audiobookDao(),
             sourceAdapters,
             libraryImport,
+            contentAssessments = sourceContentAssessments,
             popularityAssertionStore = PopularityAssertionStore(database.audiobookDao()),
             // #1723 — the curated lists are loaded by the startup batch on IO;
             // the provider is read at match time, so building this module on
@@ -1780,6 +1796,7 @@ class App : Application() {
             progressSync = progressSync,
             bookFetcher = libraryEntries::getBookSync,
             onBookCompleted = { bookId ->
+                recommendationJournal.completed(bookId)
                 bookFeedbackStore.completed(bookId)
                 recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.BOOK_COMPLETED)
                 // #1174 (друга смуга): the end-of-book event is the completion
@@ -1788,7 +1805,22 @@ class App : Application() {
                 // — in that order, inside the one call.
                 clearAbandonMarkOnCompletion(bookId)
             },
-            onListeningObservation = achievementRecorder::recordObservation,
+            onListeningObservation = { observation ->
+                achievementRecorder.recordObservation(observation)
+                if (observation is com.slukhayka.audiobooks.data.listening.ListeningObservation.Stopped) {
+                    recommendationJournal.stopped()
+                }
+                if (observation is com.slukhayka.audiobooks.data.listening.ListeningObservation.Played) {
+                    val state = playerManager.playerState.value
+                    val edition = observation.bookId
+                    if (edition != null && edition == state.currentBook?.id && recommendationJournal.tracks(edition)) {
+                        if (recommendationJournal.played(edition, observation.millis,
+                                playerManager.listeningEndMs(edition), state.playbackSpeed)) {
+                            recommendationSettings.recordRecommendationPlaybackStart()
+                        }
+                    }
+                }
+            },
             onActualPlaybackStarted = { offline ->
                 recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.PLAYBACK_STARTED)
                 if (offline) recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.OFFLINE_PLAYBACK_STARTED)
@@ -1796,7 +1828,13 @@ class App : Application() {
                 // materialized from the mirror becomes the listener's book, so
                 // «Продовжити» keeps it after a restart. Opening the page
                 // alone never reaches this callback.
-                playerManager.playerState.value.currentBook?.id?.let { bookId ->
+                playerManager.playerState.value.currentBook?.let { book ->
+                    val bookId = book.id
+                    val work = book.mergeKey.ifBlank { book.workId.orEmpty().ifBlank { bookId } }
+                    val chapters = playerManager.playerState.value.chapters
+                    val duration = if (chapters.isNotEmpty() && chapters.all { it.durationSeconds > 0 })
+                        chapters.sumOf { it.durationSeconds } * 1000L else book.totalDurationSeconds * 1000L
+                    recommendationJournal.started(work, bookId, duration)
                     achievementScope.launch {
                         runCatching { libraryEntries.markPlaybackStarted(bookId) }
                     }
@@ -2090,7 +2128,15 @@ class App : Application() {
         // #1741 — the identity bootstraps anonymous auth and device bindings
         // through Firestore, so it waits for App Check.
         launchAfterAppCheck {
-            runCatching { listenerIdentity.ensure() }
+            try {
+                val identity = listenerIdentity
+                if (identity is FirebaseListenerIdentity) identity.ensureWithStartupBindingMigration()
+                else identity.ensure()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Startup recovery retries on the next launch.
+            }
         }
     }
 

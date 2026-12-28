@@ -58,7 +58,7 @@ internal fun <T> List<T>.matchingLibraryRows(query: String, entity: (T) -> Audio
             continue
         }
         if (tokens.isEmpty()) continue
-        val title = SearchIndexNormalize.personField(book.title)
+        val title = SearchIndexNormalize.searchableTitleField(book.title)
         val author = SearchIndexNormalize.personField(book.author)
         val extra = MergeKey.normalizePerson(
             listOfNotNull(book.seriesTitle, book.seriesIndex?.toString(), book.genre, book.description.take(512)).joinToString(" ")

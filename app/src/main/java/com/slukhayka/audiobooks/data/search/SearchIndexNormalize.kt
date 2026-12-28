@@ -7,15 +7,21 @@ import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
  * Normalization for the local search index (#822, #823).
  *
  * Both sides retain the searchable title, including volume names after a
- * colon or dash. The collection person fold supplies punctuation, diacritics
- * and trailing-parenthetical trimming without the legacy title identity cut.
+ * colon, dash or parentheses. Parentheses are search separators, not an
+ * instruction to discard annotation words. Identity and person folds stay separate.
  * The write side and MATCH query share this fold.
  *
  * Pure JVM: no Android, no Room — unit-tested without Robolectric.
  */
 object SearchIndexNormalize {
 
-    /** Fold of a title-like field (Work title, series title). */
+    /** Current search fold for Work titles, series and queries. */
+    fun searchableTitleField(text: String?): String =
+        if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(
+            MetadataAssertions.normalizeTitle(text).replace('(', ' ').replace(')', ' ')
+        )
+
+    /** Historical title fold for migration 47→48 and volume identity matching. */
     fun titleField(text: String?): String =
         if (text.isNullOrBlank()) "" else CollectionMatcher.normalizeAuthor(MetadataAssertions.normalizeTitle(text))
 
@@ -41,22 +47,34 @@ object SearchIndexNormalize {
      * index then).
      */
     fun matchQuery(query: String, maxTokens: Int = 10): String? {
-        val tokens = titleField(query)
+        val tokens = searchableTitleField(query)
             .split(' ')
             .filter { it.isNotBlank() }
             .take(maxTokens.coerceIn(1, 10))
         if (tokens.isEmpty()) return null
+        val uniqueTokens = tokens.distinct()
+        val candidatesByToken = uniqueTokens.associateWith {
+            if (SearchMatch.latinTransliterationToken(it)) SearchMatch.cyrillicCandidates(it) else emptyList()
+        }
+        val phraseTransliteration = tokens.size > 1 &&
+            tokens.any { it.length in 1..3 && SearchMatch.latinTransliterationToken(it, 1) } &&
+            candidatesByToken.values.any { it.isNotEmpty() }
+        val shortCandidates = if (phraseTransliteration) uniqueTokens
+            .filter { it.length in 1..3 && SearchMatch.latinTransliterationToken(it, 1) }
+            .associateWith { SearchMatch.cyrillicCandidates(it, phrase = true) } else emptyMap()
         return tokens.joinToString(" ") { token ->
-            if (token.uppercase() in FTS_OPERATORS) "\"$token\""
+            if (token in FTS_OPERATORS) "\"$token\""
             else {
-                val candidates = SearchMatch.cyrillicCandidates(token)
+                val candidates = shortCandidates[token] ?: candidatesByToken.getValue(token)
                 if (candidates.isEmpty()) "$token*"
-                else (listOf(token) + candidates).joinToString(" OR ", "(", ")") { "$it*" }
+                else (listOf(token) + candidates).joinToString(" OR ", "(", ")") {
+                    if (token.length < 4 && it != token) it else "$it*"
+                }
             }
         }
     }
 
-    private val FTS_OPERATORS = setOf("AND", "OR", "NOT", "NEAR")
+    private val FTS_OPERATORS = setOf("and", "or", "not", "near")
 
     /**
      * Rank of one folded (title, author) pair against the folded query: an

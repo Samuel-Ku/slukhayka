@@ -12,6 +12,7 @@ import com.slukhayka.audiobooks.data.source.SourceRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,6 +57,189 @@ class WorkSearchIndexRoomTest {
             val match = SearchIndexNormalize.matchQuery(query) ?: return@runBlocking emptyList()
             dao.matchWorkSearch(match, limit)
         }
+
+    @Test
+    fun `source supplied descriptions update and rebuild without fabricating library entries`() = runBlocking {
+        // Requires #2068 catalogDescription carrier. No owned book or audio is inserted.
+        val repo = catalog()
+        val written = repo.writeWorkEdition("soundbooks", "Сад місячних карт", "Орися Лугова", "",
+            "https://sound-books.net/moon-maps", language = "")
+        val workId = written.work.id
+        val source = dao.getWorkSourcesForWorkSync(workId).single()
+        val originalDescription = "Експедиція знаходить бурштинову обсерваторію серед туманних скель."
+        assertTrue(dao.safeUpsertWorkSource(source.copy(catalogDescription = originalDescription)))
+        assertEquals(listOf(workId), matchIds("бурштинову обсерваторію"))
+        assertEquals(originalDescription, dao.getWorkSourcesForWorkSync(workId).single().catalogDescription)
+        assertEquals(0, dao.countLibraryEntries())
+        assertTrue(dao.getPersonalAudiobooksOnce().isEmpty())
+        assertTrue(dao.getAllAudiobooksOnce().isEmpty())
+        org.junit.Assert.assertNull(dao.getEditionForWork(workId))
+
+        val revisedDescription = "Мандрівники шукають порцеляновий маяк на північному узбережжі."
+        assertTrue(dao.safeUpsertWorkSource(source.copy(catalogDescription = revisedDescription)))
+        assertTrue("replaced source text must not linger", matchIds("бурштинову обсерваторію").isEmpty())
+        assertEquals(listOf(workId), matchIds("порцеляновий маяк"))
+        dao.deleteWorkSearchRows(workId)
+        assertTrue(matchIds("порцеляновий маяк").isEmpty())
+        dao.repairWorkSearchIndex(0) { }
+        assertEquals("projection repair must use the persisted claim", listOf(workId), matchIds("порцеляновий маяк"))
+        assertTrue(matchIds("бурштинову обсерваторію").isEmpty())
+        assertTrue("a translation absent from all source claims must not be invented", matchIds("Garden of Moon Maps").isEmpty())
+        assertEquals(written.work, dao.getWorkById(workId))
+        assertEquals(1, dao.workSearchRowCount())
+        assertEquals(0, dao.countLibraryEntries())
+        assertTrue(dao.getAllAudiobooksOnce().isEmpty())
+    }
+
+    @Test
+    fun `removing one source removes only its description on rebuild`() = runBlocking {
+        val repo = catalog()
+        val first = repo.writeWorkEdition("soundbooks", "Сад місячних карт", "Орися Лугова", "",
+            "https://sound-books.net/moon-maps", language = "")
+        repo.writeWorkEdition("sluhayua", "Сад місячних карт", "Орися Лугова", "",
+            "https://sluhay.com.ua/moon-maps", language = "")
+        val sources = dao.getWorkSourcesForWorkSync(first.work.id).associateBy { it.sourceId }
+        val removed = sources.getValue("soundbooks")
+        val kept = sources.getValue("sluhayua").copy(catalogDescription = "Стежка веде до глиняної фортеці над рікою.")
+        assertTrue(dao.safeUpsertWorkSource(removed.copy(catalogDescription = "Дослідники відкривають сапфірову бібліотеку під землею.")))
+        assertTrue(dao.safeUpsertWorkSource(kept))
+        assertEquals(listOf(first.work.id), matchIds("сапфірову бібліотеку"))
+        assertEquals(listOf(first.work.id), matchIds("глиняної фортеці"))
+        dao.deleteWorkSourceClaim(removed.id)
+        assertTrue("source removal must immediately purge its search text", matchIds("сапфірову бібліотеку").isEmpty())
+        assertEquals(listOf(first.work.id), matchIds("глиняної фортеці"))
+        dao.deleteWorkSearchRows(first.work.id)
+        dao.repairWorkSearchIndex(0) { }
+        assertTrue(matchIds("сапфірову бібліотеку").isEmpty())
+        assertEquals(listOf(first.work.id), matchIds("глиняної фортеці"))
+        assertEquals(listOf(kept), dao.getWorkSourcesForWorkSync(first.work.id))
+        assertEquals(1, dao.countWorks())
+        assertEquals(1, dao.workSearchRowCount())
+        assertEquals(0, dao.countLibraryEntries())
+        assertTrue(dao.getAllAudiobooksOnce().isEmpty())
+        org.junit.Assert.assertNull(dao.getEditionForWork(first.work.id))
+    }
+
+    @Test
+    fun `public local search matches supplied description with no narrator and clears only explicit removed text`() = runBlocking {
+        val repo = catalog()
+        val written = repo.writeWorkEdition("soundbooks", "Ліхтар над затокою", "Марта Осіння", "",
+            "https://sound-books.net/lagoon", language = "",
+            description = "Мандрівка відкриває кришталеву оранжерею посеред пустелі.")
+        repo.writeWorkEdition("sluhayua", "Ліхтар над затокою", "Марта Осіння", "",
+            "https://sluhay.com.ua/lagoon", language = "",
+            description = "Таємнича майстерня зберігає малахітовий компас для мореплавців.")
+        val before = dao.getWorkSourcesForWorkSync(written.work.id).associateBy { it.sourceId }
+        val previews = mutableListOf<GlobalSearchUpdate>()
+        val found = repo.searchAllSources("кришталеву оранжерею", onUpdate = previews::add)
+        assertEquals(listOf(written.work.title), found.map { it.title })
+        assertEquals(setOf("soundbooks", "sluhayua"), found.single().sources.map { it.sourceId }.toSet())
+        assertTrue(found.single().indexedMatch)
+        assertTrue(found.single().narrator.isBlank())
+        assertTrue(found.single().narrators.isEmpty())
+        assertEquals(listOf(written.work.title), previews.first().results.map { it.title })
+        assertTrue(repo.searchAllSources("кришталеву обсерваторію").isEmpty())
+        // A sparse write does not revoke a claim. This explicit persisted null does.
+        assertTrue(dao.safeUpsertWorkSource(before.getValue("soundbooks").copy(catalogDescription = null)))
+        assertTrue(matchIds("кришталеву оранжерею").isEmpty())
+        assertTrue(repo.searchAllSources("кришталеву оранжерею").isEmpty())
+        assertEquals(listOf(written.work.title), repo.searchAllSources("малахітовий компас").map { it.title })
+        assertEquals(before.getValue("sluhayua"), dao.getWorkSourcesForWorkSync(written.work.id).single { it.sourceId == "sluhayua" })
+        assertEquals(written.work, dao.getWorkById(written.work.id))
+        assertEquals(2, dao.getWorkSourcesForWorkSync(written.work.id).size)
+        assertEquals(0, dao.countLibraryEntries())
+        assertTrue(dao.getAllAudiobooksOnce().isEmpty())
+        org.junit.Assert.assertNull(dao.getEditionForWork(written.work.id))
+    }
+
+    @Test
+    fun `forbidden source description cannot enrich an honest sibling work search`() = runBlocking {
+        val repo = catalog()
+        val written = repo.writeWorkEdition("soundbooks", "Вітрила на обрії", "Остап Верес", "",
+            "https://sound-books.net/sails", language = "",
+            description = "Подорож відкриває сріблястий водоспад на острові.")
+        val good = dao.getWorkSourcesForWorkSync(written.work.id).single()
+        assertTrue(SourceRegistry.isScam("4read"))
+        val rejected = listOf(
+            Triple("4read", "https://4read.org/forbidden-description", "обсидіанову піраміду"),
+            Triple("sluhay", "https://sluhay.com/private-description", "нефритову печеру"),
+            Triple("telegram", "https://t.me/private-description", "аметистову вежу"),
+            Triple("unknown-provider", "https://unknown.example/description", "базальтову галерею"),
+            Triple("local", "content://documents/private-description", "опалову мозаїку"),
+            Triple("soundbooks", "file:///private/description", "смарагдову долину"),
+            Triple("soundbooks", "https://synthetic-user:synthetic-pass@sound-books.net/private", "рубінову арку")
+        )
+        for ((index, rejectedClaim) in rejected.withIndex()) {
+            val (sourceId, url, words) = rejectedClaim
+            assertTrue(dao.safeUpsertWorkSource(good.copy(id = "forbidden-description-$index", sourceId = sourceId,
+                sourceUrl = url, catalogDescription = "Мандрівник знаходить $words за морем.")))
+            assertTrue("forbidden provenance $sourceId must not enter FTS", matchIds(words).isEmpty())
+            assertTrue(repo.searchAllSources(words).isEmpty())
+        }
+        assertEquals(listOf(written.work.title), repo.searchAllSources("сріблястий водоспад").map { it.title })
+        assertTrue(repo.searchAllSources("сріблястий водоспад").single().sources.any { it.url == good.sourceUrl })
+        dao.deleteWorkSearchRows(written.work.id)
+        dao.repairWorkSearchIndex(4) { assertEquals(5, it) }
+        rejected.forEach { (_, _, words) -> assertTrue(matchIds(words).isEmpty()) }
+        assertEquals(listOf(written.work.id), matchIds("сріблястий водоспад"))
+    }
+
+    @Test
+    fun `version four repair adds persisted catalogue description once`() = runBlocking {
+        val written = catalog().writeWorkEdition("soundbooks", "Сторожа узбережжя", "Марта Осіння", "",
+            "https://sound-books.net/coast", language = "",
+            description = "Схованка містить лазуритовий телескоп у скелястій бухті.")
+        val claims = dao.getWorkSourcesForWorkSync(written.work.id)
+        dao.deleteWorkSearchRows(written.work.id)
+        dao.insertWorkSearchRow(written.work.id, "сторожа узбережжя", "марта осіння", "", "")
+        assertTrue(matchIds("лазуритовий телескоп").isEmpty())
+        var version = 4
+        dao.repairWorkSearchIndex(version) { version = it }
+        assertEquals(5, version)
+        assertEquals(listOf(written.work.id), matchIds("лазуритовий телескоп"))
+        assertEquals(claims, dao.getWorkSourcesForWorkSync(written.work.id))
+        assertEquals(written.work, dao.getWorkById(written.work.id))
+        dao.repairWorkSearchIndex(version) { error("v5 must not repair again") }
+        assertEquals(1, dao.workSearchRowCount())
+        assertEquals(0, dao.countLibraryEntries())
+    }
+
+    @Test
+    fun `version three projection repair restores parenthetical text and keeps progress identity`() = runBlocking {
+        // FTS4 also indexes workId. Keep the parenthetical words after a subtitle
+        // separator so the legacy key cannot satisfy the query by itself.
+        val written = catalog().writeWorkEdition(
+            "t1", "Обсерваторія: ніч (Коло 42)", "Орися Лугова", "Голос",
+            "https://t1.example/observatory", language = "uk")
+        val work = written.work
+        val claims = dao.getWorkSourcesForWorkSync(work.id)
+        val edition = dao.getEditionForWork(work.id)!!
+        val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(
+            id = work.id, title = work.title, author = work.author, narrator = "Голос",
+            description = "", coverDrawableRes = 0, genre = "", sourceUrl = claims.single().sourceUrl)
+        dao.insertAudiobooks(listOf(book))
+        val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+            editionId = edition.id, bookId = book.id, currentPositionSeconds = 123L,
+            lastPausedAtEpochMs = 7000L)
+        dao.savePlaybackProgress(progress)
+        dao.deleteWorkSearchRows(work.id)
+        dao.insertWorkSearchRow(work.id, "обсерваторія ніч", "орися лугова", "", "голос")
+        assertEquals(1, dao.workSearchRowCount())
+        assertFalse(work.id.contains("коло", ignoreCase = true))
+        assertTrue(matchIds("Коло 42").isEmpty())
+        var version = 3
+        dao.repairWorkSearchIndex(version) { version = it }
+        assertEquals(WORK_SEARCH_PROJECTION_VERSION, version)
+        assertEquals(listOf(work.id), matchIds("Коло 42"))
+        assertTrue(matchIds("Коло 43").isEmpty())
+        assertEquals(work, dao.getWorkById(work.id))
+        assertEquals(claims, dao.getWorkSourcesForWorkSync(work.id))
+        assertEquals(edition, dao.getEditionById(edition.id))
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+        assertEquals(1, dao.workSearchRowCount())
+        dao.repairWorkSearchIndex(version) { error("current projection must not rerun repair") }
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+    }
 
     @Test
     fun `cancelled projection repair never persists completion`() = runBlocking {
@@ -243,6 +427,71 @@ class WorkSearchIndexRoomTest {
      * The honest Work written alongside it is the guard's selectivity control:
      * a blanket refusal would fail this test from the other side.
      */
+    @Test
+    fun `removing source claims immediately updates search and preserves listener state`() = runBlocking {
+        for (door in listOf("claim", "url", "sourceTypes", "work")) {
+            val title = "Сад видалення $door"
+            val first = catalog().writeWorkEdition("t1", title, "Орися Лугова", "Голос",
+                "https://t1.example/$door", language = "uk")
+            catalog().writeWorkEdition("t2", title, "Орися Лугова", "Голос",
+                "https://t2.example/$door", language = "uk")
+            val workId = first.work.id
+            val edition = dao.getEditionForWork(workId)!!
+            val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(
+                id = workId, title = title, author = "Орися Лугова", narrator = "Голос",
+                description = "", coverDrawableRes = 0, genre = "", sourceUrl = "https://t1.example/$door")
+            dao.insertAudiobooks(listOf(book))
+            val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+                editionId = edition.id, bookId = workId, currentPositionSeconds = 73L,
+                lastPausedAtEpochMs = 9000L, preferredSpeed = 1.5f)
+            val bookmark = com.slukhayka.audiobooks.data.db.BookmarkEntity(
+                id = 2000L + listOf("claim", "url", "sourceTypes", "work").indexOf(door),
+                bookId = workId, editionId = edition.id, chapterIndex = 0,
+                chapterTitle = "Розділ", timestampSeconds = 70L, note = "Локальна нотатка", createdAt = 1L)
+            dao.savePlaybackProgress(progress)
+            dao.insertBookmark(bookmark)
+            val claims = dao.getWorkSourcesForWorkSync(workId).associateBy { it.sourceId }
+            assertEquals(door, listOf(workId), matchIds(title))
+            suspend fun remove(sourceId: String) {
+                val claim = claims.getValue(sourceId)
+                when (door) {
+                    "claim" -> dao.deleteWorkSourceClaim(claim.id)
+                    "url" -> dao.deleteWorkSourceForUrl(workId, claim.sourceUrl)
+                    "sourceTypes" -> dao.deleteWorkSourcesBySourceIds(listOf(sourceId))
+                    "work" -> dao.deleteWorkSourcesForWork(workId)
+                }
+            }
+            remove("t1")
+            if (door != "work") {
+                assertEquals("$door must retain sibling discoverability", listOf(workId), matchIds(title))
+                assertEquals(listOf(claims.getValue("t2")), dao.getWorkSourcesForWorkSync(workId))
+                remove("t2")
+            }
+            assertTrue("$door must purge stale FTS without explicit refresh or repair", matchIds(title).isEmpty())
+            assertTrue(dao.workSearchDocuments(listOf(workId)).isEmpty())
+            assertTrue(dao.getWorkSourcesForWorkSync(workId).isEmpty())
+            assertEquals(first.work, dao.getWorkById(workId))
+            assertEquals(edition, dao.getEditionById(edition.id))
+            assertEquals(progress, dao.getPlaybackProgressSync(workId))
+            assertEquals(bookmark, dao.getBookmarkById(bookmark.id))
+        }
+    }
+
+    @Test
+    fun `bulk removal crosses page boundary and excludes works with only blocked sources left`() = runBlocking {
+        val catalog = catalog()
+        repeat(101) { index ->
+            catalog.writeWorkEdition("gone", "Сузір’я $index", "Автор", "", "https://gone.example/$index")
+        }
+        catalog.writeWorkEdition("4read", "Сузір’я 0", "Автор", "", "https://4read.org/0")
+        val kept = catalog.writeWorkEdition("keep", "Сузір’я 9", "Автор", "", "https://keep.example/9")
+        assertEquals(101, dao.workSearchRowCount())
+        dao.deleteWorkSourcesBySourceIds(listOf("gone"))
+        assertEquals(1, dao.workSearchRowCount())
+        assertEquals(listOf(kept.work.id), matchIds("Сузір’я"))
+        assertTrue(dao.workIdsForSourceTypesPage(listOf("gone"), "", 1).isEmpty())
+    }
+
     @Test
     fun `scam-only work never reaches works_fts through any write door`() = runBlocking {
         val catalog = catalog()

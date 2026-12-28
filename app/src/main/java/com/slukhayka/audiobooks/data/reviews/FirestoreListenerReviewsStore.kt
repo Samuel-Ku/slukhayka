@@ -3,6 +3,9 @@ package com.slukhayka.audiobooks.data.reviews
 import android.content.Context
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.ListenSource
+import com.google.firebase.firestore.SnapshotListenOptions
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -10,6 +13,16 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /**
  * Spec-40 #277 — the Firestore implementation of [ListenerReviewsStore]:
@@ -27,13 +40,41 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  */
 class FirestoreListenerReviewsStore(private val firestore: FirebaseFirestore) : ListenerReviewsStore {
 
+    internal fun currentListenerId() = FirebaseAuth.getInstance(firestore.app).currentUser?.uid
+
+    /** Never sign in or fetch reviews for ranking. Discard the previous account on every switch. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun cachedOwnRatings(): Flow<Pair<String?, Map<String, Int>>> = callbackFlow {
+        val auth = FirebaseAuth.getInstance(firestore.app)
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }.distinctUntilChanged().flatMapLatest { uid ->
+        if (uid == null) flowOf(null to emptyMap<String, Int>())
+        else cachedRatingsFor(uid).map { uid to it }.onStart { emit(uid to emptyMap()) }
+    }.catch { emit(null to emptyMap()) }.distinctUntilChanged()
+
+    private fun cachedRatingsFor(uid: String): Flow<Map<String, Int>> = callbackFlow {
+        val options = SnapshotListenOptions.Builder().setSource(ListenSource.CACHE).build()
+        val registration = firestore.collection(COLLECTION).whereEqualTo("uid", uid)
+            .addSnapshotListener(options) { snapshot, _ ->
+                // Local edits, rollback and deletion all replace the entire snapshot.
+                val ratings = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    doc.data?.let { ListenerReviewCodec.ownRating(uid, doc.id, it) }
+                }.toMap()
+                trySend(ratings)
+            }
+        awaitClose { registration.remove() }
+    }.conflate()
+
     /** The profile reads only this listener's locally cached ratings. */
     suspend fun cachedRatings(uid: String): List<ListenerReview> {
         if (uid.isBlank()) return emptyList()
         return firestore.collection(COLLECTION).whereEqualTo("uid", uid)
             .get(com.google.firebase.firestore.Source.CACHE)
-            .awaitDocuments().orEmpty()
-            .mapNotNull(ListenerReviewCodec::fromMap)
+            .awaitSnapshot()?.documents.orEmpty()
+            .filterNot { it.hasPendingWrites }
+            .mapNotNull { ListenerReviewCodec.fromMap(it.data) }
             .filter { it.uid == uid }
             .sortedByDescending { it.editedAt ?: it.createdAt }
     }
@@ -48,32 +89,40 @@ class FirestoreListenerReviewsStore(private val firestore: FirebaseFirestore) : 
      * can keep its last confirmed snapshot instead of showing an empty
      * community.
      */
-    override suspend fun queryWorkDocumentsOrNull(workId: String): List<Map<String, Any>>? {
-        // The ordered query needs a (workId ASC, createdAt DESC) composite
-        // index; until it exists (or on any other transport hiccup) the
-        // plain equality query serves — decode() enforces newest-first.
-        val ordered = runCatching {
+    override suspend fun queryWorkDocumentsOrNull(workId: String): List<Map<String, Any>>? =
+        queryWorkSnapshot(workId)?.documents
+            ?.filterNot { it.hasPendingWrites }
+            ?.map { it.data }
+
+    override suspend fun queryWorkSnapshot(workId: String): ReviewQuerySnapshot? {
+        val ordered = try {
             firestore.collection(COLLECTION)
                 .whereEqualTo(FIELD_WORK_ID, workId)
                 .orderBy(FIELD_CREATED_AT, Query.Direction.DESCENDING)
                 .get()
-                .awaitDocuments()
-        }.getOrNull()
+                .awaitSnapshot()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         if (ordered != null) return ordered
         return firestore.collection(COLLECTION)
             .whereEqualTo(FIELD_WORK_ID, workId)
             .get()
-            .awaitDocuments()
+            .awaitSnapshot()
     }
 
     override suspend fun queryWorksDocuments(workIds: List<String>): List<Map<String, Any>> {
         val result = mutableListOf<Map<String, Any>>()
         for (chunk in workIds.chunked(MAX_WHERE_IN)) {
-            result += firestore.collection(COLLECTION)
+            val snapshot = firestore.collection(COLLECTION)
                 .whereIn(FIELD_WORK_ID, chunk)
                 .get()
-                .awaitDocuments()
-                .orEmpty()
+                .awaitSnapshot()
+            result += snapshot?.documents.orEmpty()
+                .filterNot { it.hasPendingWrites }
+                .map { it.data }
         }
         return result
     }
@@ -119,11 +168,32 @@ class FirestoreListenerReviewsStore(private val firestore: FirebaseFirestore) : 
         ReviewDeleteReceipt.Rejected
     }
 
-    /** Bridges the Play Services [Task] onto a coroutine: documents or null on failure. */
-    private suspend fun Task<com.google.firebase.firestore.QuerySnapshot>.awaitDocuments(): List<Map<String, Any>>? =
-        suspendCancellableCoroutine { cont ->
-            addOnSuccessListener { snapshot -> cont.resume(snapshot.documents.mapNotNull { it.data }) }
-            addOnFailureListener { cont.resume(null) }
+    /** Read metadata is local transport state, never a field in a shared document. */
+    private suspend fun Task<com.google.firebase.firestore.QuerySnapshot>.awaitSnapshot(): ReviewQuerySnapshot? =
+        suspendCancellableCoroutine { continuation ->
+            addOnSuccessListener(reviewWriteTaskExecutor) { snapshot ->
+                if (continuation.isActive) {
+                    continuation.resume(
+                        ReviewQuerySnapshot(
+                            snapshot.documents.mapNotNull { document ->
+                                document.data?.let { data ->
+                                    ReviewDocumentSnapshot(data, document.metadata.hasPendingWrites())
+                                }
+                            },
+                            if (snapshot.metadata.isFromCache) ReviewReadProvenance.CACHE
+                            else ReviewReadProvenance.SERVER,
+                        )
+                    )
+                }
+            }
+            addOnFailureListener(reviewWriteTaskExecutor) {
+                if (continuation.isActive) continuation.resume(null)
+            }
+            addOnCanceledListener(reviewWriteTaskExecutor) {
+                if (continuation.isActive) {
+                    continuation.cancel(CancellationException("Firestore review query was cancelled"))
+                }
+            }
         }
 
     companion object {

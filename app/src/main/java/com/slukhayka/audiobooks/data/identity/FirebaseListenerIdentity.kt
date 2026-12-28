@@ -9,6 +9,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
@@ -37,7 +40,8 @@ class FirebaseListenerIdentity(
     private val local: LocalCredentialStore,
     private val fallback: LocalOnlyIdentity,
     private val bindings: FirestoreDeviceBindings? = null,
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    private val bindingUpgradeMarker: java.io.File? = null
 ) : ListenerIdentity {
 
     override suspend fun ensure(): ListenerProfile {
@@ -86,6 +90,32 @@ class FirebaseListenerIdentity(
             // Firebase unreachable / not configured at runtime — local-only
             // profile for this launch; the real bootstrap retries next time.
             fallback.ensure()
+        }
+    }
+
+    /** Only an already authenticated installation can need a legacy binding upgrade. */
+    internal suspend fun ensureWithStartupBindingMigration() {
+        val marker = bindingUpgradeMarker
+        if (marker == null || marker.isFile || bindings == null) {
+            ensure()
+            return
+        }
+        val user = runCatching { auth.currentUser }.getOrNull()
+        val previous = user?.let { runCatching { local.load() }.getOrNull() }
+        val profile = ensure()
+        if (previous == null || user == null) return
+        val email = previous.email ?: return
+        val password = previous.password ?: return
+        val context = currentCoroutineContext()
+        fun stillCurrent() = context.isActive && auth.currentUser === user &&
+            sameBindingCredentials(previous, local.load())
+        migrateStartupBindingOnce(
+            marker,
+            eligible = user.uid == previous.uid && profile.uid == previous.uid &&
+                email.isNotBlank() && password.isNotBlank(),
+            stillCurrent = ::stillCurrent
+        ) {
+            bindings.ensureBoundIfAbsent(previous.uid, RecoveryCodec.encode(email, password), ::stillCurrent)
         }
     }
 
@@ -270,9 +300,29 @@ class FirebaseListenerIdentity(
                 // Spec-40 #276: the silent same-phone restore rides Firestore
                 // when it exists; without it only Auto Backup covers reinstall.
                 bindings = firestore?.let { FirestoreDeviceBindings(it) { DeviceIds.androidId(context) } },
+                bindingUpgradeMarker = java.io.File(context.noBackupFilesDir, "derived-binding-upgrade-v1"),
                 random = random
             )
             return firebase
         }
+    }
+}
+
+// Generating a display name does not change the credentials for a binding.
+internal fun sameBindingCredentials(previous: StoredCredentials, current: StoredCredentials?): Boolean =
+    current != null && previous.uid == current.uid &&
+        previous.email == current.email && previous.password == current.password
+
+internal suspend fun migrateStartupBindingOnce(
+    marker: java.io.File,
+    eligible: Boolean,
+    stillCurrent: () -> Boolean,
+    attempt: suspend () -> Boolean
+) {
+    if (marker.exists() || !eligible || !stillCurrent()) return
+    val resolved = attempt()
+    if (resolved && stillCurrent()) {
+        currentCoroutineContext().ensureActive()
+        runCatching { marker.createNewFile() }
     }
 }

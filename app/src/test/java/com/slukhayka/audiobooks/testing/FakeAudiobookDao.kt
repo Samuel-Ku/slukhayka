@@ -478,6 +478,13 @@ class FakeAudiobookDao(
     override suspend fun getTracksForSourceSync(sourceId: String): List<SourceTrackEntity> =
         tracksState.value.filter { it.sourceId == sourceId }.sortedBy { it.trackIndex }
 
+    override suspend fun getTrackLocalFilePath(bookId: String, trackId: String): String? {
+        val track = tracksState.value.firstOrNull { it.id == trackId } ?: return null
+        return track.localFilePath.takeIf {
+            sourcesState.value.any { it.id == track.sourceId && it.bookId == bookId }
+        }
+    }
+
     override suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity> {
         val sourceIds = sourcesState.value.filter { it.bookId == bookId }.map { it.id }.toSet()
         return tracksState.value.filter { it.sourceId in sourceIds }.sortedBy { it.trackIndex }
@@ -701,21 +708,28 @@ class FakeAudiobookDao(
         sourcesState.update { current -> current.filterNot { it.id == sourceId } }
     }
 
-    override suspend fun deleteWorkSourcesForWork(workId: String) {
+    override suspend fun deleteWorkSourcesForWorkRaw(workId: String) {
         workSourcesState.update { current -> current.filterNot { it.workId == workId } }
     }
 
-    override suspend fun deleteWorkSourceClaim(id: String) {
+    override suspend fun deleteWorkSourceClaimRaw(id: String) {
         workSourcesState.update { rows -> rows.filterNot { it.id == id } }
     }
 
-    override suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String) {
+    override suspend fun deleteWorkSourceForUrlRaw(workId: String, sourceUrl: String) {
         workSourcesState.update { current -> current.filterNot { it.workId == workId && it.sourceUrl == sourceUrl } }
     }
 
-    override suspend fun deleteWorkSourcesBySourceIds(types: List<String>) {
-        workSourcesState.update { current -> current.filterNot { it.sourceId in types } }
+    override suspend fun deleteWorkSourceTypesForWorksRaw(types: List<String>, workIds: List<String>) {
+        workSourcesState.update { current -> current.filterNot { it.sourceId in types && it.workId in workIds } }
     }
+
+    override suspend fun workIdForSourceClaim(id: String): String? =
+        workSourcesState.value.firstOrNull { it.id == id }?.workId
+
+    override suspend fun workIdsForSourceTypesPage(types: List<String>, afterWorkId: String, limit: Int): List<String> =
+        workSourcesState.value.asSequence().filter { it.sourceId in types && it.workId > afterWorkId }
+            .map { it.workId }.distinct().sorted().take(limit).toList()
 
     override suspend fun getBookIdBySourceId(sourceId: String): String? =
         sourcesState.value.firstOrNull { it.id == sourceId }?.bookId
@@ -1177,11 +1191,6 @@ class FakeAudiobookDao(
     override suspend fun firstFacetNarrator(workId: String): String? =
         editionFacetsState.value.firstOrNull { it.workId == workId && !it.narratorId.isNullOrBlank() }?.narratorId
 
-    override suspend fun editionLanguagesForWork(workId: String): List<String> =
-        (editionFacetsState.value.filter { it.workId == workId }.mapNotNull { it.language?.takeIf { code -> code.isNotBlank() } } +
-            editionsState.value.filter { it.workId == workId }.map { it.language }.filter { it.isNotBlank() })
-            .distinct()
-
     // --- Spec-25 (#171): the universe resolution cache ---------------------
 
     override suspend fun upsertUniverse(universe: UniverseEntity) {
@@ -1280,7 +1289,16 @@ class FakeAudiobookDao(
     override fun observeWorks(): Flow<List<WorkEntity>> = worksState
 
     /** #484 — the fake owns no entry facts; the pool honestly has none. */
-    override fun observeWorkFacts(): Flow<List<com.slukhayka.audiobooks.data.db.WorkFacts>> =
+    override fun observeRefusedOnlyWorkKeys(refused: List<String>): Flow<List<String>> =
+        combine(worksState, workSourcesState) { works, sources ->
+            val byWork = sources.groupBy { it.workId }
+            works.mapNotNull { work ->
+                val carriers = byWork[work.id] ?: return@mapNotNull null
+                work.mergeKey.ifBlank { work.id }.takeIf { carriers.all { it.sourceId in refused } }
+            }.distinct()
+        }
+
+    override fun observeWorkFacts(withDescriptions: Boolean): Flow<List<com.slukhayka.audiobooks.data.db.WorkFacts>> =
         kotlinx.coroutines.flow.flowOf(emptyList())
 
     /** ADR-0041 — the discovery pool: only Works with at least one claim. */

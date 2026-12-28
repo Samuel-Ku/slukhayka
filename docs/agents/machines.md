@@ -9,7 +9,7 @@
 |---|---|---|---|---|---|
 | hub (координатор) | ця машина | — | `~/.ssh/id_ed25519` (GitHub) | 4 ядра / 15 ГБ | проєктний `gradle.properties` |
 | ~~воркер `openclaw-home`~~ | ~~`192.168.2.223`~~ | ~~`semen`~~ | — | 4 ядра / 19 ГБ | **виведено з використання 2026-10-25**; не диспетчити |
-| воркер `dragonborn` | `192.168.2.167` | `viktoriyayastremska` | `~/.ssh/id_ed25519_omarchy` | 12 ядер / 31 ГБ | **тихий режим**: 6 ядер із 12 (`taskset 0-5`), `nice +10`, `-Xmx4g`, `workers.max=2`, `parallel=false` |
+| воркер `dragonborn` | SSH-профіль `dragonborn` на хабі | `viktoriyayastremska` | `~/.ssh/id_ed25519_omarchy` | 12 ядер / 31 ГБ | `gt ./gradlew` — 4 ядра (`taskset -c 0-3`), `nice +19`, `-Xmx4g`, `workers.max=2`, `parallel=false`. Для інших команд через `gt` діє `nice +10` |
 
 
 ## Звідки читають цей файл
@@ -18,22 +18,42 @@
 зокрема з Mac, де працює FreeMilk, «ця машина» — не хаб, і типовий ключ воркера
 (`~/.ssh/id_ed25519_omarchy`) там відсутній. Звідти хаб дістають профілем
 `dsh-agent` (`~/.ssh/agent/slukhayka-dsh/config`, `stealth@100.105.252.1`), а
-воркера — лише через хаб: `ssh dsh-agent ssh viktoriyayastremska@192.168.2.167`.
+воркера — лише через хаб. Якщо профіль не підключено до основного
+конфіга SSH, вкажи його явно.
+
+```sh
+ssh -F ~/.ssh/agent/slukhayka-dsh/config dsh-agent ssh dragonborn hostname
+```
+
 Тому `run-issue.sh` і `remote-run.sh` із такого Mac не йдуть, і перший симптом —
 `Permission denied (publickey)`, хоч ключ воркера прийнято. `sdlc status` (див.
 `swarm.md`) — те, що питають першим, а не журнал таймера.
 
-**Коли `dsh-agent` не резолвиться.** Імʼя живе в mDNS: якщо його немає
-(`Could not resolve hostname`), хаб відповідає за адресою Tailscale
-(`100.105.252.1`), і той самий профіль працює з `-o HostName=…`: ключ той
-самий, міняється лише імʼя. Перший контакт за новою адресою впирається в
-`Host key verification failed` — ключ той самий, що в `known_hosts`, тож його
-додають у КОПІЮ файла (`-o UserKnownHostsFile=/tmp/hub_known_hosts`), а не в
-`~/.ssh`: агент у цьому чаті пише лише у свої теки. Коли мовчить і LAN-шлях
-(`No route to host`), відповідає саме адреса Tailscale; `ssh-keyscan -t ed25519`
-порівнює її ключ зі збереженим, перш ніж покластися на нього.
+**Коли хаб недоступний у LAN.** Для Tailscale залиш перевірку ключа
+за відомою LAN-адресою хаба. `HostKeyAlias` використовує наявний запис
+у `known_hosts` цього профілю. Якщо ключ не збігається, зупинись і звір
+його з власником машини.
+
+```sh
+ssh -F ~/.ssh/agent/slukhayka-dsh/config -o HostKeyAlias=192.168.2.166 \
+  -o HostName=100.105.252.1 dsh-agent ssh dragonborn hostname
+```
+
+## Коли адреса воркера змінилася
+
+27 грудня стара адреса з таблиці відповідала `No route to host`. Профіль
+на хабі вже вів на живу машину. З хаба перевір `ssh -o BatchMode=yes dragonborn hostname`.
+Очікувана відповідь — `dragonborn`. Для разової команди передай
+`scripts/swarm/remote-run.sh` ім’я `dragonborn`. Якщо ім’я не працює,
+звір `ssh -G dragonborn` з `getent ahostsv4 dragonborn.local` і перевір ключ
+машини перед зміною профілю. Не запускай ту саму збірку на хабі, доки
+не перевіриш стан попередньої на воркері.
 
 ## Як це використовує раннер
+
+`run-issue.sh` передає ssh параметр `-F /dev/null`, тому профіль хаба там
+не діє. Передай перевірену поточну адресу і явно задай
+`SWARM_WORKER_USER=viktoriyayastremska` для нової числової адреси.
 
 `scripts/swarm/run-issue.sh <тікет> <адреса>` сам визначає користувача за
 адресою (`dragonborn`/`192.168.2.167` → `viktoriyayastremska`, решта → `semen`);

@@ -46,7 +46,6 @@ class RecommendationPreferences(
     fun declineSharedLearning() = settingsStore.declineSharedLearning(System.currentTimeMillis())
     fun setSharedLearningConsent(granted: Boolean) = settingsStore.setSharedLearningConsent(granted)
     fun recordDetailOpen() = settingsStore.recordMeaningfulInteraction()
-    fun recordPlaybackStart() = settingsStore.recordRecommendationPlaybackStart()
 
     suspend fun reset() {
         dao.clearRecommendationPreferences()

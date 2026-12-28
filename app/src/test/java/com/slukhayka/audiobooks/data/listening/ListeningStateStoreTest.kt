@@ -55,6 +55,42 @@ class ListeningStateStoreTest {
     }
 
     @Test
+    fun `confirmed rewind writes one complete row and never clears a newer pause`() = runTest {
+        val chapter = TestDataFactory.chaptersFor(book)[0]
+        for (marker in listOf(1000L, 2000L)) {
+            store.updateProgress(book.id, chapterIndex = 0, positionSeconds = 30L)
+            val original = dao.getPlaybackProgressSync(book.id)!!
+            dao.savePlaybackProgress(original.copy(
+                lastPausedAtEpochMs = marker, preferredSpeed = 1.5f, isCompleted = true))
+            val writes = mutableListOf<PlaybackProgressEntity>()
+            val recordingDao = object : AudiobookDao by dao {
+                override suspend fun savePlaybackProgress(progress: PlaybackProgressEntity) {
+                    writes += progress
+                    dao.savePlaybackProgress(progress)
+                }
+                override suspend fun updatePausedAt(bookId: String, pausedAt: Long?) {
+                    error("rewind consumption must not use a separate marker update")
+                }
+            }
+            val recordingStore = ListeningStateStore(recordingDao)
+            recordingStore.updateProgressForChapter(book.id, chapter.id, 27L,
+                consumedPauseAt = 1000L)
+            assertEquals("one row write must contain position and marker together", 1, writes.size)
+            val committed = writes.single()
+            val expectedMarker: Long? = if (marker == 1000L) null else 2000L
+            assertEquals(27L, committed.currentPositionSeconds)
+            assertEquals(expectedMarker, committed.lastPausedAtEpochMs)
+            assertEquals(original.editionId, committed.editionId)
+            assertEquals(book.id, committed.bookId)
+            assertEquals(0, committed.currentChapterIndex)
+            assertEquals(1.5f, committed.preferredSpeed ?: 0f, 0.001f)
+            assertTrue(committed.isCompleted)
+            val persisted = dao.getPlaybackProgressSync(book.id)!!
+            assertEquals(committed, persisted)
+        }
+    }
+
+    @Test
     fun `pause during a pending checkpoint survives the checkpoint write`() = runTest {
         store.updateProgress(book.id, chapterIndex = 0, positionSeconds = 10L)
         val checkpointRead = CompletableDeferred<Unit>()

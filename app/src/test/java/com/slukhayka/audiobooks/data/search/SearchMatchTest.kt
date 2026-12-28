@@ -139,4 +139,18 @@ class SearchMatchTest {
         assertEquals(20, SearchMatch.tokens(longQuery).size)
         assertEquals(10, SearchIndexNormalize.matchQuery(longQuery)!!.split(' ').size)
     }
+    @Test fun `short transliteration needs a proven long Cyrillic anchor in the phrase`() {
+        assertNotNull(title("nich u lisakh", "Ніч у лісах"))
+        assertNull(title("nich u lisakh", "Ніч уява лісах"))
+        assertNull(title("dim za richkoiu", "Дім завжди річкою"))
+        assertNotNull(title("dim za richkoiu", "Дім за річкою"))
+        assertNotNull(title("my i zorianyi sad", "Ми і зоряний сад"))
+        assertNull(title("dim", "Дім"))
+        assertNull(title("u", "У"))
+        assertNull(title("garden za", "Garden за"))
+        assertNull(title("richkoiu or", "Річкою ор"))
+        assertNull(title("richkoiu 12", "Річкою 13"))
+        assertEquals(0, title("garden of stars", "Garden of stars")!!.rank)
+    }
+
 }

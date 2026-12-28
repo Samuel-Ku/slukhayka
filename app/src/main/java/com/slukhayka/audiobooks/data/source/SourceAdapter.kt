@@ -30,7 +30,8 @@ data class SourceBook(
      * one language does not repeat it per book — the write path falls back to
      * [SourceAdapter.contentLanguage].
      */
-    val language: String = ""
+    val language: String = "",
+    val description: String = ""
 )
 
 /**

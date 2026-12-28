@@ -57,6 +57,71 @@ class FeedSnapshotRefreshTest {
     )
 
     @Test
+    fun `forced retry never joins a completed partial flight awaiting cleanup`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val catalog = FeedSnapshotPolicy.FEED_CATALOG
+        val prefix = listOf(book("Prefix"))
+        val complete = prefix + book("Rest")
+        val terminal = CompletableDeferred<FeedRefreshOutcome>()
+        terminal.complete(FeedRefreshOutcome.Data(prefix, now, isPartial = true))
+        retainTerminalFlight(module, "sluhayua|$catalog||0", terminal)
+        var calls = 0
+        try {
+            val result = module.refresh("sluhayua", catalog, forceRefresh = true) {
+                calls++
+                complete
+            }
+            assertEquals("terminal partial is not an active shared fetch", 1, calls)
+            assertEquals(FeedRefreshOutcome.Data(complete, now), result)
+            assertEquals(complete, persistence.stored.values.single().books)
+        } finally {
+            module.close()
+        }
+    }
+
+    @Test
+    fun `forced retry never joins a cancelled flight awaiting cleanup`() = runBlocking {
+        val persistence = FakePersistence()
+        val module = module(persistence)
+        val catalog = FeedSnapshotPolicy.FEED_CATALOG
+        val terminal = CompletableDeferred<FeedRefreshOutcome>()
+        terminal.cancel()
+        retainTerminalFlight(module, "sluhayua|$catalog||0", terminal)
+        val complete = listOf(book("Recovered"))
+        var calls = 0
+        try {
+            val result = module.refresh("sluhayua", catalog, forceRefresh = true) {
+                calls++
+                complete
+            }
+            assertEquals(1, calls)
+            assertEquals(FeedRefreshOutcome.Data(complete, now), result)
+            assertEquals(complete, persistence.stored.values.single().books)
+        } finally {
+            module.close()
+        }
+    }
+
+    // Reproduce the observable completion/cleanup window directly. A timing
+    // race would not reliably hold this slot after Deferred became terminal.
+    // Only the fixture touches internals; assertions use refresh and persistence.
+    private fun retainTerminalFlight(
+        module: FeedSnapshotRefresh,
+        identity: String,
+        deferred: CompletableDeferred<FeedRefreshOutcome>
+    ) {
+        val holderClass = FeedSnapshotRefresh::class.java.declaredClasses
+            .single { it.simpleName == "InFlight" }
+        val constructor = holderClass.declaredConstructors.single().apply { isAccessible = true }
+        val holder = constructor.newInstance(deferred, AtomicInteger(1))
+        val field = FeedSnapshotRefresh::class.java.getDeclaredField("inFlight").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val flights = field.get(module) as java.util.concurrent.ConcurrentHashMap<String, Any>
+        flights[identity] = holder
+    }
+
+    @Test
     fun `partial walk preserves the complete snapshot and retry fetches the complete catalogue`() = runBlocking {
         val persistence = FakePersistence()
         val module = module(persistence)

@@ -4,8 +4,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
 
 class GenreIdentityTest {
+    @Test
+    fun `bounded ids keep stored genre and shared assertion keys`() {
+        assertEquals("genre-d0cd9d095bbe02a9", FacetIdentity.boundedId("genre", "жахи"))
+        assertEquals(
+            "shared-genre-75e50f20b836f6dc",
+            FacetIdentity.boundedId("shared-genre", "4read-work-0123456789abcdef01234567-0|detective")
+        )
+    }
+
+    @Test
+    fun `bounded ids match the original formatter across UTF-8 inputs`() {
+        for (text in listOf("", "fantasy", "леся українка", "і\u0308", "📚", "а".repeat(1024))) {
+            val legacy = MessageDigest.getInstance("SHA-256")
+                .digest(text.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(16)
+            assertEquals("author-$legacy", FacetIdentity.boundedId("author", text))
+        }
+    }
+
     @Test
     fun `known Ukrainian variants share one stable identity`() {
         val facets = GenreIdentity.fromSourceText(

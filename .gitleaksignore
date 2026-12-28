@@ -40,3 +40,6 @@ bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/source-
 764e7611e57eb4e9f2ae9fc3021a3f01b4c9e051:scripts/tests/test_ui_ux_patrol.py:generic-api-key:161
 
 764e7611e57eb4e9f2ae9fc3021a3f01b4c9e051:scripts/tests/test_ui_ux_patrol.py:generic-api-key:172
+
+# SHA-256 файлу tokenizer.json для перевірки локальної копії multilingual-e5-small.
+dcabb2c7ca25f776d1c43d9aca022110396bb4fe:scripts/recommend/build_e5_experiment.py:generic-api-key:20

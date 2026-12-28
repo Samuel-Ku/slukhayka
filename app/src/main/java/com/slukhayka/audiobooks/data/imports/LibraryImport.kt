@@ -2422,7 +2422,7 @@ class LibraryImport(
             LocalCopyMigration(
                 dao = dao,
                 copyRoot = File(ctx.filesDir, LOCAL_AUDIO_DIR),
-                scanTree = { tree -> LocalFolderScanner.scan(ctx, Uri.parse(tree)) },
+                scanTree = { tree -> LocalFolderScanner.scanForMigration(ctx, Uri.parse(tree)) },
                 writeBatchRunner = writeBatchRunner
             ).runOnce()
         }
@@ -2584,6 +2584,7 @@ class LibraryImport(
                 }
                 val groups = linkedMapOf<String, MutableList<FolderRescan.RescanFile>>()
                 existingBooks.forEach { groups["book:${it.id}"] = mutableListOf() }
+                val legacyOwners = LegacyTitleOwners(existingBooks, memory)
                 val seenLiveHashes = mutableSetOf<String>()
                 for (file in scanned.sortedWith { a, b -> LocalImportGrouping.compareNatural(
                     LocalImportGrouping.fileKey(a.fileName, a.parentFolder), LocalImportGrouping.fileKey(b.fileName, b.parentFolder)
@@ -2599,8 +2600,7 @@ class LibraryImport(
                     val owners = ownersOfHash(file.contentHash).takeIf { it.isNotEmpty() }
                         ?: ownersOfClaim(fileOwners[path]).takeIf { it.isNotEmpty() }
                         ?: ownersOfClaim(groupOwners[key]).takeIf { it.isNotEmpty() }
-                        ?: existingBooks.filter { book -> memory.none { it.bookId == book.id } && book.title == legacyTitle }
-                            .map { it.id }.toSet()
+                        ?: legacyOwners[legacyTitle]
                     if (owners.size > 1) {
                         report = report.copy(structuralChangeRejected = true)
                         continue

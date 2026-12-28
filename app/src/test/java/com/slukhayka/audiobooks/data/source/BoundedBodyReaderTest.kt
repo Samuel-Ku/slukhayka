@@ -1,5 +1,15 @@
 package com.slukhayka.audiobooks.data.source
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -13,6 +23,37 @@ import org.junit.Test
  * BEFORE the body becomes a String, and the response charset is honoured.
  */
 class BoundedBodyReaderTest {
+
+    @Test fun `leaving the screen cancels the in-flight HTTP call`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor {
+            started.complete(Unit)
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            throw IOException("closed")
+        }.build()
+        val call = client.newCall(Request.Builder().url("https://example.org/graph").build())
+        try {
+            val request = launch { readConditionalText(call, 10) }
+            withTimeout(5_000) { started.await() }
+            request.cancelAndJoin()
+            org.junit.Assert.assertTrue(call.isCanceled())
+        } finally { release.countDown() }
+    }
+
+    @Test fun `unchanged responses and oversized graph bodies supply no replacement`() = runBlocking {
+        suspend fun read(code: Int, limit: Int = 8): String? {
+            val client = OkHttpClient.Builder().addInterceptor {
+                Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1)
+                    .code(code).message("test").body("дані".toResponseBody()).build()
+            }.build()
+            val call = client.newCall(Request.Builder().url("https://example.org/graph").build())
+            return readConditionalText(call, limit)
+        }
+        assertNull(read(304))
+        assertNull(read(200, 7))
+        assertEquals("дані", read(200))
+    }
 
     @Test
     fun `reads a body under the cap`() {

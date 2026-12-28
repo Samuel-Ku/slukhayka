@@ -81,6 +81,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -306,7 +307,21 @@ class SourceCatalog(
 
     /** Bounded local options for the filter sheet; never a Work materialization. */
     val genreFacetOptions = dao.observeGenreFacetOptions()
-    val catalogGenreFacetOptions = dao.observeCatalogGenreFacetOptions()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val catalogGenreFacetOptions = dao.observeCatalogGenreFacetOptions().distinctUntilChanged().flatMapLatest { options ->
+        val parents = options.filter { option ->
+            "science-fiction" in com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(listOf(option.id))
+        }.mapTo(hashSetOf()) { it.id }
+        if (parents.isEmpty()) kotlinx.coroutines.flow.flowOf(options)
+        else {
+            // One existing feed-count query, not one query per option or a sum
+            // of overlapping child counts. Its Room invalidation also catches
+            // membership changes that leave every individual facet count equal.
+            filteredWorkCount(WorkFacetFilter(genreIds = setOf("science-fiction"))).map { count ->
+                options.map { option -> if (option.id in parents) option.copy(workCount = count) else option }
+            }
+        }
+    }
 
     /** Canonical cross-Source author read model; provider people pages never own it. */
     private val authorIndex: AuthorIndex = RoomAuthorIndex(dao)

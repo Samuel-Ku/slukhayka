@@ -43,7 +43,3 @@ bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/source-
 
 # SHA-256 файлу tokenizer.json для перевірки локальної копії multilingual-e5-small.
 dcabb2c7ca25f776d1c43d9aca022110396bb4fe:scripts/recommend/build_e5_experiment.py:generic-api-key:20
-
-# #2148. Синтетичний ідентифікатор запуску в тесті OnePlus, послідовність цифр hex.
-# У 28fd266f його замінили на format(42, "016x"). На пристрої діє secrets.token_hex(8).
-7b34023733b5f469d9acba2b4b8454a18f96b20e:scripts/tests/test_oneplus_cold_resume.py:generic-api-key:15

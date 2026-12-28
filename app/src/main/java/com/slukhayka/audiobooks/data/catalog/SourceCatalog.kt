@@ -1811,7 +1811,10 @@ class SourceCatalog(
         /** Source identity used for Referer/cookie policy at playback time. */
         val sourceId: String? = null,
         val sourceUrl: String? = null
-    )
+    ) {
+        // Selection context is not part of the chapter/track value's equality.
+        internal var contentAssessmentIdentity: Pair<String, String>? = null
+    }
 
     private fun confirmedMismatch(sourceId: String, editionId: String?): Boolean {
         if (sourceId == "local" || editionId == null) return false
@@ -1819,13 +1822,23 @@ class SourceCatalog(
         return assessment.sourceId == sourceId && assessment.editionId == editionId && assessment.confirmedMismatch
     }
 
-    private fun confirmedMismatch(source: SourceEntity, editionId: String?): Boolean {
-        if (source.type == "local" || editionId == null) return false
-        // ADR-0007 gives the primary source a deterministic id. Additional copies
-        // (e.g. distinct YouTube uploads) have separate physical source ids.
+    private fun contentAssessmentIdentity(source: SourceEntity, editionId: String?): Pair<String, String>? {
+        if (source.type == "local" || editionId == null) return null
+        // Primary Sources use the type key; additional physical copies stay separate.
         val key = if (source.id == "${source.type}-$editionId") source.type else source.id
-        return confirmedMismatch(key, editionId)
+        return key to editionId
     }
+
+    private fun confirmedMismatch(source: SourceEntity, editionId: String?): Boolean =
+        contentAssessmentIdentity(source, editionId)?.let { (key, edition) ->
+            confirmedMismatch(key, edition)
+        } ?: false
+
+    /** Recheck the selected Source × Edition without another snapshot or request. */
+    fun isDownloadContentAllowed(playable: PlayableChapter): Boolean =
+        playable.contentAssessmentIdentity?.let { (key, edition) ->
+            !confirmedMismatch(key, edition)
+        } ?: true
 
     /** Local alternatives already bound to this Edition; no probing or re-import. */
     suspend fun storedEditionSources(bookId: String): List<List<PlayableChapter>> {
@@ -1838,7 +1851,9 @@ class SourceCatalog(
             .map { source ->
                 val tracks = audioTracks(snapshot.tracks.filter { it.sourceId == source.id }).associateBy { it.trackIndex }
                 chapters.map { chapter ->
-                    PlayableChapter(chapter, tracks[chapter.chapterIndex], source.type, source.url)
+                    PlayableChapter(chapter, tracks[chapter.chapterIndex], source.type, source.url).also {
+                        it.contentAssessmentIdentity = contentAssessmentIdentity(source, edition.id)
+                    }
                 }
             }
     }
@@ -2165,7 +2180,12 @@ class SourceCatalog(
                 track = track,
                 sourceId = owner?.type ?: selectedSource?.type,
                 sourceUrl = owner?.url ?: selectedSource?.url
-            )
+            ).also { playable ->
+                (owner ?: selectedSource)?.let { source ->
+                    playable.contentAssessmentIdentity =
+                        contentAssessmentIdentity(source, editionId ?: source.editionId)
+                }
+            }
         }
     }
 

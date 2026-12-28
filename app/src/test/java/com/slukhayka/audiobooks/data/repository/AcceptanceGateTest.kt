@@ -84,7 +84,7 @@ class AcceptanceGateTest {
     fun `10k feed pages through entire catalogue without gaps or duplicates`() = runBlocking {
         seed10kWorks()
 
-        // Warm one page before changing the filter. Both checks use one 10k fixture.
+        // Warm one page before changing the filter. Reuse the same fixture for all page walks.
         val refresh = PagingSource.LoadParams.Refresh<Int>(key = null, loadSize = 25, placeholdersEnabled = false)
         assertTrue(catalog.pagedWorkFeedRecent().load(refresh) is PagingSource.LoadResult.Page)
         val toggleStart = System.nanoTime()
@@ -106,6 +106,21 @@ class AcceptanceGateTest {
         assertEquals(10_000, rows.map { it.workId }.toSet().size)
         assertEquals(10_000, rows.map { it.title }.toSet().size)
         assertTrue("Full catalogue page took ${elapsed}ms", elapsed < 30_000)
+        assertTrue(rows.all { it.sourceCount >= 1 })
+
+        val fantasy = collectAll {
+            catalog.pagedWorkFeedRecent(WorkFacetFilter(setOf("fantasy")))
+        }
+        assertEquals(2_000, fantasy.size)
+        assertEquals(2_000, fantasy.map { it.workId }.toSet().size)
+        assertTrue(fantasy.all { it.title.substringAfterLast(' ').toInt() % 5 == 2 })
+
+        val twoGenres = collectAll {
+            catalog.pagedWorkFeedRecent(WorkFacetFilter(setOf("science-fiction", "fantasy")))
+        }
+        assertEquals(4_000, twoGenres.size)
+        assertEquals(4_000, twoGenres.map { it.workId }.toSet().size)
+        assertTrue(twoGenres.all { it.title.substringAfterLast(' ').toInt() % 5 in setOf(0, 2) })
     }
 
     @Test

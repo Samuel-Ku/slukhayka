@@ -164,8 +164,8 @@ class SubmissionDeltaSync(
  * shared delta must not silently add library books to another install.
  *
  * Honest by construction:
- *  - the same normalized URL already present is a no-op (store-level dedup
- *    is mirrored here — the second arrival never duplicates rows);
+ *  - the same normalized URL never replaces existing rows; an incomplete
+ *    Source gains missing tracks only while its topology and known URLs match;
  *  - the same narration (mergeKey) finds-or-creates ONE Work — a duplicate
  *    publication lands as a SECOND Source of the SAME Edition, never a
  *    second Work;
@@ -185,8 +185,7 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
 
     private suspend fun materialize(publication: SubmissionPublication) {
         val normalizedUrl = publication.sourceUrl.trim()
-        // The same link already present — a no-op (ADR-0007).
-        if (dao.getSourceByUrl(normalizedUrl) != null) return
+        val existingSource = dao.getSourceByUrl(normalizedUrl)
         // Only KNOWN modes materialize; unknown modes are skipped honestly
         // (an old app must not guess at a future mode). TG_PREVIEW is the
         // red-prototype metadata-only mode: the identity and the WorkSource
@@ -211,6 +210,18 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
         // Work — only the explicit add clears the tombstone. Checked BEFORE
         // anything is written, so a tombstoned Work gains no rows at all.
         if (dao.isBookTombstoned(workId)) return
+        val narrator = publication.narrator?.takeIf { it.isNotBlank() }
+            ?: if (isPlayableMode) SUBMISSION_NARRATOR else ""
+        val editionId = EditionId.forBook(mergeKey, workId, narrator)
+        if (existingSource != null) {
+            if (isPlayableMode && existingSource.type == "youtube" &&
+                existingSource.bookId == workId && existingSource.editionId == editionId
+            ) {
+                dao.insertMissingSubmissionTracks(existingSource, narrator,
+                    publication.chapters.map { it.title }, publication.chapters.map { it.watchUrl })
+            }
+            return
+        }
         if (existingWork == null) {
             dao.upsertWork(
                 WorkEntity(
@@ -226,9 +237,6 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
             )
         }
 
-        val narrator = publication.narrator?.takeIf { it.isNotBlank() }
-            ?: if (isPlayableMode) SUBMISSION_NARRATOR else ""
-        val editionId = EditionId.forBook(mergeKey, workId, narrator)
         val existingEdition = dao.getEditionById(editionId)
         if (existingEdition == null) {
             dao.insertEdition(

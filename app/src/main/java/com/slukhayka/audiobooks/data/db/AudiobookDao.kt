@@ -234,6 +234,39 @@ interface AudiobookDao {
         return true
     }
 
+    @Transaction
+    suspend fun insertMissingSubmissionTracks(
+        source: SourceEntity, expectedNarrator: String, chapterTitles: List<String>, trackUrls: List<String>
+    ): Boolean {
+        if (chapterTitles.isEmpty() || chapterTitles.size != trackUrls.size || trackUrls.any { it.isBlank() } ||
+            source.type != "youtube" || getSourceById(source.id) != source ||
+            getWorkById(source.bookId) == null || isBookTombstoned(source.bookId)
+        ) return false
+        val edition = source.editionId?.let { getEditionById(it) } ?: return false
+        if (edition.workId != source.bookId || edition.narrator != expectedNarrator ||
+            edition.totalChapters != chapterTitles.size ||
+            getCorrectionsForMergeKey(ChapterOrder.key(source.bookId)).any { it.kind == "FIELD" }
+        ) return false
+        val chapters = getChaptersListForEdition(edition.id)
+        if (chapters.size != chapterTitles.size || chapters.map { it.chapterIndex } != chapterTitles.indices.toList() ||
+            chapters.any { it.bookId != source.bookId } || chapters.map { it.title } != chapterTitles
+        ) return false
+        val tracks = getTracksForSourceSync(source.id)
+        if (tracks.map { it.trackIndex }.distinct().size != tracks.size ||
+            tracks.any { it.trackIndex !in trackUrls.indices || it.url != trackUrls[it.trackIndex] }
+        ) return false
+        val existingIndices = tracks.map { it.trackIndex }.toSet()
+        val missing = trackUrls.indices.filterNot { it in existingIndices }.map { index ->
+            SourceTrackEntity(
+                id = com.slukhayka.audiobooks.data.metadata.MetadataAssertions.trackId(source.id, index),
+                sourceId = source.id, trackIndex = index, url = trackUrls[index]
+            )
+        }
+        if (missing.isEmpty() || missing.any { getTrackById(it.id) != null }) return false
+        insertTracks(missing)
+        return true
+    }
+
     /** The book a source belongs to — the dedupe lookup of an existing track's owner. */
     @Query("SELECT bookId FROM sources WHERE id = :sourceId LIMIT 1")
     suspend fun getBookIdBySourceId(sourceId: String): String?

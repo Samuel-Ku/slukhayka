@@ -103,3 +103,31 @@ class RoomCiDispatchTest(unittest.TestCase):
         self.assertEqual(result.returncode, 255)
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith("gradle "))
+
+
+class OfflineRobolectricTest(unittest.TestCase):
+    def test_warm_cache_prepares_all_sdks_before_the_fallback_partition(self):
+        root = ROOM_CI.parents[2]
+        script = ".github/scripts/prepare-robolectric.sh"
+        workflow = (root / ".github/workflows/room-ci-fallback.yml").read_text()
+        self.assertLess(workflow.index("run: bash " + script), workflow.index(":app:testRoomNativeSdk36"))
+        versions = (root / ".github/robolectric-sdks.txt").read_text().splitlines()
+        with tempfile.TemporaryDirectory() as home:
+            runtime = Path(home)
+            env_file = runtime / "env"
+            jars = {}
+            for version in versions:
+                if not version or version.startswith("#"):
+                    continue
+                cache = runtime / ".m2/repository/org/robolectric/android-all-instrumented" / version
+                cache.mkdir(parents=True)
+                name = f"android-all-instrumented-{version}.jar"
+                jars[name] = version
+                (cache / name).write_text(version)
+            subprocess.run(
+                ["bash", script], cwd=root, check=True,
+                env=dict(os.environ, HOME=home, RUNNER_TEMP=home, GITHUB_ENV=str(env_file)),
+            )
+            offline = runtime / "robolectric-jars"
+            self.assertEqual(jars, {jar.name: jar.read_text() for jar in offline.iterdir()})
+            self.assertIn(f"-Drobolectric.offline=true -Drobolectric.dependency.dir={offline}", env_file.read_text())

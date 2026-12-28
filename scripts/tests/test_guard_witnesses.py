@@ -232,6 +232,8 @@ GUARD_TESTS = (
     ".test_one_fail_verdict_blocks_the_gate",
     "test_renovate_activation_doc.RenovateActivationDocTest"
     ".test_runbook_names_the_dated_activation_verdict",
+    "test_agent_rules.AgentRulesTest"
+    ".test_operating_rules_are_pinned_in_agents",
 )
 EXPECTED_GUARDS = len(GUARD_TESTS)
 

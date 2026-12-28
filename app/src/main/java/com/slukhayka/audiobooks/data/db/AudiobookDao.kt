@@ -27,15 +27,28 @@ interface AudiobookDao {
             AND ef.availabilityTtlSeconds BETWEEN 1 AND ${EditionAvailabilityPolicy.MAX_TTL_SECONDS}
             AND :availabilityNowMillis-ef.availabilityObservedAtMillis<ef.availabilityTtlSeconds*1000
         """
-        private const val MATCHING_EDITION_FILTER = """
-                AND (:langActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:languages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')
-                AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
-                AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
+        private const val EDITION_NARRATOR_FILTER = """
+            AND (:narratorActive=0 OR (ef.narratorId IS NOT NULL AND ef.narratorId!='' AND ef.narratorId IN (:narratorIds)))
         """
-        private const val PLAYABLE_MATCHING_EDITION = """
-          AND (:playableNow=0 OR EXISTS (
+        private const val EDITION_LANGUAGE_FILTER = """
+            AND (:langActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:languages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')
+        """
+        private const val EDITION_CATALOG_LANGUAGE_FILTER = """
+            AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
+        """
+        private const val EDITION_DURATION_FILTER = """
+            AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
+        """
+        private const val MATCHING_EDITION_FILTER = """
+            $EDITION_NARRATOR_FILTER
+            $EDITION_LANGUAGE_FILTER
+            $EDITION_CATALOG_LANGUAGE_FILTER
+            $EDITION_DURATION_FILTER
+        """
+        private const val REQUIRED_MATCHING_EDITION = """
+          AND ((:playableNow=0 AND :narratorActive=0) OR EXISTS (
               SELECT 1 FROM edition_facets ef WHERE ef.workId=w.id
-                AND $FRESH_EDITION_AVAILABILITY
+                AND (:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY))
                 $MATCHING_EDITION_FILTER
           ))
         """
@@ -233,6 +246,39 @@ interface AudiobookDao {
             track.copy(sourceId = allocatedId,
                 id = com.slukhayka.audiobooks.data.metadata.MetadataAssertions.trackId(allocatedId, track.trackIndex))
         })
+        return true
+    }
+
+    @Transaction
+    suspend fun insertMissingSubmissionTracks(
+        source: SourceEntity, expectedNarrator: String, chapterTitles: List<String>, trackUrls: List<String>
+    ): Boolean {
+        if (chapterTitles.isEmpty() || chapterTitles.size != trackUrls.size || trackUrls.any { it.isBlank() } ||
+            source.type != "youtube" || getSourceById(source.id) != source ||
+            getWorkById(source.bookId) == null || isBookTombstoned(source.bookId)
+        ) return false
+        val edition = source.editionId?.let { getEditionById(it) } ?: return false
+        if (edition.workId != source.bookId || edition.narrator != expectedNarrator ||
+            edition.totalChapters != chapterTitles.size ||
+            getCorrectionsForMergeKey(ChapterOrder.key(source.bookId)).any { it.kind == "FIELD" }
+        ) return false
+        val chapters = getChaptersListForEdition(edition.id)
+        if (chapters.size != chapterTitles.size || chapters.map { it.chapterIndex } != chapterTitles.indices.toList() ||
+            chapters.any { it.bookId != source.bookId } || chapters.map { it.title } != chapterTitles
+        ) return false
+        val tracks = getTracksForSourceSync(source.id)
+        if (tracks.map { it.trackIndex }.distinct().size != tracks.size ||
+            tracks.any { it.trackIndex !in trackUrls.indices || it.url != trackUrls[it.trackIndex] }
+        ) return false
+        val existingIndices = tracks.map { it.trackIndex }.toSet()
+        val missing = trackUrls.indices.filterNot { it in existingIndices }.map { index ->
+            SourceTrackEntity(
+                id = com.slukhayka.audiobooks.data.metadata.MetadataAssertions.trackId(source.id, index),
+                sourceId = source.id, trackIndex = index, url = trackUrls[index]
+            )
+        }
+        if (missing.isEmpty() || missing.any { getTrackById(it.id) != null }) return false
+        insertTracks(missing)
         return true
     }
 
@@ -664,6 +710,9 @@ interface AudiobookDao {
 
     @Query("SELECT * FROM editions WHERE id = :editionId")
     suspend fun getEditionById(editionId: String): EditionEntity?
+
+    @Query("SELECT * FROM editions WHERE id IN (:editionIds)")
+    suspend fun getEditionsByIds(editionIds: List<String>): List<EditionEntity>
 
     /** The single rendition of a library book (one edition per book today). */
     @Query("SELECT * FROM editions WHERE workId = :bookId OR id IN (SELECT editionId FROM chapters WHERE bookId = :bookId) OR id IN (SELECT editionId FROM sources WHERE bookId = :bookId) ORDER BY CASE WHEN workId = :bookId THEN 0 ELSE 1 END LIMIT 1")
@@ -1249,12 +1298,24 @@ interface AudiobookDao {
                    SELECT e.language AS lang FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IS NOT NULL AND e.language != ''
                )), '') AS languages,
                COALESCE(
-                   (SELECT MIN(ef.durationSeconds) FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationSeconds IS NOT NULL AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
-                   (SELECT MIN(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
+                   (SELECT MIN(COALESCE(ef.durationSeconds, CASE WHEN :narratorActive=1 THEN
+                       (SELECT ed.totalDurationSeconds FROM editions ed WHERE ed.id=ef.editionId AND ed.totalDurationSeconds>0)
+                   END)) FROM edition_facets ef WHERE ef.workId=w.id
+                     $EDITION_NARRATOR_FILTER
+                     AND (:narratorActive=0 OR ((:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY)) $EDITION_LANGUAGE_FILTER))
+                     $EDITION_CATALOG_LANGUAGE_FILTER
+                     AND ((:narratorActive=0 AND :catalogLanguageActive=0) OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
+                   (SELECT MIN(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND :narratorActive=0 AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
                ) AS durationSeconds,
                COALESCE(
-                   (SELECT MAX(ef.durationSeconds) FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationSeconds IS NOT NULL AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
-                   (SELECT MAX(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
+                   (SELECT MAX(COALESCE(ef.durationSeconds, CASE WHEN :narratorActive=1 THEN
+                       (SELECT ed.totalDurationSeconds FROM editions ed WHERE ed.id=ef.editionId AND ed.totalDurationSeconds>0)
+                   END)) FROM edition_facets ef WHERE ef.workId=w.id
+                     $EDITION_NARRATOR_FILTER
+                     AND (:narratorActive=0 OR ((:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY)) $EDITION_LANGUAGE_FILTER))
+                     $EDITION_CATALOG_LANGUAGE_FILTER
+                     AND ((:narratorActive=0 AND :catalogLanguageActive=0) OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
+                   (SELECT MAX(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND :narratorActive=0 AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
                ) AS durationMaxSeconds,
                -- #831 AC2/AC3 — the shared-library origin, resolved IN the
                -- page query. `CommunityOriginClassifier` is the policy; this
@@ -1272,15 +1333,19 @@ interface AudiobookDao {
                          't.me/slukhayka'
                      )
                ) AS fromSharedLibrary,
-               CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 OR :playableNow=1 THEN COALESCE((
+               CASE WHEN :narratorActive=1 OR :durationActive=1 OR :catalogLanguageActive=1 OR :playableNow=1 THEN COALESCE((
                    SELECT ef.editionId FROM edition_facets ef
-                   WHERE ef.workId=w.id AND (:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY AND (:langActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:languages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))) AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
-                     AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
+                   WHERE ef.workId=w.id
+                     $EDITION_NARRATOR_FILTER
+                     AND (:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY))
+                     AND ((:narratorActive=0 AND :playableNow=0) OR (1=1 $EDITION_LANGUAGE_FILTER))
+                     $EDITION_CATALOG_LANGUAGE_FILTER
+                     $EDITION_DURATION_FILTER
                    ORDER BY ef.updatedAt DESC, ef.editionId ASC LIMIT 1
                ), (
                    SELECT e.id FROM editions e
                    WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)
-                     AND :playableNow=0
+                     AND :playableNow=0 AND :narratorActive=0
                      AND NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)
                      AND (:durationActive=0 OR :includeUnknown=1)
                      AND (:catalogLanguageActive=0 OR e.language IN (:catalogLanguages) OR (:includeUnknown=1 AND (e.language IS NULL OR e.language='')))
@@ -1291,7 +1356,7 @@ interface AudiobookDao {
         -- Mirror — a Work whose every Source claim was removed (scam purge,
         -- shared tombstone) can never be opened and is not publishable.
         $WORK_FEED_FILTER
-          $PLAYABLE_MATCHING_EDITION
+          $REQUIRED_MATCHING_EDITION
         ORDER BY w.addedAt DESC, w.id ASC
         """
     )
@@ -1304,7 +1369,8 @@ interface AudiobookDao {
         hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
         includeUnknown: Int = 0,
-        playableNow: Int = 0, availabilityNowMillis: Long = 0L
+        playableNow: Int = 0, availabilityNowMillis: Long = 0L,
+        narratorIds: List<String> = emptyList(), narratorActive: Int = 0
     ): PagingSource<Int, WorkFeedRow>
 
     /** Same feed, sorted by title (stable tiebreak: addedAt DESC). */
@@ -1320,12 +1386,24 @@ interface AudiobookDao {
                    SELECT e.language AS lang FROM editions e JOIN library_entries le ON le.id=e.workId WHERE le.workId=w.id AND e.language IS NOT NULL AND e.language != ''
                )), '') AS languages,
                COALESCE(
-                   (SELECT MIN(ef.durationSeconds) FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationSeconds IS NOT NULL AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
-                   (SELECT MIN(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
+                   (SELECT MIN(COALESCE(ef.durationSeconds, CASE WHEN :narratorActive=1 THEN
+                       (SELECT ed.totalDurationSeconds FROM editions ed WHERE ed.id=ef.editionId AND ed.totalDurationSeconds>0)
+                   END)) FROM edition_facets ef WHERE ef.workId=w.id
+                     $EDITION_NARRATOR_FILTER
+                     AND (:narratorActive=0 OR ((:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY)) $EDITION_LANGUAGE_FILTER))
+                     $EDITION_CATALOG_LANGUAGE_FILTER
+                     AND ((:narratorActive=0 AND :catalogLanguageActive=0) OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
+                   (SELECT MIN(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND :narratorActive=0 AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
                ) AS durationSeconds,
                COALESCE(
-                   (SELECT MAX(ef.durationSeconds) FROM edition_facets ef WHERE ef.workId=w.id AND ef.durationSeconds IS NOT NULL AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
-                   (SELECT MAX(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
+                   (SELECT MAX(COALESCE(ef.durationSeconds, CASE WHEN :narratorActive=1 THEN
+                       (SELECT ed.totalDurationSeconds FROM editions ed WHERE ed.id=ef.editionId AND ed.totalDurationSeconds>0)
+                   END)) FROM edition_facets ef WHERE ef.workId=w.id
+                     $EDITION_NARRATOR_FILTER
+                     AND (:narratorActive=0 OR ((:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY)) $EDITION_LANGUAGE_FILTER))
+                     $EDITION_CATALOG_LANGUAGE_FILTER
+                     AND ((:narratorActive=0 AND :catalogLanguageActive=0) OR :durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))),
+                   (SELECT MAX(e.totalDurationSeconds) FROM editions e JOIN library_entries le2 ON le2.id=e.workId WHERE le2.workId=w.id AND :narratorActive=0 AND e.totalDurationSeconds > 0 AND (:catalogLanguageActive=0 OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,'')) IS NULL OR COALESCE((SELECT NULLIF(ef2.language,'') FROM edition_facets ef2 WHERE ef2.editionId=e.id), NULLIF(e.language,''))=''))) AND (:catalogLanguageActive=0 OR :durationActive=0 OR EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id AND (ef2.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef2.durationBucketId IS NULL))) OR (:includeUnknown=1 AND NOT EXISTS (SELECT 1 FROM edition_facets ef2 WHERE ef2.editionId=e.id))))
                ) AS durationMaxSeconds,
                -- #831 AC2/AC3 — the shared-library origin, resolved IN the
                -- page query. `CommunityOriginClassifier` is the policy; this
@@ -1343,15 +1421,19 @@ interface AudiobookDao {
                          't.me/slukhayka'
                      )
                ) AS fromSharedLibrary,
-               CASE WHEN :durationActive=1 OR :catalogLanguageActive=1 OR :playableNow=1 THEN COALESCE((
+               CASE WHEN :narratorActive=1 OR :durationActive=1 OR :catalogLanguageActive=1 OR :playableNow=1 THEN COALESCE((
                    SELECT ef.editionId FROM edition_facets ef
-                   WHERE ef.workId=w.id AND (:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY AND (:langActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:languages) OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))=''))) AND (:durationActive=0 OR ef.durationBucketId IN (:durationBucketIds) OR (:includeUnknown=1 AND ef.durationBucketId IS NULL))
-                     AND (:catalogLanguageActive=0 OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IN (:catalogLanguages) OR (:includeUnknown=1 AND (COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId)) IS NULL OR COALESCE(NULLIF(ef.language,''), (SELECT ed.language FROM editions ed WHERE ed.id=ef.editionId))='')))
+                   WHERE ef.workId=w.id
+                     $EDITION_NARRATOR_FILTER
+                     AND (:playableNow=0 OR ($FRESH_EDITION_AVAILABILITY))
+                     AND ((:narratorActive=0 AND :playableNow=0) OR (1=1 $EDITION_LANGUAGE_FILTER))
+                     $EDITION_CATALOG_LANGUAGE_FILTER
+                     $EDITION_DURATION_FILTER
                    ORDER BY ef.updatedAt DESC, ef.editionId ASC LIMIT 1
                ), (
                    SELECT e.id FROM editions e
                    WHERE e.workId IN (SELECT w.id UNION ALL SELECT le.id FROM library_entries le WHERE le.workId=w.id)
-                     AND :playableNow=0
+                     AND :playableNow=0 AND :narratorActive=0
                      AND NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)
                      AND (:durationActive=0 OR :includeUnknown=1)
                      AND (:catalogLanguageActive=0 OR e.language IN (:catalogLanguages) OR (:includeUnknown=1 AND (e.language IS NULL OR e.language='')))
@@ -1362,7 +1444,7 @@ interface AudiobookDao {
         -- Mirror — a Work whose every Source claim was removed (scam purge,
         -- shared tombstone) can never be opened and is not publishable.
         $WORK_FEED_FILTER
-          $PLAYABLE_MATCHING_EDITION
+          $REQUIRED_MATCHING_EDITION
         ORDER BY w.title COLLATE NOCASE ASC, w.addedAt DESC, w.id ASC
         """
     )
@@ -1375,7 +1457,8 @@ interface AudiobookDao {
         hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
         includeUnknown: Int = 0,
-        playableNow: Int = 0, availabilityNowMillis: Long = 0L
+        playableNow: Int = 0, availabilityNowMillis: Long = 0L,
+        narratorIds: List<String> = emptyList(), narratorActive: Int = 0
     ): PagingSource<Int, WorkFeedRow>
 
     @Query("""SELECT COUNT(*)
@@ -1384,7 +1467,7 @@ interface AudiobookDao {
         -- Mirror — a Work whose every Source claim was removed (scam purge,
         -- shared tombstone) can never be opened and is not publishable.
         $WORK_FEED_FILTER
-          $PLAYABLE_MATCHING_EDITION
+          $REQUIRED_MATCHING_EDITION
         """)
     fun observeFilteredWorkCount(genreIds: List<String>, genreActive: Int,
         durationBucketIds: List<String>, durationActive: Int,
@@ -1393,7 +1476,8 @@ interface AudiobookDao {
         sharedLibraryOnly: Int = 0, hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
         includeUnknown: Int = 0,
-        playableNow: Int = 0, availabilityNowMillis: Long = 0L): Flow<Int>
+        playableNow: Int = 0, availabilityNowMillis: Long = 0L,
+        narratorIds: List<String> = emptyList(), narratorActive: Int = 0): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM works w WHERE EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId=w.id) AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId=w.id)")
     fun observeCatalogWorkCount(): Flow<Int>
@@ -2443,7 +2527,8 @@ interface AudiobookDao {
         sharedLibraryOnly: Int = 0, hideFinished: Int = 0,
         catalogLanguages: List<String> = emptyList(), catalogLanguageActive: Int = 0,
         includeUnknown: Int = 0,
-        availabilityNowMillis: Long = 0L): Flow<List<Long>>
+        availabilityNowMillis: Long = 0L,
+        narratorIds: List<String> = emptyList(), narratorActive: Int = 0): Flow<List<Long>>
 
 
     @Query("""SELECT * FROM (SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,

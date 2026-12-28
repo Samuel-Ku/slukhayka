@@ -34,11 +34,13 @@ def query(source, method):
         raise ValueError(method)
     sql = before.rsplit('"""', 2)[1]
     # Expand the same shared predicates Room sees, including the policy limit.
-    for name in ("WORK_FEED_FILTER", "PLAYABLE_MATCHING_EDITION",
-                 "MATCHING_EDITION_FILTER", "FRESH_EDITION_AVAILABILITY"):
-        if "$" + name in sql:
-            fragment = source.split('const val ' + name + ' = """', 1)[1].split('"""', 1)[0]
-            sql = sql.replace("$" + name, fragment)
+    fragments = dict(re.findall(r'const val (\w+) = """(.*?)"""', source, re.S))
+    reference = re.compile(r"\$([A-Z][A-Z_0-9]*)")
+
+    def expand(match):
+        return reference.sub(expand, fragments[match[1]])
+
+    sql = reference.sub(expand, sql)
     ttl = "${EditionAvailabilityPolicy.MAX_TTL_SECONDS}"
     if ttl in sql:
         policy = DAO.parent.parent / "facets/EditionAvailabilityPolicy.kt"

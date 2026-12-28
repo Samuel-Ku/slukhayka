@@ -248,4 +248,26 @@ class GenreIdentityTest {
         assertEquals(emptySet<String>(), fantasyIds.intersect(GenreIdentity.queryIds(listOf("science-fiction")).toSet()))
     }
 
+    @Test
+    fun `parent expansion follows captured subgenre claims without guessing Fantasy ancestry`() {
+        val html = javaClass.getResource("/fixtures/chitaka-zhanryi-2026-10-10.html")!!.readText()
+        assertTrue(html.contains("👽 Фантастика"))
+        assertTrue(html.contains(">Піджанри</span>"))
+        val children = Regex("""<a href="https://chitaka.com.ua/zhanryi/fantastika/[^" ]+/"[^>]*title="([^"]+)"""")
+            .findAll(html).map { it.groupValues[1] }.toList()
+        assertEquals(11, children.size)
+        val parent = GenreIdentity.queryIds(listOf("science-fiction")).toSet()
+        val fantasy = GenreIdentity.queryIds(listOf("fantasy")).toSet()
+        children.forEach { wording ->
+            val child = GenreIdentity.fromSourceText(wording).single().id
+            assertTrue("source child $wording must be in parent query", child in parent)
+            assertTrue("no captured child belongs to Fantasy", child !in fantasy)
+        }
+        assertEquals(parent, GenreIdentity.queryIds(listOf(
+            FacetIdentity.boundedId("genre", "фантастика"))).toSet())
+        assertTrue("a child must not include siblings or its parent",
+            "science-fiction" !in GenreIdentity.queryIds(listOf("portal-fantasy")))
+        assertEquals(listOf("portal-fantasy"), GenreIdentity.fromSourceText("Попаданці").map { it.id })
+    }
+
 }

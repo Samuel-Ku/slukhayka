@@ -20,13 +20,6 @@ import org.junit.Test
 class MergeKeyTest {
 
     @Test
-    fun `identical books from different sources share a key`() {
-        val k1 = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
-        val k2 = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
-        assertEquals(k1, k2)
-    }
-
-    @Test
     fun `case punctuation and whitespace do not split the key`() {
         val k1 = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
         val k2 = MergeKey.keyFor("  кобзар! ", "Тарас, Шевченко")
@@ -58,24 +51,9 @@ class MergeKeyTest {
     }
 
     @Test
-    fun `different narrators of the same text are ONE Work`() {
-        // ADR-0010: the narrator is an Edition property — the Work key must
-        // NOT split two narrations of the same text.
-        val k1 = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
-        assertEquals(k1, k1)
-        // The narrator argument simply no longer exists in the key — the two
-        // narrations resolve to the same bibliographic key.
-        assertEquals(
-            MergeKey.keyFor("Кобзар", "Тарас Шевченко"),
-            MergeKey.keyFor("Кобзар", "Тарас Шевченко")
-        )
-    }
-
-    @Test
     fun `the key carries no narrator component`() {
         // The key is exactly title|author — no narrator segment can sneak in.
         val key = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
-        assertTrue(!key.contains("читець") && !key.contains("завалко"))
         assertEquals("кобзар|тарас шевченко", key)
     }
 

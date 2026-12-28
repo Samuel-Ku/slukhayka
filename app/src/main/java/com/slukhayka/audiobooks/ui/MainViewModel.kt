@@ -4723,6 +4723,7 @@ class MainViewModel @JvmOverloads constructor(
     fun selectBook(bookId: String?) {
         val universeGeneration = synchronized(bookUniversePublicationLock) {
             val generation = bookUniverseGeneration.incrementAndGet()
+            if (_selectedBookId.value != bookId) pausedLocalAccessBookId = null
             _selectedBookId.value = bookId
             _selectedBookUniverse.value = null
             generation
@@ -4854,6 +4855,21 @@ class MainViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    private val localAccessRefresh = MutableStateFlow(0L)
+    private var pausedLocalAccessBookId: String? = null
+
+    fun onLocalAccessPaused() {
+        pausedLocalAccessBookId = _selectedBookId.value
+    }
+
+    fun onLocalAccessResumed() {
+        val pausedBookId = pausedLocalAccessBookId
+        pausedLocalAccessBookId = null
+        if (pausedBookId != null && pausedBookId == _selectedBookId.value) {
+            localAccessRefresh.update { it + 1 }
+        }
+    }
+
     /**
      * #1230 — whether the open book is a LOCAL book whose files no longer
      * read, plus the facts the recovery panel needs. This is the one read
@@ -4866,7 +4882,9 @@ class MainViewModel @JvmOverloads constructor(
      * a revoked grant must surface here as «відновити доступ», not hide
      * behind the scheme.
      */
-    val bookLocalAccess: StateFlow<LocalAccessRecovery.State?> = _selectedBookId
+    val bookLocalAccess: StateFlow<LocalAccessRecovery.State?> = combine(
+        _selectedBookId, localAccessRefresh
+    ) { bookId, _ -> bookId }
         .flatMapLatest { bookId ->
             if (bookId == null) flowOf(null as LocalAccessRecovery.State?)
             else {

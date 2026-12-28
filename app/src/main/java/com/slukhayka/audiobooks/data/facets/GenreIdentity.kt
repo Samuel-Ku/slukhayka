@@ -75,13 +75,31 @@ object GenreIdentity {
         }.toSet() + id
     }
 
-    /** Match hashed pre-vocabulary ids; arbitrary shared ids never derive meaning from their spelling. */
+    // Source taxonomy, not an inference from names or ids. Captured 2026-10-10:
+    // https://chitaka.com.ua/zhanryi/ — «Фантастика» → «Піджанри».
+    // app/src/test/resources/fixtures/chitaka-zhanryi-2026-10-10.html pins the list.
+    private val scienceFictionChildren = listOf(
+        "Антиутопія", "Бойова фантастика", "Героїчна фантастика",
+        "Детективна фантастика", "Зарубіжна фантастика", "Історична фантастика",
+        "Космічна фантастика", "Наукова фантастика", "Попаданці",
+        "Постапокаліптика", "Соціальна фантастика"
+    )
+
+    // Precompute the expansion once for paging, counts and availability refreshes.
+    private val scienceFictionQueryIds by lazy {
+        scienceFictionChildren.flatMap(::fromSourceText).flatMap { child ->
+            queryAliases.firstOrNull { child.id in it } ?: setOf(child.id)
+        }.toSet()
+    }
+
+    /** Match stored aliases and source-claimed children; child selection never expands to its parent. */
     fun queryIds(selectedIds: Collection<String>): List<String> {
         val selected = selectedIds.toSet()
         val result = selected.toMutableSet()
         queryAliases.forEach { aliases ->
             if (selected.any { it in aliases }) result.addAll(aliases)
         }
+        if ("science-fiction" in result) result.addAll(scienceFictionQueryIds)
         return result.toList()
     }
 

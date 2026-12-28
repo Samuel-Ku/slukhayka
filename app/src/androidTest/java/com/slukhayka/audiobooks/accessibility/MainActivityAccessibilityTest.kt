@@ -354,9 +354,12 @@ class MainActivityAccessibilityTest {
         // channel the harness already retrieves.
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
         composeTestRule.waitForIdle()
-        // The layout can shift during the accessibility pass. Bring the
-        // chapter back into view before dispatching the physical tap.
-        chapter.performScrollTo().assertIsDisplayed().performClick()
+        // Activate the displayed row through the action exposed to accessibility
+        // services. AudioPlaybackEspressoTest covers the physical chapter tap.
+        chapter.performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick) { click ->
+                check(click()) { "Chapter accessibility action was not handled" }
+            }
 
         composeTestRule.waitUntilExactlyOneExists(
             hasTestTag("full_player_screen"),

@@ -112,7 +112,18 @@ class CastTakeoverSeamTest {
         }
 
     @Test
-    fun `progress tracker ignores the local engine while the receiver is active`() = runTest(dispatcher) {
+    fun `progress tracker ignores the local engine while the receiver is active`() =
+        switchCastBook(freshSeek = false)
+
+    @Test
+    fun `switch preserves an explicit backward Cast seek`() =
+        switchCastBook(freshSeek = true)
+
+    @Test
+    fun `a stale receiver report after reconnect cannot undo the saved mirror`() =
+        switchCastBook(freshSeek = false, reconnect = true)
+
+    private fun switchCastBook(freshSeek: Boolean, reconnect: Boolean = false) = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val book = TestDataFactory.dataBooks().first()
         val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
@@ -146,6 +157,7 @@ class CastTakeoverSeamTest {
                 )
             }
 
+            manager.reportActualCastPlayback(true, false, book.id, 0, 3_000L)
             // The receiver says 5 s; a stale/local engine claims 125 s. A
             // tracker that reads the local engine would persist 125 s.
             engine.simulatePlayback(125_000L)
@@ -158,6 +170,17 @@ class CastTakeoverSeamTest {
                 5L,
                 listening.getProgressSync(book.id)?.currentPositionSeconds
             )
+            if (reconnect) manager.resumeActualCastReceiverObservation()
+            if (freshSeek) {
+                manager.seekTo(2_000L)
+                manager.reportActualCastPlayback(true, false, book.id, 0, 2_000L)
+            } else {
+                manager.reportActualCastPlayback(true, false, book.id, 0, if (reconnect) 4_000L else 3_000L)
+            }
+            val next = book.copy(id = book.id + "-next")
+            manager.loadAndPlayBook(next, chapters, playable, autoPlay = false)
+            runCurrent()
+            assertEquals(if (freshSeek) 2L else 5L, listening.getProgressSync(book.id)?.currentPositionSeconds)
         } finally {
             manager.release()
         }

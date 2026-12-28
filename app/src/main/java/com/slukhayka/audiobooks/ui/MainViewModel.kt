@@ -5704,6 +5704,7 @@ class MainViewModel @JvmOverloads constructor(
             // decision — «почав на телефоні — продовж тут». A forced
             // re-listen skips it: the explicit restart intent wins.
             if (!forceRelisten) {
+                playerManager.awaitPendingLocalProgress()
                 runCatching { progressSync.pullBeforeResume(playbackBook.id) }
             }
             val anchoredProgress = listeningState.getAnchoredProgress(playbackBook.id)
@@ -5860,6 +5861,7 @@ class MainViewModel @JvmOverloads constructor(
                 anchorId = bookmarkChapterId
                 anchorPosition = bookmark.timestampSeconds
             } else {
+                playerManager.awaitPendingLocalProgress()
                 val progress = listeningState.getAnchoredProgress(bookmark.bookId)
                 anchorId = progress?.chapterId
                 anchorChapter = chapters.indexOfFirst { it.id == anchorId }.takeIf { it >= 0 } ?: 0

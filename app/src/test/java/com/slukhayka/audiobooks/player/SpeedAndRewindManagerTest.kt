@@ -185,6 +185,24 @@ class SpeedAndRewindManagerTest {
     }
 
     @Test
+    fun `an abandoned structure reload does not pause the outgoing book`() =
+        managerTest(reloadBook = { null }) { manager, factory ->
+            seedListeningStateRow()
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+            factory.current.simulateReady(1_800_000L)
+            factory.current.notifyIsPlayingChanged(true)
+            testScheduler.runCurrent()
+            assertTrue(manager.playerState.value.isPlaying)
+            val other = book.copy(id = book.id + "-missing")
+            val version = manager.chapterStructureVersion(other.id)
+            manager.clearCommittedChapterOrder(other.id)
+            manager.loadAndPlayBook(other, chapters, playable = playable, expectedChapterStructureVersion = version)
+            testScheduler.runCurrent()
+            assertEquals(book.id, manager.playerState.value.currentBook?.id)
+            assertNull(requireNotNull(dao.getPlaybackProgressSync(book.id)).lastPausedAtEpochMs)
+        }
+
+    @Test
     fun `a newer Play wins over an invalidated queue reload`() = managerTest(reloadPlayable = { playable }) { manager, _ ->
         val version = manager.chapterStructureVersion(book.id)
         manager.clearCommittedChapterOrder(book.id)
@@ -308,6 +326,99 @@ class SpeedAndRewindManagerTest {
 
         assertEquals(1.5f, dao.getPlaybackProgressSync(book.id)?.preferredSpeed ?: 0f, SPEED_TOLERANCE)
         assertEquals(2.0f, dao.getPlaybackProgressSync(other.id)?.preferredSpeed ?: 0f, SPEED_TOLERANCE)
+    }
+
+    @Test
+    fun `switching narration checkpoints outgoing engine position before the next progress tick`() = managerTest { manager, factory ->
+        val sharedWorkId = "switch-shared-work"
+        val title = "Дві начитки"
+        val author = "Автор"
+        val key = com.slukhayka.audiobooks.data.merge.MergeKey.catalogKeyFor(title, author, null)
+        dao.upsertWork(com.slukhayka.audiobooks.data.db.WorkEntity(sharedWorkId, key, title, author))
+        suspend fun rendition(id: String, voice: String, position: Long): Pair<AudiobookEntity, SourceCatalog.PlayableChapter> {
+            val row = book.copy(id = id, title = title, author = author, narrator = voice).apply {
+                this.workId = sharedWorkId
+                mergeKey = key
+            }
+            dao.insertAudiobooks(listOf(row))
+            dao.upsertLibraryEntry(id, sharedWorkId, false, 1L, 0f)
+            val editionId = EditionId.forBook(key, id, voice, "uk")
+            dao.insertEdition(EditionEntity(editionId, id, "uk", voice, 1, 1800L, addedAt = 1L))
+            val chapter = ChapterEntity("$id-chapter", id, 0, "Розділ", 1800L, editionId)
+            dao.insertChapters(listOf(chapter))
+            val source = com.slukhayka.audiobooks.data.db.SourceEntity("$id-source", id, editionId,
+                "soundbooks", "https://example.test/$id")
+            dao.insertSources(listOf(source))
+            val track = TestDataFactory.tracksFor(book, "switch-fixture").first().copy(
+                id = "$id-track", sourceId = source.id, trackIndex = 0)
+            dao.insertTracks(listOf(track))
+            dao.savePlaybackProgress(PlaybackProgressEntity(editionId, id, currentPositionSeconds = position))
+            return requireNotNull(dao.getAudiobookById(id)).toAudiobookEntity() to SourceCatalog.PlayableChapter(chapter, track)
+        }
+        val (aBook, aPlayable) = rendition("switch-a", "Голос А", 10L)
+        val (bBook, bPlayable) = rendition("switch-b", "Голос Б", 7L)
+        assertEquals(sharedWorkId, aBook.workId)
+        assertEquals(sharedWorkId, bBook.workId)
+        assertFalse(aBook.narrator == bBook.narrator)
+        val a = requireNotNull(dao.getPlaybackProgressSync(aBook.id))
+        val b = requireNotNull(dao.getPlaybackProgressSync(bBook.id))
+        assertFalse(a.editionId == b.editionId)
+        manager.loadAndPlayBook(aBook, listOf(aPlayable.chapter), playable = listOf(aPlayable),
+            initialChapterIndex = 0, initialPositionSeconds = 10L, autoPlay = true)
+        factory.current.simulateReady(1_800_000L)
+        factory.current.notifyIsPlayingChanged(true)
+        testScheduler.runCurrent()
+        assertEquals(10L, dao.getPlaybackProgressSync(aBook.id)!!.currentPositionSeconds)
+        // Engine advances without advancing the scheduler: no periodic save can intervene.
+        factory.current.simulatePlayback(13_000L)
+        manager.loadAndPlayBook(bBook, listOf(bPlayable.chapter), playable = listOf(bPlayable),
+            initialChapterIndex = 0, initialPositionSeconds = 7L, autoPlay = false)
+        // Both IO and Main use StandardTestDispatcher; no queued write runs
+        // until this test yields. The fake DAO reads its current state directly.
+        assertEquals(10L, dao.getPlaybackProgressSync(aBook.id)!!.currentPositionSeconds)
+        manager.awaitPendingLocalProgress()
+        val savedA = requireNotNull(dao.getPlaybackProgressSync(aBook.id))
+        val savedB = requireNotNull(dao.getPlaybackProgressSync(bBook.id))
+        assertEquals(a.editionId, savedA.editionId)
+        assertEquals(13L, savedA.currentPositionSeconds)
+        assertEquals(clockMs, savedA.lastPausedAtEpochMs)
+        assertEquals(b.editionId, savedB.editionId)
+        assertEquals(7L, savedB.currentPositionSeconds)
+        assertNull(savedB.lastPausedAtEpochMs)
+        assertEquals(bBook.id, manager.playerState.value.currentBook!!.id)
+    }
+
+    @Test
+    fun `switching before rewind motion retains the outgoing saved position and original pause`() = managerTest { manager, factory ->
+        val other = TestDataFactory.dataBooks()[0]
+        seedListeningStateRow(book)
+        seedListeningStateRow(other)
+        val pausedAt = clockMs - 30 * 60 * 1_000L
+        val a = requireNotNull(dao.getPlaybackProgressSync(book.id)).copy(
+            currentPositionSeconds = 600L, lastPausedAtEpochMs = pausedAt)
+        val b = requireNotNull(dao.getPlaybackProgressSync(other.id)).copy(currentPositionSeconds = 7L)
+        dao.savePlaybackProgress(a)
+        dao.savePlaybackProgress(b)
+        manager.loadAndPlayBook(book, chapters, playable = playable,
+            initialPositionSeconds = 600L, resumePausedAtEpochMs = pausedAt, autoPlay = true)
+        factory.current.simulateReady(1_800_000L)
+        testScheduler.runCurrent()
+        assertTrue("rewind has been proposed but no engine motion confirmed it",
+            manager.playerState.value.currentPositionMs < 600_000L)
+        assertEquals(a, dao.getPlaybackProgressSync(book.id))
+        val otherChapters = TestDataFactory.chaptersFor(other)
+        val otherPlayable = otherChapters.zip(TestDataFactory.tracksFor(other, "unconfirmed-switch")) { chapter, track ->
+            SourceCatalog.PlayableChapter(chapter, track)
+        }
+        manager.loadAndPlayBook(other, otherChapters, playable = otherPlayable,
+            initialPositionSeconds = 7L, autoPlay = false)
+        testScheduler.runCurrent()
+        assertEquals("unheard rewind must not overwrite progress or consume its pause", a,
+            dao.getPlaybackProgressSync(book.id))
+        val savedB = requireNotNull(dao.getPlaybackProgressSync(other.id))
+        assertEquals(b.editionId, savedB.editionId)
+        assertEquals(7L, savedB.currentPositionSeconds)
+        assertNull(savedB.lastPausedAtEpochMs)
     }
 
     private suspend fun seedListeningStateRow(target: AudiobookEntity = book) {

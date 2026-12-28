@@ -717,10 +717,15 @@ class AudioPlayerManager(
     /** Re-observing the receiver of the same active Cast session, with no fresh playback proof. */
     fun resumeActualCastReceiverObservation() = resetActualCastReceiverEvidence(preserveTerminalPosition = true)
 
-    /** Early session teardown may retain only the confirmed UI checkpoint until handback. */
+    /** Early session teardown may retain checkpoints until handback. */
     internal fun resetActualCastReceiverEvidence(preserveTerminalPosition: Boolean = false) {
         actualCastPosition = null
-        if (!preserveTerminalPosition) actualCastTerminal = null
+        // A reconnect invalidates live status, but the same load still owns its queued writes.
+        if (!preserveTerminalPosition) {
+            lastCastCheckpoint = null
+            castSampleAtLastSave = null
+            actualCastTerminal = null
+        }
         actualCastStartedLoadRequest = null
         stopActualListening()
     }
@@ -731,6 +736,8 @@ class AudioPlayerManager(
         val loadRequest: Long, val positionMs: Long, val durationMs: Long)
     private var actualCastTerminal: CastTerminalEvidence? = null
     private var actualCastPosition: CastPositionEvidence? = null
+    private var castSampleAtLastSave: CastPositionEvidence? = null
+    private var lastCastCheckpoint: CastPositionEvidence? = null
     private var actualCastPlaying = false
     private var actualCastStartedLoadRequest: Long? = null
 
@@ -1592,13 +1599,15 @@ class AudioPlayerManager(
         cookieHeader: String? = null,
         resumePausedAtEpochMs: Long? = null
     ) {
-        resetActualCastReceiverEvidence()
-        val request = ++loadRequestSequence
+        val request = ++structureReloadSequence
         if (expectedChapterStructureVersion != null &&
             expectedChapterStructureVersion != chapterStructureVersion(book.id)) {
             reloadAfterStructureChange(book, request)
             return
         }
+        checkpointBeforeBookSwitch(book.id)
+        resetActualCastReceiverEvidence()
+        loadRequestSequence++
         val requestedChapterId = initialChapterId ?: chapters.getOrNull(initialChapterIndex)?.id
         val loadPlayable = applyCommittedChapterOrder(book.id, playable.ifEmpty {
             chapters.map { SourceCatalog.PlayableChapter(chapter = it, track = null) }
@@ -1811,6 +1820,8 @@ class AudioPlayerManager(
         )
     }
 
+    // A speculative reload can fail while the current engine continues playing.
+    private var structureReloadSequence = 0L
     private var loadRequestSequence = 0L
 
     private fun reloadAfterStructureChange(book: AudiobookEntity, request: Long) {
@@ -1820,7 +1831,7 @@ class AudioPlayerManager(
                 val freshBook = if (bookFetcher != null) bookFetcher.invoke(book.id) ?: return@launch else book
                 val freshPlayable = chapterFetcher(book.id)
                 withContext(Dispatchers.Main.immediate) {
-                    if (request != loadRequestSequence) return@withContext
+                    if (request != structureReloadSequence) return@withContext
                     // The later repair invalidated both the old locator and the
                     // old position. Install its fresh structure at the beginning,
                     // paused, exactly as the active-book repair callback does.
@@ -1837,7 +1848,11 @@ class AudioPlayerManager(
             } catch (error: Exception) {
                 Log.e("AudioPlayer", "Could not reload repaired chapter structure", error)
                 withContext(Dispatchers.Main.immediate) {
-                    if (request == loadRequestSequence) stopEngineForUnavailableBook(book)
+                    if (request == structureReloadSequence) {
+                        checkpointBeforeBookSwitch(book.id)
+                        resetActualCastReceiverEvidence()
+                        stopEngineForUnavailableBook(book)
+                    }
                 }
             }
         }
@@ -2727,6 +2742,20 @@ class AudioPlayerManager(
     private val localProgressWrites = java.util.ArrayDeque<LocalProgressWrite>()
     private var localProgressWorker: Job? = null
 
+    /** A quick return to the previous voice must read its last local write, without waiting for cloud sync. */
+    internal suspend fun awaitPendingLocalProgress() {
+        val saved = synchronized(localProgressLock) {
+            if (localProgressWorker == null && localProgressWrites.isEmpty()) return
+            val barrier = CompletableDeferred<Unit>()
+            enqueueLocalProgress {
+                barrier.complete(Unit)
+                false
+            }
+            barrier
+        }
+        saved.await()
+    }
+
     /** Enqueue before dispatch: the DAO mutex cannot recover an already reordered anchor read. */
     private fun enqueueLocalProgress(
         periodicKey: Pair<String, String>? = null,
@@ -3062,15 +3091,49 @@ class AudioPlayerManager(
         }
     }
 
+    private fun checkpointBeforeBookSwitch(nextBookId: String) {
+        val state = _playerState.value
+        val outgoing = state.currentBook ?: return
+        if (outgoing.id == nextBookId || state.isBuffering) return
+        if (isCasting) {
+            val position = actualCastPosition?.takeIf {
+                actualCastPlaying && it.bookId == outgoing.id && it.loadRequest == loadRequestSequence
+            } ?: return
+            // A repeated receiver status can lag behind an already queued mirror.
+            // Explicit seeks update the checkpoint via the normal seek path.
+            val saved = lastCastCheckpoint
+            val advances = saved == null || position.chapterIndex > saved.chapterIndex ||
+                (position.chapterIndex == saved.chapterIndex && position.positionMs > saved.positionMs)
+            if (advances && position != castSampleAtLastSave && actualCastTerminal == null) {
+                saveCurrentProgressToDb(confirmedCastPosition = position)
+            }
+        } else {
+            val chapter = state.chapters.getOrNull(state.currentChapterIndex) ?: return
+            if (!state.isPlaying || currentChapter?.id != chapter.id || chapter.bookId != outgoing.id) return
+            // A pending rewind is only a seek target until we observe playback.
+            if (pendingRewind?.let { it.bookId == outgoing.id && it.load == loadRequestSequence } == true) return
+            val position = runCatching { mediaPlayer?.takeIf { it.isPlaying }?.currentPosition }
+                .getOrNull()?.takeIf { it >= 0L } ?: return
+            saveCurrentProgressToDb(localPositionMs = position)
+        }
+        persistPausedAt(now())
+    }
+
     private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null,
-        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false, confirmedLocal: Boolean = false) {
+        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false, confirmedLocal: Boolean = false,
+        localPositionMs: Long? = null) {
         val book = _playerState.value.currentBook ?: return
         val currentChapter = confirmedCastPosition?.chapterIndex ?: _playerState.value.currentChapterIndex
         val chapterId = _playerState.value.chapters.getOrNull(currentChapter)?.id ?: return
-        val posSec = (confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs) / 1000L
+        val posSec = (confirmedCastPosition?.positionMs ?: localPositionMs ?: _playerState.value.currentPositionMs) / 1000L
         val rewind = pendingRewind?.takeIf { it.bookId == book.id && it.load == loadRequestSequence }
         if (rewind != null && !confirmedLocal && confirmedCastPosition == null) return
         // The queued write can still be waiting for IO when pause arrives.
+        if (isCasting) {
+            castSampleAtLastSave = actualCastPosition
+            lastCastCheckpoint = CastPositionEvidence(book.id, currentChapter, loadRequestSequence,
+                confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs)
+        }
         rewind?.checkpointConfirmed = true
         enqueueLocalProgress(
             periodicKey = if (periodic) book.id to chapterId else null,
@@ -3162,6 +3225,7 @@ class AudioPlayerManager(
         releaseAudioEffects()
         pendingRewind = null
         resetActualCastReceiverEvidence()
+        structureReloadSequence++
         loadRequestSequence++
         prepareRequestId++
         // The session is gone: forget the timer state too, not just the ticker.

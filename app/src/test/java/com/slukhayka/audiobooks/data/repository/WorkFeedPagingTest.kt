@@ -1503,6 +1503,70 @@ class WorkFeedPagingTest {
     }
 
     @Test
+    fun `all Fantasy option counts follow membership overlap while individual facet counts stay unchanged`() = runBlocking {
+        val catalog = catalog()
+        suspend fun work(slug: String, title: String) = catalog.writeWorkEdition("sluhayua", title, "Автор", "",
+            "https://sluhay.com.ua/fantasy-overlap-$slug").work
+        val overlap = work("same", "Перша книжка")
+        val other = work("new", "Друга книжка")
+        val science = catalog.writeWorkEdition("sluhayua", "Фантастика окремо", "Автор", "",
+            "https://sluhay.com.ua/fantasy-overlap-science", genreTexts = listOf("Наукова фантастика")).work
+        val unknown = work("unknown", "Без жанру")
+        val legacy = listOf("Fantasy", "Фентезі", "Фантазія").map { label ->
+            val normalized = label.lowercase(java.util.Locale.ROOT)
+            com.slukhayka.audiobooks.data.db.GenreFacetEntity(
+                com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", normalized), label, normalized)
+        }
+        val facets = legacy + com.slukhayka.audiobooks.data.db.GenreFacetEntity("fantasy", "Фентезі", "фентезі")
+        dao.insertGenreFacets(facets)
+        dao.insertWorkGenres(facets.map {
+            com.slukhayka.audiobooks.data.db.WorkGenreEntity(overlap.id, it.id, it.id)
+        })
+        val fantasyIds = facets.map { it.id }.toSet()
+        val rawBefore = dao.observeCatalogGenreFacetOptions().first()
+        val identities = rawBefore.map { it.id to it.label }
+        val updates = kotlinx.coroutines.channels.Channel<List<com.slukhayka.audiobooks.data.db.GenreFacetOption>>(
+            kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val job = launch { catalog.catalogGenreFacetOptions.collect { updates.send(it) } }
+        suspend fun awaitCounts(count: Int) = kotlinx.coroutines.withTimeout(5_000) {
+            var options = updates.receive()
+            while (options.filter { it.id in fantasyIds }.let { matching ->
+                matching.size != fantasyIds.size || matching.any { it.workCount != count }
+            }) options = updates.receive()
+            options
+        }
+        try {
+            val initial = awaitCounts(1)
+            assertEquals(identities, initial.map { it.id to it.label })
+            assertEquals(1, initial.single { it.id == "science-fiction" }.workCount)
+            assertEquals(1, catalog.filteredWorkCount(WorkFacetFilter(setOf("fantasy"))).first())
+
+            val moved = legacy.first().id
+            db.withTransaction {
+                dao.deleteWorkGenresForSource(overlap.id, moved)
+                dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(other.id, moved, moved)))
+            }
+            assertEquals(rawBefore, dao.observeCatalogGenreFacetOptions().first())
+            val updated = awaitCounts(2)
+            assertEquals(identities, updated.map { it.id to it.label })
+            assertEquals(1, updated.single { it.id == "science-fiction" }.workCount)
+            for (id in fantasyIds) {
+                val filter = WorkFacetFilter(setOf(id))
+                assertEquals(2, catalog.filteredWorkCount(filter).first())
+                assertEquals(setOf(overlap.id, other.id), collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.workId }.toSet())
+                assertEquals(setOf(overlap.id, other.id), collectAll(catalog.pagedWorkFeedByTitle(filter)).map { it.workId }.toSet())
+            }
+            assertEquals(listOf(science.id), collectAll(catalog.pagedWorkFeedRecent(
+                WorkFacetFilter(setOf("science-fiction")))).map { it.workId })
+            assertEquals(setOf(overlap.id, other.id, science.id, unknown.id),
+                collectAll(catalog.pagedWorkFeedRecent()).map { it.workId }.toSet())
+        } finally {
+            job.cancelAndJoin()
+            updates.close()
+        }
+    }
+
+    @Test
     fun `legacy Fantasy hashes match every synonym without rebuilding or duplicating Works`() = runBlocking {
         val catalog = catalog()
         val legacyTitles = mutableSetOf<String>()
@@ -1711,70 +1775,6 @@ class WorkFeedPagingTest {
             assertEquals(3, catalog.filteredWorkCount(filter).first())
             assertEquals(setOf(parent.id, overlap.id, other.id),
                 collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.workId }.toSet())
-        } finally {
-            job.cancelAndJoin()
-            updates.close()
-        }
-    }
-
-    @Test
-    fun `all Fantasy option counts follow membership overlap while individual facet counts stay unchanged`() = runBlocking {
-        val catalog = catalog()
-        suspend fun work(slug: String, title: String) = catalog.writeWorkEdition("sluhayua", title, "Автор", "",
-            "https://sluhay.com.ua/fantasy-overlap-$slug").work
-        val overlap = work("same", "Перша книжка")
-        val other = work("new", "Друга книжка")
-        val science = catalog.writeWorkEdition("sluhayua", "Фантастика окремо", "Автор", "",
-            "https://sluhay.com.ua/fantasy-overlap-science", genreTexts = listOf("Наукова фантастика")).work
-        val unknown = work("unknown", "Без жанру")
-        val legacy = listOf("Fantasy", "Фентезі", "Фантазія").map { label ->
-            val normalized = label.lowercase(java.util.Locale.ROOT)
-            com.slukhayka.audiobooks.data.db.GenreFacetEntity(
-                com.slukhayka.audiobooks.data.facets.FacetIdentity.boundedId("genre", normalized), label, normalized)
-        }
-        val facets = legacy + com.slukhayka.audiobooks.data.db.GenreFacetEntity("fantasy", "Фентезі", "фентезі")
-        dao.insertGenreFacets(facets)
-        dao.insertWorkGenres(facets.map {
-            com.slukhayka.audiobooks.data.db.WorkGenreEntity(overlap.id, it.id, it.id)
-        })
-        val fantasyIds = facets.map { it.id }.toSet()
-        val rawBefore = dao.observeCatalogGenreFacetOptions().first()
-        val identities = rawBefore.map { it.id to it.label }
-        val updates = kotlinx.coroutines.channels.Channel<List<com.slukhayka.audiobooks.data.db.GenreFacetOption>>(
-            kotlinx.coroutines.channels.Channel.UNLIMITED)
-        val job = launch { catalog.catalogGenreFacetOptions.collect { updates.send(it) } }
-        suspend fun awaitCounts(count: Int) = kotlinx.coroutines.withTimeout(5_000) {
-            var options = updates.receive()
-            while (options.filter { it.id in fantasyIds }.let { matching ->
-                matching.size != fantasyIds.size || matching.any { it.workCount != count }
-            }) options = updates.receive()
-            options
-        }
-        try {
-            val initial = awaitCounts(1)
-            assertEquals(identities, initial.map { it.id to it.label })
-            assertEquals(1, initial.single { it.id == "science-fiction" }.workCount)
-            assertEquals(1, catalog.filteredWorkCount(WorkFacetFilter(setOf("fantasy"))).first())
-
-            val moved = legacy.first().id
-            db.withTransaction {
-                dao.deleteWorkGenresForSource(overlap.id, moved)
-                dao.insertWorkGenres(listOf(com.slukhayka.audiobooks.data.db.WorkGenreEntity(other.id, moved, moved)))
-            }
-            assertEquals(rawBefore, dao.observeCatalogGenreFacetOptions().first())
-            val updated = awaitCounts(2)
-            assertEquals(identities, updated.map { it.id to it.label })
-            assertEquals(1, updated.single { it.id == "science-fiction" }.workCount)
-            for (id in fantasyIds) {
-                val filter = WorkFacetFilter(setOf(id))
-                assertEquals(2, catalog.filteredWorkCount(filter).first())
-                assertEquals(setOf(overlap.id, other.id), collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.workId }.toSet())
-                assertEquals(setOf(overlap.id, other.id), collectAll(catalog.pagedWorkFeedByTitle(filter)).map { it.workId }.toSet())
-            }
-            assertEquals(listOf(science.id), collectAll(catalog.pagedWorkFeedRecent(
-                WorkFacetFilter(setOf("science-fiction")))).map { it.workId })
-            assertEquals(setOf(overlap.id, other.id, science.id, unknown.id),
-                collectAll(catalog.pagedWorkFeedRecent()).map { it.workId }.toSet())
         } finally {
             job.cancelAndJoin()
             updates.close()

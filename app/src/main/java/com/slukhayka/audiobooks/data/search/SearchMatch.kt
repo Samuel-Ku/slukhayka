@@ -109,7 +109,7 @@ internal object SearchMatch {
 
     private fun transliteratedPrefix(token: String, word: String, phrase: Boolean = false): Boolean =
         latinTransliterationToken(token, if (phrase) 1 else 4) && word.any { it in 'а'..'я' || it in "іїєґ" } &&
-            SlugMatch.variants(word).any { if (token.length < 4) it == token else it.startsWith(token) }
+            (if (token.length < 4) token in SlugMatch.variants(word) else SlugMatch.hasVariantPrefix(word, token))
 
     internal fun latinTransliterationToken(token: String, minimumLength: Int = 4): Boolean =
         token.length in minimumLength..128 && token !in latinOperators && token.all { it in 'a'..'z' }

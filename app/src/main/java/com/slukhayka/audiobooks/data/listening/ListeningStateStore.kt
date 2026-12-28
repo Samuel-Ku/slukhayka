@@ -165,23 +165,33 @@ class ListeningStateStore(
      * belongs to the pause made here, never to one imported from another
      * device.
      */
-    override suspend fun applyRemoteProgress(
+    override suspend fun applyRemoteProgressIfUnchanged(
         bookId: String,
         state: RemoteListeningState,
+        expected: PlaybackProgressEntity?,
+        canApply: () -> Boolean,
         nowMs: Long
-    ) = progressMutationMutex.withLock {
-        val existing = dao.getPlaybackProgressSyncByEdition(state.editionId)
-        val entity = PlaybackProgressEntity(
-            editionId = state.editionId,
-            bookId = bookId,
-            currentChapterIndex = state.chapterIndex,
-            currentPositionSeconds = state.positionSeconds,
-            lastListenedAt = existing?.lastListenedAt ?: nowMs,
-            isCompleted = state.isCompleted,
-            lastPausedAtEpochMs = null,
-            preferredSpeed = state.preferredSpeed
-        )
-        dao.savePlaybackProgress(entity)
+    ): Boolean {
+        // A resume never waits behind a pending local checkpoint. That checkpoint
+        // wins, and a later explicit resume can try the cloud again.
+        if (!progressMutationMutex.tryLock()) return false
+        try {
+            val existing = dao.getPlaybackProgressSyncByEdition(state.editionId)
+            if (existing != expected || !canApply()) return false
+            dao.savePlaybackProgress(PlaybackProgressEntity(
+                editionId = state.editionId,
+                bookId = bookId,
+                currentChapterIndex = state.chapterIndex,
+                currentPositionSeconds = state.positionSeconds,
+                lastListenedAt = existing?.lastListenedAt ?: nowMs,
+                isCompleted = state.isCompleted,
+                lastPausedAtEpochMs = null,
+                preferredSpeed = state.preferredSpeed
+            ))
+            return true
+        } finally {
+            progressMutationMutex.unlock()
+        }
     }
 
     // --- Playback event log (spec-16, wayfinder #53) ------------------------

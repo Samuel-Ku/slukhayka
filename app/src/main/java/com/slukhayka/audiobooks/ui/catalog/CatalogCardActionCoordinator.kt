@@ -42,10 +42,8 @@ data class CatalogCardSource(
 
 /**
  * Keeps automatic Source fallback inside an explicitly known Edition.
- * Browse-layer `work_sources` predates Edition ownership and therefore has no
- * narrator/Edition key; treating all of its rows as interchangeable would
- * let a Play tap silently change the listener's narration. Until a source
- * carries an explicit `editionId`, only the capability-first source is safe.
+ * Legacy browse rows can lack an Edition. Without evidence that two sources
+ * share a narration, only the capability-first source participates.
  */
 fun editionScopedCatalogSources(
     preferredEditionId: String?,
@@ -177,7 +175,10 @@ class CatalogCardActionCoordinator<Book>(
                     if (!crossResolved) {
                         crossResolved = true
                         crossSource = try {
-                            gateway.crossResolveDirectSource(target)
+                            // A Work match alone cannot prove a selected narration.
+                            gateway.crossResolveDirectSource(target)?.takeIf {
+                                target.selectedEditionId == null || it.editionId == target.selectedEditionId
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {

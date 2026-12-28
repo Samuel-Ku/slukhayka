@@ -28,6 +28,17 @@ data class KnownSourceLink(val sourceId: String, val url: String)
 
 object KnownSourceLinkResolver {
 
+    /** Unlike a pasted link, a captured page must retain the selected book's query and port. */
+    internal fun sameCatalogPage(expected: String, actual: String): Boolean {
+        val page = canonicalUrl(expected) ?: return false
+        if (page != canonicalUrl(actual)) return false
+        val from = URI(expected.trim())
+        val to = URI(actual.trim())
+        return from.rawUserInfo == null && to.rawUserInfo == null &&
+            from.port == to.port && from.rawQuery == to.rawQuery &&
+            (!from.scheme.equals("https", true) || to.scheme.equals("https", true))
+    }
+
     /**
      * The canonical [KnownSourceLink] for [raw], or null when the link is not
      * a page of a registered source. [sourceFor] is the registry read

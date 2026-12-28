@@ -2797,9 +2797,14 @@ class SourceCatalog(
     /** The Sources carrying one Work, in the shared capability order. */
     suspend fun workSourcesForWork(
         workId: String,
-        preferredDurationBucketIds: Set<String> = emptySet()
+        preferredDurationBucketIds: Set<String> = emptySet(),
+        selectedEditionId: String? = null
     ): List<WorkSourceEntity> {
-        val sources = dao.getWorkSourcesForWorkSync(workId)
+        if (selectedEditionId != null && (selectedEditionId.isBlank() ||
+                dao.getEditionForDomainWork(selectedEditionId, workId) == null)) return emptyList()
+        val sources = dao.getWorkSourcesForWorkSync(workId).filter {
+            selectedEditionId == null || (!it.editionEvidenceConflict && it.editionId == selectedEditionId)
+        }
         val capabilityOrdered = SourceAccessPolicy.order(
             sources.map { SourceAccessCandidate(it.sourceId, sourceDisplayName(it.sourceId), it.sourceUrl) }
         ).mapNotNull { candidate ->
@@ -2819,6 +2824,27 @@ class SourceCatalog(
                 }.thenBy { it.index }
             )
             .map { it.value }
+    }
+
+    /** A page may fill a missing voice or language, changing its deterministic Edition id. */
+    suspend fun confirmedCatalogImport(
+        workId: String,
+        selectedEditionId: String,
+        source: SourceEntity,
+        bookId: String
+    ): Boolean {
+        if (source.editionId != selectedEditionId || source.bookId != workId) return false
+        val before = dao.getEditionForDomainWork(selectedEditionId, workId) ?: return false
+        val after = dao.getEditionForWork(bookId) ?: return false
+        if (dao.getAudiobookById(bookId)?.workId != workId) return false
+        if (before.narrator.isNotBlank() && before.narrator != after.narrator) return false
+        if (before.language.isNotBlank() && before.language != after.language) return false
+        if (before.id != after.id && before.language == after.language && before.narrator == after.narrator) return false
+        val claims = dao.getWorkSourcesForCarrier(workId, source.type, source.url)
+        return claims.isNotEmpty() && claims.all { !it.editionEvidenceConflict && it.editionId == after.id } &&
+            dao.getSourcesForEditionSync(after.id).any {
+                it.bookId == bookId && it.type == source.type && it.url == source.url
+            }
     }
 
     /** Resolves an already imported rendition without collapsing its sibling Editions. */

@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.ui.catalog
 
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.ui.SelectedWebSource
 import com.slukhayka.audiobooks.data.recommend.DAY_MS
 import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Candidate
 import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation
@@ -19,6 +21,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogCardActionCoordinatorTest {
+
+    @Test
+    fun `browser recovery validates the selected narration but standalone imports are independent`() = runTest {
+        val source = browserSource().source
+        val target = CatalogCardTarget("work-1", "Книга", selectedEditionId = "edition-1")
+        val request = CatalogCardActionState.BrowserRequired(target, CatalogCardAction.PLAY, source)
+        val browser = SelectedWebSource(source.type, source.url, "Browser", catalogRequest = request)
+        val book = AudiobookEntity("book", "Книга", "Автор", "Інший голос", "", 0, genre = "", sourceUrl = source.url)
+        assertTrue(browser.acceptsPage(source.url + "/#player"))
+        assertFalse(browser.acceptsPage("https://4read.org/book-2"))
+        assertFalse(browser.acceptsPage("https://4read.org/"))
+        assertFalse(browser.acceptsPage(source.url + "?book=another"))
+        assertFalse(browser.acceptsPage("https://4read.org:8443/book-1"))
+        assertFalse(browser.acceptsPage("http://4read.org/book-1"))
+        assertFalse(browser.acceptsPage("https://someone@4read.org/book-1"))
+        val rejected = browser.validateImport(book) { selected, candidate, imported ->
+            assertEquals(target, selected)
+            assertEquals(source, candidate)
+            assertEquals(book, imported)
+            null
+        }
+        assertEquals(null, rejected)
+        assertEquals(book, browser.validateImport(book) { _, _, imported -> imported })
+        val standalone = browser.copy(catalogRequest = null)
+        assertTrue(standalone.acceptsPage("https://4read.org/book-2"))
+        assertEquals(book, standalone.validateImport(book) { _, _, _ -> error("No catalog selection") })
+    }
 
     @Test
     fun `Lihtar chapter resolution is not cut off by the eight second player budget`() = runTest {
@@ -811,6 +840,37 @@ class CatalogCardActionCoordinatorTest {
         // import, same finishAction — never a browser door.
         assertTrue(coordinator.state.value is CatalogCardActionState.Completed)
         assertTrue(effects.contains("import:soundbooks:https://sound-books.net/k"))
+    }
+
+    @Test
+    fun `a refused selected narration cannot be replaced by title and author alone`() = runTest {
+        val attempts = mutableListOf<String>()
+        val gateway = object : CatalogCardActionGateway<String> {
+            override suspend fun savedBook(target: CatalogCardTarget): String? = null
+            override suspend fun sourceCandidates(target: CatalogCardTarget) = listOf(browserSource())
+            override suspend fun crossResolveDirectSource(target: CatalogCardTarget): SourceEntity? {
+                attempts += "resolve"
+                return directSource().source
+            }
+            override suspend fun import(target: CatalogCardTarget, source: SourceEntity): String? {
+                attempts += "import"
+                return null
+            }
+            override suspend fun open(book: String) = false
+            override suspend fun play(book: String, source: SourceEntity?) = false
+        }
+        val coordinator = CatalogCardActionCoordinator(
+            scope = this, gateway = gateway, sourceProbe = successfulProbe,
+            refusedSourceIds = { setOf("4read") }
+        )
+        for (action in listOf(CatalogCardAction.PLAY, CatalogCardAction.OPEN)) {
+            coordinator.start(CatalogCardTarget("work-1", "Книга", selectedEditionId = "ed-1"), action)
+            advanceUntilIdle()
+            val failure = coordinator.state.value as CatalogCardActionState.Failed
+            assertEquals(CatalogCardFailure.AUDIO_REFUSED, failure.reason)
+            assertEquals(listOf("resolve"), attempts)
+            attempts.clear()
+        }
     }
 
     @Test

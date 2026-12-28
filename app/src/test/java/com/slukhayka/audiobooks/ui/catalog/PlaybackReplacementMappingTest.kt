@@ -7,7 +7,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -190,8 +189,8 @@ class PlaybackReplacementMappingTest {
         try {
             mapping.mapIfNeeded(book(), playableEmpty = true, hasPreferredSource = false)
             fail("CancellationException must propagate")
-        } catch (cancelled: CancellationException) {
-            assertTrue(true)
+        } catch (_: CancellationException) {
+            // Expected from the resolver.
         }
     }
 }

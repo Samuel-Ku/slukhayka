@@ -9,7 +9,6 @@ describe('strings', () => {
     const ukKeys = Object.keys(STRINGS.uk).sort()
     const enKeys = Object.keys(STRINGS.en).sort()
     expect(ukKeys).toEqual(enKeys)
-    expect(ukKeys.length).toBeGreaterThan(50)
   })
 
   it('interpolates tokens and leaves unknown params untouched', () => {

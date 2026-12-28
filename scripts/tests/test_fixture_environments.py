@@ -532,6 +532,14 @@ CASES = (
                           "FAKE_ADB_STATE"),),
     ),
     StandIn(
+        name="підставні команди сценарію з від’єднаним емулятором",
+        where=("scripts/tests/test_android_emulator_readiness.py",),
+        programs=(
+            Program("AndroidEmulatorReadinessTest.test_dead_emulator_stops_the_journey_without_retrying: path",
+                    "Emulator disconnect fixture"),
+        ),
+    ),
+    StandIn(
         name="підставні gradlew і java фікстури test_test_wrappers",
         where=("scripts/tests/test_test_wrappers.py",),
         prefix="WRAPPER_TEST_",

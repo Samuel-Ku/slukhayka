@@ -128,18 +128,14 @@ class PaperInkHeaderGlyphGuardTest {
         )
     }
 
-    /** The book page's own M3 leftovers: the header back arrow, the ⋮ menu
-     *  entries (mark listened, edit order/metadata, update published, save to
-     *  library, delete) and the «open on Sluhay» door. The family owns the
-     *  arrow (`ChevronLeft`), `Check`, `Edit`, `Upload`, `BookmarkAdd` and
-     *  `Trash`; `OpenInNew` has no family glyph, so it moves to the Outlined
-     *  weight (§5.4.7). */
+    /** The book page uses Android Back without a duplicate header arrow.
+     *  Its menu uses `Check`, `Edit`, `Upload`, `BookmarkAdd` and `Trash`
+     *  from the family, and Outlined `OpenInNew` (§5.4.7). */
     private val bookDetailBanned: Regex by lazy {
         Regex("""Icons\.(?:AutoMirrored\.)?(?:Default|Filled)\.(?:ArrowBack|OpenInNew|CheckCircle|Edit|CloudUpload|BookmarkAdd|Delete)\b""")
     }
 
     private val bookDetailRequired: List<String> = listOf(
-        "PaperInkIcons.ChevronLeft",
         "PaperInkIcons.Check",
         "PaperInkIcons.Edit",
         "PaperInkIcons.Upload",
@@ -152,6 +148,8 @@ class PaperInkHeaderGlyphGuardTest {
     fun bookDetailScreenUsesFamilyOrOutlinedGlyphs() {
         val path = "app/src/main/java/com/slukhayka/audiobooks/ui/screens/BookDetailScreen.kt"
         val text = File(repoRoot, path).readText()
+        assertFalse("the book page uses Android Back without a duplicate header glyph",
+            text.contains("PaperInkIcons.ChevronLeft"))
         val offenders = bookDetailBanned.findAll(text).map { it.value }.toList()
         assertTrue(
             "$path must not keep M3 Filled glyphs the family or Outlined weight owns: $offenders",

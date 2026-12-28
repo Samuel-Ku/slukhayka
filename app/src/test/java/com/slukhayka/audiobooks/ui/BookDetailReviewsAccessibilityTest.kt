@@ -119,7 +119,7 @@ class BookDetailReviewsAccessibilityTest {
             .assertCountEquals(5)
         (1..5).forEach { value ->
             composeTestRule.onNodeWithContentDescription("$value із 5")
-                .assertHeightIsAtLeast(24.dp)
+                .assertHeightIsAtLeast(48.dp)
                 .performClick()
                 .assertIsSelected()
             (1..5).filterNot { it == value }.forEach { other ->

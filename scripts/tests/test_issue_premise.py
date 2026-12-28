@@ -1394,8 +1394,9 @@ class MainRefTest(unittest.TestCase):
             self.assertEqual(ip.scan(5, "origin/main"), 2)
 
     def test_default_ref_is_origin_main(self):
-        parser = ip.argparse.ArgumentParser()
-        self.assertEqual(ip.MAIN_REF, "origin/main")
+        with mock.patch.object(ip, "scan", return_value=0) as scan:
+            self.assertEqual(ip.main(["--scan", "1"]), 0)
+        scan.assert_called_once_with(1, "origin/main", ip.REPO_ROOT)
 
     def test_suffix_lookup_uses_ls_tree_of_the_ref(self):
         calls = []

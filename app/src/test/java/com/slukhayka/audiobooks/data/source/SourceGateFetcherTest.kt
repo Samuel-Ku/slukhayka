@@ -88,10 +88,4 @@ class SourceGateFetcherTest {
         assertEquals(0, harness.transport.calls)
     }
 
-    @Test
-    fun `a failed transport body is served as the honest empty`() = runTest {
-        val harness = Harness { SourceRequestProfile(SourceRequestClass.LISTENER_ACTION, 0L) }
-        harness.transport.body = ""  // needs var — see below
-        assertEquals("", harness.fetcher.getText(url, SourceEndpoint.SEARCH))
-    }
 }

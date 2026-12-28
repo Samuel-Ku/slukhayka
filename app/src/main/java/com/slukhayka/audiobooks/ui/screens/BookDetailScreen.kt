@@ -73,6 +73,7 @@ import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.library.siblingNarrations
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.data.reviews.ReviewDeleteResult
@@ -187,16 +188,54 @@ internal fun BookDetailSizeText(sizeLine: BookDetailSizeLine) {
             )
         }
         is BookDetailSizeLine.Estimated -> Text(
-            text = if (sizeLine.approximate) {
-                stringResource(R.string.book_detail_size_approximate, sizeLine.mb)
-            } else {
-                stringResource(R.string.book_detail_size_format, sizeLine.mb)
-            },
+            text = stringResource(
+                R.string.book_detail_file_size,
+                stringResource(
+                    if (sizeLine.approximate) R.string.book_detail_size_approximate else R.string.book_detail_size_format,
+                    sizeLine.mb
+                )
+            ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp)
         )
         BookDetailSizeLine.Hidden -> Unit
+    }
+}
+
+@Composable
+internal fun BookDetailTopBar(actions: @Composable RowScope.() -> Unit) {
+    // The host has already consumed the status bar. The list is clipped below this row.
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Row(
+            modifier = Modifier.horizonPanel(RoundedCornerShape(50)),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BookDetailCollectionRow(onAdd: () -> Unit, sizeLine: BookDetailSizeLine) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(
+            onClick = onAdd,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("add_to_collection_open")
+        ) {
+            Icon(PaperInkIcons.Plus, null, Modifier.size(PaperInkIconSizes.CompactAction))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.book_detail_add_to_collection), style = MaterialTheme.typography.labelLarge)
+        }
+        BookDetailSizeText(sizeLine)
     }
 }
 
@@ -214,7 +253,6 @@ fun BookDetailScreen(
     // (the «Інші начитки» block) straight from the module.
     libraryEntries: LibraryEntries,
     personBookmarks: PersonBookmarks,
-    onBackClick: () -> Unit,
     playerModalVisible: Boolean = false,
     returnFocusOrigin: BookDetailLinkOrigin? = null,
     fullPlayerModalActive: Boolean = false,
@@ -754,214 +792,181 @@ fun BookDetailScreen(
             }
         },
         topBar = {
-            // The host Scaffold in MainActivity already consumed the status
-            // bar (innerPadding.top), so this inner TopAppBar must NOT add
-            // statusBarsPadding again or the header sits a full status-bar
-            // height too low.
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                // The title lives in the hero below the bar; the bar keeps only
-                // the actions. Its ground is opaque (see `colors`) so a
-                // scrolled title can never read under it.
-                title = {},
-                navigationIcon = {
+            BookDetailTopBar {
+                // #40 decision 1: the favourite toggle lives on the book
+                // page itself — the place where the user decides a book is
+                // worth keeping at hand.
+                val isFavoriteThis = favoriteBooks.any { it.id == currentBook.id }
+                // ADR-0063 — a book opened from the catalogue mirror is
+                // only materialized technically. «Зберегти в бібліотеку»
+                // is the explicit act that makes it personal; a personal
+                // book hides this item.
+                val bookOrigin by remember(currentBook.id) {
+                    libraryEntries.observeOrigin(currentBook.id)
+                }.collectAsState(initial = null)
+                val isPersonalBook = bookOrigin
+                    ?.let(com.slukhayka.audiobooks.data.entries.LibraryEntryOriginPolicy::isPersonal)
+                    ?: false
+                // Issue #752: the manual «Прослухано» state is the stored
+                // Listening State flag (not the percent-derived finish).
+                val isListenedThis = progress?.isCompleted == true
+                val listenedStateDescription = stringResource(
+                    if (isListenedThis) R.string.book_detail_listened_state_on
+                    else R.string.book_detail_listened_state_off
+                )
+                FavoriteButton(
+                    isFavorite = isFavoriteThis,
+                    bookTitle = currentBook.title,
+                    onToggle = {
+                        scope.launch {
+                            viewModel.libraryEntries.toggleFavorite(
+                                currentBook.id,
+                                !isFavoriteThis
+                            )
+                        }
+                    }
+                )
+                // #382 (spec-27): deletion is a rare action — it lives in
+                // the ⋮ overflow, not next to Favorite/Download. The
+                // confirmation flow (Wayfinder #28 sheet) is untouched:
+                // only the entry point moved.
+                Box {
                     IconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.testTag("book_detail_back_button")
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier
+                            .size(AppDimens.TouchTarget)
+                            // Фокус повертається сюди ж: ⋮ — нова точка входу
+                            // видалення, контракт модалок не змінювався.
+                            .focusRequester(deleteTriggerFocusRequester)
+                            .testTag("book_detail_delete_trigger")
                     ) {
                         Icon(
-                            imageVector = PaperInkIcons.ChevronLeft,
-                            contentDescription = stringResource(R.string.book_detail_back)
+                            imageVector = PaperInkIcons.More,
+                            contentDescription = stringResource(R.string.book_detail_more_actions),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                },
-                actions = {
-                    // #40 decision 1: the favourite toggle lives on the book
-                    // page itself — the place where the user decides a book is
-                    // worth keeping at hand.
-                    val isFavoriteThis = favoriteBooks.any { it.id == currentBook.id }
-                    // ADR-0063 — a book opened from the catalogue mirror is
-                    // only materialized technically. «Зберегти в бібліотеку»
-                    // is the explicit act that makes it personal; a personal
-                    // book hides this item.
-                    val bookOrigin by remember(currentBook.id) {
-                        libraryEntries.observeOrigin(currentBook.id)
-                    }.collectAsState(initial = null)
-                    val isPersonalBook = bookOrigin
-                        ?.let(com.slukhayka.audiobooks.data.entries.LibraryEntryOriginPolicy::isPersonal)
-                        ?: false
-                    // Issue #752: the manual «Прослухано» state is the stored
-                    // Listening State flag (not the percent-derived finish).
-                    val isListenedThis = progress?.isCompleted == true
-                    val listenedStateDescription = stringResource(
-                        if (isListenedThis) R.string.book_detail_listened_state_on
-                        else R.string.book_detail_listened_state_off
-                    )
-                    FavoriteButton(
-                        isFavorite = isFavoriteThis,
-                        bookTitle = currentBook.title,
-                        onToggle = {
-                            scope.launch {
-                                viewModel.libraryEntries.toggleFavorite(
-                                    currentBook.id,
-                                    !isFavoriteThis
-                                )
-                            }
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false }
+                    ) {
+                        // #741: the 4read "open on site" item is gone —
+                        // the source is scam and its release browser door
+                        // is retired.
+                        if (currentBook.sourceUrl.contains("sluhay.com") && !currentBook.sourceUrl.contains("sluhay.com.ua")) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.a11y_book_detail_open_sluhay, currentBook.title)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.openWebSource("sluhay", "https://sluhay.com/", "Sluhay")
+                                }
+                            )
                         }
-                    )
-                    // #382 (spec-27): deletion is a rare action — it lives in
-                    // the ⋮ overflow, not next to Favorite/Download. The
-                    // confirmation flow (Wayfinder #28 sheet) is untouched:
-                    // only the entry point moved.
-                    Box {
-                        IconButton(
-                            onClick = { showOverflowMenu = true },
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (isListenedThis) R.string.book_detail_unmark_listened
+                                        else R.string.book_detail_mark_listened
+                                    )
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(PaperInkIcons.Check, contentDescription = null)
+                            },
                             modifier = Modifier
-                                .size(AppDimens.TouchTarget)
-                                // Фокус повертається сюди ж: ⋮ — нова точка входу
-                                // видалення, контракт модалок не змінювався.
-                                .focusRequester(deleteTriggerFocusRequester)
-                                .testTag("book_detail_delete_trigger")
-                        ) {
-                            Icon(
-                                imageVector = PaperInkIcons.More,
-                                contentDescription = stringResource(R.string.book_detail_more_actions),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
-                        ) {
-                            // #741: the 4read "open on site" item is gone —
-                            // the source is scam and its release browser door
-                            // is retired.
-                            if (currentBook.sourceUrl.contains("sluhay.com") && !currentBook.sourceUrl.contains("sluhay.com.ua")) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.a11y_book_detail_open_sluhay, currentBook.title)) },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        viewModel.openWebSource("sluhay", "https://sluhay.com/", "Sluhay")
-                                    }
-                                )
+                                .testTag("book_detail_listened_toggle")
+                                .semantics { stateDescription = listenedStateDescription },
+                            onClick = {
+                                showOverflowMenu = false
+                                viewModel.setCompleted(currentBook.id, !isListenedThis)
                             }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            if (isListenedThis) R.string.book_detail_unmark_listened
-                                            else R.string.book_detail_mark_listened
-                                        )
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(PaperInkIcons.Check, contentDescription = null)
-                                },
-                                modifier = Modifier
-                                    .testTag("book_detail_listened_toggle")
-                                    .semantics { stateDescription = listenedStateDescription },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    viewModel.setCompleted(currentBook.id, !isListenedThis)
-                                }
-                            )
-                            // spec-52 US28 (#1174) — «покинути книгу»: offered
-                            // only for a book the listener really started and
-                            // has not finished, and once marked, this same slot
-                            // is the way back. The decision is the pure policy;
-                            // the item renders it (both edges are tested).
-                            BookAbandonMenuItem(
-                                offer = abandonOffer,
-                                onAbandon = {
-                                    showOverflowMenu = false
-                                    viewModel.abandonBook(currentBook.id)
-                                },
-                                onCancel = {
-                                    showOverflowMenu = false
-                                    viewModel.cancelAbandonBook(currentBook.id)
-                                }
-                            )
-                            if (chapters.size > 1) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.chapter_order_edit)) },
-                                    leadingIcon = { Icon(PaperInkIcons.Edit, contentDescription = null) },
-                                    modifier = Modifier.testTag("book_detail_chapter_order"),
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        chapterOrderError = null
-                                        chapterOrderSnapshot = chapters.toList()
-                                    }
-                                )
+                        )
+                        // spec-52 US28 (#1174) — «покинути книгу»: offered
+                        // only for a book the listener really started and
+                        // has not finished, and once marked, this same slot
+                        // is the way back. The decision is the pure policy;
+                        // the item renders it (both edges are tested).
+                        BookAbandonMenuItem(
+                            offer = abandonOffer,
+                            onAbandon = {
+                                showOverflowMenu = false
+                                viewModel.abandonBook(currentBook.id)
+                            },
+                            onCancel = {
+                                showOverflowMenu = false
+                                viewModel.cancelAbandonBook(currentBook.id)
                             }
-                            // Spec-53 T7 — a bad parse is fixable, locally…
+                        )
+                        if (chapters.size > 1) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.book_detail_correct_metadata)) },
+                                text = { Text(stringResource(R.string.chapter_order_edit)) },
                                 leadingIcon = { Icon(PaperInkIcons.Edit, contentDescription = null) },
-                                modifier = Modifier.testTag("book_detail_correct_metadata"),
+                                modifier = Modifier.testTag("book_detail_chapter_order"),
                                 onClick = {
                                     showOverflowMenu = false
-                                    showMetadataDialog = true
-                                }
-                            )
-                            // …and only a published submission can be corrected
-                            // in the shared base; otherwise the action is absent.
-                            if (bookPublishedSubmission) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.book_detail_update_published)) },
-                                    leadingIcon = { Icon(PaperInkIcons.Upload, contentDescription = null) },
-                                    modifier = Modifier.testTag("book_detail_update_published"),
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        viewModel.updatePublishedMetadata(
-                                            currentBook.id,
-                                            currentBook.title,
-                                            currentBook.author,
-                                            currentBook.narrator
-                                        )
-                                    }
-                                )
-                            }
-                            if (!isPersonalBook) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.book_detail_save_to_library)) },
-                                    leadingIcon = { Icon(PaperInkIcons.BookmarkAdd, contentDescription = null) },
-                                    modifier = Modifier.testTag("book_detail_save_to_library"),
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        viewModel.saveToLibrary(currentBook.id)
-                                    }
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.a11y_book_detail_delete_work, currentBook.title)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = PaperInkIcons.Trash,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showDeleteSheet = true
+                                    chapterOrderError = null
+                                    chapterOrderSnapshot = chapters.toList()
                                 }
                             )
                         }
+                        // Spec-53 T7 — a bad parse is fixable, locally…
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.book_detail_correct_metadata)) },
+                            leadingIcon = { Icon(PaperInkIcons.Edit, contentDescription = null) },
+                            modifier = Modifier.testTag("book_detail_correct_metadata"),
+                            onClick = {
+                                showOverflowMenu = false
+                                showMetadataDialog = true
+                            }
+                        )
+                        // …and only a published submission can be corrected
+                        // in the shared base; otherwise the action is absent.
+                        if (bookPublishedSubmission) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.book_detail_update_published)) },
+                                leadingIcon = { Icon(PaperInkIcons.Upload, contentDescription = null) },
+                                modifier = Modifier.testTag("book_detail_update_published"),
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.updatePublishedMetadata(
+                                        currentBook.id,
+                                        currentBook.title,
+                                        currentBook.author,
+                                        currentBook.narrator
+                                    )
+                                }
+                            )
+                        }
+                        if (!isPersonalBook) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.book_detail_save_to_library)) },
+                                leadingIcon = { Icon(PaperInkIcons.BookmarkAdd, contentDescription = null) },
+                                modifier = Modifier.testTag("book_detail_save_to_library"),
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.saveToLibrary(currentBook.id)
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.a11y_book_detail_delete_work, currentBook.title)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = PaperInkIcons.Trash,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                showDeleteSheet = true
+                            }
+                        )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    // #1873 — the bar is the page's own ground, not a hole in
-                    // it. A transparent bar let the scrolled title (and the
-                    // cover) read underneath the back/favourite/⋮ actions with
-                    // no scrim, so the text was illegible under the chrome. The
-                    // hero reserves exactly this bar's height at rest, so the
-                    // opaque ground is invisible until something scrolls under
-                    // it — and then it holds that content back, which is the
-                    // job of chrome.
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                )
-            )
+                }
+            }
         },
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -986,54 +991,72 @@ fun BookDetailScreen(
                         artworkAccent = artworkAccent ?: horizonCoverAccent(currentBook.title),
                         onArtworkLoaded = { artworkAccent = extractArtworkAccent(it) },
                         playbackActions = {
-                            BookDetailPrimaryActions(
-                                workTitle = currentBook.title,
-                                playLabel = when (playState) {
-                                    BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
-                                    BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
-                                    BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
-                                    is BookPlayState.InProgress -> stringResource(R.string.lib_continue_label)
-                                },
-                                streamOnly = streamOnly,
-                                downloadAction = downloadAction,
-                                downloadProgress = currentBook.downloadProgress,
-                                onPlay = {
-                                    when (playState) {
-                                        BookPlayState.Playing -> viewModel.playerManager.pause()
-                                        BookPlayState.Finished -> viewModel.relistenBook(currentBook)
-                                        else -> viewModel.playAudiobook(currentBook)
-                                    }
-                                    if (playState !is BookPlayState.Playing) {
-                                        viewModel.setShowFullPlayer(true)
-                                    }
-                                },
-                                onDownload = onDownloadClick,
-                                onAddBookmark = {
-                                    bookmarkPosition = bookDetailBookmarkPosition(
-                                        bookId = currentBook.id,
-                                        chapters = chapters,
-                                        playerBookId = playerState.currentBook?.id,
-                                        playerChapterIndex = playerState.currentChapterIndex,
-                                        playerPositionMs = playerState.currentPositionMs,
-                                        progress = progress
-                                    )
-                                },
-                                editionBook = currentBook,
-                                heroEditionId = currentBook.id,
-                                resumeChapterLabel = if (playState is BookPlayState.InProgress) {
-                                    val time = MainViewModel.formatTime(playState.resumePositionSeconds)
-                                    if (currentBook.totalChapters > 0) {
-                                        val chapter = stringResource(
-                                            R.string.listen_chapter_of,
-                                            (progress?.currentChapterIndex ?: 0) + 1,
-                                            currentBook.totalChapters,
+                            Column(Modifier.fillMaxWidth()) {
+                                BookDetailPrimaryActions(
+                                    workTitle = currentBook.title,
+                                    playLabel = when (playState) {
+                                        BookPlayState.Unstarted -> stringResource(R.string.book_detail_play_start)
+                                        BookPlayState.Playing -> stringResource(R.string.book_detail_play_pause)
+                                        BookPlayState.Finished -> stringResource(R.string.book_detail_play_relisten)
+                                        is BookPlayState.InProgress -> stringResource(R.string.lib_continue_label)
+                                    },
+                                    streamOnly = streamOnly,
+                                    downloadAction = downloadAction,
+                                    downloadProgress = currentBook.downloadProgress,
+                                    onPlay = {
+                                        when (playState) {
+                                            BookPlayState.Playing -> viewModel.playerManager.pause()
+                                            BookPlayState.Finished -> viewModel.relistenBook(currentBook)
+                                            else -> viewModel.playAudiobook(currentBook)
+                                        }
+                                        if (playState !is BookPlayState.Playing) {
+                                            viewModel.setShowFullPlayer(true)
+                                        }
+                                    },
+                                    onDownload = onDownloadClick,
+                                    onAddBookmark = {
+                                        bookmarkPosition = bookDetailBookmarkPosition(
+                                            bookId = currentBook.id,
+                                            chapters = chapters,
+                                            playerBookId = playerState.currentBook?.id,
+                                            playerChapterIndex = playerState.currentChapterIndex,
+                                            playerPositionMs = playerState.currentPositionMs,
+                                            progress = progress
                                         )
-                                        "$chapter · $time"
-                                    } else {
-                                        stringResource(R.string.book_detail_play_resume, time)
-                                    }
-                                } else null,
-                            )
+                                    },
+                                    // The identity block already names this edition and its language.
+                                    resumeChapterLabel = if (playState is BookPlayState.InProgress) {
+                                        val time = MainViewModel.formatTime(playState.resumePositionSeconds)
+                                        if (currentBook.totalChapters > 0) {
+                                            val chapter = stringResource(
+                                                R.string.listen_chapter_of,
+                                                (progress?.currentChapterIndex ?: 0) + 1,
+                                                currentBook.totalChapters,
+                                            )
+                                            "$chapter · $time"
+                                        } else {
+                                            stringResource(R.string.book_detail_play_resume, time)
+                                        }
+                                    } else null,
+                                )
+                                BookDetailCollectionRow(
+                                    onAdd = {
+                                        viewModel.refreshListenerCollections()
+                                        showAddToCollection = true
+                                    },
+                                    sizeLine = if (streamOnly || currentBook.isDownloaded && !isDownloadingThis) {
+                                        BookDetailSizeLine.Hidden
+                                    } else bookDetailSizeLine(
+                                        hasBytesProgress = bytesProgress != null,
+                                        completedChapters = bytesProgress?.completedChapters ?: 0,
+                                        totalChapters = bytesProgress?.totalChapters ?: 0,
+                                        downloadedBytes = bytesProgress?.downloadedBytes ?: 0L,
+                                        totalBytes = bytesProgress?.totalBytes,
+                                        estimatedTotalBytes = estimatedSize?.totalBytes?.takeUnless { isDownloadingThis },
+                                        estimatedApproximate = estimatedSize?.isApproximate == true
+                                    )
+                                )
+                            }
                         },
                         book = currentBook,
                         presentation = detailPresentation,
@@ -1151,59 +1174,6 @@ fun BookDetailScreen(
                         .padding(horizontal = PaperInkDimens.SpacePage),
                     horizontalAlignment = Alignment.Start
                 ) {
-                    // Spec-51 (#689) — «Додати до добірки» without leaving the page.
-                    androidx.compose.material3.TextButton(
-                        onClick = {
-                            viewModel.refreshListenerCollections()
-                            showAddToCollection = true
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("add_to_collection_open")
-                    ) { Text(stringResource(R.string.book_detail_add_to_collection)) }
-                    // #392 — size display below download button
-                    if (!streamOnly && !currentBook.isDownloaded && !isDownloadingThis) {
-                        // #1628 — the line states a FACT; "unknown" is not one.
-                        BookDetailSizeText(
-                            bookDetailSizeLine(
-                                hasBytesProgress = bytesProgress != null,
-                                completedChapters = bytesProgress?.completedChapters ?: 0,
-                                totalChapters = bytesProgress?.totalChapters ?: 0,
-                                downloadedBytes = bytesProgress?.downloadedBytes ?: 0L,
-                                totalBytes = bytesProgress?.totalBytes,
-                                estimatedTotalBytes = estimatedSize?.totalBytes,
-                                estimatedApproximate = estimatedSize?.isApproximate == true
-                            )
-                        )
-                    } else if (!streamOnly && isDownloadingThis && bytesProgress != null) {
-                        val bp = bytesProgress!!
-                        val dl = bp.downloadedBytes / (1024 * 1024)
-                        Text(
-                            text = if (bp.totalBytes != null && bp.totalBytes > 0) {
-                                val tot = bp.totalBytes / (1024 * 1024)
-                                val pct = (bp.downloadedBytes * 100 / bp.totalBytes).toInt()
-                                stringResource(
-                                    R.string.book_detail_download_progress,
-                                    bp.completedChapters,
-                                    bp.totalChapters,
-                                    dl,
-                                    tot,
-                                    pct
-                                )
-                            } else {
-                                stringResource(
-                                    R.string.book_detail_download_progress_unknown_total,
-                                    bp.completedChapters,
-                                    bp.totalChapters,
-                                    dl
-                                )
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
-
                     // #397 — honest partial offline on the Edition header.
                     bookDownloadCounts[currentBook.id]
                         ?.takeIf { it.downloaded > 0 && it.downloaded < it.total }
@@ -1219,8 +1189,6 @@ fun BookDetailScreen(
                                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                             )
                         }
-
-                    Spacer(modifier = Modifier.height(AppDimens.SpaceLg))
 
                     BookDetailDescription(detailPresentation)
 

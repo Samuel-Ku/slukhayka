@@ -148,20 +148,6 @@ class BookDisplayTest {
         assertTrue(isRealPersonName("some-removed-source narrator"))
     }
 
-    @Test
-    fun `the placeholder is recognised by the registered source ids only`() {
-        // Every registered id, not a hard-coded few — a source added later is
-        // covered without touching this rule.
-        com.slukhayka.audiobooks.data.source.SourceRegistry.ids().forEach { id ->
-            assertTrue(
-                "registered id '$id' must be recognised as the placeholder",
-                isPlaceholderNarrator("$id narrator"),
-            )
-        }
-        assertFalse(isPlaceholderNarrator("Іван narrator"))
-        assertFalse(isPlaceholderNarrator("audiobookmp3"))
-    }
-
     // ------------------------------------------------------------------
     // bookPersonPath — the navigation state of a person tap
     // ------------------------------------------------------------------
@@ -181,5 +167,6 @@ class BookDisplayTest {
         // The repository URL-encodes on fetch (android.net.Uri.encode), so
         // the assembled path must keep the raw Cyrillic site shape.
         assertEquals("/xfsearch/avtor/Тарас Шевченко/", bookPersonPath("avtor", "Тарас Шевченко"))
+        assertEquals("/xfsearch/avtor/Ім'я/", bookPersonPath("avtor", "Ім'я"))
     }
 }

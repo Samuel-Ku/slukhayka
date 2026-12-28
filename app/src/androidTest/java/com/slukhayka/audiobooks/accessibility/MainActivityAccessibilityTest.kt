@@ -30,6 +30,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
@@ -354,9 +356,18 @@ class MainActivityAccessibilityTest {
         // channel the harness already retrieves.
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
         composeTestRule.waitForIdle()
-        // The layout can shift during the accessibility pass. Bring the
-        // chapter back into view before dispatching the physical tap.
-        chapter.performScrollTo().assertIsDisplayed().performClick()
+        // A late rendition update can move the chapter after the audit. Wait
+        // for its visible bounds to settle, then inject one real touch.
+        chapter.performScrollTo()
+        var previous = chapter.fetchSemanticsNode().boundsInRoot
+        var stableFrames = 0
+        composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {
+            val current = chapter.fetchSemanticsNode().boundsInRoot
+            stableFrames = if (!current.isEmpty && current == previous) stableFrames + 1 else 0
+            previous = current
+            stableFrames >= 3
+        }
+        chapter.assertIsDisplayed().performTouchInput { click(center) }
 
         composeTestRule.waitUntilExactlyOneExists(
             hasTestTag("full_player_screen"),
@@ -581,8 +592,8 @@ class MainActivityAccessibilityTest {
         // channel the harness already retrieves.
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
 
-        composeTestRule.onNodeWithTag("book_detail_back_button")
-            .performClick()
+        composeTestRule.onNodeWithTag("book_detail_back_button").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
         composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {
             composeTestRule.onAllNodesWithTag("library_book_item_$fixtureBookId")
                 .fetchSemanticsNodes()

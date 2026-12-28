@@ -9,7 +9,7 @@ import com.slukhayka.audiobooks.data.LanguageCode
  * `research/fixtures/chitaka/`).
  *
  * WordPress site, server-fetch, no WebView. Two mechanics:
- * - **Listing** (`/audioknyhy/`): `book-image` + `recomend-book-title`
+ * - **Listing** (`/audioknigi/`): `book-image` + `recomend-book-title`
  *   anchors (lazyload covers ride `data-src`, the `src` is a placeholder
  *   SVG). Titles only — cards name no author, and none is invented.
  * - **Book page** (`/knigi/<slug>/`): native `<audio class="lib_book_audio">`
@@ -44,7 +44,7 @@ class ChitakaAdapter(
      */
     override suspend fun search(query: String): List<SourceBook> = emptyList()
 
-    /** Page 1 of `/audioknyhy/` in the site's own order. */
+    /** Page 1 of `/audioknigi/` in the site's own order. */
     override suspend fun fetchNew(limit: Int): List<SourceBook> {
         if (limit <= 0) return emptyList()
         val html = fetcher.getText(NEW_URL, emptyMap(), SourceRequestClass.TTL_REFRESH, FeedSnapshotPolicy.NEW_ARRIVALS_TTL_MS)
@@ -157,7 +157,7 @@ class ChitakaAdapter(
 
     private companion object {
         const val SITE_ORIGIN = "https://chitaka.com.ua"
-        const val NEW_URL = "$SITE_ORIGIN/audioknyhy/"
+        const val NEW_URL = "$SITE_ORIGIN/audioknigi/"
 
         /** Whole anchor elements (cover and title anchors share the href). */
         val CARD_ELEMENT = Regex("""<a[^>]*?href="([^"]+)"[^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL))

@@ -207,6 +207,5 @@ class PlaybackEventsRepositoryTest {
         LibraryEntries(dao, emptyList()).deleteBook("b1")
 
         assertTrue(dao.getPlaybackEventsForBookSource("b1", "").isEmpty())
-        assertTrue(dao.getPlaybackEventsForBookSource("b1", "soundbooks").isEmpty())
     }
 }

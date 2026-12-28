@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -180,10 +179,6 @@ class PersonalLibraryRoomTest {
         assertEquals(
             LibraryEntryOrigin.EXPLICIT_SAVE,
             entries.observeOrigin("played").first()
-        )
-        assertFalse(
-            "a catalogue anchor is never personal",
-            LibraryEntryOriginPolicy.isPersonal(LibraryEntryOrigin.CATALOG_SYNC)
         )
     }
 

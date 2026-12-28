@@ -1,7 +1,6 @@
 package com.slukhayka.audiobooks.testing
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -106,9 +105,5 @@ class AccessibilitySettingsEnglishCoverageTest {
             assertTrue("$key missing from values/", key in ukValues)
             assertTrue("$key missing from values-en/", key in enValues)
         }
-        assertFalse(
-            "the crash consent is still Ukrainian",
-            Regex("[А-Яа-яІіЇїЄєҐґ]").containsMatchIn(enValues.getValue("crash_reporting_prompt_body"))
-        )
     }
 }

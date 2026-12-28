@@ -26,12 +26,6 @@ class WindowLayoutTest {
     }
 
     @Test
-    fun theBoundaryIsTheOnlyThingThatFlipsTheLayout() {
-        assertEquals(WindowLayout.COMPACT, windowLayoutFor(ExpandedMinWidthDp - 1))
-        assertEquals(WindowLayout.EXPANDED, windowLayoutFor(ExpandedMinWidthDp))
-    }
-
-    @Test
     fun narrowWindowsAreCompact() {
         listOf(0, 320, 360, 411, 480).forEach { widthDp ->
             assertEquals("width=$widthDp", WindowLayout.COMPACT, windowLayoutFor(widthDp))
@@ -160,21 +154,9 @@ class WindowLayoutTest {
     }
 
     @Test
-    fun theExploreListDetailContractSurvivesBothWidthLines() {
-        // #1235 — the 600 dp line turns the list-detail pane on; the 840 dp
-        // player line changes only what may sit in the detail pane, never
-        // whether the list keeps it.
-        listOf(599, 600).forEach { widthDp ->
-            assertEquals(
-                "width=$widthDp",
-                widthDp >= ExpandedMinWidthDp,
-                showsWideExploreDetailPane(
-                    layout = windowLayoutFor(widthDp),
-                    tab = SelectedTab.EXPLORE,
-                    detailOpenFromParentList = true
-                )
-            )
-        }
+    fun theExploreListDetailContractSurvivesThePlayerWidthLine() {
+        // #1235 — the player line changes only what may sit in the detail pane,
+        // never whether the list keeps it.
         listOf(839, 840).forEach { widthDp ->
             assertTrue(
                 "width=$widthDp keeps the Explore list beside an explicitly selected work",

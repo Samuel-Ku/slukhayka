@@ -36,9 +36,8 @@ class CatalogOverviewPhoneSnapshotTest {
         app.getSharedPreferences("catalog_overview", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         // The fixed corpus is installed below; avoid adding the bundled cold-start corpus mid-capture.
         com.slukhayka.audiobooks.data.collective.PrefsColdStartSeedFlag(app).markDone()
-        // The empty fixture catalog must also exclude live new-arrival rails above the seeded shelf.
-        // Robolectric shares Room across snapshot classes. A leftover library
-        // adds a New arrivals rail and pushes the genre rows below the fold.
+        // HomeScreen reads library arrivals from Room independently of the catalog.
+        // Books left by another snapshot push the genre rows below the fold.
         runBlocking(Dispatchers.IO) { AudiobookDatabase.getDatabase(app).clearAllTables() }
         val viewModel = MainViewModel(app, collectiveSources = { emptyList() })
         val catalog = com.slukhayka.audiobooks.data.catalog.SourceCatalog(app.audiobookDao, emptyList(), viewModel.libraryImport,

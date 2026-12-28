@@ -8,6 +8,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
 import com.slukhayka.audiobooks.ui.screens.NarrationRatingRow
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import org.junit.Assert.assertEquals
@@ -73,9 +79,65 @@ class NarrationRatingRowTest {
         var reported = -1
         setContent(average = null, voteCount = 0, ownRating = null, canRate = true, onRate = { reported = it })
 
-        composeTestRule.onNodeWithTag("rating_star_4").performClick()
+        composeTestRule.onNodeWithTag("rating_star_4").performTouchInput { click() }
 
         assertEquals(4, reported)
+    }
+
+    @Test
+    fun holding_and_dragging_previews_then_commits_the_last_star_once() {
+        val changes = mutableListOf<Int>()
+        setContent(null, 0, null, true, onRate = { changes.add(it) })
+        val scale = composeTestRule.onNodeWithTag("narration_rating_own_stars")
+        scale.performTouchInput {
+            down(Offset(width * .1f, centerY))
+            advanceEventTime(700)
+            moveTo(Offset(width * .9f, centerY))
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(5f, scale.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+        assertEquals(emptyList<Int>(), changes)
+        scale.performTouchInput {
+            moveTo(Offset(width * .3f, centerY))
+            up()
+        }
+        composeTestRule.runOnIdle { assertEquals(listOf(2), changes) }
+    }
+
+    @Test
+    fun scrolling_or_cancelling_restores_the_original_rating_without_writing() {
+        val changes = mutableListOf<Int>()
+        setContent(null, 0, 3, true, onRate = { changes.add(it) })
+        val scale = composeTestRule.onNodeWithTag("narration_rating_own_stars")
+        scale.performTouchInput {
+            down(Offset(width * .1f, centerY))
+            moveTo(Offset(width * .1f, -height.toFloat()))
+            up()
+        }
+        scale.performTouchInput {
+            down(center)
+            moveTo(Offset(width * .9f, centerY))
+            cancel()
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(3f, scale.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+        assertEquals(emptyList<Int>(), changes)
+    }
+
+    @Test
+    fun accessibility_can_choose_any_star_and_reselecting_does_not_write() {
+        val changes = mutableListOf<Int>()
+        setContent(null, 0, 3, true, onRate = { changes.add(it) })
+        val scale = composeTestRule.onNodeWithTag("narration_rating_own_stars")
+        scale.performTouchInput { click(center) }
+        composeTestRule.runOnIdle { assertEquals(emptyList<Int>(), changes) }
+        val choices = scale.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        composeTestRule.runOnIdle { choices[2].action() }
+        composeTestRule.runOnIdle { assertEquals(emptyList<Int>(), changes) }
+        scale.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        scale.performSemanticsAction(SemanticsActions.SetProgress) { it(5f) }
+        assertEquals(5, scale.fetchSemanticsNode().config[SemanticsActions.CustomActions].size)
+        assertEquals(listOf(5), changes)
     }
 
     // #358: an own rating offers its removal; no own rating — no delete.

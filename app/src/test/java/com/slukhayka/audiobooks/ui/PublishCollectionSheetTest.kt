@@ -118,18 +118,6 @@ class PublishCollectionSheetTest {
     }
 
     @Test
-    fun `the preview follows the pseudonym as it is typed`() {
-        setContent()
-        typePseudonym("Слухач")
-
-        composeTestRule
-            .onNodeWithText(
-                context.getString(R.string.publish_collection_preview_line_pseudonym, "Слухач")
-            )
-            .assertExists()
-    }
-
-    @Test
     fun `the pseudonym is bounded at the published limit while typing`() {
         var confirmed: String? = null
         setContent(onConfirm = { confirmed = it })

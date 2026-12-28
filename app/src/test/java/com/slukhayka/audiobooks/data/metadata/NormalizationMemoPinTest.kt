@@ -2,7 +2,6 @@ package com.slukhayka.audiobooks.data.metadata
 
 import com.slukhayka.audiobooks.data.collections.CollectionMatcher
 import com.slukhayka.audiobooks.data.merge.MergeKey
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -32,7 +31,6 @@ class NormalizationMemoPinTest {
         val raw = "  Аудіокнига: Кобзар  "
         val first = MetadataAssertions.normalizeTitle(raw)
         val second = MetadataAssertions.normalizeTitle(raw)
-        assertEquals(first, second)
         assertSame("repeated MetadataAssertions.normalizeTitle must be a cache hit", first, second)
     }
 
@@ -44,7 +42,6 @@ class NormalizationMemoPinTest {
         val raw = "Аудіокнига Кобзар слухати онлайн українською"
         val first = MetadataAssertions.normalizeTitle(raw, "Тарас Шевченко")
         val second = MetadataAssertions.normalizeTitle(raw, "Тарас Шевченко")
-        assertEquals(first, second)
         assertSame("repeated two-argument normalizeTitle must be a cache hit", first, second)
     }
 

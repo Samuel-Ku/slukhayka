@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Horizon centres the artwork on phones. A large font keeps a compact side column. */
+/** Keep the book identity together and let the rating use the full page width. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "uk-rUA-w411dp-h891dp", sdk = [35])
@@ -58,6 +60,7 @@ class BookDetailCompactHeroTest {
         canRateNarration: Boolean = false,
         ownNarrationRating: Int? = null,
         width: Int? = null,
+        withControls: Boolean = false,
         fontScale: Float = 1f,
     ) {
         val presentation = bookDetailPresentation(book, emptyList(), emptyList())
@@ -86,6 +89,9 @@ class BookDetailCompactHeroTest {
                                 narrationVoteCount = narrationVoteCount,
                                 canRateNarration = canRateNarration,
                                 ownNarrationRating = ownNarrationRating,
+                                playbackActions = if (withControls) {
+                                    { Box(Modifier.fillMaxWidth().height(56.dp).testTag("test_controls")) }
+                                } else null,
                             )
                         }
                     }
@@ -96,20 +102,60 @@ class BookDetailCompactHeroTest {
     }
 
     @Test
-    fun `a phone centres the two by three cover above the title`() {
+    fun `the phone pairs the cover with the title and author`() {
         showHero()
         val cover = compose.onNodeWithTag("book_detail_cover_art").fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithTag("book_detail_title", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val page = compose.onNodeWithTag("book_detail_cover").fetchSemanticsNode().boundsInRoot
         assertEquals("cover ratio", cover.width * 1.5f, cover.height, 1f)
-        assertEquals("cover centre", page.center.x, cover.center.x, 1f)
+        assertTrue("artwork starts inside the page", cover.left > page.left)
         val author = compose.onNodeWithTag("book_detail_author_link", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertEquals("title and author share the leading edge", author.left, title.left, 1f)
-        assertTrue("title begins before artwork", title.left < cover.left)
-        assertTrue("cover should occupy nearly half the phone width", cover.width >= page.width * 0.4f)
-        assertTrue("title should clear the artwork", title.top > cover.bottom)
+        assertEquals("column gutter", with(compose.density) { 16.dp.toPx() }, title.left - cover.right, 1f)
+        assertTrue("the title shares the artwork row", title.top < cover.bottom)
+        assertTrue("leave room for the title", cover.width < page.width * .35f)
+    }
+
+    @Test
+    fun `the narrator follows the genre and stars touch their own names`() {
+        showHero(width = 411, canRateNarration = true)
+        fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val genre = bounds("book_detail_metadata_chips")
+        val author = bounds("book_detail_author_link")
+        val narrator = bounds("book_detail_narrator_link")
+        assertTrue("genre follows author", genre.top >= author.bottom)
+        assertTrue("narrator follows genre", narrator.top >= genre.bottom)
+        assertTrue("rating clears the entire identity", bounds("narration_rating_row").top >= narrator.bottom)
+        for (role in listOf("author", "narrator")) {
+            val name = bounds("book_detail_${role}_link")
+            val bookmark = bounds("book_detail_${role}_bookmark")
+            assertEquals("no gap to the favourite target", name.right, bookmark.left, 1f)
+            assertEquals("same row", name.center.y, bookmark.center.y, 1f)
+            assertTrue("a full touch target", bookmark.width >= with(compose.density) { 48.dp.toPx() } - 1f)
+        }
+    }
+
+    @Test
+    fun `compact vertical spacing keeps every star reachable at phone font scale`() {
+        showHero(width = 411, fontScale = 1.15f, canRateNarration = true, withControls = true)
+        fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val page = bounds("book_detail_cover")
+        val cover = bounds("book_detail_cover_art")
+        val title = bounds("book_detail_title")
+        val facts = bounds("book_detail_playback_edition")
+        val actions = bounds("test_controls")
+        val stars = bounds("narration_rating_own_stars")
+        with(compose.density) {
+            assertEquals("top inset", 8.dp.toPx(), minOf(cover.top, title.top) - page.top, 2f)
+            assertEquals("action gap", 12.dp.toPx(), actions.top - maxOf(cover.bottom, facts.bottom), 2f)
+            assertTrue("rating directly follows controls", stars.top - actions.bottom <= 6.dp.toPx() + 1f)
+            assertTrue("no overlap", actions.bottom <= stars.top)
+        }
+        assertStarGeometry()
     }
 
     @Test
@@ -119,13 +165,8 @@ class BookDetailCompactHeroTest {
         compose.onNodeWithText("15 розділів", substring = true).assertExists()
     }
 
-    // F31 review blocker: the rating line lives in the hero's ~182 dp column
-    // on a 360 dp phone. With real narration data («Оцінка начитки + stars +
-    // count» ≈220 dp) the centred row clipped; the compact variant wraps and
-    // starts at the column's start edge. The previous tests passed only
-    // because they passed no narration data at all.
     @Test
-    fun `the narration rating fits the hero column at 360 dp and two hundred percent text`() {
+    fun `the narration rating uses the page at 360 dp and two hundred percent text`() {
         showHero(
             narrationAverage = 4.6,
             narrationVoteCount = 128,
@@ -143,14 +184,12 @@ class BookDetailCompactHeroTest {
             row.right <= root.right + 1f,
         )
         assertTrue(
-            "the average label must stay inside the hero column: average.right=${average.right} row.right=${row.right}",
+            "the average label must stay inside the rating row: average.right=${average.right} row.right=${row.right}",
             average.right <= row.right + 1f,
         )
-        // Start-aligned: the row begins at the summary column, right of the cover.
-        assertTrue(
-            "the rating row must start after the cover: row.left=${row.left} cover.right=${cover.right}",
-            row.left >= cover.right,
-        )
+        assertTrue("rating clears the cover", row.top >= cover.bottom)
+        assertEquals("rating has both page margins", root.center.x, row.center.x, 1f)
+        assertTrue("the whole scale fits", row.width >= with(compose.density) { 150.dp.toPx() } - 1f)
     }
 
     @Test
@@ -165,10 +204,6 @@ class BookDetailCompactHeroTest {
         assertTrue("average remains inside row", average.left >= row.left && average.right <= row.right)
     }
 
-    // F31 review blocker (round 2): five interactive stars are five 48 dp
-    // boxes = 240 dp, a single FlowRow item that never wrapped — in the hero's
-    // 182 dp column the 4th star clamped and the 5th disappeared. The compact
-    // row now lays them out 3+2, keeping every 48 dp target.
     @Test
     fun `all five interactive stars stay on the page at 360 dp and two hundred percent text`() {
         showHero(
@@ -188,27 +223,32 @@ class BookDetailCompactHeroTest {
             "the fifth star must stay inside the page: star5.right=${star5.right} page.right=${page.right}",
             star5.right <= page.right + 1f,
         )
-        // The 48 dp touch target is preserved even though the glyph is 12 dp.
-        val density = compose.density
-        assertTrue(
-            "the star keeps its 48 dp width, was ${star5.width / density.density} dp",
-            star5.width >= with(density) { 48.dp.toPx() } - 1f,
-        )
-        assertTrue(
-            "the star keeps its 48 dp height, was ${star5.height / density.density} dp",
-            star5.height >= with(density) { 48.dp.toPx() } - 1f,
-        )
-        // 3+2: the fifth star is on a SECOND line under the first row.
-        assertTrue(
-            "the stars must wrap 3+2: star1.top=${star1.top} star5.top=${star5.top}",
-            star5.top > star1.top,
-        )
-        // Start-aligned CONTENT: the first star starts at the summary column,
-        // right of the cover — not centred inside it.
-        assertTrue(
-            "the first star must start right of the cover: star1.left=${star1.left} cover.right=${cover.right}",
-            star1.left >= cover.right,
-        )
+        assertTrue("rating is below the cover", star1.top >= cover.bottom)
+        assertStarGeometry()
+    }
+
+    private fun assertStarGeometry() {
+        val scale = compose.onNodeWithTag("narration_rating_own_stars").fetchSemanticsNode().boundsInRoot
+        assertEquals("one adjustable target", with(compose.density) { 48.dp.toPx() }, scale.height, 1f)
+        val step = with(compose.density) { 30.dp.toPx() }
+        val icons = (1..5).map { position ->
+            val icon = compose.onNodeWithTag("rating_star_$position").assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals("visible glyph width", step, icon.width, 1f)
+            assertTrue("each icon is inside the scale", scale.left <= icon.left && icon.right <= scale.right)
+            icon
+        }
+        icons.zipWithNext().forEach { (left, right) ->
+            assertEquals("one line", left.top, right.top, 1f)
+            assertEquals("no gap between icon boxes", left.right, right.left, 1f)
+            assertEquals("compact visual step", step, right.center.x - left.center.x, 1f)
+        }
+    }
+
+    @Test
+    fun `a narrow phone keeps five stars together even before the first vote`() {
+        showHero(canRateNarration = true, width = 320)
+        assertStarGeometry()
     }
 
     @Test
@@ -220,9 +260,7 @@ class BookDetailCompactHeroTest {
             ownNarrationRating = 4,
             width = 411,
         )
-        (1..5).forEach { position ->
-            compose.onNodeWithTag("rating_star_$position").assertIsDisplayed()
-        }
+        assertStarGeometry()
     }
 
 }

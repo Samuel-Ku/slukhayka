@@ -91,6 +91,7 @@ import com.slukhayka.audiobooks.ui.library.formatBytes
 import com.slukhayka.audiobooks.ui.library.ResourceListenCopy
 import com.slukhayka.audiobooks.ui.library.ResumeStart
 import com.slukhayka.audiobooks.ui.library.computeResumeStart
+import com.slukhayka.audiobooks.data.ingest.KnownSourceLinkResolver
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardAction
 import com.slukhayka.audiobooks.data.watch.SourceWatchNotifier
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionCoordinator
@@ -177,8 +178,22 @@ data class SelectedWebSource(
     val automaticRecovery: Boolean = false,
     val cloudflareChallenge: Boolean = false,
     val recoveryChapterId: String? = null,
-    val fromGlobalSearch: Boolean = false
-)
+    val fromGlobalSearch: Boolean = false,
+    val catalogRequest: CatalogCardActionState.BrowserRequired? = null
+) {
+    internal fun acceptsPage(pageUrl: String): Boolean {
+        val request = catalogRequest ?: return true
+        return KnownSourceLinkResolver.sameCatalogPage(request.source.url, pageUrl)
+    }
+
+    internal suspend fun validateImport(
+        book: AudiobookEntity?,
+        validate: suspend (CatalogCardTarget, SourceEntity, AudiobookEntity?) -> AudiobookEntity?
+    ): AudiobookEntity? {
+        val request = catalogRequest ?: return book
+        return validate(request.target, request.source, book)
+    }
+}
 
 /** A genre (category) opened from the Explore "Жанри" chips row. */
 data class SelectedGenre(
@@ -1246,7 +1261,7 @@ class MainViewModel @JvmOverloads constructor(
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                 }) else null
             )
-                return validateSelectedCatalogImport(target, imported)
+                return validateSelectedCatalogImport(target, source, imported)
             }
 
             override fun preparationBudgetMs(source: SourceEntity): Long? =
@@ -1308,6 +1323,10 @@ class MainViewModel @JvmOverloads constructor(
                     author = target.author,
                     mergeKey = target.mergeKey
                 )
+                val selected = target.selectedEditionId
+                if (match != null && selected != null && sourceCatalog.workSourcesForWork(
+                        target.workId, selectedEditionId = selected
+                    ).none { claim -> claim.sourceId == match.sourceId && claim.sourceUrl == match.url }) return null
                 // ADR-0037 §6 (spec-49 T4) — the mapping verdict feeds the
                 // Source Watch (a watched Work that just gained a non-refused
                 // source announces exactly once). Zero-request rides: the
@@ -1331,7 +1350,8 @@ class MainViewModel @JvmOverloads constructor(
                 return match?.let {
                     SourceEntity(
                         id = "cross-" + it.sourceId,
-                        bookId = "",
+                        bookId = if (selected == null) "" else target.workId,
+                        editionId = selected,
                         type = it.sourceId,
                         url = it.url,
                         streamOnly = false
@@ -1361,7 +1381,7 @@ class MainViewModel @JvmOverloads constructor(
                     App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                 }) else null
             )
-                return validateSelectedCatalogImport(target, imported)
+                return validateSelectedCatalogImport(target, source, imported)
             }
 
         },
@@ -1762,13 +1782,15 @@ class MainViewModel @JvmOverloads constructor(
         recoveryBookId: String? = null,
         recoveryChapterIndex: Int? = null,
         recoveryPositionMs: Long = 0L,
-        fromGlobalSearch: Boolean = false
+        fromGlobalSearch: Boolean = false,
+        catalogRequest: CatalogCardActionState.BrowserRequired? = null
     ) {
         when (browserDestinationFor(com.slukhayka.audiobooks.BuildConfig.DEBUG, sourceId)) {
             BrowserDestination.IN_APP_BROWSER ->
                 _selectedWebSource.value = SelectedWebSource(
                     sourceId, homeUrl, displayName,
-                    recoveryBookId, recoveryChapterIndex, recoveryPositionMs, fromGlobalSearch = fromGlobalSearch
+                    recoveryBookId, recoveryChapterIndex, recoveryPositionMs, fromGlobalSearch = fromGlobalSearch,
+                    catalogRequest = catalogRequest
                 )
             BrowserDestination.SYSTEM_BROWSER -> openInSystemBrowser(homeUrl)
         }
@@ -1818,7 +1840,8 @@ class MainViewModel @JvmOverloads constructor(
             sourceId = required.source.type,
             homeUrl = required.source.url,
             displayName = sourceDisplayName(required.source.type),
-            fromGlobalSearch = required.target.fromGlobalSearch
+            fromGlobalSearch = required.target.fromGlobalSearch,
+            catalogRequest = required.takeIf { it.target.selectedEditionId != null }
         )
     }
 
@@ -1834,13 +1857,20 @@ class MainViewModel @JvmOverloads constructor(
         capturedAudioUrls: List<String> = emptyList(),
         onComplete: (Boolean) -> Unit = {}
     ) {
-        val searchImport = _selectedWebSource.value?.takeIf { it.sourceId == sourceId }?.fromGlobalSearch == true
+        val browser = _selectedWebSource.value
+        if (browser == null || browser.sourceId != sourceId || !browser.acceptsPage(url)) {
+            onComplete(false)
+            return
+        }
+        val searchImport = browser.fromGlobalSearch
         viewModelScope.launch(Dispatchers.IO) {
             val book = try {
-                libraryImport.importWebSourcePage(sourceId, url, html, capturedAudioUrls,
+                val imported = libraryImport.importWebSourcePage(sourceId, url, html, capturedAudioUrls,
+                    catalogPageUrl = browser.catalogRequest?.source?.url,
                     onNewBookImported = if (searchImport) ({ _: AudiobookEntity ->
                         App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                     }) else null)
+                browser.validateImport(imported, ::validateSelectedCatalogImport)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1849,8 +1879,13 @@ class MainViewModel @JvmOverloads constructor(
             withContext(Dispatchers.Main) { onComplete(book != null) }
             if (book != null) {
                 probeDurationsAfterImport(book.id)
-                playAudiobook(book)
-                _showFullPlayer.value = true
+                if (browser.catalogRequest?.action == CatalogCardAction.OPEN) {
+                    selectBook(book.id)
+                    bindRecommendationChoice(book)
+                } else {
+                    playAudiobook(book)
+                    _showFullPlayer.value = true
+                }
             }
         }
     }
@@ -3974,10 +4009,18 @@ class MainViewModel @JvmOverloads constructor(
         if (target.selectedEditionId != null) selectedCatalogBook(target)
         else sourceCatalog.resumableLibraryBookForWork(target.workId, target.preferredEditionId, target.mergeKey)
 
-    private suspend fun validateSelectedCatalogImport(target: CatalogCardTarget, imported: AudiobookEntity?): AudiobookEntity? {
-        if (target.selectedEditionId == null) return imported
+    private suspend fun validateSelectedCatalogImport(
+        target: CatalogCardTarget,
+        source: SourceEntity,
+        imported: AudiobookEntity?
+    ): AudiobookEntity? {
+        val selected = target.selectedEditionId ?: return imported
         if (imported == null) return null
-        return selectedCatalogBook(target)?.takeIf { it.id == imported.id }
+        val exact = selectedCatalogBook(target)
+        if (exact != null) return exact.takeIf { it.id == imported.id }
+        return imported.takeIf {
+            target.sources.isEmpty() && sourceCatalog.confirmedCatalogImport(target.workId, selected, source, it.id)
+        }
     }
 
     private suspend fun catalogSourceCandidates(
@@ -3995,10 +4038,13 @@ class MainViewModel @JvmOverloads constructor(
                 if (target.sources.isNotEmpty()) {
                     target.sources
                 } else {
-                    sourceCatalog.workSourcesForWork(target.workId).map { source ->
+                    sourceCatalog.workSourcesForWork(
+                        target.workId, selectedEditionId = target.selectedEditionId
+                    ).map { source ->
                         CatalogCardSource(
                             sourceId = source.sourceId,
                             url = source.sourceUrl,
+                            editionId = source.editionId.takeIf { target.selectedEditionId != null },
                             streamOnly = source.streamOnly
                         )
                     }
@@ -4009,9 +4055,7 @@ class MainViewModel @JvmOverloads constructor(
                 SourceEntity(
                     id = "${target.cardKey}|${source.sourceId}|$index",
                     bookId = target.workId,
-                    // Never manufacture Edition provenance for a Work-level
-                    // browse row. Only adapters/search or persisted Source
-                    // rows may assert that two URLs carry one narration.
+                    // A Work match alone never proves that two URLs carry one narration.
                     editionId = source.editionId,
                     type = source.sourceId,
                     url = source.url,
@@ -4052,6 +4096,9 @@ class MainViewModel @JvmOverloads constructor(
                 catalogPreflightSlots.withPermit { preflightCatalogMedia(saved, null) }
                 return@launch
             }
+            // An unimported feed row has a book page, not a media URL.
+            // Defer resolving it until the listener opens or plays the book.
+            if (target.selectedEditionId != null && target.sources.isEmpty()) return@launch
             val refused = App.instance.sourceAudioRefusal.refusedSources.value
             coroutineScope {
                 catalogSourceCandidates(target)
@@ -4222,9 +4269,8 @@ class MainViewModel @JvmOverloads constructor(
         book: AudiobookEntity,
         source: SourceEntity
     ) {
-        val editionId = source.editionId?.takeIf(String::isNotBlank)
-            ?: editionIdForBook(book.id)
-            ?: return
+        // Import can fill in a missing narrator. Publish under the actual playback Edition.
+        val editionId = editionIdForBook(book.id) ?: return
         val playable = sourceCatalog.getPlayableChapters(
             book.id,
             preferredSourceType = source.type,

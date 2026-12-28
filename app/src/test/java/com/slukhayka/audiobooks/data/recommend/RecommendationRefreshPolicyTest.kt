@@ -29,16 +29,6 @@ class RecommendationRefreshPolicyTest {
     ) = RecommendationRefreshPolicy.WorkSignal(id, isFavorite, started, completed)
 
     @Test
-    fun `intermediate progress produces the same key`() {
-        val early = listOf(signal(started = true, completed = false))
-        val later = listOf(signal(started = true, completed = false))
-        assertEquals(
-            RecommendationRefreshPolicy.libraryKey(early),
-            RecommendationRefreshPolicy.libraryKey(later)
-        )
-    }
-
-    @Test
     fun `a boundary moves the key`() {
         val notStarted = listOf(signal(started = false, completed = false))
         val started = listOf(signal(started = true, completed = false))

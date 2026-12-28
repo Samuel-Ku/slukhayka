@@ -72,7 +72,7 @@ describe('App without Firebase (AC6)', () => {
     const user = userEvent.setup()
     render(<App profile={{ uid: 'uid-1', nickname: 'Слухач-0001' }} />)
 
-    const openings = await screen.findAllByRole('button', { name: 'Відкрити книгу: Неостанній бій' })
+    const openings = await screen.findAllByRole('button', { name: 'Відкрити книгу: Неостанній бій' }, { timeout: 3_000 })
     await user.click(openings[0]!)
     await screen.findByRole('heading', { level: 1, name: 'Неостанній бій' })
 

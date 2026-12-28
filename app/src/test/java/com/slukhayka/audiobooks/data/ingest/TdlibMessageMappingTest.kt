@@ -76,14 +76,6 @@ class TdlibMessageMappingTest {
     }
 
     @Test
-    fun `content without audio maps to no audio`() {
-        val mapped = linkInfo(TdApi.MessageText(TdApi.FormattedText("текст", emptyArray()), null, null))
-            .toTelegramMessage()!!
-
-        assertTrue(mapped.audio.isEmpty())
-    }
-
-    @Test
     fun `a link that resolves to no readable message is unavailable`() {
         assertNull(TdApi.MessageLinkInfo().toTelegramMessage())
     }

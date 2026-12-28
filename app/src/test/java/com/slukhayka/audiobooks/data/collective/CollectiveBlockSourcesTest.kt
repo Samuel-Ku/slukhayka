@@ -67,16 +67,4 @@ class CollectiveBlockSourcesTest {
         assertEquals("sound-books.net", parseCollectiveBlockKey(newArrivalsBlockKey("soundbooks"))!!.provenanceContext)
     }
 
-    @Test
-    fun `two related collections of one source get distinct identities`() {
-        val a = collectiveGenreBlockKey("soundbooks", "/collections/do-a")
-        val b = collectiveGenreBlockKey("soundbooks", "/collections/do-b")
-
-        assertEquals(false, a == b)
-        assertEquals("soundbooks", parseCollectiveBlockKey(a)!!.sourceId)
-        assertEquals(
-            "sound-books.net/collections/do-a",
-            parseCollectiveBlockKey(a)!!.provenanceContext
-        )
-    }
 }

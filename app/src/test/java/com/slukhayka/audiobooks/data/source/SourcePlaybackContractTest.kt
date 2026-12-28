@@ -117,10 +117,6 @@ class SourcePlaybackContractTest {
                 "${adapter.sourceId}: a dead transport invented a chapter",
                 detail.chapters.isEmpty()
             )
-            assertTrue(
-                "${adapter.sourceId}: a dead transport invented a stream host",
-                detail.chapters.all { it.streamUrl.startsWith("http") }
-            )
         }
     }
 

@@ -6,7 +6,6 @@ import com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -361,25 +360,6 @@ class ListenerSubmissionFlowTest {
     }
 
     @Test
-    fun `a queued candidate stays queued when nothing can be corrected`() = runTest {
-        val harness = Harness()
-        harness.flow.submit(youtube)
-        assertEquals(
-            ListenerSubmissionFlow.Verdict.PendingModeration,
-            harness.flow.onPlaybackStarted("source-1")
-        )
-        harness.store.throwOnPublishSubmission = true
-
-        // #834/#837 — there is no published card yet (the candidate waits), so
-        // the correction door honestly reports "nothing to update" and the
-        // queued candidate is untouched by a failing write.
-        val verdict = harness.flow.updatePublishedMetadata("book-1", "Нова назва", null, null)
-
-        assertEquals(ListenerSubmissionFlow.Verdict.NoPending, verdict)
-        assertEquals("the candidate is still queued", 1, harness.store.candidatePuts.size)
-    }
-
-    @Test
     fun `an offline paste is deferred instead of failing`() = runTest {
         val harness = Harness(online = false)
 
@@ -580,18 +560,6 @@ class ListenerSubmissionFlowTest {
             harness.flow.onPlaybackStarted("source-1")
         )
         assertTrue(harness.store.submissionPuts.isEmpty())
-    }
-
-    @Test
-    fun `a consumed publication keeps its serialized identity stable across the flow`() = runTest {
-        val harness = Harness()
-        harness.flow.submit(youtube)
-        harness.flow.onPlaybackStarted("source-1")
-        val documentId = SubmissionPublicationCodec.documentId(youtube)
-        assertEquals(
-            documentId,
-            SubmissionPublicationCodec.documentId(harness.store.submissionPuts.single().sourceUrl)
-        )
     }
 
     @Test

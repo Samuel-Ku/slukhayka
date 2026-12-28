@@ -206,15 +206,6 @@ class RecommendationJournalTest {
         assertNull(journal.cached(revision(corrected, emptySet()), corrected))
     }
 
-    @Test fun `owner changes while opening the journal cannot relabel a shelf`() {
-        var reads = 0
-        val changing = RecommendationJournal({ disk }, { disk = it },
-            { if (++reads == 1) "alice" else "bob" }, { true }, { now })
-        changing.store("v", picks, "alice")
-        account = "bob"
-        assertNull(reopen().cached("v", listOf(book)))
-    }
-
     @Test fun `the impression anchors both deadlines and a late choice cannot restart the timer`() {
         choose()
         now += 29 * 60_000

@@ -23,6 +23,7 @@ SUITES = (
     'com.slukhayka.audiobooks.accessibility.UiSurfaceAuditTest',
     'com.slukhayka.audiobooks.accessibility.SettingsNavigationTest',
     'com.slukhayka.audiobooks.accessibility.BottomBarLargeTextLayoutTest',
+    'com.slukhayka.audiobooks.accessibility.BookDetailRatingGestureTest',
 )
 
 

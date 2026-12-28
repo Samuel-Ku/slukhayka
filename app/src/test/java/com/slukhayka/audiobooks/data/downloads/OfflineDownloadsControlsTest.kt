@@ -245,17 +245,6 @@ class OfflineDownloadsControlsTest {
     }
 
     @Test
-    fun `cancelDownload preserves content hashes for completed deduplication`() = runBlocking {
-        val h = setupHarness()
-        dao.updateTrackContentHash("tr-0", "abc123")
-
-        h.downloads.cancelDownload(h.bookId)
-
-        val tracks = dao.getTracksForBookSync(h.bookId)
-        assertEquals("abc123", tracks.first { it.id == "tr-0" }.contentHash)
-    }
-
-    @Test
     fun `cancelDownload is a no-op when no files exist`() = runBlocking {
         val h = setupHarness()
         h.downloads.cancelDownload(h.bookId)

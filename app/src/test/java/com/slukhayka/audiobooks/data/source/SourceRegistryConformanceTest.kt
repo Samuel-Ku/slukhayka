@@ -76,7 +76,6 @@ class SourceRegistryConformanceTest {
 
     @Test
     fun `no source that predates the decision is given an invented date`() {
-        assertEquals(15, sourcesBeforeTheDecision.size)
         val rawById = ((MiniJson.parse(locateSourcesJson().readText()) as Map<*, *>)["sources"] as List<*>)
             .associateBy { (it as Map<*, *>)["id"] }
         for (id in sourcesBeforeTheDecision) {

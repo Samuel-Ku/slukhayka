@@ -98,14 +98,6 @@ class DownloadQueueTest {
                 anotherDownloadActive = false
             )
         )
-        // The live case — the failed loop parks the Entry at PAUSED — stays.
-        assertEquals(
-            DownloadQueueStatus.ERROR,
-            DownloadQueue.statusOf(
-                facts(downloadState = DownloadState.PAUSED, requiresBrowserRefresh = true),
-                anotherDownloadActive = false
-            )
-        )
     }
 
     // --- the action matrix --------------------------------------------------

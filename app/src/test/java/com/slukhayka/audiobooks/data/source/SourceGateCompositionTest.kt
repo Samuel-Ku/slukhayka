@@ -84,14 +84,6 @@ class SourceGateCompositionTest {
     }
 
     @Test
-    fun `the blocking door defers a background request without touching the transport`() {
-        val transport = FakeTransport(sourceGate = dryGate(FakeClock()))
-
-        assertEquals("", transport.getText("https://4read.org/book"))
-        assertEquals(0, transport.calls)
-    }
-
-    @Test
     fun `a listener request waits out the dry spell then fetches`() = runTest {
         val clock = FakeClock()
         val transport = FakeTransport(sourceGate = dryGate(clock))

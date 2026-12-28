@@ -119,6 +119,21 @@ class SluhayuaAdapter(
         val genres = genresFrom(html)
         val related = relatedFrom(html, url)
 
+        val inline = inlineChapters(html)
+        if (inline.isNotEmpty()) {
+            val label = ogMeta(html, "og:title").orEmpty()
+            return SourceBookDetail(
+                title = label.substringBeforeLast(" — ").trim(),
+                author = label.substringAfterLast(" — ", "").trim(),
+                url = url,
+                coverImageUrl = ogMeta(html, "og:image"),
+                chapters = inline,
+                totalDurationSeconds = totalDurationSeconds,
+                genres = genres,
+                related = related,
+                description = pageDescription(html)
+            )
+        }
         val bookId = url.substringAfterLast('/').substringBefore(':')
         val chapterCount = playlistCount(html)
         if (bookId.isEmpty() || !bookId.all { it.isDigit() } || chapterCount <= 0) {
@@ -335,6 +350,27 @@ class SluhayuaAdapter(
             )
         }
         return related
+    }
+
+    // Current book pages embed the track array in an escaped JSON string.
+    // These addresses belong to the listener session only, never the shared index.
+    private fun inlineChapters(html: String): List<SourceChapter> {
+        val marker = """\"chapters\":["""
+        val pos = html.indexOf(marker)
+        if (pos < 0 || !html.contains(""""isAccessibleForFree":true""")) return emptyList()
+        val decoded = unescape(html.substring(pos + marker.length - 1))
+        val array = balancedContent(decoded, 0, '[', ']') ?: return emptyList()
+        val result = mutableListOf<SourceChapter>()
+        for (match in Regex("""\{[^{}]+}""").findAll(array)) {
+            val entry = match.value
+            if (numberField(entry, "index")?.toIntOrNull() != result.size) return emptyList()
+            val stream = quotedField(entry, "url") ?: return emptyList()
+            if (!stream.startsWith("https://mp3.sluhay.com.ua/") ||
+                !stream.endsWith(".mp3", ignoreCase = true) || stream.any { it.isISOControl() }
+            ) return emptyList()
+            result.add(SourceChapter(title = "Глава " + (result.size + 1), streamUrl = stream))
+        }
+        return result
     }
 
     /** Number of files in the page's inline `var playlist = [["0",0],…]`. */

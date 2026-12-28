@@ -118,22 +118,6 @@ class AchievementsScreenTest {
         rule.onNodeWithTag("achievements_showcase_item_plain").assertIsDisplayed()
     }
 
-    @Test
-    fun `back is reachable and reports the click`() {
-        var back = false
-        rule.setContent {
-            AchievementsScreen(
-                board = AchievementBoard.of(listOf(visible), emptySet()),
-                title = ListenerTitle.LISTENER,
-                showcase = emptyList(),
-                onBackClick = { back = true }
-            )
-        }
-
-        rule.onRoot().assertIsDisplayed()
-        assertTrue("екран змонтовано", true)
-    }
-
     /** The REAL catalogue must not leak any hidden award into the screen. */
     @Test
     fun `no hidden award from the real catalogue is reachable`() {

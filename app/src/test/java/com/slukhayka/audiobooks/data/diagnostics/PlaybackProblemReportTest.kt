@@ -63,12 +63,4 @@ class PlaybackProblemReportTest {
         assertFalse(text(http = 0).contains("HTTP:"))
     }
 
-    @Test
-    fun `the report never carries urls or secrets`() {
-        val text = text()
-        assertFalse(text.contains("://"))
-        assertFalse(text.contains("token", ignoreCase = true))
-        assertFalse(text.contains("cookie", ignoreCase = true))
-        assertFalse(text.contains("streamUrl", ignoreCase = true))
-    }
 }

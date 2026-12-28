@@ -212,7 +212,7 @@ internal fun BookDetailPrimaryActions(
             // обтягнутим contentPadding. Короткі («Слухати», «Пауза») далі живуть
             // в одному рядку.
             val playLabelIsLong = playLabel.length > PLAY_LABEL_ROW_LIMIT
-            val compactControls = LocalPaperInkDesign.current && fontScale < 1.25f &&
+            val compactControls = LocalPaperInkDesign.current && maxWidth < 340.dp && fontScale < 1.25f &&
                 (downloadAction == BookDetailDownloadAction.Start || downloadAction == BookDetailDownloadAction.Remove)
             val minimumRow = if (compactControls) 274.dp else 340.dp
             val stackActions = fontScale >= 1.5f || playLabelIsLong || maxWidth < minimumRow
@@ -268,7 +268,7 @@ internal fun BookDetailPrimaryActions(
                         actionDescription = bookmarkAction,
                         onClick = onAddBookmark,
                         showLabel = false,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(if (compactControls) 48.dp else 54.dp),
                     )
                 }
             }
@@ -346,6 +346,7 @@ private fun BookDetailDownloadButton(
         // #382: спільний паддінг із play-кнопкою — жодних per-button налаштувань.
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier = modifier
+            .then(if (paperInk) Modifier.horizonPanel(RoundedCornerShape(50)) else Modifier)
             .heightIn(min = if (paperInk) 56.dp else 50.dp)
             .testTag("download_offline_button")
             .semantics {
@@ -374,6 +375,16 @@ private fun BookDetailDownloadButton(
                 )
             )
         } else {
+            Icon(
+                imageVector = if (action == BookDetailDownloadAction.Remove) {
+                    PaperInkIcons.Downloaded
+                } else {
+                    PaperInkIcons.Download
+                },
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = stringResource(
                     when (action) {
@@ -386,16 +397,6 @@ private fun BookDetailDownloadButton(
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = if (action == BookDetailDownloadAction.Remove) {
-                    PaperInkIcons.Downloaded
-                } else {
-                    PaperInkIcons.Download
-                },
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -420,6 +421,7 @@ private fun BookDetailBookmarkButton(
         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .065f)),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier = modifier
+            .then(if (paperInk) Modifier.horizonPanel(RoundedCornerShape(50)) else Modifier)
             .heightIn(min = 50.dp)
             .testTag("bookmark_button")
             .semantics { contentDescription = actionDescription }

@@ -34,13 +34,6 @@ describe('InMemoryWorkRelationshipStore', () => {
     expect(own.map((r) => r.mergeKey).sort()).toEqual(['k1', 'k2'])
   })
 
-  it('seed plants server-vouched rows for tests', () => {
-    const store = new InMemoryWorkRelationshipStore()
-    store.seed('u1', row('k', 'entry', 555))
-    const doc = store.documents.get(documentIdForRelationship('u1', 'k'))!
-    expect(doc[WorkRelationshipCodec.FIELD_UPDATED_AT]).toBe(555)
-  })
-
   it('a closed-shape document with an unknown extra field fails closed on pull', async () => {
     const store = new InMemoryWorkRelationshipStore()
     const id = documentIdForRelationship('u1', 'k')

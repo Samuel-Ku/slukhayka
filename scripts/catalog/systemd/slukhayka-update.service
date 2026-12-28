@@ -1,0 +1,39 @@
+[Unit]
+Description=Update SQLite and sign the Slukhayka snapshot
+Requires=slukhayka-collect.service
+After=slukhayka-collect.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/data -/mnt -/media -/srv -/var/lib/docker -/run/docker.sock -/run/containerd
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=12
+LimitCORE=0
+User=slukhcatalog
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+ReadWritePaths=/var/lib/slukhayka-catalog /var/lib/slukhayka-snapshot
+LoadCredentialEncrypted=signing.pem:/etc/slukhayka-catalog/catalog.cred
+ExecStart=/usr/bin/python3 -EsB /opt/slukhayka-catalog/scripts/catalog/update.py

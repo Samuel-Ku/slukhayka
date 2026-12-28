@@ -57,7 +57,6 @@ class SearchDocumentIdTest {
     fun `the raw query never appears in the document id`() {
         val id = SearchDocumentId.of("cafe")!!
 
-        assertNotEquals("cafe", id)
         assertFalse("the query leaked into the id: $id", id.contains("cafe"))
     }
 

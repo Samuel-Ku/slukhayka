@@ -285,7 +285,7 @@ class GlobalSearchRepositoryTest {
 
     @Test
     fun `chitaka urls map to their own source - spec-50 T4 registration`() {
-        assertEquals("chitaka", sourceIdForUrl("https://chitaka.com.ua/audioknyhy/"))
+        assertEquals("chitaka", sourceIdForUrl("https://chitaka.com.ua/audioknigi/"))
         assertEquals("chitaka", sourceIdForUrl("https://chitaka.com.ua/knigi/1984/"))
         assertEquals("chitaka", sourceIdForUrl("https://chitaka.com.ua/wp-content/uploads/2022/10/1984.mp3"))
     }

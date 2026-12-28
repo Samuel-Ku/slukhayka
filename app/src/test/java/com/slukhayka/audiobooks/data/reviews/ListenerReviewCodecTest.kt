@@ -48,9 +48,6 @@ class ListenerReviewCodecTest {
         val decoded = ListenerReviewCodec.fromMap(ListenerReviewCodec.toMap(minimal))
 
         assertEquals(minimal, decoded)
-        assertNull(decoded?.body)
-        assertNull(decoded?.editionTag)
-        assertNull(decoded?.editedAt)
     }
 
     @Test

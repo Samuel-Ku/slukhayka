@@ -318,7 +318,6 @@ class MetadataAssertionsTest {
             MetadataAssertions.LEGACY_SENTINEL_DURATION_SECONDS to 3_600L,
             7_200L to 7_200L,      // real claim wins
             3_600L to 3_600L,      // same value — no change
-            7_200L to 7_200L       // real claim over sentinel-existing? existing already normalized
         )
         cases.forEach { (claimed, expected) ->
             assertEquals(

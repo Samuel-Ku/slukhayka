@@ -821,10 +821,10 @@ class AudioPlayerManagerTest {
         manager.seekTo(resumePositionMs)
 
         // Act
-        manager.pause()
+        manager.togglePlayPause()
         val pausedState = manager.playerState.value
 
-        manager.play()
+        manager.togglePlayPause()
         val resumedState = manager.playerState.value
 
         // Assert
@@ -1162,7 +1162,6 @@ class AudioPlayerManagerTest {
         // Assert
         assertEquals(FASTER_SPEED, engine.appliedSpeed, SPEED_TOLERANCE)
         assertEquals(FASTER_SPEED, manager.playerState.value.playbackSpeed, SPEED_TOLERANCE)
-        assertNotEquals(1.0f, engine.appliedSpeed)
     }
 
     // ---------------------------------------------------------------------

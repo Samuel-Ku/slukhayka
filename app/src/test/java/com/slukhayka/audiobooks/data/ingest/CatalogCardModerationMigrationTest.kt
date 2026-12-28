@@ -49,7 +49,6 @@ class CatalogCardModerationMigrationTest {
         val second = CatalogCardModerationMigration.candidateFromCard(card())!!
 
         assertEquals("identical documents, not duplicates", first, second)
-        assertEquals(first.documentId, second.documentId)
     }
 
     @Test

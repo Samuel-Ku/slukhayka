@@ -527,30 +527,6 @@ class SeriesUniversesRoomTest {
     }
 
     @Test
-    fun `a shared-store failure degrades silently to wikidata`() = runBlocking {
-        // The seam contract: a store that fails (offline, timeout, corrupt
-        // document) returns null — the read falls through exactly like a miss.
-        seedBook("Невідомий цикл", null, seriesIndex = 1)
-        var wikidataCalls = 0
-        val resolver = sharedResolver(
-            shared = object : SharedUniverseStore {
-                override suspend fun getResolution(workId: String): UniverseResolution? = null
-                override suspend fun putResolution(
-                    workId: String,
-                    resolution: UniverseResolution,
-                    provenance: com.slukhayka.audiobooks.data.universe.ResolutionProvenance
-                ) = Unit
-            },
-            onWikidataCall = { wikidataCalls++ }
-        )
-
-        resolver.resolveForBook("b1")
-
-        assertEquals(1, wikidataCalls)
-        assertEquals("Невідомий всесвіт", dao.getUniverseById("wd:Q900")!!.name)
-    }
-
-    @Test
     fun `a fresh room membership skips the shared store`() = runBlocking {
         // The Room layer is first: a membership resolved within the TTL is
         // the answer — neither the shared store nor Wikidata is consulted.

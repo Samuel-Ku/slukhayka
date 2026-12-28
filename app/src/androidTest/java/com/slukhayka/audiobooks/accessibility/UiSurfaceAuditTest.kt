@@ -229,24 +229,10 @@ class UiSurfaceAuditTest {
                         // ADR-0065 moves Friends into the profile.
                         rule.onNodeWithText(context.getString(R.string.nav_friends), useUnmergedTree = true)
                             .assertDoesNotExist()
-                        val labels = listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library)
-                        for (res in labels) {
+                        listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library).forEach { res ->
                             val label = context.getString(res)
-                            val layouts = mutableListOf<TextLayoutResult>()
                             rule.onNodeWithText(label, useUnmergedTree = true)
-                                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                            // `hasVisualOverflow` false-positives on the
-                            // centred nav label in this Compose version; assert
-                            // the laid-out size against the constraint instead
-                            // (same rule as BottomBarLargeTextLayoutTest and the
-                            // Robolectric NavigationTabsTest).
-                            val layout = layouts.single()
-                            assertTrue(
-                                "scene=$name fontScale=$fontScale label='$label': clipped navigation label " +
-                                    "size=${layout.size} max=${layout.layoutInput.constraints}",
-                                layout.size.width <= layout.layoutInput.constraints.maxWidth &&
-                                    layout.size.height <= layout.layoutInput.constraints.maxHeight,
-                            )
+                                .assertFullNavigationLabel(label, "scene=$name locale=$locale fontScale=$fontScale")
                         }
                     }
                     if (name == "book") {

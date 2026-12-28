@@ -97,8 +97,9 @@ describe('W3.2 indexes', () => {
   it('renders the five navigation chips in Android order', async () => {
     render(<Catalog onOpenBook={vi.fn()} onPlay={vi.fn(async () => true)} />)
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Швидкі переходи' })).toBeTruthy())
-    const chips = ['ТОП 100', 'Виконавці', 'Автори', 'Серії', 'Колекції'].map((name) => screen.getByRole('button', { name }))
-    expect(chips).toHaveLength(5)
+    const names = ['ТОП 100', 'Виконавці', 'Автори', 'Серії', 'Колекції']
+    const chips = screen.getAllByRole('button', { name: name => names.includes(name) })
+    expect(chips.map(chip => chip.textContent?.trim())).toEqual(names)
   })
 
   it('ТОП 100 shows ranked rows with real durations and an honest count; back returns', async () => {

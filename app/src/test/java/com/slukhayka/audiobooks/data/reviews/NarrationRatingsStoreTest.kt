@@ -111,8 +111,10 @@ class NarrationRatingsStoreTest {
     fun `delete removes only the owner's own key`() = runBlocking {
         val transport = FakeTransport()
         transport.putRating(rating(uid = "mine"))
-        transport.putRating(rating(uid = "someone-else"))
+        assertFalse(transport.deleteRating("work", "someone-else", "ed1"))
+        assertEquals(setOf("work_mine_ed1"), transport.documents.keys)
 
+        transport.putRating(rating(uid = "someone-else"))
         assertTrue(transport.deleteRating("work", "mine", "ed1"))
         assertEquals(setOf("work_someone-else_ed1"), transport.documents.keys)
     }

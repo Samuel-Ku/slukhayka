@@ -159,7 +159,7 @@ class LegacyLibraryRestoreMigrationTest {
     }
 
     @Test
-    fun `a book with listening evidence is still visible`() {
+    fun `favorite remains marked while all legacy books stay visible`() {
         val name = "legacy-restore-favourite.db"
         context.deleteDatabase(name)
 

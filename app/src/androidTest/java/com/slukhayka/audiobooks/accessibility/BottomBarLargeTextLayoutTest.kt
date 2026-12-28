@@ -53,21 +53,20 @@ class BottomBarLargeTextLayoutTest {
             .assertDoesNotExist()
         listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library).forEach { res ->
             val label = rule.activity.getString(res)
-            val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithText(label, useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            // `hasVisualOverflow` reports a false positive for the centred,
-            // max-two-line nav label in this Compose version (same quirk as the
-            // Robolectric NavigationTabsTest): the laid-out size fits the
-            // constraint, yet the flag stays set. Compare the real size with the
-            // constraint the Text was measured against — that is the clipping
-            // fact the label contract is about.
-            assertTrue(
-                "Clipped label: $label size=${layout.size}, max=${layout.layoutInput.constraints}",
-                layout.size.width <= layout.layoutInput.constraints.maxWidth &&
-                    layout.size.height <= layout.layoutInput.constraints.maxHeight,
-            )
+                .assertFullNavigationLabel(label, "fontScale=2.0")
         }
     }
+}
+
+internal fun SemanticsNodeInteraction.assertFullNavigationLabel(label: String, scenario: String) {
+    val layouts = mutableListOf<TextLayoutResult>()
+    assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    val layout = layouts.single()
+    val lastLine = layout.lineCount - 1
+    assertTrue(
+        "$scenario clipped navigation label '$label'",
+        lastLine >= 0 && !layout.isLineEllipsized(lastLine) &&
+            layout.getLineEnd(lastLine, visibleEnd = true) == label.length,
+    )
 }

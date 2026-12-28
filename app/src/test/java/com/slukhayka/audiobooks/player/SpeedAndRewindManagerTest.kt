@@ -310,6 +310,63 @@ class SpeedAndRewindManagerTest {
         assertEquals(2.0f, dao.getPlaybackProgressSync(other.id)?.preferredSpeed ?: 0f, SPEED_TOLERANCE)
     }
 
+    @Test
+    fun `switching narration checkpoints outgoing engine position before the next progress tick`() = managerTest { manager, factory ->
+        val sharedWorkId = "switch-shared-work"
+        val title = "Дві начитки"
+        val author = "Автор"
+        val key = com.slukhayka.audiobooks.data.merge.MergeKey.catalogKeyFor(title, author, null)
+        dao.upsertWork(com.slukhayka.audiobooks.data.db.WorkEntity(sharedWorkId, key, title, author))
+        suspend fun rendition(id: String, voice: String, position: Long): Pair<AudiobookEntity, SourceCatalog.PlayableChapter> {
+            val row = book.copy(id = id, title = title, author = author, narrator = voice).apply {
+                this.workId = sharedWorkId
+                mergeKey = key
+            }
+            dao.insertAudiobooks(listOf(row))
+            dao.upsertLibraryEntry(id, sharedWorkId, false, 1L, 0f)
+            val editionId = EditionId.forBook(key, id, voice, "uk")
+            dao.insertEdition(EditionEntity(editionId, id, "uk", voice, 1, 1800L, addedAt = 1L))
+            val chapter = ChapterEntity("$id-chapter", id, 0, "Розділ", 1800L, editionId)
+            dao.insertChapters(listOf(chapter))
+            val source = com.slukhayka.audiobooks.data.db.SourceEntity("$id-source", id, editionId,
+                "soundbooks", "https://example.test/$id")
+            dao.insertSources(listOf(source))
+            val track = TestDataFactory.tracksFor(book, "switch-fixture").first().copy(
+                id = "$id-track", sourceId = source.id, trackIndex = 0)
+            dao.insertTracks(listOf(track))
+            dao.savePlaybackProgress(PlaybackProgressEntity(editionId, id, currentPositionSeconds = position))
+            return requireNotNull(dao.getAudiobookById(id)).toAudiobookEntity() to SourceCatalog.PlayableChapter(chapter, track)
+        }
+        val (aBook, aPlayable) = rendition("switch-a", "Голос А", 10L)
+        val (bBook, bPlayable) = rendition("switch-b", "Голос Б", 7L)
+        assertEquals(sharedWorkId, aBook.workId)
+        assertEquals(sharedWorkId, bBook.workId)
+        assertFalse(aBook.narrator == bBook.narrator)
+        val a = requireNotNull(dao.getPlaybackProgressSync(aBook.id))
+        val b = requireNotNull(dao.getPlaybackProgressSync(bBook.id))
+        assertFalse(a.editionId == b.editionId)
+        manager.loadAndPlayBook(aBook, listOf(aPlayable.chapter), playable = listOf(aPlayable),
+            initialChapterIndex = 0, initialPositionSeconds = 10L, autoPlay = true)
+        factory.current.simulateReady(1_800_000L)
+        factory.current.notifyIsPlayingChanged(true)
+        testScheduler.runCurrent()
+        assertEquals(10L, dao.getPlaybackProgressSync(aBook.id)!!.currentPositionSeconds)
+        // Engine advances without advancing the scheduler: no periodic save can intervene.
+        factory.current.simulatePlayback(13_000L)
+        manager.loadAndPlayBook(bBook, listOf(bPlayable.chapter), playable = listOf(bPlayable),
+            initialChapterIndex = 0, initialPositionSeconds = 7L, autoPlay = false)
+        testScheduler.runCurrent()
+        val savedA = requireNotNull(dao.getPlaybackProgressSync(aBook.id))
+        val savedB = requireNotNull(dao.getPlaybackProgressSync(bBook.id))
+        assertEquals(a.editionId, savedA.editionId)
+        assertEquals(13L, savedA.currentPositionSeconds)
+        assertEquals(clockMs, savedA.lastPausedAtEpochMs)
+        assertEquals(b.editionId, savedB.editionId)
+        assertEquals(7L, savedB.currentPositionSeconds)
+        assertNull(savedB.lastPausedAtEpochMs)
+        assertEquals(bBook.id, manager.playerState.value.currentBook!!.id)
+    }
+
     private suspend fun seedListeningStateRow(target: AudiobookEntity = book) {
         val editionId = EditionId.forBook(target.mergeKey, target.id, target.narrator)
         dao.replaceEdition(EditionEntity(id = editionId, workId = target.id))

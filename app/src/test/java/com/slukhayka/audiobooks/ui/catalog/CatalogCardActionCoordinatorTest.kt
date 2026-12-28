@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.ui.catalog
 
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.ui.SelectedWebSource
 import com.slukhayka.audiobooks.data.recommend.DAY_MS
 import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Candidate
 import com.slukhayka.audiobooks.data.recommend.RecommendationEngine.Recommendation
@@ -19,6 +21,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogCardActionCoordinatorTest {
+
+    @Test
+    fun `browser recovery validates the selected narration but standalone imports are independent`() = runTest {
+        val source = browserSource().source
+        val target = CatalogCardTarget("work-1", "Книга", selectedEditionId = "edition-1")
+        val request = CatalogCardActionState.BrowserRequired(target, CatalogCardAction.PLAY, source)
+        val browser = SelectedWebSource(source.type, source.url, "Browser", catalogRequest = request)
+        val book = AudiobookEntity("book", "Книга", "Автор", "Інший голос", "", 0, genre = "", sourceUrl = source.url)
+        val rejected = browser.validateImport(book) { selected, candidate, imported ->
+            assertEquals(target, selected)
+            assertEquals(source, candidate)
+            assertEquals(book, imported)
+            null
+        }
+        assertEquals(null, rejected)
+        assertEquals(book, browser.validateImport(book) { _, _, imported -> imported })
+        val standalone = browser.copy(catalogRequest = null)
+        assertEquals(book, standalone.validateImport(book) { _, _, _ -> error("No catalog selection") })
+    }
 
     @Test
     fun `Lihtar chapter resolution is not cut off by the eight second player budget`() = runTest {

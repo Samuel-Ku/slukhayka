@@ -177,8 +177,17 @@ data class SelectedWebSource(
     val automaticRecovery: Boolean = false,
     val cloudflareChallenge: Boolean = false,
     val recoveryChapterId: String? = null,
-    val fromGlobalSearch: Boolean = false
-)
+    val fromGlobalSearch: Boolean = false,
+    val catalogRequest: CatalogCardActionState.BrowserRequired? = null
+) {
+    internal suspend fun validateImport(
+        book: AudiobookEntity?,
+        validate: suspend (CatalogCardTarget, SourceEntity, AudiobookEntity?) -> AudiobookEntity?
+    ): AudiobookEntity? {
+        val request = catalogRequest ?: return book
+        return validate(request.target, request.source, book)
+    }
+}
 
 /** A genre (category) opened from the Explore "Жанри" chips row. */
 data class SelectedGenre(
@@ -1308,6 +1317,10 @@ class MainViewModel @JvmOverloads constructor(
                     author = target.author,
                     mergeKey = target.mergeKey
                 )
+                val selected = target.selectedEditionId
+                if (match != null && selected != null && sourceCatalog.workSourcesForWork(
+                        target.workId, selectedEditionId = selected
+                    ).none { claim -> claim.sourceId == match.sourceId && claim.sourceUrl == match.url }) return null
                 // ADR-0037 §6 (spec-49 T4) — the mapping verdict feeds the
                 // Source Watch (a watched Work that just gained a non-refused
                 // source announces exactly once). Zero-request rides: the
@@ -1329,10 +1342,6 @@ class MainViewModel @JvmOverloads constructor(
                     }
                 }
                 return match?.let {
-                    val selected = target.selectedEditionId
-                    if (selected != null && sourceCatalog.workSourcesForWork(
-                            target.workId, selectedEditionId = selected
-                        ).none { claim -> claim.sourceId == it.sourceId && claim.sourceUrl == it.url }) return null
                     SourceEntity(
                         id = "cross-" + it.sourceId,
                         bookId = if (selected == null) "" else target.workId,
@@ -1767,13 +1776,15 @@ class MainViewModel @JvmOverloads constructor(
         recoveryBookId: String? = null,
         recoveryChapterIndex: Int? = null,
         recoveryPositionMs: Long = 0L,
-        fromGlobalSearch: Boolean = false
+        fromGlobalSearch: Boolean = false,
+        catalogRequest: CatalogCardActionState.BrowserRequired? = null
     ) {
         when (browserDestinationFor(com.slukhayka.audiobooks.BuildConfig.DEBUG, sourceId)) {
             BrowserDestination.IN_APP_BROWSER ->
                 _selectedWebSource.value = SelectedWebSource(
                     sourceId, homeUrl, displayName,
-                    recoveryBookId, recoveryChapterIndex, recoveryPositionMs, fromGlobalSearch = fromGlobalSearch
+                    recoveryBookId, recoveryChapterIndex, recoveryPositionMs, fromGlobalSearch = fromGlobalSearch,
+                    catalogRequest = catalogRequest
                 )
             BrowserDestination.SYSTEM_BROWSER -> openInSystemBrowser(homeUrl)
         }
@@ -1823,7 +1834,8 @@ class MainViewModel @JvmOverloads constructor(
             sourceId = required.source.type,
             homeUrl = required.source.url,
             displayName = sourceDisplayName(required.source.type),
-            fromGlobalSearch = required.target.fromGlobalSearch
+            fromGlobalSearch = required.target.fromGlobalSearch,
+            catalogRequest = required.takeIf { it.target.selectedEditionId != null }
         )
     }
 
@@ -1839,13 +1851,15 @@ class MainViewModel @JvmOverloads constructor(
         capturedAudioUrls: List<String> = emptyList(),
         onComplete: (Boolean) -> Unit = {}
     ) {
-        val searchImport = _selectedWebSource.value?.takeIf { it.sourceId == sourceId }?.fromGlobalSearch == true
+        val browser = _selectedWebSource.value?.takeIf { it.sourceId == sourceId }
+        val searchImport = browser?.fromGlobalSearch == true
         viewModelScope.launch(Dispatchers.IO) {
             val book = try {
-                libraryImport.importWebSourcePage(sourceId, url, html, capturedAudioUrls,
+                val imported = libraryImport.importWebSourcePage(sourceId, url, html, capturedAudioUrls,
                     onNewBookImported = if (searchImport) ({ _: AudiobookEntity ->
                         App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                     }) else null)
+                if (browser == null) imported else browser.validateImport(imported, ::validateSelectedCatalogImport)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1854,8 +1868,13 @@ class MainViewModel @JvmOverloads constructor(
             withContext(Dispatchers.Main) { onComplete(book != null) }
             if (book != null) {
                 probeDurationsAfterImport(book.id)
-                playAudiobook(book)
-                _showFullPlayer.value = true
+                if (browser?.catalogRequest?.action == CatalogCardAction.OPEN) {
+                    selectBook(book.id)
+                    bindRecommendationChoice(book)
+                } else {
+                    playAudiobook(book)
+                    _showFullPlayer.value = true
+                }
             }
         }
     }

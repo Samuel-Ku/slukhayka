@@ -2104,9 +2104,11 @@ class App : Application() {
                 } else {
                     snapshot.unchangedPrefix(prefs.getInt("rows", 0), prefs.getString("digest", null))
                 }
-                sourceCatalog.importSnapshot(snapshot.rows.asSequence(), start) { committed ->
-                    prefs.edit().putLong("pending", snapshot.revision).putInt("offset", committed).apply()
+                fun checkpoint(offset: Int) {
+                    prefs.edit().putLong("pending", snapshot.revision).putInt("offset", offset).apply()
                 }
+                checkpoint(start)
+                sourceCatalog.importSnapshot(snapshot.rows.asSequence(), start) { checkpoint(it) }
                 installed = snapshot.revision
                 prefs.edit().putLong("installed", installed).putInt("rows", snapshot.rows.size)
                     .putString("digest", snapshot.prefixDigest(snapshot.rows.size))

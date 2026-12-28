@@ -29,6 +29,9 @@ class CatalogCardActionCoordinatorTest {
         val request = CatalogCardActionState.BrowserRequired(target, CatalogCardAction.PLAY, source)
         val browser = SelectedWebSource(source.type, source.url, "Browser", catalogRequest = request)
         val book = AudiobookEntity("book", "Книга", "Автор", "Інший голос", "", 0, genre = "", sourceUrl = source.url)
+        assertTrue(browser.acceptsPage(source.url + "/#player"))
+        assertFalse(browser.acceptsPage("https://4read.org/book-2"))
+        assertFalse(browser.acceptsPage("https://4read.org/"))
         val rejected = browser.validateImport(book) { selected, candidate, imported ->
             assertEquals(target, selected)
             assertEquals(source, candidate)
@@ -38,6 +41,7 @@ class CatalogCardActionCoordinatorTest {
         assertEquals(null, rejected)
         assertEquals(book, browser.validateImport(book) { _, _, imported -> imported })
         val standalone = browser.copy(catalogRequest = null)
+        assertTrue(standalone.acceptsPage("https://4read.org/book-2"))
         assertEquals(book, standalone.validateImport(book) { _, _, _ -> error("No catalog selection") })
     }
 

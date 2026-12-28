@@ -91,6 +91,7 @@ import com.slukhayka.audiobooks.ui.library.formatBytes
 import com.slukhayka.audiobooks.ui.library.ResourceListenCopy
 import com.slukhayka.audiobooks.ui.library.ResumeStart
 import com.slukhayka.audiobooks.ui.library.computeResumeStart
+import com.slukhayka.audiobooks.data.ingest.KnownSourceLinkResolver
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardAction
 import com.slukhayka.audiobooks.data.watch.SourceWatchNotifier
 import com.slukhayka.audiobooks.ui.catalog.CatalogCardActionCoordinator
@@ -180,6 +181,12 @@ data class SelectedWebSource(
     val fromGlobalSearch: Boolean = false,
     val catalogRequest: CatalogCardActionState.BrowserRequired? = null
 ) {
+    internal fun acceptsPage(pageUrl: String): Boolean {
+        val request = catalogRequest ?: return true
+        val expected = KnownSourceLinkResolver.canonicalUrl(request.source.url) ?: return false
+        return expected == KnownSourceLinkResolver.canonicalUrl(pageUrl)
+    }
+
     internal suspend fun validateImport(
         book: AudiobookEntity?,
         validate: suspend (CatalogCardTarget, SourceEntity, AudiobookEntity?) -> AudiobookEntity?
@@ -1851,15 +1858,19 @@ class MainViewModel @JvmOverloads constructor(
         capturedAudioUrls: List<String> = emptyList(),
         onComplete: (Boolean) -> Unit = {}
     ) {
-        val browser = _selectedWebSource.value?.takeIf { it.sourceId == sourceId }
-        val searchImport = browser?.fromGlobalSearch == true
+        val browser = _selectedWebSource.value
+        if (browser == null || browser.sourceId != sourceId || !browser.acceptsPage(url)) {
+            onComplete(false)
+            return
+        }
+        val searchImport = browser.fromGlobalSearch
         viewModelScope.launch(Dispatchers.IO) {
             val book = try {
                 val imported = libraryImport.importWebSourcePage(sourceId, url, html, capturedAudioUrls,
                     onNewBookImported = if (searchImport) ({ _: AudiobookEntity ->
                         App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.SEARCH_IMPORTED)
                     }) else null)
-                if (browser == null) imported else browser.validateImport(imported, ::validateSelectedCatalogImport)
+                browser.validateImport(imported, ::validateSelectedCatalogImport)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1868,7 +1879,7 @@ class MainViewModel @JvmOverloads constructor(
             withContext(Dispatchers.Main) { onComplete(book != null) }
             if (book != null) {
                 probeDurationsAfterImport(book.id)
-                if (browser?.catalogRequest?.action == CatalogCardAction.OPEN) {
+                if (browser.catalogRequest?.action == CatalogCardAction.OPEN) {
                     selectBook(book.id)
                     bindRecommendationChoice(book)
                 } else {

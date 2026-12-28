@@ -130,7 +130,6 @@ class ListenPrefsStoreTest {
         store.moveBlockUp(ListenComposer.BlockId.HERO)
         // Nothing was written — an empty persisted order means default priority.
         assertTrue(store.order.isEmpty())
-        assertEquals(ListenComposer.DEFAULT_ORDER, ListenComposer.DEFAULT_ORDER)
     }
 
     @Test

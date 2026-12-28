@@ -309,17 +309,20 @@ class SourceCatalog(
     val genreFacetOptions = dao.observeGenreFacetOptions()
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val catalogGenreFacetOptions = dao.observeCatalogGenreFacetOptions().distinctUntilChanged().flatMapLatest { options ->
-        val parents = options.filter { option ->
-            "science-fiction" in com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(listOf(option.id))
-        }.mapTo(hashSetOf()) { it.id }
-        if (parents.isEmpty()) kotlinx.coroutines.flow.flowOf(options)
-        else {
-            // One existing feed-count query, not one query per option or a sum
-            // of overlapping child counts. Its Room invalidation also catches
-            // membership changes that leave every individual facet count equal.
-            filteredWorkCount(WorkFacetFilter(genreIds = setOf("science-fiction"))).map { count ->
-                options.map { option -> if (option.id in parents) option.copy(workCount = count) else option }
+        val present = options.mapTo(hashSetOf()) { it.id }
+        // Direct counts suffice for singletons. Aliases share one union count, even
+        // when their memberships change without changing any individual count.
+        val groups = options.groupBy { option ->
+            com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(listOf(option.id)).toSet()
+        }.filterKeys { ids -> ids.count { it in present } > 1 }.values
+        if (groups.isEmpty()) kotlinx.coroutines.flow.flowOf(options)
+        else combine(groups.map { group ->
+            filteredWorkCount(WorkFacetFilter(genreIds = setOf(group.first().id))).map { count ->
+                group.associate { it.id to count }
             }
+        }) { counts ->
+            val byId = buildMap<String, Int> { counts.forEach { putAll(it) } }
+            options.map { option -> byId[option.id]?.let { option.copy(workCount = it) } ?: option }
         }
     }
 

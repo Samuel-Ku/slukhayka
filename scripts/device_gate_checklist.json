@@ -18,6 +18,7 @@
     {"id": "youtube-link-play", "kind": "function", "title": "Імпорт за посиланням YouTube: preview, без NoClassDefFound/NewPipe/Rhino linkage errors"},
     {"id": "settings-theme-density", "kind": "function", "title": "Налаштування: Motyw і Gęstość змінюють вигляд і зберігаються"},
     {"id": "widget-registered", "kind": "function", "title": "Віджет: dumpsys appwidget показує AudiobookGlanceWidgetReceiver цього пакета"},
+    {"id": "widget-resume", "kind": "function", "title": "Віджет продовжує останню книжку зі збереженої позиції та ставить її на паузу"},
     {"id": "play-soundbooks", "kind": "source", "sourceId": "soundbooks", "title": "Sound-Books (DIRECT): книга знаходиться пошуком і реально грає з цього джерела"},
     {"id": "play-sluhayua", "kind": "source", "sourceId": "sluhayua", "title": "Sluhay UA (DIRECT): книга відкривається і реально грає з цього джерела"},
     {"id": "play-audiobookmp3", "kind": "source", "sourceId": "audiobookmp3", "title": "audiobook-mp3 (DIRECT): книга знаходиться пошуком і реально грає з цього джерела"},

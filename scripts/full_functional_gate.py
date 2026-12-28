@@ -92,8 +92,8 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
     failures = []
     if not isinstance(report, dict):
         return ["report is not a JSON object"]
-    if report.get("schemaVersion") != 1:
-        failures.append("schemaVersion must be 1")
+    if report.get("schemaVersion") != 2:
+        failures.append("schemaVersion must be 2")
     if not isinstance(report.get("versionName"), str) or not report["versionName"].strip():
         failures.append("versionName is missing")
     report_commit = report.get("commit")
@@ -114,7 +114,17 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
         failures.append("apkSha256 must be a 64-hex SHA-256")
     elif apk_sha256 is not None and apk != apk_sha256:
         failures.append("report apkSha256 does not match the APK being released")
-    results = report.get("results")
+    for field in ("upgradeFrom", "controlSet"):
+        if not isinstance(report.get(field), str) or not report[field].strip():
+            failures.append(f"{field} is missing")
+    for field in ("results", "upgradeResults"):
+        failures.extend(f"{field}: {problem}" for problem in validate_results(report.get(field), expected_ids))
+    return failures
+
+
+def validate_results(results, expected_ids) -> list:
+    """Check each installation independently, including sources and refusals."""
+    failures = []
     if not isinstance(results, list):
         failures.append("results must be a list")
         return failures
@@ -145,6 +155,11 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
         if verdict == "pass" and len(evidence.strip()) < 20:
             failures.append(f"{item_id}: pass evidence is too thin ({len(evidence.strip())} chars, need a concrete observation)")
             continue
+        if verdict == "pass" and item_id.startswith("play-"):
+            search = entry.get("searchEvidence")
+            if not isinstance(search, str) or not search.strip() or search.strip().casefold().startswith(
+                    (UNTESTED, "не перевірено", "todo")):
+                failures.append(f"{item_id}: searchEvidence is missing — record the query and source of the result")
         if verdict != "pass":
             failures.append(f"{item_id}: {verdict} — {evidence.strip()[:160]}")
     for item_id in by_id:
@@ -186,17 +201,27 @@ def candidate_commit(repo: Path, head: str) -> str:
 
 def scaffold(checklist, expected_ids, commit) -> dict:
     titles = {item["id"]: item.get("title", "") for item in checklist["items"]}
+
+    def blocked_items():
+        rows = []
+        for item_id in expected_ids:
+            row = {"id": item_id, "verdict": "blocked", "evidence": f"{UNTESTED}: {titles.get(item_id, item_id)}"}
+            if item_id.startswith("play-"):
+                row["searchEvidence"] = ""
+            rows.append(row)
+        return rows
+
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "versionName": "",
         "commit": commit,
         "apkSha256": None,
         "device": {"serial": "", "model": "", "android": ""},
         "testedAt": "",
-        "results": [
-            {"id": item_id, "verdict": "blocked", "evidence": f"{UNTESTED}: {titles.get(item_id, item_id)}"}
-            for item_id in expected_ids
-        ],
+        "controlSet": "",
+        "upgradeFrom": "",
+        "results": blocked_items(),
+        "upgradeResults": blocked_items(),
     }
 
 
@@ -258,7 +283,7 @@ def main(argv=None) -> int:
         for failure in failures:
             print(f"  - {failure}", file=sys.stderr)
         return 1
-    print(f"OK    full-functional device gate: {len(expected_ids)} items pass on commit {commit[:12]}")
+    print(f"OK    full-functional device gate: {len(expected_ids)} items pass on both clean install and upgrade on commit {commit[:12]}")
     return 0
 
 

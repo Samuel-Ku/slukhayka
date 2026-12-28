@@ -328,7 +328,10 @@ HEAD не відтворить. Тому одиниці й секунди поз
   збирається через R8, не є `application-debuggable`, має `.debug`-пакет і
   debug-підпис. Перед тегом — дим канару **і** справжнього release candidate
   (release-підпис, `CRASH_REPORTING_ENABLED=true`, google-services) на
-  пристрої за `docs/runbooks/release-r8-smoke.md`
+  пристрої за `docs/runbooks/release-r8-smoke.md`, а також повний
+  функціональний прогін за `docs/runbooks/full-functional-device-gate.md`:
+  без звіту, прив'язаного до коміта кандидата, `pre-release.sh` і
+  tag-workflow реліз не пропускають
 - Деталі, зокрема живий YouTube-канарок — `docs/runbooks/component-updates.md`
 
 ## Куди і що пітчити

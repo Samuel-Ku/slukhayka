@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "versionName": "1.4.2",
+  "commit": "87155404b636e52c9c2dd464dd0cbcc3dc72a8a2",
+  "apkSha256": null,
+  "device": {
+    "serial": "2e7073f4",
+    "model": "IN2023 (OnePlus 8 Pro)",
+    "android": "14 (SDK 34)"
+  },
+  "testedAt": "2026-12-13T14:51:00+01:00",
+  "results": [
+    {
+      "id": "cold-start",
+      "verdict": "blocked",
+      "evidence": "не прогнано в цій сесії: холодні старти не мірялися, пристрій від 14:40 паралельно зайняв інший агент"
+    },
+    {
+      "id": "continue-shelf",
+      "verdict": "blocked",
+      "evidence": "стартовий екран Słuchaj бачили порожнім до програвань; полицю після програвань не перевіряли"
+    },
+    {
+      "id": "search-fanout",
+      "verdict": "pass",
+      "evidence": "запит «Франко»: Nadal szukamy, далі Znalezione książki (28) із бейджами Sound-Books/Audiobook.co.ua/Sluhay UA/Lihtar; «Шевченко» — 27 книг"
+    },
+    {
+      "id": "search-title-exact",
+      "verdict": "fail",
+      "evidence": "«Великий шум» дав Brak wyników, хоча авторський пошук показує цю книгу з бейджем Audiobook.co.ua"
+    },
+    {
+      "id": "catalog-browse",
+      "verdict": "pass",
+      "evidence": "Odkrywaj вантажить каталог (лічильник ріс 326→344→369→393), чіпи Kolekcje/Gatunki/Autorzy/Serie/Języki й Ostatnio dodane/Filtry присутні"
+    },
+    {
+      "id": "player-transport",
+      "verdict": "pass",
+      "evidence": "Великий шум: позиція 00:10→01:08 росте, кнопка Wstrzymaj у грі, +30 с зсунула на 00:55, seekbar ненульовий"
+    },
+    {
+      "id": "player-chapters",
+      "verdict": "blocked",
+      "evidence": "список розділів бачили (Rozdziały (2), Wybierz rozdział), переходи next/prev у цій сесії не тицяли"
+    },
+    {
+      "id": "player-resume",
+      "verdict": "pass",
+      "evidence": "після паузи сторінка книги показує Kontynuuj od 01:17 (Великий шум) і Kontynuuj od 00:28 (Фарбований Лис)"
+    },
+    {
+      "id": "bookmark-add-return",
+      "verdict": "pass",
+      "evidence": "закладка на позиції 00:55 збережена з аркуша; у плеєрі з'явився чіп Wróć do zakładki na 01:00"
+    },
+    {
+      "id": "player-speed-sleep",
+      "verdict": "blocked",
+      "evidence": "кнопки 1.0× і Wyłącznik на місці, але швидкість і таймер сну в цій сесії не змінювали"
+    },
+    {
+      "id": "library-entry-after-play",
+      "verdict": "pass",
+      "evidence": "Moje książki показує 3 książki після трьох програвань; у пошуку з'явився блок W Twojej bibliotece (1)"
+    },
+    {
+      "id": "favorite-toggle",
+      "verdict": "blocked",
+      "evidence": "кнопку улюбленого на сторінці книги бачили, перемикання і збереження після перезапуску не перевіряли"
+    },
+    {
+      "id": "collection-add",
+      "verdict": "blocked",
+      "evidence": "Dodaj do kolekcji бачили на сторінках книг, добірку в цій сесії не створювали"
+    },
+    {
+      "id": "download-offline",
+      "verdict": "blocked",
+      "evidence": "не встигли: від 14:40 пристрій паралельно зайняв інший агент (DSH Android у foreground, чужий текст у полі пошуку)"
+    },
+    {
+      "id": "youtube-link-play",
+      "verdict": "blocked",
+      "evidence": "не прогнано: шлях «Додати аудіо → надіслати посилання» у цій сесії не відкривали"
+    },
+    {
+      "id": "settings-theme-density",
+      "verdict": "blocked",
+      "evidence": "екран Ustawienia відкривається і скролиться (Motyw/Gęstość на місці); тему і щільність не змінювали"
+    },
+    {
+      "id": "widget-registered",
+      "verdict": "blocked",
+      "evidence": "dumpsys appwidget у цій сесії не знімали"
+    },
+    {
+      "id": "source-refused-4read",
+      "verdict": "blocked",
+      "evidence": "не перевіряли окремо: scam-джерело в каталог не потрапляє, але картку з чесною відмовою на пристрої сьогодні не показували"
+    },
+    {
+      "id": "play-soundbooks",
+      "verdict": "fail",
+      "evidence": "Абу-Касимові капці і Сліпий: Ładowanie → Nie udało się wznowić odtwarzania, звіт UNAVAILABLE/PLAYBACK; пошук заміни іншим джерелом знайшов лише те саме видання"
+    },
+    {
+      "id": "play-sluhayua",
+      "verdict": "fail",
+      "evidence": "Ще щебече у садочку соловій... (лише Sluhay UA): Nie udało się otworzyć książki двічі підряд, сторінка книги не відкривається"
+    },
+    {
+      "id": "play-sluhay",
+      "verdict": "blocked",
+      "evidence": "бейджів Sluhay (BROWSER) у залпах не було; явний браузерний шлях не проганяли"
+    },
+    {
+      "id": "play-audiobookmp3",
+      "verdict": "blocked",
+      "evidence": "жодного бейджа audiobook-mp3 у залпах «Франко» (28 книг) і «Шевченко» (27 книг) не з'явилося; окрему книгу не грали"
+    },
+    {
+      "id": "play-lihtar",
+      "verdict": "pass",
+      "evidence": "Фарбований Лис із поточним джерелом Lihtar (Bieżące, Tylko streaming): грає 00:14 / 23:27, кнопка Wstrzymaj"
+    },
+    {
+      "id": "play-librivox",
+      "verdict": "pass",
+      "evidence": "Emma з бейджем LibriVox: грає 00:11 / 18:55, розділ 01 - Volume 1, Chapter 1"
+    },
+    {
+      "id": "play-audiobookcoua",
+      "verdict": "pass",
+      "evidence": "Великий шум (Źródło Audiobook.co.ua): грає 00:10 / 2:44:16, позиція росте, досягання фіксується"
+    },
+    {
+      "id": "play-chytaylo",
+      "verdict": "blocked",
+      "evidence": "бейджів Читайло у залпах не було; аудіо звідти не проганяли"
+    },
+    {
+      "id": "play-ukrainianaudiobooks",
+      "verdict": "blocked",
+      "evidence": "бейджів Ukrainian Audiobooks у залпах не було; браузерний шлях не проганяли"
+    },
+    {
+      "id": "play-telegram",
+      "verdict": "blocked",
+      "evidence": "потрібен явний вхід слухача у свій Telegram; у цій сесії не виконували і неявно не входили"
+    },
+    {
+      "id": "play-sluhayknigi",
+      "verdict": "blocked",
+      "evidence": "бейджів SluhayKnigi у залпах не було; браузерний шлях не проганяли"
+    },
+    {
+      "id": "play-knigionline",
+      "verdict": "blocked",
+      "evidence": "бейджів Knigi-Online у залпах «Франко»/«Шевченко» не було; окрему книгу не грали"
+    },
+    {
+      "id": "play-chitaka",
+      "verdict": "blocked",
+      "evidence": "бейджів Читака у залпах не було; окрему книгу не грали"
+    },
+    {
+      "id": "play-local",
+      "verdict": "blocked",
+      "evidence": "імпорт із пристрою не проганяли: SAF-вибір один раз відкрився випадково, жодного аудіофайлу не імпортували"
+    }
+  ],
+  "buildNote": "Збірка на пристрої: com.slukhayka.audiobooks.ci.oneplus8pro 1.4.2 (debug), встановлена до прогону; не release candidate — звіт фіксує стан функціоналу, а релізний прогін повторюється на підписаному кандидаті."
+}

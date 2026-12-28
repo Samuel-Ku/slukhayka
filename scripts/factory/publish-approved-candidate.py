@@ -102,6 +102,12 @@ def publish(repo, data, directory, *, clock=time.time):
     apk = directory / apk_name
     if not apk.is_file() or apk.is_symlink() or sha256(apk) != data['apk_sha256']:
         raise ValueError('the downloaded APK is not the phone-approved binary')
+    # Readiness validates the report on this head. Bind that same report
+    # to the downloaded artifact before creating any tag or release.
+    report = api(f'repos/{repo}/contents/docs/releases/full-functional-gate.json?ref={head}')
+    evidence = json.loads(base64.b64decode(report['content']))
+    if evidence.get('apkSha256') != data['apk_sha256']:
+        raise ValueError('the functional gate report describes a different APK')
     notes = directory / 'release-notes.md'
     notes.write_bytes(release_notes(repo, head, tag))
     checksum = directory / f'{apk_name}.sha256'

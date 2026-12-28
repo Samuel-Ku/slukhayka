@@ -1037,6 +1037,11 @@ class FakeAudiobookDao(
     override fun observeChapterOrderRows(): Flow<List<ChapterOrderRow>> =
         kotlinx.coroutines.flow.combine(chaptersState, correctionsState, ::chapterOrderRows)
 
+    override fun observeChapterOrderRowsForBook(bookId: String): Flow<List<ChapterOrderRow>> =
+        kotlinx.coroutines.flow.combine(chaptersState, correctionsState) { chapters, corrections ->
+            chapterOrderRows(chapters.filter { it.bookId == bookId }, corrections)
+        }
+
     override suspend fun getChapterOrderRows(bookId: String): List<ChapterOrderRow> =
         chapterOrderRows(chaptersState.value.filter { it.bookId == bookId }, correctionsState.value)
 

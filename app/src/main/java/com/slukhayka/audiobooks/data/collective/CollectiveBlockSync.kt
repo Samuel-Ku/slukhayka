@@ -1,6 +1,9 @@
 package com.slukhayka.audiobooks.data.collective
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -111,20 +114,33 @@ class CollectiveBlockSync(
         var applied = 0
         var pages = 0
         while (pages < maxPages.coerceAtLeast(1)) {
-            val page = runCatching { store.getBlocksPage(cursor, bounded) }
-                .getOrElse { return@withContext applied }
+            currentCoroutineContext().ensureActive()
+            val page = try {
+                store.getBlocksPage(cursor, bounded)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withContext applied
+            }
+            currentCoroutineContext().ensureActive()
             if (page.blocks.isEmpty() && page.nextCursor == null) {
                 if (page.endReached) cursorStore.save(null)
                 return@withContext applied
             }
             if (cursor != null && page.nextCursor == cursor) return@withContext applied
             for (block in page.blocks) {
-                val mirrored = runCatching {
+                currentCoroutineContext().ensureActive()
+                val mirrored = try {
                     val existing = local.active(block.blockKey)
                     block.cards.isNotEmpty() && block.isNewerThan(existing) && local.activate(block)
-                }.getOrDefault(false)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@withContext applied
+                }
                 if (mirrored) applied++
             }
+            currentCoroutineContext().ensureActive()
             if (page.endReached) {
                 cursorStore.save(null)
                 return@withContext applied

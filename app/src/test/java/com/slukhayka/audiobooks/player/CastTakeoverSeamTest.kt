@@ -166,7 +166,12 @@ class CastTakeoverSeamTest {
                 5L,
                 listening.getProgressSync(book.id)?.currentPositionSeconds
             )
-            if (freshSeek) manager.reportActualCastPlayback(true, false, book.id, 0, 2_000L)
+            if (freshSeek) {
+                manager.seekTo(2_000L)
+                manager.reportActualCastPlayback(true, false, book.id, 0, 2_000L)
+            } else {
+                manager.reportActualCastPlayback(true, false, book.id, 0, 3_000L)
+            }
             val next = book.copy(id = book.id + "-next")
             manager.loadAndPlayBook(next, chapters, playable, autoPlay = false)
             runCurrent()

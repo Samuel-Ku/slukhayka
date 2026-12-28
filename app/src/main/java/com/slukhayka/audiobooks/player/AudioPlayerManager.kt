@@ -720,6 +720,7 @@ class AudioPlayerManager(
     /** Early session teardown may retain only the confirmed UI checkpoint until handback. */
     internal fun resetActualCastReceiverEvidence(preserveTerminalPosition: Boolean = false) {
         actualCastPosition = null
+        lastCastCheckpoint = null
         castSampleAtLastSave = null
         if (!preserveTerminalPosition) actualCastTerminal = null
         actualCastStartedLoadRequest = null
@@ -733,6 +734,7 @@ class AudioPlayerManager(
     private var actualCastTerminal: CastTerminalEvidence? = null
     private var actualCastPosition: CastPositionEvidence? = null
     private var castSampleAtLastSave: CastPositionEvidence? = null
+    private var lastCastCheckpoint: CastPositionEvidence? = null
     private var actualCastPlaying = false
     private var actualCastStartedLoadRequest: Long? = null
 
@@ -3094,9 +3096,12 @@ class AudioPlayerManager(
             val position = actualCastPosition?.takeIf {
                 actualCastPlaying && it.bookId == outgoing.id && it.loadRequest == loadRequestSequence
             } ?: return
-            // The periodic mirror can advance beyond this raw status. Only a fresh
-            // receiver report (including a confirmed backward seek) may replace it.
-            if (position !== castSampleAtLastSave && actualCastTerminal == null) {
+            // A repeated receiver status can lag behind an already queued mirror.
+            // Explicit seeks update the checkpoint via the normal seek path.
+            val saved = lastCastCheckpoint
+            val advances = saved == null || position.chapterIndex > saved.chapterIndex ||
+                (position.chapterIndex == saved.chapterIndex && position.positionMs > saved.positionMs)
+            if (advances && position != castSampleAtLastSave && actualCastTerminal == null) {
                 saveCurrentProgressToDb(confirmedCastPosition = position)
             }
         } else {
@@ -3121,7 +3126,11 @@ class AudioPlayerManager(
         val rewind = pendingRewind?.takeIf { it.bookId == book.id && it.load == loadRequestSequence }
         if (rewind != null && !confirmedLocal && confirmedCastPosition == null) return
         // The queued write can still be waiting for IO when pause arrives.
-        if (isCasting) castSampleAtLastSave = actualCastPosition
+        if (isCasting) {
+            castSampleAtLastSave = actualCastPosition
+            lastCastCheckpoint = CastPositionEvidence(book.id, currentChapter, loadRequestSequence,
+                confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs)
+        }
         rewind?.checkpointConfirmed = true
         enqueueLocalProgress(
             periodicKey = if (periodic) book.id to chapterId else null,

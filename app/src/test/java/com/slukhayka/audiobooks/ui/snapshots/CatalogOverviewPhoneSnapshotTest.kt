@@ -86,6 +86,18 @@ class CatalogOverviewPhoneSnapshotTest {
     }
 
     @Test fun mixedCollectionsKeepCatalogEntryVisible() {
+        // A personalised shelf can read the same Room rows independently of the fixture catalog.
+        val preferences = ApplicationProvider.getApplicationContext<App>().recommendationPreferences
+        val enabled = preferences.settings.value.localPersonalizationEnabled
+        try {
+            preferences.setLocalEnabled(false)
+            captureMixedCollections()
+        } finally {
+            preferences.setLocalEnabled(enabled)
+        }
+    }
+
+    private fun captureMixedCollections() {
         content(false)
         compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()

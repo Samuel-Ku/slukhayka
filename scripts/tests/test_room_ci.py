@@ -62,8 +62,8 @@ class RoomCiDispatchTest(unittest.TestCase):
     def dispatch(self, **overrides):
         self.log.write_text("", encoding="utf-8")
         env = {
-            **os.environ,
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "PATH": f"{self.bin}{os.pathsep}{os.defpath}",
             "WORKER_HOME": str(self.worker),
             "MAIN_SHA": SHA,
             "DISPATCH_LOG": str(self.log),

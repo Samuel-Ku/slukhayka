@@ -2318,7 +2318,8 @@ class SourceCatalog(
         // crawl row has no per-book claim; blank = catalogue-only row with no
         // Edition yet (a book page fetch materializes it later).
         language: String = "",
-        description: String = ""
+        description: String = "",
+        fromSnapshot: Boolean = false
     ): WorkWriteResult {
         // ADR-0010: the Work key is bibliographic (title|author) — the
         // narrator is a rendition (Edition) property, never part of the Work.
@@ -2362,6 +2363,9 @@ class SourceCatalog(
         val previousSource = dao.getWorkSourceById(workSourceId)?.takeIf {
             it.workId == work.id && it.sourceId == sourceId && it.sourceUrl == sourceUrl
         }
+        // A bulk snapshot can fill gaps, but its thumbnail and listing time
+        // cannot replace details already known for this exact carrier.
+        val known = previousSource.takeIf { fromSnapshot }
         val workSource = WorkSourceEntity(
             id = workSourceId,
             catalogDescription = MetadataAssertions.pickBestBlurb(listOf(description.take(8000)))
@@ -2370,8 +2374,8 @@ class SourceCatalog(
             sourceId = sourceId,
             sourceUrl = sourceUrl,
             streamOnly = streamOnly,
-            coverImageUrl = coverImageUrl,
-            durationSeconds = durationSeconds,
+            coverImageUrl = known?.coverImageUrl?.takeIf { it.isNotBlank() } ?: coverImageUrl,
+            durationSeconds = known?.durationSeconds?.takeIf { it > 0 } ?: durationSeconds,
             addedAt = System.currentTimeMillis()
         )
         // #388 — use safe/transactional upsert. If the Work was just
@@ -2380,7 +2384,8 @@ class SourceCatalog(
         if (existing == null) {
             dao.upsertWorkWithSource(work, workSource)
         } else {
-            dao.safeUpsertWorkSource(workSource)
+            val stored = dao.safeUpsertWorkSource(workSource)
+            check(stored || !fromSnapshot) { "Snapshot source not stored" }
         }
         dao.reconcileCatalogVolume(work, sourceId, sourceUrl)
         if (genreTexts != null) {
@@ -2423,7 +2428,7 @@ class SourceCatalog(
                         narrator = narrator,
                         language = language,
                         totalChapters = 0,
-                        totalDurationSeconds = durationSeconds ?: 0L
+                        totalDurationSeconds = workSource.durationSeconds ?: 0L
                     )
                 )
             }
@@ -2435,7 +2440,7 @@ class SourceCatalog(
                     editionId = editionId, workId = work.id,
                     narratorId = narrator.takeIf { it.isNotBlank() && it.length <= 80 },
                     language = language.takeIf { it.length <= 24 },
-                    durationSeconds = durationSeconds?.takeIf { it > 0 },
+                    durationSeconds = workSource.durationSeconds?.takeIf { it > 0 },
                     updatedAt = observedAt
                 ))
             )))
@@ -2481,7 +2486,7 @@ class SourceCatalog(
         var offset = start
         for (batch in rows.drop(start).chunked(100)) {
             val books = batch.map { CatalogSnapshot.book(it) }
-            persistEnumerated(books, strict = true)
+            persistEnumerated(books, fromSnapshot = true)
             offset += batch.size
             checkpoint(offset)
             kotlinx.coroutines.yield()
@@ -2500,7 +2505,7 @@ class SourceCatalog(
      * card never aborts the refresh or the published list, and an empty
      * enumeration writes nothing.
      */
-    private suspend fun persistEnumerated(books: List<SourceBook>, strict: Boolean = false) {
+    private suspend fun persistEnumerated(books: List<SourceBook>, fromSnapshot: Boolean = false) {
         // A scam source never enters the Catalog Mirror: its audio is not the
         // book, and the mirror feeds every discovery surface.
         val mergeable = books.filter {
@@ -2530,12 +2535,13 @@ class SourceCatalog(
                             genreTexts = book.genre.trim().takeIf { it.isNotBlank() }
                                 ?.let { listOf(it) },
                             language = book.language,
-                            description = book.description
+                            description = book.description,
+                            fromSnapshot = fromSnapshot
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        if (strict) throw failure
+                        if (fromSnapshot) throw failure
                         Log.w("SourceCatalog", "catalog mirror write skipped", failure)
                     }
                 }
@@ -2543,7 +2549,7 @@ class SourceCatalog(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (strict) throw failure
+            if (fromSnapshot) throw failure
             Log.w("SourceCatalog", "catalog mirror pass skipped", failure)
         }
     }

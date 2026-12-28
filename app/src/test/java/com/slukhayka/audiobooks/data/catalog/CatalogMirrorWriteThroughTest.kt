@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.TombstoneEntity
+import com.slukhayka.audiobooks.data.db.WorkSourceEntity
 import com.slukhayka.audiobooks.data.facets.WorkFacetFilter
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.merge.MergeKey
@@ -262,6 +263,53 @@ class CatalogMirrorWriteThroughTest {
         )
         val rows = (page as PagingSource.LoadResult.Page).data
         assertEquals(listOf("Кобзар"), rows.map { it.title })
+    }
+
+    @Test
+    fun `a snapshot only fills missing carrier details and preserves the proven edition`() = runBlocking {
+        val repository = catalog()
+        val page = "https://sound-books.net/fiction/1-book.html"
+        val cover = "https://sound-books.net/cover.jpg"
+        val work = repository.writeWorkEdition(
+            sourceId = "soundbooks", title = "Крила", author = "Ліна Костенко",
+            narrator = "Читець", sourceUrl = page, language = "uk",
+            coverImageUrl = cover, durationSeconds = 123L
+        ).work
+        val before = dao.getWorkSourcesForWorkSync(work.id).single()
+        assertNotNull(before.editionId)
+        val rows = sequenceOf("soundbooks\t$page\tuk\t0\tКрила\tЛіна Костенко")
+        repository.importSnapshot(rows, 0) {}
+        val after = dao.getWorkSourcesForWorkSync(work.id).single()
+        assertEquals(cover, after.coverImageUrl)
+        assertEquals(123L, after.durationSeconds)
+        assertEquals(before.editionId, after.editionId)
+    }
+
+    @Test
+    fun `a rejected existing work rolls back the batch and retries from the last checkpoint`() = runBlocking {
+        val failing = object : AudiobookDao by dao {
+            override suspend fun safeUpsertWorkSource(workSource: WorkSourceEntity) = false
+        }
+        fun repository(target: AudiobookDao) = SourceCatalog(
+            target, emptyList(), LibraryImport(target, context, emptyList()),
+            writeBatchRunner = { block -> db.withTransaction { block() } }
+        )
+        val healthy = repository(dao)
+        val first = "librivox\thttps://archive.org/details/one\ten\t100\tOne\tAuthor"
+        val second = "librivox\thttps://archive.org/details/two\ten\t123\tTwo\tAuthor"
+        healthy.importSnapshot(sequenceOf(second), 0) {}
+        var checkpoint = 0
+        val rows = sequenceOf(first, second)
+        val failure = runCatching {
+            repository(failing).importSnapshot(rows, checkpoint) { checkpoint = it }
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(0, checkpoint)
+        assertEquals(1, dao.countWorkSources())
+        healthy.importSnapshot(rows, checkpoint) { checkpoint = it }
+        assertEquals(2, checkpoint)
+        assertEquals(2, dao.countWorkSources())
+        assertEquals(2, dao.workSearchRowCount())
     }
 
     @Test

@@ -582,6 +582,9 @@ class FakeAudiobookDao(
     override suspend fun getEditionById(editionId: String): EditionEntity? =
         editionsState.value.firstOrNull { it.id == editionId }
 
+    override suspend fun getEditionsByIds(editionIds: List<String>): List<EditionEntity> =
+        editionsState.value.filter { it.id in editionIds }
+
     override suspend fun getEditionForWork(bookId: String): EditionEntity? =
         editionsState.value.firstOrNull { it.workId == bookId }
             ?: editionsState.value.firstOrNull { edition -> chaptersState.value.any { it.bookId == bookId && it.editionId == edition.id } || sourcesState.value.any { it.bookId == bookId && it.editionId == edition.id } }

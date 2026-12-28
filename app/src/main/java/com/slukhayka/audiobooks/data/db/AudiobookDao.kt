@@ -676,6 +676,9 @@ interface AudiobookDao {
     @Query("SELECT * FROM editions WHERE id = :editionId")
     suspend fun getEditionById(editionId: String): EditionEntity?
 
+    @Query("SELECT * FROM editions WHERE id IN (:editionIds)")
+    suspend fun getEditionsByIds(editionIds: List<String>): List<EditionEntity>
+
     /** The single rendition of a library book (one edition per book today). */
     @Query("SELECT * FROM editions WHERE workId = :bookId OR id IN (SELECT editionId FROM chapters WHERE bookId = :bookId) OR id IN (SELECT editionId FROM sources WHERE bookId = :bookId) ORDER BY CASE WHEN workId = :bookId THEN 0 ELSE 1 END LIMIT 1")
     suspend fun getEditionForWork(bookId: String): EditionEntity?

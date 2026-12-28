@@ -1251,7 +1251,10 @@ class SourceCatalog(
             val liveByLocator = liveBooks.groupBy(::key)
             // Preserve local-first order and distinct locators. A matching live
             // claim owns its language; preserve the adapter's first-claim order.
-            return localBooks.map { liveByLocator[key(it)]?.firstOrNull() ?: it } + liveBooks
+            return localBooks.map { local ->
+                val live = liveByLocator[key(local)]?.firstOrNull()
+                if (live == null) local else local.copy(language = live.language)
+            } + liveBooks
         }
         val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
             .visibleInContentLanguages(localSelection)

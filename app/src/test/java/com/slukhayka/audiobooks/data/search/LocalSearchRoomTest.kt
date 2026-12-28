@@ -565,7 +565,9 @@ class LocalSearchRoomTest {
     }
 
     private suspend fun assertPreviewCover(pinnedCover: String?) {
-        val repository = catalog(LiveAdapter("t1", emptyList()))
+        val live = book("Кобзар", "Тарас Шевченко", "https://t1.example/kobzar")
+            .copy(coverImageUrl = "https://source.example/live-cover.jpg")
+        val repository = catalog(LiveAdapter("t1", listOf(live)))
         val written = repository.writeWorkEdition(
             sourceId = "t1", title = "Кобзар", author = "Тарас Шевченко", narrator = "",
             sourceUrl = "https://t1.example/kobzar",
@@ -573,10 +575,14 @@ class LocalSearchRoomTest {
         )
         CoverOverrideStore(dao).pin(written.work.id, written.work.mergeKey, pinnedCover)
         val updates = mutableListOf<GlobalSearchUpdate>()
-        repository.searchAllSources("кобзар") { updates += it }
+        val settled = repository.searchAllSources("кобзар") { updates += it }
 
         assertTrue(updates.first().isSearchingSources)
-        assertEquals(pinnedCover, updates.first().results.single().coverImageUrl)
+        assertTrue("a matching live claim must have been merged", updates.size >= 3)
+        updates.forEach { update ->
+            assertEquals(pinnedCover, update.results.single().coverImageUrl)
+        }
+        assertEquals(pinnedCover, settled.single().coverImageUrl)
     }
 
     @Test

@@ -2104,11 +2104,12 @@ class App : Application() {
                 } else {
                     snapshot.unchangedPrefix(prefs.getInt("rows", 0), prefs.getString("digest", null))
                 }
-                fun checkpoint(offset: Int) {
-                    prefs.edit().putLong("pending", snapshot.revision).putInt("offset", offset).apply()
-                }
-                checkpoint(start)
-                sourceCatalog.importSnapshot(snapshot.rows.asSequence(), start) { checkpoint(it) }
+                // Persist the initial offset before Room starts. Later checkpoints
+                // may lag on process death because replaying a batch is safe.
+                fun checkpoint(offset: Int) = prefs.edit()
+                    .putLong("pending", snapshot.revision).putInt("offset", offset)
+                check(checkpoint(start).commit())
+                sourceCatalog.importSnapshot(snapshot.rows.asSequence(), start) { checkpoint(it).apply() }
                 installed = snapshot.revision
                 prefs.edit().putLong("installed", installed).putInt("rows", snapshot.rows.size)
                     .putString("digest", snapshot.prefixDigest(snapshot.rows.size))

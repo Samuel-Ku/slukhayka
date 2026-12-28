@@ -116,10 +116,14 @@ class CastTakeoverSeamTest {
         switchCastBook(freshSeek = false)
 
     @Test
-    fun `switch preserves a newly confirmed backward Cast seek`() =
+    fun `switch preserves an explicit backward Cast seek`() =
         switchCastBook(freshSeek = true)
 
-    private fun switchCastBook(freshSeek: Boolean) = runTest(dispatcher) {
+    @Test
+    fun `a stale receiver report after reconnect cannot undo the saved mirror`() =
+        switchCastBook(freshSeek = false, reconnect = true)
+
+    private fun switchCastBook(freshSeek: Boolean, reconnect: Boolean = false) = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val book = TestDataFactory.dataBooks().first()
         val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
@@ -166,11 +170,12 @@ class CastTakeoverSeamTest {
                 5L,
                 listening.getProgressSync(book.id)?.currentPositionSeconds
             )
+            if (reconnect) manager.resumeActualCastReceiverObservation()
             if (freshSeek) {
                 manager.seekTo(2_000L)
                 manager.reportActualCastPlayback(true, false, book.id, 0, 2_000L)
             } else {
-                manager.reportActualCastPlayback(true, false, book.id, 0, 3_000L)
+                manager.reportActualCastPlayback(true, false, book.id, 0, if (reconnect) 4_000L else 3_000L)
             }
             val next = book.copy(id = book.id + "-next")
             manager.loadAndPlayBook(next, chapters, playable, autoPlay = false)

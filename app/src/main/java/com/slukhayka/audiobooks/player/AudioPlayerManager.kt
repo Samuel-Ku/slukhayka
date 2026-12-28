@@ -717,12 +717,15 @@ class AudioPlayerManager(
     /** Re-observing the receiver of the same active Cast session, with no fresh playback proof. */
     fun resumeActualCastReceiverObservation() = resetActualCastReceiverEvidence(preserveTerminalPosition = true)
 
-    /** Early session teardown may retain only the confirmed UI checkpoint until handback. */
+    /** Early session teardown may retain checkpoints until handback. */
     internal fun resetActualCastReceiverEvidence(preserveTerminalPosition: Boolean = false) {
         actualCastPosition = null
-        lastCastCheckpoint = null
-        castSampleAtLastSave = null
-        if (!preserveTerminalPosition) actualCastTerminal = null
+        // A reconnect invalidates live status, but the same load still owns its queued writes.
+        if (!preserveTerminalPosition) {
+            lastCastCheckpoint = null
+            castSampleAtLastSave = null
+            actualCastTerminal = null
+        }
         actualCastStartedLoadRequest = null
         stopActualListening()
     }

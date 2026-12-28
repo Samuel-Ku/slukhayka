@@ -7,6 +7,8 @@ import com.slukhayka.audiobooks.data.authors.AuthorSummary
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
 import com.slukhayka.audiobooks.data.entries.PERSONAL_ORIGIN_SQL_LIST
 import com.slukhayka.audiobooks.data.source.SourceRegistry
+import com.slukhayka.audiobooks.data.source.SourceAccessMode
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.flow.Flow
 import com.slukhayka.audiobooks.data.imports.ChapterOrder
 import com.slukhayka.audiobooks.data.imports.ChapterReorderResult
@@ -969,19 +971,28 @@ interface AudiobookDao {
     @Transaction
     suspend fun refreshWorkSearchIndex(workId: String) {
         val work = getWorkById(workId) ?: return
+        val sourceClaims = getWorkSourcesForWorkSync(workId)
         if (work.mergeKey.isBlank() || isBookTombstoned(work.id) ||
-            !isIndexableWork(getWorkSourcesForWorkSync(workId))
+            !isIndexableWork(sourceClaims)
         ) {
             deleteWorkSearchRows(workId)
             return
         }
         val narrator = workSearchNarrators(workId).joinToString(" ")
         val knownEntries = narrationsForWork(workId)
+        // A public claim may contribute text only while its Source row exists.
+        // Account/session-backed and local descriptions cannot lend a hidden
+        // match to a different public Source of the same Work.
+        val catalogDescriptions = sourceClaims.asSequence().filter { claim ->
+            !SourceRegistry.isScam(claim.sourceId) && claim.sourceId != "local" &&
+                SourceRegistry.modeFor(claim.sourceId) == SourceAccessMode.DIRECT &&
+                claim.sourceUrl.toHttpUrlOrNull()?.let { it.username.isEmpty() && it.password.isEmpty() } == true
+        }.mapNotNull { it.catalogDescription?.take(4000)?.takeIf(String::isNotBlank) }.toList()
         // The FTS series column is secondary search text only. Actual series
         // display and membership continue to read works/series_members.
         val secondary = (listOfNotNull(work.seriesTitle, work.seriesIndex?.toString()) +
             catalogGenresForKeys(listOf(workId)).map { it.label } +
-            knownEntries.flatMap { listOf(it.genre, it.description) })
+            knownEntries.flatMap { listOf(it.genre, it.description) } + catalogDescriptions)
             .filter { it.isNotBlank() }.distinct().joinToString(" ")
         deleteWorkSearchRows(workId)
         insertWorkSearchRow(

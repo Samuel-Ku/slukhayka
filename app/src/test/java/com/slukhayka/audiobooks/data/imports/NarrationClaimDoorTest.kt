@@ -203,7 +203,7 @@ class NarrationClaimDoorTest {
     @Test
     fun `claim re-anchors the sibling source and fills the narrator`() = runBlocking {
         seed()
-        val otherEdition = EditionEntity("other-voice", mergeKey, narrator = "Інший голос", language = "en")
+        val otherEdition = EditionEntity("other-voice", mergeKey, narrator = "Інший голос", language = "en", addedAt = 17L)
         dao.insertEdition(otherEdition)
         val otherClaim = WorkSourceEntity("other-claim", mergeKey, "other", "https://sound-books.net/lisova-pisnia", editionId = otherEdition.id)
         dao.upsertWorkSource(otherClaim)

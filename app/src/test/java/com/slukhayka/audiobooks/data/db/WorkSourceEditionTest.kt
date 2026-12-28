@@ -229,12 +229,12 @@ class WorkSourceEditionTest {
         val target = legacy.copy(id = targetKey, mergeKey = targetKey, seriesTitle = "Хроніки Корума")
         dao.upsertWork(legacy)
         dao.upsertWork(target)
-        val edition = EditionEntity("volume-edition", legacy.id, narrator = "Голос", language = "uk")
+        val edition = EditionEntity("volume-edition", legacy.id, narrator = "Голос", language = "uk", addedAt = 17L)
         dao.insertEdition(edition)
         val url = "https://example.test/volume"
         val old = WorkSourceEntity("old-claim", legacy.id, "first", url, editionId = edition.id)
         dao.upsertWorkSource(old)
-        val foreignEdition = EditionEntity("foreign-volume", legacy.id, narrator = "Інший голос", language = "en")
+        val foreignEdition = EditionEntity("foreign-volume", legacy.id, narrator = "Інший голос", language = "en", addedAt = 17L)
         dao.insertEdition(foreignEdition)
         val foreign = old.copy(id = "foreign-claim", sourceId = "other", editionId = foreignEdition.id)
         dao.upsertWorkSource(foreign)
@@ -263,7 +263,7 @@ class WorkSourceEditionTest {
         val target = legacy.copy(id = targetKey, mergeKey = targetKey, seriesTitle = "Хроніки Корума")
         dao.upsertWork(legacy)
         dao.upsertWork(target)
-        val edition = EditionEntity("fused-edition", legacy.id, narrator = "Голос", language = "uk")
+        val edition = EditionEntity("fused-edition", legacy.id, narrator = "Голос", language = "uk", addedAt = 17L)
         dao.insertEdition(edition)
         val moved = WorkSourceEntity("moved", legacy.id, "first", "https://example.test/one", editionId = edition.id)
         val retained = moved.copy(id = "retained", sourceUrl = "https://example.test/two")
@@ -271,7 +271,7 @@ class WorkSourceEditionTest {
         dao.upsertWorkSource(retained)
         val foreignWork = WorkEntity("foreign-work", "foreign-key", "Інший твір", "Автор")
         dao.upsertWork(foreignWork)
-        val foreignEdition = EditionEntity("foreign-edition", foreignWork.id, narrator = "Інший голос")
+        val foreignEdition = EditionEntity("foreign-edition", foreignWork.id, narrator = "Інший голос", addedAt = 17L)
         dao.insertEdition(foreignEdition)
         val collision = moved.copy(
             id = "${target.id}|${moved.sourceId}|${Integer.toHexString(moved.sourceUrl.hashCode())}",

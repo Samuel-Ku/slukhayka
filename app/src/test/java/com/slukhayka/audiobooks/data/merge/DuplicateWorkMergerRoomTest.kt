@@ -233,7 +233,7 @@ class DuplicateWorkMergerRoomTest {
         seedDuplicatePair()
         val raw = dao.getWorkSourcesForWorkSync(RAW_OLD_KEY).single()
         dao.upsertWorkSource(raw.copy(editionId = RAW_EDITION))
-        val otherEdition = EditionEntity("other-voice", CLEAN_KEY, narrator = "Інший голос", language = "en")
+        val otherEdition = EditionEntity("other-voice", CLEAN_KEY, narrator = "Інший голос", language = "en", addedAt = 17L)
         dao.insertEdition(otherEdition)
         val otherClaim = WorkSourceEntity("other-claim", CLEAN_KEY, "other", SOURCE_URL, editionId = otherEdition.id)
         dao.upsertWorkSource(otherClaim)

@@ -295,6 +295,13 @@ class WorkSearchIndexRoomTest {
         )
         dao.insertEdition(edition)
         dao.insertChapters(listOf(chapter))
+        // The synthetic host cannot identify source s1. Persist the owned
+        // physical carrier so repair has exact Source × URL evidence.
+        val source = com.slukhayka.audiobooks.data.db.SourceEntity(
+            id = "owned-dawn-source", bookId = book.id, editionId = edition.id,
+            type = "s1", url = book.sourceUrl
+        )
+        dao.insertSources(listOf(source))
         val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
             editionId = "owned-edition", bookId = book.id, currentChapterIndex = 0,
             currentPositionSeconds = 120L, lastListenedAt = 10L
@@ -315,6 +322,7 @@ class WorkSearchIndexRoomTest {
         assertEquals(WORK_SEARCH_PROJECTION_VERSION, version)
         assertEquals(entry.copy(workId = workId), dao.libraryEntryById(book.id))
         assertEquals(edition, dao.getEditionForWork(book.id))
+        assertEquals(listOf(source), dao.getSourcesForBookSync(book.id))
         assertEquals(listOf(chapter), dao.getChaptersListForBook(book.id))
         assertEquals(1, dao.workSearchRowCount())
         assertTrue(dao.getWorkSourcesForWorkSync(legacyWorkId).isEmpty())

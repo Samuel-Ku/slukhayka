@@ -1,34 +1,11 @@
 run	attempt	job	pr	check	signal
-46025899411	1	140597212381	1828	R8 minified APK	без класифікації причини
-46052392337	1	140686680469	1830	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says
-46053528725	1	140690558772	1831	Room native SDK 35	HTTP 429, Maven
-46069748174	1	140743763697	1757	Pure JVM	CastUpstreamTest
-46072499552	1	140752610718	1835	Room native SDK 35	HTTP 429, Maven
-46096817582	1	140830018691	1839	Room Robolectric-only	HTTP 429, Maven
-46100572154	1	140841902751	1839	Android Lint	без класифікації причини
-46116233294	1	140890654150	1837	Accessibility journey (API 35)	без класифікації причини
-46116233294	1	140890654153	1837	R8 minified APK	без класифікації причини
-46116233294	1	140890654154	1837	Recommendation eval	без класифікації причини
-46116233294	1	140890654243	1837	Room native SDK 36	без класифікації причини
-46116233294	1	140890654258	1837	Pure JVM	без класифікації причини
-46116233294	1	140890654264	1837	Android Lint	без класифікації причини
-46116442545	1	140891390097	1837	Room Robolectric-only	HTTP 429, Maven
-46116442545	1	140891390119	1837	Room native SDK 35	HTTP 429, Maven
-46116442545	2	140904282210	1837	Room Robolectric-only	HTTP 429, Maven
-46117560020	1	140894728775	1844	Room Robolectric-only	SpeedAndRewindManagerTest
-46120932574	1	140905205663	1757	Room Robolectric-only	HTTP 429, Maven
-46128855929	1	140929465208	1845	Test count guard	без класифікації причини
-46133289161	1	140943134425	1850	Room Robolectric-only	HTTP 429, Maven
-46140335846	1	140964720609	1850	Test count guard	без класифікації причини
-46140335846	1	140964771528	1850	Room Robolectric-only	BookDetailEnglishChromeTest, ExploreAccessibilityTest
-46140335846	1	140964771548	1850	Compose + Roborazzi	BookDetailMetadataSnapshotTest, GlobalSearchSnapshotTest
-46161424983	1	141029439579	1850	Pure JVM	IconSizeTokenGuardTest, InstrumentedCoverageGuardTest
+46161424983	1	141029439579	1850	Pure JVM	InstrumentedCoverageGuardTest > every instrumented test class is either run by CI or recorded as known 984 debt; InstrumentedCoverageGuardTest > the coverage lists and the CI filter still agree; IconSizeTokenGuardTest > no file gains a literal icon size
 46161424983	1	141029439598	1850	Compose + Roborazzi	PNG
 46162235887	1	141032035652	1850	Compose + Roborazzi	PNG
-46162235887	1	141032035664	1850	Pure JVM	IconSizeTokenGuardTest, InstrumentedCoverageGuardTest, SourceCatalogCuratedPublicationTest
+46162235887	1	141032035664	1850	Pure JVM	SourceCatalogCuratedPublicationTest > a re-match cannot be overwritten by an in-flight older curated publication; InstrumentedCoverageGuardTest > every instrumented test class is either run by CI or recorded as known 984 debt; InstrumentedCoverageGuardTest > the coverage lists and the CI filter still agree; IconSizeTokenGuardTest > no file gains a literal icon size
 46179996032	1	141087309795	1797	Room Robolectric-only	HTTP 429, Maven
-46180934336	1	141090198985	1851	Script unit tests	test_every_declared_field_has_its_sites_killed, test_the_registry_names_every_tool_under_the_fixtures, test_the_repository_passes_with_every_field_witnessed
-46181654244	1	141092489670	1851	Script unit tests	test_every_declared_field_has_its_sites_killed, test_the_registry_names_every_tool_under_the_fixtures, test_the_repository_passes_with_every_field_witnessed
+46180934336	1	141090198985	1851	Script unit tests	test_the_registry_names_every_tool_under_the_fixtures; test_every_declared_field_has_its_sites_killed; test_the_repository_passes_with_every_field_witnessed
+46181654244	1	141092489670	1851	Script unit tests	test_the_registry_names_every_tool_under_the_fixtures; test_every_declared_field_has_its_sites_killed; test_the_repository_passes_with_every_field_witnessed
 46181654244	1	141092528535	1851	Room Robolectric-only	HTTP 429, Maven
 46249645477	1	141304819661	1859	Test count guard	без класифікації причини
 46255850414	1	141324222212	1861	Room Robolectric-only	HTTP 429, Maven
@@ -36,8 +13,8 @@ run	attempt	job	pr	check	signal
 46268315095	1	141363229595	1866	Test count guard	без класифікації причини
 46268802665	1	141364845457	1819	Compose + Roborazzi	PNG
 46319352460	1	141523698816	1879	Room Robolectric-only	HTTP 429, Maven
-46322114325	1	141532461886	1880	Pure JVM	IconSizeTokenGuardTest, PaperInkHeaderGlyphGuardTest
-46322918778	1	141535127009	1880	Script unit tests	owner.pid, test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says
+46322114325	1	141532461886	1880	Pure JVM	PaperInkHeaderGlyphGuardTest > everyMigratedSurfaceDrawsItsFamilyGlyph; IconSizeTokenGuardTest > no file keeps a budget it no longer needs
+46322918778	1	141535127009	1880	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
 46322918778	1	141535181267	1880	Room Robolectric-only	HTTP 429, Maven
 46327019733	1	141548307888	1883	Room Robolectric-only	HTTP 429, Maven
 46363120936	1	141662647113	1893	Compose + Roborazzi	PNG
@@ -47,14 +24,14 @@ run	attempt	job	pr	check	signal
 46397997410	1	141776844519	1897	Test count guard	без класифікації причини
 46398249143	1	141778024359	1897	Room Robolectric-only	HTTP 429, Maven
 46405362392	1	141802175985	1898	Test count guard	без класифікації причини
-46405666040	1	141803547462	1898	Compose + Roborazzi	PlayerScreenSnapshotTest, SnapshotGoldenBytesGuardTest
-46425920680	1	141872753003	1901	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place, test_every_top_level_shell_step_is_enrolled, test_the_repository_empty_shapes_are_pinned
-46427978205	1	141880138978	1901	Script unit tests	test_every_top_level_shell_step_is_enrolled, test_the_repository_empty_shapes_are_pinned
+46405666040	1	141803547462	1898	Compose + Roborazzi	PlayerScreenSnapshotTest > player_fits_one_screen_in_a_tight_viewport; SnapshotGoldenBytesGuardTest > the nine drift-prone goldens are byte-identical to their pinned digests
+46425920680	1	141872753003	1901	Script unit tests	test_every_top_level_shell_step_is_enrolled; test_the_repository_empty_shapes_are_pinned; test_every_embedded_program_is_claimed_at_its_own_place; test_the_scan_finds_the_programs_it_is_supposed_to
+46427978205	1	141880138978	1901	Script unit tests	test_every_top_level_shell_step_is_enrolled; test_the_repository_empty_shapes_are_pinned
 46453645564	1	141970759370	1902	Room Robolectric-only	HTTP 429, Maven
-46515527655	1	142190013538	1905	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place, test_the_scan_finds_the_programs_it_is_supposed_to
+46515527655	1	142190013538	1905	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place; test_the_scan_finds_the_programs_it_is_supposed_to
 46550526529	1	142312499836	1906	Room Robolectric-only	HTTP 429, Maven
 46550526529	1	142312499852	1906	Room native SDK 35	HTTP 429, Maven
-46564525743	1	142360154982	1911	Room native SDK 36	good, ContentLanguageSurfacesTest, GlobalSearchRepositoryTest, LocalSearchRoomTest
+46564525743	1	142360154982	1911	Room native SDK 36	ContentLanguageSurfacesTest > global search filters at read time without any refresh; GlobalSearchRepositoryTest > repeated queries keep their result shape while consulting sources; GlobalSearchRepositoryTest > a fresh shared cache cannot hide a new book from sources; LocalSearchRoomTest > three local matches cannot hide books from any live source; LocalSearchRoomTest > thin local answer keeps rows while live fills the gap; LocalSearchRoomTest > local preview respects a pinned cover before sources settle; LocalSearchRoomTest > local preview respects pinned absence rather than restoring a source cover; LocalSearchRoomTest > search fills author catalogue even after three local matches; LocalSearchRoomTest > local preview arrives before a slow source and is then supplemented; LocalSearchRoomTest > source failure keeps local and successful source results with a partial verdict
 46722941731	1	142913195619	1913	Room native SDK 35	HTTP 429, Maven
 46724151487	1	142917356275	1914	Test count guard	без класифікації причини
 46724151487	1	142917518734	1914	Recommendation eval	без класифікації причини
@@ -65,55 +42,55 @@ run	attempt	job	pr	check	signal
 46724151487	1	142917519029	1914	Room Robolectric-only	без класифікації причини
 46724151487	1	142917519116	1914	Pure JVM	без класифікації причини
 46827172736	1	143275093981	1921	Compose + Roborazzi	PNG
-46827172736	1	143275094065	1921	Room Robolectric-only	WidePlayerPaneTest
+46827172736	1	143275094065	1921	Room Robolectric-only	WidePlayerPaneTest > in the 600-839 band the bottom mini-player ends above the navigation bar
 46827172736	1	143275094122	1921	Room native SDK 35	HTTP 429, Maven
 46834587983	1	143299885565	1923	Compose + Roborazzi	PNG
 46836877047	1	143307539909	1924	Compose + Roborazzi	PNG
-46842033192	1	143324946695	1925	Room Robolectric-only	WidePlayerPaneTest
+46842033192	1	143324946695	1925	Room Robolectric-only	WidePlayerPaneTest > on a phone the book page hides the mini-player from every root tab
 46842033192	2	143350292009	1925	Room Robolectric-only	HTTP 429, Maven
-46861802565	1	143392814758	1927	Script unit tests	test_a_compound_number_ending_in_one_is_green, test_a_count_in_the_singular_is_not_a_count, test_a_few_form_for_a_number_ending_in_two_is_green
+46861802565	1	143392814758	1927	Script unit tests	test_a_count_in_the_singular_is_not_a_count; test_a_figure_of_an_unlisted_shape_passes_silently; test_a_gh_window_number_in_a_scanned_file_passes_silently; test_a_number_in_a_code_span_is_a_citation_not_a_claim; test_a_number_in_an_unscanned_file_passes_silently; test_an_option_with_no_command_before_it_is_not_checked; test_options_belong_to_the_command_before_them; test_a_compound_number_ending_in_one_is_green; test_a_few_form_for_a_number_ending_in_two_is_green; test_a_singular_header_for_a_number_ending_in_one_is_green; test_an_english_plural_after_a_number_ending_in_one_is_green; test_an_english_singular_for_one_is_green; test_an_ordinal_written_in_digits_is_accepted; test_the_control_line_names_its_own_key; test_every_number_derives_on_the_real_tree; test_the_cli_is_green_on_the_real_tree; test_the_recorded_window_pins_the_shell_step_numbers; test_the_repository_empty_shapes_are_pinned; test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
 46951508082	1	143714032498	1930	Room Robolectric-only	HTTP 429, Maven
 46951508082	2	152408454192	1930	Kover aggregate gate	без класифікації причини
 46951508082	3	152409967191	1930	Base sync guard	без класифікації причини
-46958321542	1	143739037367	1931	Pure JVM	CtaRadiusTokenGuardTest, PaperInkHeaderGlyphGuardTest
+46958321542	1	143739037367	1931	Pure JVM	PaperInkHeaderGlyphGuardTest > everyMigratedSurfaceDrawsItsFamilyGlyph; CtaRadiusTokenGuardTest > every empty-state action reaches the shared primitives
 47031624548	1	143997639163	1941	Script unit tests	test_the_real_tree_reads_the_limit_the_name_and_the_command
-47080589719	1	144163217812	1944	Script unit tests	test_a_compound_number_ending_in_one_is_green, test_a_count_in_the_singular_is_not_a_count, test_a_few_form_for_a_number_ending_in_two_is_green
-47081444099	1	144166197214	1944	Script unit tests	test_a_compound_number_ending_in_one_is_green, test_a_count_in_the_singular_is_not_a_count, test_a_few_form_for_a_number_ending_in_two_is_green
+47080589719	1	144163217812	1944	Script unit tests	test_a_count_in_the_singular_is_not_a_count; test_a_figure_of_an_unlisted_shape_passes_silently; test_a_gh_window_number_in_a_scanned_file_passes_silently; test_a_number_in_a_code_span_is_a_citation_not_a_claim; test_a_number_in_an_unscanned_file_passes_silently; test_an_option_with_no_command_before_it_is_not_checked; test_options_belong_to_the_command_before_them; test_a_compound_number_ending_in_one_is_green; test_a_few_form_for_a_number_ending_in_two_is_green; test_a_singular_header_for_a_number_ending_in_one_is_green; test_an_english_plural_after_a_number_ending_in_one_is_green; test_an_english_singular_for_one_is_green; test_an_ordinal_written_in_digits_is_accepted; test_the_control_line_names_its_own_key; test_every_number_derives_on_the_real_tree; test_the_cli_is_green_on_the_real_tree; test_the_recorded_window_pins_the_shell_step_numbers; test_the_repository_empty_shapes_are_pinned; test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
+47081444099	1	144166197214	1944	Script unit tests	test_a_count_in_the_singular_is_not_a_count; test_a_figure_of_an_unlisted_shape_passes_silently; test_a_gh_window_number_in_a_scanned_file_passes_silently; test_a_number_in_a_code_span_is_a_citation_not_a_claim; test_a_number_in_an_unscanned_file_passes_silently; test_an_option_with_no_command_before_it_is_not_checked; test_options_belong_to_the_command_before_them; test_a_compound_number_ending_in_one_is_green; test_a_few_form_for_a_number_ending_in_two_is_green; test_a_singular_header_for_a_number_ending_in_one_is_green; test_an_english_plural_after_a_number_ending_in_one_is_green; test_an_english_singular_for_one_is_green; test_an_ordinal_written_in_digits_is_accepted; test_the_control_line_names_its_own_key; test_every_number_derives_on_the_real_tree; test_the_cli_is_green_on_the_real_tree; test_the_recorded_window_pins_the_shell_step_numbers; test_the_repository_empty_shapes_are_pinned; test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
 47088738770	1	144192110008	1932	Room Robolectric-only	HTTP 429, Maven
-47141386602	1	144377603409	1948	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place, test_every_named_run_reddens_when_every_stand_in_is_broken, test_every_program_reads_only_its_own_prefixed_variables
+47141386602	1	144377603409	1948	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place; test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
 47142187651	1	144380792275	1949	Script unit tests	test_the_real_tree_reads_the_limit_the_name_and_the_command
 47144090049	1	144387820987	1949	Room Robolectric-only	HTTP 429, Maven
 47224183125	1	144673984822	1951	Migration slot guard	без класифікації причини
 47224183125	1	144673985414	1951	Base sync guard	без класифікації причини
 47224183125	1	144674112298	1951	Room native SDK 35	HTTP 429, Maven
-47224183125	1	144674112329	1951	Room native SDK 36	ChapterDurationProbeRepositoryTest, IntegratedPeopleMigrationTest
-47224183125	1	144674112357	1951	Pure JVM	ListenerSubmissionFlowTest, PolishCoverageGuardTest, SubmissionPolicyTest, SubmissionPublisherTest
-47239467719	1	144728154816	1954	Room Robolectric-only	WidePlayerPaneTest
+47224183125	1	144674112329	1951	Room native SDK 36	IntegratedPeopleMigrationTest > release26PreservesPersonBookmark; IntegratedPeopleMigrationTest > people25PreservesExistingNotificationCount; IntegratedPeopleMigrationTest > popularity27PreservesSourceSignals; IntegratedPeopleMigrationTest > people27PreservesNotificationCount; IntegratedPeopleMigrationTest > upgradeLeavesNoBookmarkOrListeningStateWithoutItsBook; ChapterDurationProbeRepositoryTest > a book total derived from probed chapters writes back
+47224183125	1	144674112357	1951	Pure JVM	SubmissionPolicyTest > curator needs the verdict - the main barrier never drops; SubmissionPolicyTest > no verdict never passes; ListenerSubmissionFlowTest > the real playing event publishes exactly once; SubmissionPublisherTest > bare link insert without a verdict publishes nothing; SubmissionPublisherTest > curator publish without a verdict publishes nothing; PolishCoverageGuardTest > every line the app can reach has a polish value; PolishCoverageGuardTest > polish is enabled only with complete coverage
+47239467719	1	144728154816	1954	Room Robolectric-only	WidePlayerPaneTest > a dismissed mini-player stays dismissed through a book-page visit
 47242603023	1	144737195700	1955	Web typecheck and vitest	без класифікації причини
-47339175325	1	145062403757	1959	Room Robolectric-only	WidePlayerPaneTest
+47339175325	1	145062403757	1959	Room Robolectric-only	WidePlayerPaneTest > a dismissed mini-player stays dismissed through a book-page visit
 47339175325	1	145062403758	1959	Room native SDK 35	HTTP 429, Maven
-47408418568	1	145305524287	1963	Room Robolectric-only	WidePlayerPaneTest
-47542277379	1	145743044524	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says, test_the_unreadable_boundary_sections_are_the_named_ones
-47563579558	1	145810201744	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says
-47569222280	1	145827970065	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says
-47577637155	1	145854551502	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says
-47620289916	1	145989627538	1970	Script unit tests	test_a_copy_without_local_properties_names_why_android_cannot_build, test_a_dirty_copy_is_not_removed_by_release, test_a_fresh_ticket_is_named_as_the_premise_and_the_copy_is_made
-47629089072	1	146017246418	1970	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place, test_the_scan_finds_the_programs_it_is_supposed_to
+47408418568	1	145305524287	1963	Room Robolectric-only	WidePlayerPaneTest > in the 600-839 band the bottom mini-player ends above the navigation bar
+47542277379	1	145743044524	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says; test_the_unreadable_boundary_sections_are_the_named_ones
+47563579558	1	145810201744	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
+47569222280	1	145827970065	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
+47577637155	1	145854551502	1970	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
+47620289916	1	145989627538	1970	Script unit tests	test_the_repository_empty_shapes_are_pinned; test_release_removes_a_clean_copy_and_keeps_the_branch_and_the_claim; test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says; test_a_named_owner_is_the_one_written_into_the_reservation; test_a_named_plan_that_exists_is_recorded_and_named; test_a_stale_checkout_still_gives_the_lane_the_fresh_origin_main; test_the_lane_is_created_from_origin_main_and_the_facts_are_printed; test_the_reservation_does_not_invent_a_plan_path; test_a_copy_without_local_properties_names_why_android_cannot_build; test_a_lane_that_got_local_properties_is_still_releasable; test_an_existing_local_properties_is_carried_into_the_lane_and_named; test_a_fresh_ticket_is_named_as_the_premise_and_the_copy_is_made; test_a_stale_ticket_is_named_and_the_lane_is_still_created; test_a_ticket_without_paths_is_named_unknown_not_green; test_a_second_lane_in_the_same_copy_is_refused; test_a_dirty_copy_is_not_removed_by_release; test_release_clears_a_stale_worktree_record_under_a_recreated_directory; test_release_names_a_copy_that_survived_the_removal
+47629089072	1	146017246418	1970	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place; test_the_scan_finds_the_programs_it_is_supposed_to
 47639795815	1	146051480830	1976	Room native SDK 35	HTTP 429, Maven
 48276941652	1	148209437990	1984	Web typecheck and vitest	без класифікації причини
-48585426860	1	149290672134	1988	Room Robolectric-only	AudioPlayerManagerTest
+48585426860	1	149290672134	1988	Room Robolectric-only	AudioPlayerManagerTest > local playback never falls back
 48923372995	1	150467834746	1995	Room Robolectric-only	HTTP 429, Maven
-49071302811	1	150945327841	2002	Room Robolectric-only	WidePlayerPaneTest
+49071302811	1	150945327841	2002	Room Robolectric-only	WidePlayerPaneTest > a dismissed mini-player stays dismissed through a book-page visit
 49086021858	1	150991536524	2003	Test count guard	без класифікації причини
-49086021858	1	150991643118	2003	Compose + Roborazzi	PlayerScreenSnapshotTest, SnapshotGoldenBytesGuardTest
+49086021858	1	150991643118	2003	Compose + Roborazzi	PlayerScreenSnapshotTest > player_fits_one_screen_in_a_tight_viewport; SnapshotGoldenBytesGuardTest > the nine drift-prone goldens are byte-identical to their pinned digests
 49111923677	1	151073528450	2004	Compose + Roborazzi	PNG
-49113564230	1	151078679178	2006	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place, test_the_scan_finds_the_programs_it_is_supposed_to
-49514130142	1	152436621933	1930	Room Robolectric-only	WidePlayerPaneTest
+49113564230	1	151078679178	2006	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place; test_the_scan_finds_the_programs_it_is_supposed_to
+49514130142	1	152436621933	1930	Room Robolectric-only	WidePlayerPaneTest > in the 600-839 band the bottom mini-player ends above the navigation bar
 49526510952	1	152479499390	1930	Room native SDK 35	HTTP 429, Maven
-49526510952	1	152479500224	1930	Room Robolectric-only	SpeedAndRewindManagerTest
-49526510952	2	152510511643	1930	Room Robolectric-only	SpeedAndRewindManagerTest
+49526510952	1	152479500224	1930	Room Robolectric-only	SpeedAndRewindManagerTest > explicit reload position does not inherit the previous pause rewind
+49526510952	2	152510511643	1930	Room Robolectric-only	SpeedAndRewindManagerTest > explicit reload position does not inherit the previous pause rewind
 51959754844	1	160650262458	2044	Base sync guard	без класифікації причини
-51960124789	1	160651398143	2047	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place, test_the_scan_finds_the_programs_it_is_supposed_to
+51960124789	1	160651398143	2047	Script unit tests	test_every_embedded_program_is_claimed_at_its_own_place; test_the_scan_finds_the_programs_it_is_supposed_to
 52002483893	1	160785753962	2066	Test count guard	без класифікації причини
 52003092500	1	160788093352	2066	Accessibility journey (API 35)	без класифікації причини
 52003092500	1	160788093450	2066	Compose + Roborazzi	PNG
@@ -121,20 +98,55 @@ run	attempt	job	pr	check	signal
 52005858838	1	160796908404	2066	Compose + Roborazzi	PNG
 52020541236	1	160843635800	2069	Test count guard	без класифікації причини
 52020978935	1	160845339258	2069	Android Lint	без класифікації причини
-52020978935	1	160845339386	2069	Compose + Roborazzi	CatalogOverviewPhoneSnapshotTest, ListeningRoutesSnapshotTest
+52020978935	1	160845339386	2069	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary; CatalogOverviewPhoneSnapshotTest > fullyOverlappingGenreShelfKeepsItsCompleteListDoor
 52022146093	1	160848741035	2070	Test count guard	без класифікації причини
-52030755698	1	160876783586	2068	Compose + Roborazzi	CatalogOverviewPhoneSnapshotTest, ListeningRoutesSnapshotTest
-52030990127	1	160877719537	2072	Compose + Roborazzi	CatalogOverviewPhoneSnapshotTest, ListeningRoutesSnapshotTest
-52034004972	1	160887274796	2075	Script unit tests	owner.pid, test_the_enrolled_guards_redden_on_their_mutations, test_the_registry_covers_no_more_than_it_says
+52030755698	1	160876783586	2068	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary; CatalogOverviewPhoneSnapshotTest > fullyOverlappingGenreShelfKeepsItsCompleteListDoor
+52030990127	1	160877719537	2072	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary; CatalogOverviewPhoneSnapshotTest > fullyOverlappingGenreShelfKeepsItsCompleteListDoor
+52034004972	1	160887274796	2075	Script unit tests	test_the_enrolled_guards_redden_on_their_mutations; test_the_registry_covers_no_more_than_it_says
 52049746080	1	160937839885	2073	Room Robolectric-only	HTTP 429, Maven
 52049746080	1	160937840015	2073	Room native SDK 35	HTTP 429, Maven
 52050057901	1	160938846331	2071	Room Robolectric-only	HTTP 429, Maven
-52050057901	2	160953074565	2071	Room Robolectric-only	WidePlayerPaneTest
+52050057901	2	160953074565	2071	Room Robolectric-only	WidePlayerPaneTest > a dismissed mini-player stays dismissed through a book-page visit
 52051637647	1	160943951552	2076	Room native SDK 35	HTTP 429, Maven
 52054181236	1	160952107473	2079	Room native SDK 35	HTTP 429, Maven
 52062645533	1	160979365341	2083	Room Robolectric-only	HTTP 429, Maven
-52068638911	1	160999129947	2091	Room Robolectric-only	SpeedAndRewindManagerTest
+52068638911	1	160999129947	2091	Room Robolectric-only	SpeedAndRewindManagerTest > a big seek becomes undoable and undo restores the position
 52068702385	1	160998811391	2092	Room Robolectric-only	HTTP 429, Maven
-52068790799	1	161002592781	2095	Compose + Roborazzi	PNG, ListeningRoutesSnapshotTest
+52068790799	1	161002592781	2095	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary
 52072062186	1	161008967314	2099	Test count guard	без класифікації причини
-52077272191	1	161031304530	2101	Pure JVM	FeedSnapshotRefreshTest
+52077272191	1	161031304530	2101	Pure JVM	FeedSnapshotRefreshTest > partial walk preserves the complete snapshot and retry fetches the complete catalogue
+52082554325	1	161043053109		Room Robolectric-only	HTTP 429, Maven
+52083157734	1	161048659571		Room Robolectric-only	WidePlayerPaneTest > a dismissed mini-player stays dismissed through a book-page visit
+52084147195	1	161049860647		R8 minified APK	Build the R8 canary (minifiedDebug)
+52084147195	1	161049914125		Android Lint	Run Android Lint
+52084147195	1	161049914166		Recommendation eval	Recommendation eval gate (real ONNX model)
+52084315765	1	161048813986		Base sync guard	Fail when the branch drifted from base or no longer merges into it
+52084315765	1	161054254884		Room native SDK 35	HTTP 429, Maven
+52088985984	1	161064949971		Room Robolectric-only (2/4)	HTTP 429, Maven
+52090154823	1	161082379332		Room Robolectric-only	HTTP 429, Maven
+52097577241	1	161097153857		Room native SDK 36	WorkSearchMigrationTest > migration 47 to 48 creates works_fts and backfills folded rows
+52101136932	1	161102672779	2120	Migration slot guard	Fail if the top migration slot was taken upstream
+52102409746	1	161110125387	2091	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary
+52102682820	1	161107072713		Migration slot guard	Fail if the top migration slot was taken upstream
+52102930075	1	161107880266		Migration slot guard	Fail if the top migration slot was taken upstream
+52103060667	1	161108762600		Migration slot guard	Fail if the top migration slot was taken upstream
+52103532042	1	161112594874		Migration slot guard	Fail if the top migration slot was taken upstream
+52103538113	1	161115896021	2121	Migration slot guard	Fail if the top migration slot was taken upstream
+52103734388	1	161110442697		Migration slot guard	Fail if the top migration slot was taken upstream
+52103800748	1	161113166519		Migration slot guard	Fail if the top migration slot was taken upstream
+52104084167	1	161116122893		Migration slot guard	Fail if the top migration slot was taken upstream
+52104617212	1	161121550133	2120	Pure JVM	InstrumentedCoverageGuardTest > every instrumented test class is either run by CI or recorded as known 984 debt; PaperInkHeaderGlyphGuardTest > bookDetailScreenUsesFamilyOrOutlinedGlyphs; IconSizeTokenGuardTest > no file gains a literal icon size
+52104617212	1	161121550150	2120	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary
+52104706693	1	161124454588		Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary
+52106352736	1	161130193472		Room Robolectric-only (4/4)	HTTP 429, Maven
+52106456439	1	161124548962		Room Robolectric-only (4/4)	HTTP 429, Maven
+52107311720	1	161132882755		Room native SDK 35	HTTP 429, Maven
+52107311720	1	161132882802		Room Robolectric-only	HTTP 429, Maven
+52107895109	1	161134071685	2121	Room Robolectric-only (4/4)	HTTP 429, Maven
+52267306788	1	161635595370		Room Robolectric-only	HTTP 429, Maven
+52275425574	1	161662537212		Room Robolectric-only (4/4)	MainViewModelLocalAccessTest > resume rechecks unchanged Room rows after grant revocation and restoration
+52275437867	1	161662616367		Script unit tests	Run the script unit tests
+52279379597	1	161676005564	2131	Room Robolectric-only (3/4)	HTTP 429, Maven
+52281181345	1	161683679956		Room Robolectric-only	HTTP 429, Maven
+52293305290	1	161722688743	2136	Room Robolectric-only	HTTP 429, Maven
+52293305290	1	161722688885	2136	Compose + Roborazzi	ListeningRoutesSnapshotTest > searchLocalLibrary

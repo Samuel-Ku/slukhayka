@@ -15,12 +15,12 @@ import org.junit.Test
 class ChitakaAdapterTest {
 
     private val bookUrl = "https://chitaka.com.ua/knigi/1984/"
-    private val listingUrl = "https://chitaka.com.ua/audioknyhy/"
+    private val listingUrl = "https://chitaka.com.ua/audioknigi/"
 
-    // /audioknyhy/ (trimmed): two audiobook cards (lazyload covers) + the
+    // /audioknigi/ (trimmed): two audiobook cards (lazyload covers) + the
     // empty paginate-links block the live page renders (no server next link).
     private val listingPage = """
-        <!-- SPIKE FIXTURE (spec-50 T1): live capture, trimmed. Original: /audioknyhy/ -->
+        <!-- SPIKE FIXTURE (spec-50 T1): live capture, trimmed. Original: /audioknigi/ -->
         <title>Аудіокниги ⭐️ українською [слухати онлайн безкоштовно без реєстрації] | Читака</title>
         <a href="https://chitaka.com.ua/knigi/1984/" class="book-image"><img data-src="https://chitaka.com.ua/wp-content/uploads/2022/10/1984-237x362.jpg" alt="1984" title="1984"></a>
         <a href="https://chitaka.com.ua/knigi/1984/" class="recomend-book-title" title="1984"> 1984 </a>

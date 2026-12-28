@@ -76,7 +76,7 @@ class LibriVoxCatalogTest {
             ]}
         """.trimIndent()
         val page2 = """{"books":[]}"""
-        val fetcher = FakeFetcher(mapOf(url(0, 3) to page1, url(3, 3) to page2))
+        val fetcher = FakeFetcher(mapOf(url(0, 3) to page1, url(1, 3) to page2))
 
         val cards = LibriVoxAdapter(fetcher).fetchCatalog(3)
 
@@ -110,5 +110,19 @@ class LibriVoxCatalogTest {
         assertEquals(1, cards.size)
         assertEquals("Die Schatzinsel", cards.single().title)
         assertEquals("de", cards.single().language)
+    }
+
+    @Test
+    fun `short and excluded pages advance by raw size and respect the API cap`() = runBlocking {
+        fun page(id: String, language: String) = """
+            {"books":[{"title":"$id","language":"$language","url_zip_file":"https://archive.org/compress/$id/x"}]}
+        """
+        val adapter = LibriVoxAdapter(FakeFetcher(mapOf(
+            url(0, 500) to page("a", "English"),
+            url(1, 500) to page("b", "Russian"),
+            url(2, 500) to page("c", "German"),
+            url(3, 500) to page("c", "German")
+        )))
+        assertEquals(listOf("a", "c"), adapter.fetchCatalog(501).map { it.title })
     }
 }

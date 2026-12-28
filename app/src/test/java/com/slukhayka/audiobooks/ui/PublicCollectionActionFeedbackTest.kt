@@ -8,6 +8,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,6 +16,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,12 +24,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.data.collections.InMemorySharedCollections
+import com.slukhayka.audiobooks.data.collections.ListenerCollection
+import com.slukhayka.audiobooks.data.collections.ListenerCollectionItem
+import com.slukhayka.audiobooks.data.collections.PublicCollectionsGate
 import com.slukhayka.audiobooks.data.collections.PublishedCollection
+import com.slukhayka.audiobooks.ui.collections.ListenerCollectionVotes
+import com.slukhayka.audiobooks.ui.screens.collections.CollectionVoteFeedback
+import com.slukhayka.audiobooks.ui.screens.collections.collectionVoteControls
 import com.slukhayka.audiobooks.ui.screens.collections.CollectionPage
 import com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionActionFeedback
 import com.slukhayka.audiobooks.ui.screens.collections.PublicCollectionContent
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,15 +48,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * #1822 — «Слухати» answers what a vote or a report actually did.
- *
- * The ViewModel publishes both outcomes on replay-less event flows, so an
- * offline / no-profile tap used to vanish without a word. The harness mirrors
- * the screen's wiring: the tap starts the action, the outcome comes back on
- * the flow, [PublicCollectionActionFeedback] speaks it, and a stored report
- * closes the page before offering to undo the LOCAL hide.
- */
+/** Votes are answered by the app host. Reports keep the page's undo action. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "uk-rUA", sdk = [36])
 class PublicCollectionActionFeedbackTest {
@@ -66,29 +69,37 @@ class PublicCollectionActionFeedbackTest {
         publishedAt = 1L
     )
 
-    private lateinit var voteResults: MutableSharedFlow<Boolean>
     private lateinit var reportResults: MutableSharedFlow<Pair<String, Boolean>>
     private var undone: String? = null
     private var reportTaps = 0
     private var pageCloses = 0
+    private var hostVisible by mutableStateOf(true)
 
-    /**
-     * @param voteOutcome emitted by a star tap; null means the tap sends nothing.
-     * @param reportOutcome emitted by the report tap; null means nothing is sent.
-     */
     private fun setContent(
-        voteOutcome: Boolean? = null,
+        online: Boolean = true,
         reportOutcome: Boolean? = null
     ) {
-        voteResults = MutableSharedFlow(extraBufferCapacity = 8)
+        val store = InMemorySharedCollections()
+        runBlocking {
+            store.publish(
+                ListenerCollection(collection.collectionId, collection.title, "", 1L,
+                    listOf(ListenerCollectionItem("book-1", "", 1L))),
+                collection.authorId, collection.pseudonym,
+            )
+        }
+        store.online = online
         reportResults = MutableSharedFlow(extraBufferCapacity = 8)
         compose.setContent {
             var open by remember { mutableStateOf(true) }
             val snackbarHost = remember { SnackbarHostState() }
+            val scope = rememberCoroutineScope()
+            val votes = remember {
+                ListenerCollectionVotes(scope, PublicCollectionsGate(store), { "viewer" }, {}, Dispatchers.Main.immediate)
+            }
+            CollectionVoteFeedback(votes, "viewer", snackbarHost, hostVisible)
             PaperInkTheme(darkTheme = true) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     PublicCollectionActionFeedback(
-                        voteResults = voteResults,
                         reportResults = reportResults,
                         snackbarHostState = snackbarHost,
                         onReported = {
@@ -103,11 +114,13 @@ class PublicCollectionActionFeedbackTest {
                             onClose = { open = false },
                             testTag = "public_collection_page"
                         ) {
+                            val vote = collectionVoteControls(votes, collection, "viewer")
                             PublicCollectionContent(
                                 collection = collection,
                                 originalAvailableLocally = true,
                                 onSaveForYou = {},
-                                onVote = { stars -> voteOutcome?.let { voteResults.tryEmit(it) } },
+                                myStars = vote.stars,
+                                onVote = vote.onVote,
                                 onReport = {
                                     reportTaps++
                                     reportOutcome?.let { reportResults.tryEmit("doc-1" to it) }
@@ -128,21 +141,34 @@ class PublicCollectionActionFeedbackTest {
 
     @Test
     fun `a refused vote says so instead of staying silent`() {
-        setContent(voteOutcome = false)
+        setContent(online = false)
 
         compose.onNodeWithTag("rating_star_4").performScrollTo().performClick()
 
-        compose.onNodeWithText(context.getString(R.string.collection_vote_error))
+        compose.onNodeWithText(context.getString(R.string.collection_vote_error, collection.title))
             .assertIsDisplayed()
     }
 
     @Test
+    fun `a refusal survives a covered host and names the collection after its page closes`() {
+        hostVisible = false
+        setContent(online = false)
+        val message = context.getString(R.string.collection_vote_error, collection.title)
+        compose.onNodeWithTag("rating_star_4").performScrollTo().performClick()
+        compose.onNodeWithTag("public_collection_page_back").performClick()
+        compose.onNodeWithText(message).assertDoesNotExist()
+        compose.runOnIdle { hostVisible = true }
+        compose.onNodeWithText(message).assertIsDisplayed()
+    }
+
+    @Test
     fun `a stored vote is announced by the stars and adds no refusal line`() {
-        setContent(voteOutcome = true)
+        setContent()
 
         compose.onNodeWithTag("rating_star_4").performScrollTo().performClick()
 
-        compose.onNodeWithText(context.getString(R.string.collection_vote_error))
+        compose.onNodeWithTag("rating_star_4").assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.collection_vote_error, collection.title))
             .assertDoesNotExist()
     }
 

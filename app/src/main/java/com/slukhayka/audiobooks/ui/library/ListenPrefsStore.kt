@@ -46,35 +46,6 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
     override val hiddenBlockIds get() = snapshot().hiddenBlockIds
     override val dismissedBookIds get() = snapshot().dismissedBookIds
 
-    /**
-     * The order a move works on: the same effective order the sheet displays
-     * ([ListenComposer.effectiveOrder]), not the raw persisted list. A prefs
-     * file saved before a shelf id shipped names a partial order, and moving
-     * against it silently no-ops and re-saves the same incomplete list (#1856).
-     */
-    private fun movableOrder(): List<ListenComposer.BlockId> =
-        ListenComposer.effectiveOrder(order)
-
-    /** Moves a block one step up (towards the top). No-op when already first. */
-    fun moveBlockUp(id: ListenComposer.BlockId) {
-        val current = movableOrder().toMutableList()
-        val index = current.indexOf(id)
-        if (index <= 0) return
-        current.removeAt(index)
-        current.add(index - 1, id)
-        persistOrder(current)
-    }
-
-    /** Moves a block one step down (towards the bottom). No-op when already last. */
-    fun moveBlockDown(id: ListenComposer.BlockId) {
-        val current = movableOrder().toMutableList()
-        val index = current.indexOf(id)
-        if (index < 0 || index >= current.lastIndex) return
-        current.removeAt(index)
-        current.add(index + 1, id)
-        persistOrder(current)
-    }
-
     /** Hides a block; it stays computed but unrendered. Restorable. */
     fun hideBlock(id: ListenComposer.BlockId) {
         prefs.edit().putStringSet(KEY_HIDDEN, hiddenBlockIds.map { it.name }.toSet() + id.name).apply()
@@ -100,7 +71,7 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
         prefs.edit().putStringSet(KEY_DISMISSED, dismissedBookIds - bookId).apply()
     }
 
-    private fun persistOrder(order: List<ListenComposer.BlockId>) {
+    internal fun persistOrder(order: List<ListenComposer.BlockId>) {
         prefs.edit().putString(KEY_ORDER, order.joinToString(DELIMITER) { it.name }).apply()
     }
 

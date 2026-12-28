@@ -215,16 +215,6 @@ class ListenAccessibilityTest {
         var sheetOpen by mutableStateOf(false)
         var order by mutableStateOf(blocks.map { it.id })
 
-        fun reorder(id: ListenComposer.BlockId, delta: Int) {
-            val list = order.toMutableList()
-            val from = list.indexOf(id)
-            val to = from + delta
-            if (from < 0 || to < 0 || to >= list.size) return
-            list.removeAt(from)
-            list.add(to, id)
-            order = list
-        }
-
         compose.setContent {
             AudiobookTheme(darkTheme = true) {
                 Column {
@@ -233,8 +223,10 @@ class ListenAccessibilityTest {
                         ListenShelvesSheetContent(
                             blocks = order.mapNotNull { id -> blocks.find { it.id == id } },
                             hiddenIds = hidden,
-                            onMoveUp = { reorder(it, -1) },
-                            onMoveDown = { reorder(it, +1) },
+                            onSwap = { above, below ->
+                                assertEquals(listOf(above, below), order)
+                                order = listOf(below, above)
+                            },
                             onHide = { hidden = hidden + it },
                             onUnhide = { hidden = hidden - it },
                             onRestoreAll = { hidden = emptySet() },
@@ -289,8 +281,7 @@ class ListenAccessibilityTest {
                         ListenShelvesManageDoor(
                             blocks = blocks,
                             hiddenIds = emptySet(),
-                            onMoveUp = {},
-                            onMoveDown = { reordered += 1 },
+                            onSwap = { _, _ -> reordered += 1 },
                             onHide = {},
                             onUnhide = {},
                             onRestoreAll = {}

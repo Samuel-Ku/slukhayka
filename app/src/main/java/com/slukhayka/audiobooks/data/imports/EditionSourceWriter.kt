@@ -82,40 +82,74 @@ class EditionSourceWriter(
         existingEdition: EditionEntity?,
         draftEdition: EditionEntity
     ): Written {
-        val edition = existingEdition ?: draftEdition
-        // ADR-0007: source ids are deterministic per (type, edition); the type
-        // and the access facts come from the adapter's own id, never a literal.
-        val source = SourceEntity(
-            id = "$sourceId-${edition.id}",
-            bookId = bookId,
-            editionId = edition.id,
-            type = sourceId,
-            url = detail.url.ifBlank { pageUrl },
-            streamOnly = streamOnlyFor(sourceId),
-            addedAt = System.currentTimeMillis()
-        )
-        val materialized = MetadataAssertions.materializeChaptersAndTracks(
-            editionId = edition.id,
-            sourceId = source.id,
-            bookId = bookId,
-            bookTitle = bookTitle,
-            chapters = detail.chapters
-        )
-        var writtenChapters = materialized.chapters
+        val proposedEdition = existingEdition ?: draftEdition
+        var written: Written? = null
         writeBatchRunner {
-            if (existingEdition == null) dao.insertEdition(edition)
+            val url = detail.url.ifBlank { pageUrl }
+            val sourceKey = "$sourceId-${proposedEdition.id}"
+            val editionSources = dao.getSourcesForEditionSync(proposedEdition.id)
+            val matching = (dao.getSourcesForBookSync(bookId) + editionSources)
+                .distinctBy { it.id }
+                .filter { it.type == sourceId && it.url == url && it.editionId == proposedEdition.id }
+            require(matching.size <= 1) { "Ambiguous source page identity" }
+            val existingSource = matching.singleOrNull() ?: dao.getSourceById(sourceKey)
+            val storedEdition = dao.getEditionById(proposedEdition.id)
+            val book = requireNotNull(dao.getAudiobookById(bookId))
+            // A catalogue-only Edition still points at the Work. Only its first
+            // materialization may move that anchor to this Work's library card.
+            val fromCatalog = storedEdition != null && storedEdition.workId != bookId &&
+                storedEdition.workId == book.workId && existingEdition == null &&
+                editionSources.isEmpty() && dao.findBookByEditionId(proposedEdition.id) == null
+            val edition = if (storedEdition == null || fromCatalog) {
+                require(existingEdition == null && existingSource == null && draftEdition.workId == bookId)
+                draftEdition.copy(addedAt = storedEdition?.addedAt ?: draftEdition.addedAt)
+            } else {
+                require(storedEdition.workId == bookId) { "Edition belongs to another Book" }
+                storedEdition
+            }
+            require(existingSource == null || (existingSource.bookId == bookId &&
+                existingSource.editionId == edition.id && existingSource.type == sourceId)) {
+                "Source page belongs to another Book or Edition"
+            }
+            // Preserve discovery time, scan memory and an existing opaque ID.
+            // The stable type/Edition source can still update its URL and policy.
+            val source = existingSource?.copy(url = url, streamOnly = streamOnlyFor(sourceId))
+                ?: SourceEntity(
+                    id = sourceKey,
+                    bookId = bookId,
+                    editionId = edition.id,
+                    type = sourceId,
+                    url = url,
+                    streamOnly = streamOnlyFor(sourceId),
+                    addedAt = System.currentTimeMillis()
+                )
+            val materialized = MetadataAssertions.materializeChaptersAndTracks(
+                editionId = edition.id,
+                sourceId = source.id,
+                bookId = bookId,
+                bookTitle = bookTitle,
+                chapters = detail.chapters
+            )
+            if (storedEdition == null || fromCatalog) dao.insertEdition(edition)
             // ADR-0007/0056: an Edition that already owns its logical chapters
             // keeps them exactly — this write only attaches the physical
             // Source and its tracks.
-            writtenChapters = if (dao.getChaptersListForBook(bookId).isEmpty()) {
+            val writtenChapters = if (dao.getChaptersListForBook(bookId).isEmpty()) {
                 dao.insertChapters(materialized.chapters)
                 materialized.chapters
             } else {
                 dao.getChaptersListForBook(bookId)
             }
             dao.insertSources(listOf(source))
-            dao.insertTracks(materialized.tracks)
+            dao.linkWorkSourceEdition(book.workId ?: bookId, sourceId, url, edition.id)
+            val previous = if (existingSource == null) emptyMap()
+                else dao.getTracksForSourceSync(source.id).associateBy { it.id }
+            val tracks = materialized.tracks.map { track ->
+                previous[track.id]?.takeIf { it.url == track.url } ?: track
+            }
+            dao.insertTracks(tracks)
+            written = Written(edition, source, writtenChapters, tracks)
         }
-        return Written(edition, source, writtenChapters, materialized.tracks)
+        return checkNotNull(written)
     }
 }

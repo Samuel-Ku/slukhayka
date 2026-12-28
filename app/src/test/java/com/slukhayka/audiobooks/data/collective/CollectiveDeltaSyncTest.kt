@@ -40,6 +40,77 @@ class CollectiveDeltaSyncTest {
     }
 
     @Test
+    fun `middle apply exception keeps page cursor for restart without losing later cards`() = runBlocking {
+        val before = CollectiveCursor(1L, "before")
+        val after = CollectiveCursor(4L, "after")
+        val page = CollectivePage(listOf(card("A"), card("B"), card("C")), after)
+        val cursors = InMemoryCollectiveSyncCursorStore(before)
+        val reads = mutableListOf<CollectiveCursor?>()
+        val remote = object : CollectiveCardStore {
+            override suspend fun getCardsPage(after: CollectiveCursor?, limit: Int): CollectivePage {
+                reads += after
+                return page
+            }
+        }
+        val stored = linkedSetOf<String>()
+        val attempted = mutableListOf<String>()
+        var fail = true
+        val apply: suspend (CollectiveCardPublication) -> Boolean = {
+            attempted += it.title
+            if (it.title == "B" && fail) throw IllegalStateException("controlled Room failure")
+            stored.add(it.title)
+        }
+        assertEquals(1, CollectiveDeltaSync(remote, apply, cursors, maxPages = 1).syncOnce(pageSize = 3))
+        assertEquals(listOf("A", "B"), attempted)
+        assertEquals(setOf("A"), stored)
+        assertEquals(before, cursors.load())
+        fail = false
+        assertEquals(2, CollectiveDeltaSync(remote, apply, cursors, maxPages = 1).syncOnce(pageSize = 3))
+        assertEquals(listOf(before, before), reads)
+        assertEquals(setOf("A", "B", "C"), stored)
+        assertEquals(after, cursors.load())
+    }
+
+    @Test
+    fun `deliberate false skips one card but consumes the successful page`() = runBlocking {
+        val after = CollectiveCursor(4L, "after")
+        val cursors = InMemoryCollectiveSyncCursorStore()
+        val visited = mutableListOf<String>()
+        val remote = FakeStore(listOf(CollectivePage(listOf(card("A"), card("B"), card("C")), after)))
+        val count = CollectiveDeltaSync(remote, { visited += it.title; it.title != "B" }, cursors, maxPages = 1)
+            .syncOnce(pageSize = 3)
+        assertEquals(2, count)
+        assertEquals(listOf("A", "B", "C"), visited)
+        assertEquals(after, cursors.load())
+    }
+
+    @Test
+    fun `transport and middle apply cancellation propagate without consuming the page`() = runBlocking {
+        for (phase in listOf("fetch", "apply")) {
+            val before = CollectiveCursor(1L, "before")
+            val cursors = InMemoryCollectiveSyncCursorStore(before)
+            val visited = mutableListOf<String>()
+            val remote = object : CollectiveCardStore {
+                override suspend fun getCardsPage(after: CollectiveCursor?, limit: Int): CollectivePage {
+                    if (phase == "fetch") throw kotlinx.coroutines.CancellationException("controlled fetch cancellation")
+                    return CollectivePage(listOf(card("A"), card("B"), card("C")), CollectiveCursor(4L, "after"))
+                }
+            }
+            var propagated = false
+            try {
+                CollectiveDeltaSync(remote, {
+                    visited += it.title
+                    if (it.title == "B") throw kotlinx.coroutines.CancellationException("controlled apply cancellation")
+                    true
+                }, cursors).syncOnce(pageSize = 3)
+            } catch (_: kotlinx.coroutines.CancellationException) { propagated = true }
+            org.junit.Assert.assertTrue(phase, propagated)
+            assertEquals(before, cursors.load())
+            assertEquals(if (phase == "fetch") emptyList<String>() else listOf("A", "B"), visited)
+        }
+    }
+
+    @Test
     fun `a page is applied and its cursor committed`() = runBlocking {
         val cursor = CollectiveCursor(10L, "doc-1")
         val store = FakeStore(listOf(CollectivePage(listOf(card("А"), card("Б")), cursor)))

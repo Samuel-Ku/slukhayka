@@ -20,6 +20,9 @@ import com.slukhayka.audiobooks.data.source.SourceDownloadPermissionStore
 import com.slukhayka.audiobooks.data.source.HttpFetcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -126,6 +129,170 @@ class RefusedSourceDownloadTest {
                 )
             }
         )
+    }
+
+    @Test
+    fun `confirmed wrong work during an open HTTP request never becomes ready offline audio`() =
+        assertMismatchDuringHttp(canonical = false, legacy = false, healthy = false)
+
+    @Test
+    fun `canonical primary source confirmation blocks a suspended download`() =
+        assertMismatchDuringHttp(canonical = true, legacy = false, healthy = false)
+
+    @Test
+    fun `legacy chapter without Edition keeps selected source ownership during suspended HTTP`() =
+        assertMismatchDuringHttp(canonical = false, legacy = true, healthy = false)
+
+    @Test
+    fun `same site healthy physical copy is not blocked by another source verdict`() =
+        assertMismatchDuringHttp(canonical = false, legacy = false, healthy = true)
+
+    @Test
+    fun `a mismatch confirmed during URL lookup refuses reuse`() = assertMismatchDuringReuse(byHash = false)
+
+    @Test
+    fun `a mismatch confirmed during hash lookup removes the new file and keeps the original`() =
+        assertMismatchDuringReuse(byHash = true)
+
+    private fun assertMismatchDuringReuse(byHash: Boolean) = runBlocking {
+        val bookId = "assessment-reuse-$byHash"
+        seedBook(bookId)
+        val sourceId = "soundbooks-$bookId"
+        val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val shared = File.createTempFile("shared", ".mp3", context.cacheDir).apply {
+            writeBytes(ByteArray(4096))
+        }
+        val audioRoot = File(context.cacheDir, "$bookId-audio")
+        try {
+            val guardedDao = object : AudiobookDao by dao {
+                private fun sharedTrack(url: String): SourceTrackEntity {
+                    confirmed.set(true)
+                    return SourceTrackEntity("shared-track", "shared-source", 0, url,
+                        localFilePath = shared.absolutePath, contentHash = "fixture", isDownloaded = true)
+                }
+
+                override suspend fun getDownloadedTrackByUrl(url: String): SourceTrackEntity? =
+                    if (byHash) null else sharedTrack(url)
+
+                override suspend fun getTrackByContentHash(hash: String): SourceTrackEntity? {
+                    if (!byHash) return null
+                    assertEquals("unverified audio must still have a private temp path", 0,
+                        audioRoot.walkTopDown().count { it.isFile && it.extension == "mp3" })
+                    return sharedTrack("https://example.com/audio")
+                }
+            }
+            val lookup = com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { source, edition ->
+                if (confirmed.get() && source == sourceId && edition == "ed-$bookId")
+                    com.slukhayka.audiobooks.data.metadata.SourceContentAssessment(
+                        source, edition,
+                        com.slukhayka.audiobooks.data.metadata.SourceContentFinding.WRONG_WORK,
+                        com.slukhayka.audiobooks.data.metadata.SourceContentConfidence.CONFIRMED,
+                        1000L, "synthetic controlled mismatch")
+                else null
+            }
+            val catalog = SourceCatalog(guardedDao, emptyList(), LibraryImport(guardedDao, context, emptyList()),
+                contentAssessments = lookup)
+            val fetcher = object : HttpFetcher() {
+                override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? = 4096L
+                override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
+                    check(byHash) { "URL reuse must not open the network stream" }
+                    return SizedStreamResult(200, SizedStream(ByteArray(4096).inputStream(), 4096L))
+                }
+            }
+            val result = OfflineDownloads(guardedDao, context, catalog, fetcher = fetcher, filesDirOverride = audioRoot,
+                pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)), pauseFor = {})
+                .downloadAudiobookOffline(bookId)
+            assertEquals(0, result.reusedChapters)
+            assertEquals(0, result.downloadedChapters)
+            assertEquals(0, tracksOnDisk(bookId))
+            dao.getTracksForSourceSync(sourceId).forEach { assertNull(it.contentHash) }
+            org.junit.Assert.assertTrue(confirmed.get())
+            org.junit.Assert.assertTrue(shared.isFile)
+            assertEquals(0, audioRoot.walkTopDown().count { it.isFile && it.extension == "mp3" })
+        } finally {
+            audioRoot.deleteRecursively()
+            shared.delete()
+        }
+    }
+
+    private fun assertMismatchDuringHttp(canonical: Boolean, legacy: Boolean, healthy: Boolean) = runBlocking {
+        val bookId = "assessment-mid-flight-$canonical-$legacy-$healthy"
+        seedBook(bookId)
+        val editionId = "ed-$bookId"
+        val originalId = "soundbooks-$bookId"
+        val physicalSourceId = if (canonical) "soundbooks-$editionId" else originalId
+        if (canonical) {
+            val source = dao.getSourcesForBookSync(bookId).single()
+            dao.insertSources(listOf(source.copy(id = physicalSourceId)))
+            dao.insertTracks(dao.getTracksForSourceSync(originalId).map { it.copy(sourceId = physicalSourceId) })
+            dao.deleteSourceById(originalId)
+        }
+        if (legacy) dao.insertChapters(dao.getChaptersListForBook(bookId).map { it.copy(editionId = null) })
+        val rejectedKey = if (canonical || healthy) "soundbooks" else physicalSourceId
+        val confirmed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val entered = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val root = File(context.cacheDir, "assessment-mid-flight-audio")
+        root.deleteRecursively()
+        val lookup = com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { source, edition ->
+            if (confirmed.get() && source == rejectedKey && edition == editionId)
+                com.slukhayka.audiobooks.data.metadata.SourceContentAssessment(
+                    source, edition,
+                    com.slukhayka.audiobooks.data.metadata.SourceContentFinding.WRONG_WORK,
+                    com.slukhayka.audiobooks.data.metadata.SourceContentConfidence.CONFIRMED,
+                    1000L, "synthetic controlled mismatch")
+            else null
+        }
+        val fetcher = object : HttpFetcher() {
+            override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? = 128000L
+            override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult {
+                calls.incrementAndGet()
+                entered.complete(Unit)
+                check(release.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "controlled HTTP latch not released" }
+                return SizedStreamResult(200, SizedStream(ByteArray(128000) { 7 }.inputStream(), 128000L))
+            }
+            override fun getRangeStream(url: String, extraHeaders: Map<String, String>): RangeResponse? =
+                error("a fresh synthetic download must not send Range")
+        }
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            contentAssessments = lookup)
+        val downloads = OfflineDownloads(dao, context, catalog, fetcher = fetcher,
+            filesDirOverride = root,
+            pacing = PacingPolicy(PacingParams(minPauseMillis = 0, maxPauseMillis = 0)), pauseFor = {})
+        try {
+            val download = async { downloads.downloadAudiobookOffline(bookId) }
+            try {
+                withTimeout(10_000L) { entered.await() }
+                assertFalse("selection happened before the content verdict", confirmed.get())
+                confirmed.set(true)
+            } finally {
+                release.countDown()
+            }
+            val result = withTimeout(20_000L) { download.await() }
+            if (healthy) {
+                assertEquals("verdict for primary copy must not reject another physical copy", 2, result.downloadedChapters)
+                org.junit.Assert.assertTrue(dao.getAudiobookById(bookId)!!.isDownloaded)
+                dao.getTracksForSourceSync(physicalSourceId).forEach {
+                    org.junit.Assert.assertTrue(it.isDownloaded)
+                    org.junit.Assert.assertTrue(it.localFilePath?.let(::File)?.isFile == true)
+                }
+                return@runBlocking
+            }
+            assertEquals("in-flight mismatch must not be promoted to ready audio", 0, result.downloadedChapters)
+            assertFalse(dao.getAudiobookById(bookId)!!.isDownloaded)
+            val tracks = dao.getTracksForSourceSync(physicalSourceId)
+            tracks.forEach {
+                assertNull("confirmed wrong-work bytes must not become a persisted local locator", it.localFilePath)
+                assertFalse(it.isDownloaded)
+            }
+            assertEquals("a confirmed mismatch leaves no final audio", 0,
+                root.walkTopDown().filter { it.isFile && it.extension == "mp3" }.count())
+            org.junit.Assert.assertTrue("the test exercised an actual fake HTTP request", calls.get() > 0)
+        } finally {
+            release.countDown()
+            root.deleteRecursively()
+        }
     }
 
     @Test

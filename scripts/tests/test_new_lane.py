@@ -307,7 +307,8 @@ class CreateTest(LaneTest):
     def test_a_named_owner_is_the_one_written_into_the_reservation(self):
         self.create_lane(env={"NEW_LANE_OWNER": "dsh-web-w1321"})
 
-        self.assertIn("dsh-web-w1321", self.claim_path().read_text(encoding="utf-8"))
+        claim = json.loads(self.claim_path().read_text(encoding="utf-8"))
+        self.assertEqual("dsh-web-w1321", claim["ownerThread"])
 
 
 class RefusalTest(LaneTest):

@@ -57,8 +57,11 @@ internal class ListenShelvesModule(
         localizedCopy.value = copyForApp()
     }
 
-    fun moveBlockUp(id: BlockId) = prefs.moveBlockUp(id)
-    fun moveBlockDown(id: BlockId) = prefs.moveBlockDown(id)
+    /** Both arrows name the same ordered pair in the sheet, including hidden rows. */
+    fun swapAdjacent(above: BlockId, below: BlockId) {
+        prefs.swapAdjacent(state.value.managementBlocks.map { it.id }, above, below)
+    }
+
     fun hideBlock(id: BlockId) = prefs.hideBlock(id)
     fun unhideBlock(id: BlockId) = prefs.unhideBlock(id)
     fun restoreHiddenBlocks() = prefs.restoreHiddenBlocks()

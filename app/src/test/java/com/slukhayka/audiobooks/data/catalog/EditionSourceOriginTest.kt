@@ -1,6 +1,9 @@
 package com.slukhayka.audiobooks.data.catalog
 
 import android.content.Context
+import com.slukhayka.audiobooks.data.imports.EditionSourceWriter
+import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.data.db.EditionEntity
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
@@ -136,6 +139,23 @@ class EditionSourceOriginTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun `resolved import links only the carrier whose page supplied the rendition`() = runBlocking {
+        val page = "https://sound-books.net/kobzar.html"
+        val adapter = FakeSourceAdapter("soundbooks", mergeDetail(page, "https://audio.test/1.mp3"))
+        val cat = catalog(listOf(adapter), imports(adapter))
+        val work = cat.writeWorkEdition("soundbooks", "Кобзар", "Тарас Шевченко", "", page).work
+        cat.writeWorkEdition("other", "Кобзар", "Тарас Шевченко", "", "https://other.test/kobzar")
+        val book = imports(adapter).importBookFromSource(
+            "soundbooks", mergeDetail(page, "https://audio.test/1.mp3"), writeBackProfile = false
+        )
+        val edition = dao.getEditionForWork(book.id)!!
+        val claims = dao.getWorkSourcesForWorkSync(work.id).associateBy { it.sourceId }
+        assertEquals(edition.id, claims.getValue("soundbooks").editionId)
+        assertEquals("Спільний диктор", dao.getEditionById(claims.getValue("soundbooks").editionId!!)!!.narrator)
+        assertNull(claims.getValue("other").editionId)
     }
 
     @Test
@@ -342,4 +362,130 @@ class EditionSourceOriginTest {
         assertEquals("lihtar", source.type)
         assertEquals(1, dao.getTracksForSourceSync(source.id).size)
     }
+    @Test
+    fun `first import materializes the catalogue edition without changing discovery time`() = runBlocking {
+        val page = mergeDetail("https://sound-books.net/kobzar.html", "https://arch.sound-books.net/1.mp3")
+        val adapter = FakeSourceAdapter("soundbooks", page)
+        val importer = imports(adapter)
+        catalog(listOf(adapter), importer).writeWorkEdition(
+            "soundbooks", page.title, page.author, "Спільний диктор", page.url, language = "uk"
+        )
+        val key = com.slukhayka.audiobooks.data.merge.MergeKey.keyFor(page.title, page.author)
+        val before = requireNotNull(dao.getEditionForWork(key))
+        val book = requireNotNull(importer.importBookFromSource("soundbooks", page))
+        val edition = requireNotNull(dao.getEditionById(before.id))
+        assertEquals(book.id, edition.workId)
+        assertEquals(before.addedAt, edition.addedAt)
+        assertEquals(book.id, dao.getSourcesForEditionSync(before.id).single().bookId)
+    }
+
+    private suspend fun seedWriterEdition(): EditionEntity {
+        seedChapterlessBook("writer-book", "https://sound-books.net/writer")
+        val edition = EditionEntity(
+            id = "writer-edition", workId = "writer-book", narrator = "Before", addedAt = 10L
+        )
+        dao.insertEdition(edition)
+        return edition
+    }
+
+    private suspend fun writePage(
+        edition: EditionEntity,
+        runner: suspend (suspend () -> Unit) -> Unit = normalRunner
+    ) = EditionSourceWriter(dao, runner).writeResolvedPage(
+        bookId = "writer-book", bookTitle = "Кобзар", sourceId = "soundbooks",
+        pageUrl = "https://sound-books.net/writer",
+        detail = detail("https://sound-books.net/writer", "https://arch.sound-books.net/1.mp3"),
+        existingEdition = edition, draftEdition = edition
+    )
+
+    @Test
+    fun `page refresh preserves opaque source identity and reads current edition inside transaction`() = runBlocking {
+        val edition = seedWriterEdition()
+        val source = SourceEntity(
+            id = "opaque-source", bookId = "writer-book", editionId = edition.id,
+            type = "soundbooks", url = "https://sound-books.net/writer", addedAt = 7L,
+            lastScanFingerprint = "remembered-scan"
+        )
+        dao.insertSources(listOf(source))
+        val current = edition.copy(narrator = "Current", totalDurationSeconds = 700L)
+        val written = writePage(edition) { block ->
+            db.withTransaction {
+                dao.insertEdition(current)
+                block()
+            }
+        }
+        assertEquals(current, written.edition)
+        assertEquals(source.id, written.source.id)
+        assertEquals(7L, written.source.addedAt)
+        assertEquals("remembered-scan", written.source.lastScanFingerprint)
+        assertEquals(listOf(written.source), dao.getSourcesForBookSync("writer-book"))
+        assertTrue(written.tracks.all { it.sourceId == source.id })
+        assertEquals(written.tracks, dao.getTracksForSourceSync(source.id))
+    }
+
+    @Test
+    fun `a deleted edition cannot receive its first source`() = runBlocking {
+        val edition = seedWriterEdition()
+        dao.deleteEditionById(edition.id)
+        try {
+            writePage(edition)
+            throw AssertionError("a stale Edition must not be used")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(dao.getSourcesForBookSync("writer-book").isEmpty())
+            assertTrue(dao.getChaptersListForBook("writer-book").isEmpty())
+        }
+    }
+
+    @Test
+    fun `first source uses the current edition and refresh preserves its downloaded track`() = runBlocking {
+        val edition = seedWriterEdition()
+        val current = edition.copy(narrator = "Current")
+        dao.insertEdition(current)
+        val written = writePage(edition)
+        assertEquals(current, written.edition)
+        val track = written.tracks.single()
+        dao.updateTrackDownloadState(track.id, true, "/offline/chapter.mp3")
+        writePage(edition)
+        assertEquals(track.copy(isDownloaded = true, localFilePath = "/offline/chapter.mp3"),
+            dao.getTracksForSourceSync(written.source.id).single())
+    }
+
+    @Test
+    fun `deterministic source collision refuses before modifying any stored graph`() = runBlocking {
+        val edition = seedWriterEdition()
+        seedChapterlessBook("foreign-book", "https://sound-books.net/foreign")
+        val occupied = SourceEntity(
+            id = "soundbooks-" + edition.id, bookId = "foreign-book", editionId = edition.id,
+            type = "soundbooks", url = "https://sound-books.net/foreign", addedAt = 7L
+        )
+        dao.insertSources(listOf(occupied))
+        try {
+            writePage(edition)
+            throw AssertionError("foreign ownership must be refused")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(occupied, dao.getSourceById(occupied.id))
+            assertTrue(dao.getChaptersListForBook("writer-book").isEmpty())
+            assertTrue(dao.getTracksForSourceSync(occupied.id).isEmpty())
+        }
+    }
+
+    @Test
+    fun `two sources for the same page refuse ambiguous identity without materialization`() = runBlocking {
+        val edition = seedWriterEdition()
+        val source = SourceEntity(
+            id = "opaque-a", bookId = "writer-book", editionId = edition.id,
+            type = "soundbooks", url = "https://sound-books.net/writer", addedAt = 7L
+        )
+        val before = listOf(source, source.copy(id = "opaque-b"))
+        dao.insertSources(before)
+        try {
+            writePage(edition)
+            throw AssertionError("ambiguous identity must be refused")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(before.toSet(), dao.getSourcesForBookSync("writer-book").toSet())
+            assertTrue(dao.getChaptersListForBook("writer-book").isEmpty())
+            assertTrue(dao.getTracksForSourceSync(source.id).isEmpty())
+        }
+    }
+
 }

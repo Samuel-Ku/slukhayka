@@ -237,7 +237,6 @@ fun HomeScreen(
     // profile. Both are honest absences without a shared store.
     val publicCollectionsRail by viewModel.publicCollectionsRail.collectAsState()
     val openedPublicCollection by viewModel.openedPublicCollection.collectAsState()
-    val publicCollectionMyVote by viewModel.publicCollectionMyVote.collectAsState()
     val curatorProfilePseudonym by viewModel.curatorProfilePseudonym.collectAsState()
     val curatorProfileCollections by viewModel.curatorProfileCollections.collectAsState()
     val publicCollectionRailRows = remember(publicCollectionsRail) {
@@ -664,14 +663,13 @@ fun HomeScreen(
     }
     // Spec-51 (#693) — reading a collection / a curator straight from Слухати.
     //
-    // #1822 — the page and the answer to its vote/report share ONE owner. The
+    // #1822 — the page and the answer to its report share ONE owner. The
     // answer arrives on a replay-less event flow, so it is collected while
     // this screen is on screen, and its snackbar is drawn ABOVE the
     // full-screen page (the feed host is covered by it) while outliving the
     // page a stored report closes — that is where the undo of the local hide is
     // offered.
     PublicCollectionActionFeedback(
-        voteResults = viewModel.publicCollectionVoteResults,
         reportResults = viewModel.collectionReportResults,
         snackbarHostState = collectionFeedbackSnackbar,
         onReported = viewModel::closePublicCollection,
@@ -684,6 +682,9 @@ fun HomeScreen(
             // report; a hidden own collection keeps only its delete (US25,
             // US34). The rule is the book page's, so both surfaces agree.
             val authorActions = publicCollectionAuthorActions(open.authorId, listenerProfile?.uid)
+            val vote = com.slukhayka.audiobooks.ui.screens.collections.collectionVoteControls(
+                viewModel.collectionVotes, open, listenerProfile?.uid,
+            )
             com.slukhayka.audiobooks.ui.screens.collections.CollectionPage(
                 title = open.title,
                 onClose = { viewModel.closePublicCollection() },
@@ -723,23 +724,9 @@ fun HomeScreen(
                         viewModel.saveForkOfPublished(open.documentId)
                         viewModel.closePublicCollection()
                     },
-                    myStars = publicCollectionMyVote,
+                    myStars = vote.stars,
                     isOwn = authorActions.isOwn,
-                    // The component hides the stars for an author; the callback
-                    // is withheld too, so no author action can reach the vote
-                    // (AC-4) even if the drawing ever changed.
-                    onVote = if (authorActions.isOwn) {
-                        ({ _: Int -> })
-                    } else {
-                        { stars ->
-                            viewModel.voteCollection(
-                                open.bookIds.firstOrNull().orEmpty(),
-                                open.documentId,
-                                open.collectionId,
-                                stars
-                            )
-                        }
-                    },
+                    onVote = if (authorActions.isOwn) ({ _: Int -> }) else vote.onVote,
                     onReport = if (authorActions.canReport) {
                         {
                             viewModel.reportCollection(

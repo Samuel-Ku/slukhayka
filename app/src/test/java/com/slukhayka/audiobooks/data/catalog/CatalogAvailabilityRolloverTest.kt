@@ -23,11 +23,11 @@ class CatalogAvailabilityRolloverTest {
             feedNowMillis = { testScheduler.currentTime })
         val work = catalog.writeWorkEdition("sluhayua", "Тест чинності", "Автор", "", "https://sluhay.com.ua/ttl").work
         catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
-            EditionFacetDelta(editionId = "ttl-edition", workId = work.id, language = "uk",
+            EditionFacetDelta(editionId = "ttl-edition", workId = work.id, narratorId = "voice-a", language = "uk",
                 availabilityAvailable = true, availabilityObservedAtMillis = 0L,
                 availabilityTtlSeconds = 1L, updatedAt = 1L)
         ))))
-        val filter = WorkFacetFilter(catalogLanguages = setOf("uk"), playableNow = true)
+        val filter = WorkFacetFilter(narratorIds = setOf("voice-a"), catalogLanguages = setOf("uk"), playableNow = true)
         val counts = mutableListOf<Int>()
         val pages = mutableListOf<Pair<Int, Int>>()
         val countJob = backgroundScope.launch { catalog.filteredWorkCount(filter).collect { counts += it } }
@@ -106,6 +106,32 @@ class CatalogAvailabilityRolloverTest {
         advanceTimeBy(2_000); runCurrent()
         assertEquals(listOf(0L), times)
         advanceTimeBy(8_000); runCurrent()
+        assertEquals(listOf(0L, 10_000L), times)
+        job.cancel()
+    }
+
+    @Test fun `another narrator deadline does not wake the selected voice query`() = runTest {
+        val dao = FakeAudiobookDao()
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, null, emptyList()),
+            feedNowMillis = { testScheduler.currentTime })
+        val work = catalog.writeWorkEdition("sluhayua", "Голоси", "Автор", "", "https://sluhay.com.ua/voices").work
+        catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
+            EditionFacetDelta(editionId = "selected", workId = work.id, narratorId = "voice-a", language = "uk",
+                availabilityAvailable = true, availabilityObservedAtMillis = 0L,
+                availabilityTtlSeconds = 10L, updatedAt = 1L),
+            EditionFacetDelta(editionId = "other", workId = work.id, narratorId = "voice-b", language = "uk",
+                availabilityAvailable = true, availabilityObservedAtMillis = 0L,
+                availabilityTtlSeconds = 1L, updatedAt = 1L)
+        ))))
+        val times = mutableListOf<Long>()
+        val job = backgroundScope.launch {
+            catalog.workFeedQueryTimes(WorkFacetFilter(narratorIds = setOf("voice-a"), playableNow = true))
+                .collect { times += it }
+        }
+        runCurrent()
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(listOf(0L), times)
+        advanceTimeBy(9_000); runCurrent()
         assertEquals(listOf(0L, 10_000L), times)
         job.cancel()
     }

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -113,6 +114,26 @@ class ListenShelvesScreenTest {
         click("listen_shelves_restore_all")
         closeSheet()
         assertWinner("SHORT", "TRAVEL")
+    }
+
+    @Test
+    fun `one tap crosses absent shelves and the reverse arrow restores the row`() {
+        showScreen()
+        val progress = TestDataFactory.seedPlaybackProgress(listOf(book)).single().copy(lastListenedAt = now)
+        publish(listOf(LibraryBook(book, progress, cumulativePositionSeconds = 30L, totalDurationSeconds = 3600L)))
+        openSheet()
+        compose.onNodeWithTag("listen_shelf_up_HERO").assertIsNotEnabled()
+        compose.onNodeWithTag("listen_shelf_down_SHORT").assertIsNotEnabled()
+        click("listen_shelf_down_HERO")
+        compose.onNodeWithTag("listen_shelf_up_TRAVEL").assertIsNotEnabled()
+        closeSheet()
+        compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true).assertIsDisplayed()
+
+        openSheet()
+        compose.onNodeWithTag("listen_shelf_up_TRAVEL").assertIsNotEnabled()
+        click("listen_shelf_up_HERO")
+        compose.onNodeWithTag("listen_shelf_up_HERO").assertIsNotEnabled()
+        closeSheet()
     }
 
     @Test

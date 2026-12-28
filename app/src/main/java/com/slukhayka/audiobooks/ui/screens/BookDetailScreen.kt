@@ -404,7 +404,11 @@ fun BookDetailScreen(
     val listenerProfile by viewModel.listenerIdentity.collectAsState()
     val bookReviews by viewModel.bookReviews.collectAsState()
     // Spec-51 (#692) — the published collections that contain this book.
-    val collectionsWithBook by viewModel.collectionsWithBook.collectAsState()
+    val loadedCollections by viewModel.collectionsWithBook.collectAsState()
+    // The first composition can precede this book’s load effect.
+    val collectionsWithBook = remember(loadedCollections, currentBook.id) {
+        loadedCollections.filter { currentBook.id in it.bookIds }
+    }
     // #696 — a collection the listener reported leaves their surfaces at once.
     val reportedCollectionIds by viewModel.reportedCollectionIds.collectAsState()
     var openPublicCollectionId by rememberSaveable(currentBook.id) { mutableStateOf<String?>(null) }
@@ -536,7 +540,6 @@ fun BookDetailScreen(
     val reviewQueuedMessage = stringResource(R.string.book_detail_review_save_queued)
     val reviewFailureMessage = stringResource(R.string.book_detail_review_save_error)
     val reviewDeleteFailureMessage = stringResource(R.string.book_detail_review_delete_error)
-    val collectionVoteErrorMessage = stringResource(R.string.collection_vote_error)
     val collectionReportedMessage = stringResource(R.string.collection_reported)
     val collectionReportUndoLabel = stringResource(R.string.collection_report_undo)
     val collectionReportErrorMessage = stringResource(R.string.collection_report_error)
@@ -591,13 +594,6 @@ fun BookDetailScreen(
             } else {
                 snackbarHostState.showSnackbar(collectionReportErrorMessage)
             }
-        }
-    }
-
-    // Spec-51 (#694) — a refused vote is honest: nothing was stored.
-    LaunchedEffect(viewModel, snackbarHostState) {
-        viewModel.publicCollectionVoteResults.collect { stored ->
-            if (!stored) snackbarHostState.showSnackbar(collectionVoteErrorMessage)
         }
     }
 
@@ -1905,10 +1901,10 @@ fun BookDetailScreen(
     if (openPublicCollection != null) {
         // #694 — the viewer's own stars for the opened collection; the author
         // never sees the voting control at all.
-        val myCollectionVote by viewModel.publicCollectionMyVote.collectAsState()
-        LaunchedEffect(openPublicCollection.collectionId) {
-            viewModel.loadMyCollectionVote(openPublicCollection.collectionId)
-        }
+        val vote = com.slukhayka.audiobooks.ui.screens.collections.collectionVoteControls(
+            viewModel.collectionVotes, openPublicCollection, listenerProfile?.uid, currentBook.id,
+        )
+        val authorActions = publicCollectionAuthorActions(openPublicCollection.authorId, listenerProfile?.uid)
         val personalCollectionBooks by libraryEntries.allBooks.collectAsState(initial = emptyList())
         val publicCards = rememberCatalogueCollectionBooks(sourceCatalog, openPublicCollection.bookIds)
         val publicCompleted by sourceCatalog.finishedCatalogueKeys.collectAsState(initial = emptySet())
@@ -1943,21 +1939,10 @@ fun BookDetailScreen(
                     viewModel.saveForkOfPublished(openPublicCollection.documentId)
                     openPublicCollectionId = null
                 },
-                myStars = myCollectionVote,
-                isOwn = openPublicCollection.authorId ==
-                    com.slukhayka.audiobooks.data.collections.CuratorIdentity
-                        .authorId(listenerProfile?.uid),
-                onVote = { stars ->
-                    viewModel.voteCollection(
-                        bookId = currentBook.id,
-                        documentId = openPublicCollection.documentId,
-                        collectionId = openPublicCollection.collectionId,
-                        stars = stars
-                    )
-                },
-                onReport = if (openPublicCollection.authorId ==
-                    com.slukhayka.audiobooks.data.collections.CuratorIdentity.authorId(listenerProfile?.uid)
-                ) {
+                myStars = vote.stars,
+                isOwn = authorActions.isOwn,
+                onVote = if (authorActions.isOwn) ({ _: Int -> }) else vote.onVote,
+                onReport = if (!authorActions.canReport) {
                     null
                 } else {
                     {

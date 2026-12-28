@@ -7,7 +7,7 @@ internal object SearchMatch {
     data class Result(val rank: Int, val correction: String? = null)
 
     // Only the FTS candidate expression is capped. Validate every token before hydration.
-    fun tokens(query: String): List<String> = SearchIndexNormalize.titleField(query)
+    fun tokens(query: String): List<String> = SearchIndexNormalize.searchableTitleField(query)
         .split(' ').filter { it.isNotBlank() }
 
     private val keyboard = "qwertyuiop[]asdfghjkl;'zxcvbnm,.".zip("йцукенгшщзхїфівапролджєячсмитьбю").toMap()
@@ -21,8 +21,8 @@ internal object SearchMatch {
 
     fun match(query: String, title: String, author: String, series: String, narrator: String): Result? {
         val fields = listOf(
-            SearchIndexNormalize.titleField(title), SearchIndexNormalize.personField(author),
-            SearchIndexNormalize.titleField(series), SearchIndexNormalize.personField(narrator)
+            SearchIndexNormalize.searchableTitleField(title), SearchIndexNormalize.personField(author),
+            SearchIndexNormalize.searchableTitleField(series), SearchIndexNormalize.personField(narrator)
         )
         return matchNormalized(tokens(query), fields) ?: alternate(query)?.let { mapped ->
             alternativeMatch(tokens(mapped), fields)
@@ -109,7 +109,7 @@ internal object SearchMatch {
 
     private fun transliteratedPrefix(token: String, word: String, phrase: Boolean = false): Boolean =
         latinTransliterationToken(token, if (phrase) 1 else 4) && word.any { it in 'а'..'я' || it in "іїєґ" } &&
-            SlugMatch.variants(word).any { if (token.length < 4) it == token else it.startsWith(token) }
+            (if (token.length < 4) token in SlugMatch.variants(word) else SlugMatch.hasVariantPrefix(word, token))
 
     internal fun latinTransliterationToken(token: String, minimumLength: Int = 4): Boolean =
         token.length in minimumLength..128 && token !in latinOperators && token.all { it in 'a'..'z' }

@@ -4,6 +4,8 @@ import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.data.identity.FakeListenerIdentity
 import com.slukhayka.audiobooks.data.identity.ListenerIdentity
 import com.slukhayka.audiobooks.data.identity.ListenerProfile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -41,12 +43,15 @@ class ProgressSyncControllerTest {
             return rows[editionId]
         }
 
-        override suspend fun applyRemoteProgress(
+        override suspend fun applyRemoteProgressIfUnchanged(
             bookId: String,
             state: RemoteListeningState,
+            expected: PlaybackProgressEntity?,
+            canApply: () -> Boolean,
             nowMs: Long
-        ) {
+        ): Boolean {
             beforeApply()
+            if (rows[state.editionId] != expected || !canApply()) return false
             appliedCount++
             rows[state.editionId] = PlaybackProgressEntity(
                 editionId = state.editionId,
@@ -58,12 +63,20 @@ class ProgressSyncControllerTest {
                 lastPausedAtEpochMs = null,
                 preferredSpeed = state.preferredSpeed
             )
+            return true
         }
     }
 
     private class FakeLedger : ProgressSyncLedger {
         val synced = mutableMapOf<Pair<String, String>, Long>()
         val attempts = mutableMapOf<Pair<String, String>, Long>()
+        private val revisions = mutableMapOf<Pair<String, String>, ProgressRevision>()
+        override fun exactRevision(uid: String, editionId: String): ProgressRevision? =
+            revisions[uid to editionId]?.takeIf { it.millis == synced[uid to editionId] }
+        override fun recordExactRevision(uid: String, editionId: String, revision: ProgressRevision) {
+            revisions[uid to editionId] = revision
+            synced[uid to editionId] = revision.millis
+        }
         override fun lastSyncedServerMs(uid: String, editionId: String): Long? = synced[uid to editionId]
         override fun recordSyncedServerMs(uid: String, editionId: String, serverMs: Long) {
             synced[uid to editionId] = serverMs
@@ -76,6 +89,9 @@ class ProgressSyncControllerTest {
 
     private class FakeStore : ListenerProgressSyncStore {
         val pushed = mutableListOf<RemoteListeningState>()
+        var conditionalWrites = 0
+        var sessionMatches: (String) -> Boolean = { true }
+        override fun isCurrentSession(uid: String): Boolean = sessionMatches(uid)
         var cloud: Map<String, Map<String, Any>> = emptyMap()
         var pushStamp: Long? = 9000L
         var afterFetch: () -> Unit = {}
@@ -89,23 +105,46 @@ class ProgressSyncControllerTest {
          */
         var fetchDelayMs: Long? = null
 
+        private var awaitingAcknowledgement: String? = null
+
+        private fun exactDocument(documentId: String, raw: Map<String, Any>): Map<String, Any> {
+            val fields = raw + (ProgressSyncCodec.FIELD_UID to documentId.substringBeforeLast("_"))
+            val stamp = (fields[ProgressSyncCodec.FIELD_UPDATED_AT] as? Number)?.toLong() ?: return fields
+            return fields + (ProgressSyncCodec.LOCAL_REVISION to ProgressRevision(
+                stamp / 1000L, ((stamp % 1000L) * 1_000_000L).toInt(), progressFingerprint(fields)))
+        }
+
         override suspend fun fetchDocument(documentId: String): Map<String, Any>? {
+            if (awaitingAcknowledgement == documentId) {
+                awaitingAcknowledgement = null
+                beforeStamp()
+                val stamp = pushStamp ?: return null
+                val confirmed = overwriteBeforeStamp ?: (writtenFields + (ProgressSyncCodec.FIELD_UPDATED_AT to stamp))
+                cloud = cloud + (documentId to confirmed)
+                return exactDocument(documentId, confirmed)
+            }
             fetchDelayMs?.let { delay(it) }
             afterFetch()
-            return cloud[documentId]
+            return cloud[documentId]?.let { exactDocument(documentId, it) }
         }
-        override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
-            writtenFields = fields
-            pushed += ProgressSyncCodec.fromDocument(
-                fields + mapOf(ProgressSyncCodec.FIELD_UPDATED_AT to (pushStamp ?: 0L))
-            )!!
+
+        override suspend fun writeConditionalDocument(documentId: String, fields: Map<String, Any>,
+            expected: ProgressRevision?, stillAllowed: () -> Boolean): Boolean {
+            val existing = cloud[documentId]
+            val current = existing?.let { exactDocument(documentId, it) }?.get(ProgressSyncCodec.LOCAL_REVISION) as? ProgressRevision
+            val decision = conditionalProgressDecision(existing != null, current, expected,
+                progressFingerprint(fields), stillAllowed())
+            if (decision == ProgressWriteDecision.REJECT) return false
+            if (decision == ProgressWriteDecision.WRITE) conditionalWrites++
+            // Count transport submissions to retain the pacing/handoff witnesses.
+            // ACKNOWLEDGE does not constitute another server write.
+            pushed += ProgressSyncCodec.fromDocument(fields +
+                (ProgressSyncCodec.FIELD_UPDATED_AT to (pushStamp ?: 0L)))!!
+            writtenFields = if (decision == ProgressWriteDecision.ACKNOWLEDGE) existing!! else fields
+            awaitingAcknowledgement = documentId
             return true
         }
-        override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? {
-            beforeStamp()
-            val stamp = pushStamp ?: return null
-            return confirmedListeningWriteStamp(overwriteBeforeStamp ?: (writtenFields + (ProgressSyncCodec.FIELD_UPDATED_AT to stamp)), expectedFields)
-        }
+
     }
 
     /** The offline bootstrap profile: uid starts with `local-`, nothing may upload. */
@@ -512,6 +551,15 @@ class ProgressSyncControllerTest {
         assertTrue(ledger.synced.isEmpty())
     }
 
+    private fun proveCurrentServerCheckpoint(store: FakeStore, ledger: FakeLedger) {
+        val documentId = ProgressSyncPolicy.documentId("account-a", "ed-1")
+        val fields = store.cloud.getValue(documentId) + (ProgressSyncCodec.FIELD_UID to "account-a")
+        val stamp = (fields.getValue(ProgressSyncCodec.FIELD_UPDATED_AT) as Number).toLong()
+        assertEquals("fixture must seed only the already-observed older cloud state", 7000L, stamp)
+        ledger.recordExactRevision("account-a", "ed-1", ProgressRevision(
+            stamp / 1000L, ((stamp % 1000L) * 1_000_000L).toInt(), progressFingerprint(fields)))
+    }
+
     @Test
     fun `newer push during final identity recheck prevents applying the older pull`() = runBlocking {
         val backing = SwitchingIdentity()
@@ -522,13 +570,17 @@ class ProgressSyncControllerTest {
         var reads = 0
         val identity = object : ListenerIdentity by backing {
             override suspend fun current(): ListenerProfile {
-                if (++reads == 2) controller.pushAfterSave(bookId, immediate = true)
+                if (++reads == 2) {
+                    proveCurrentServerCheckpoint(store, ledger)
+                    controller.pushAfterSave(bookId, immediate = true)
+                }
                 return backing.profile
             }
         }
         controller = ProgressSyncController(identity, mirror, store, ledger)
         controller.pullBeforeResume(bookId)
         assertEquals(1, store.pushed.size)
+        assertEquals("watermark requires a fresh conditional write and acknowledgement", 1, store.conditionalWrites)
         assertEquals(0, mirror.appliedCount)
         assertEquals(10L, mirror.rows["ed-1"]!!.currentPositionSeconds)
         assertEquals(9000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
@@ -544,13 +596,17 @@ class ProgressSyncControllerTest {
         var reads = 0
         val identity = object : ListenerIdentity by backing {
             override suspend fun current(): ListenerProfile {
-                if (++reads == 3) controller.pushAfterSave(bookId, immediate = true)
+                if (++reads == 3) {
+                    proveCurrentServerCheckpoint(store, ledger)
+                    controller.pushAfterSave(bookId, immediate = true)
+                }
                 return backing.profile
             }
         }
         controller = ProgressSyncController(identity, mirror, store, ledger)
         controller.pullBeforeResume(bookId)
         assertEquals(1, store.pushed.size)
+        assertEquals("watermark requires a fresh conditional write and acknowledgement", 1, store.conditionalWrites)
         assertEquals(0, mirror.appliedCount)
         assertEquals(10L, mirror.rows["ed-1"]!!.currentPositionSeconds)
         assertEquals(9000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
@@ -563,11 +619,65 @@ class ProgressSyncControllerTest {
         val ledger = FakeLedger()
         val store = FakeStore().apply { cloud = mapOf(keyFor(identity) to newerCloudRow()) }
         val controller = ProgressSyncController(identity, mirror, store, ledger)
-        mirror.beforeApply = { controller.pushAfterSave(bookId, immediate = true) }
+        mirror.beforeApply = {
+            mirror.rows["ed-1"] = mirror.rows.getValue("ed-1").copy(currentPositionSeconds = 120L)
+            proveCurrentServerCheckpoint(store, ledger)
+            controller.pushAfterSave(bookId, immediate = true)
+        }
         controller.pullBeforeResume(bookId)
-        assertEquals(1, mirror.appliedCount)
+        assertEquals("stale pull must not apply after a newer local checkpoint", 0, mirror.appliedCount)
+        assertEquals(120L, mirror.rows.getValue("ed-1").currentPositionSeconds)
         assertEquals(1, store.pushed.size)
+        assertEquals("watermark requires a fresh conditional write and acknowledgement", 1, store.conditionalWrites)
         assertEquals(9000L, ledger.lastSyncedServerMs("account-a", "ed-1"))
+    }
+
+    @Test
+    fun `local rewind saved during suspended pull apply survives without any cloud acknowledgement`() = runBlocking {
+        val identity = SwitchingIdentity()
+        val (mirror, bookId) = seededMirror()
+        val ledger = FakeLedger()
+        val store = FakeStore().apply { cloud = mapOf(keyFor(identity) to newerCloudRow()) }
+        val controller = ProgressSyncController(identity, mirror, store, ledger)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        mirror.beforeApply = { entered.complete(Unit); release.await() }
+        val pull = async { controller.pullBeforeResume(bookId) }
+        entered.await()
+        mirror.rows["ed-1"] = mirror.rows.getValue("ed-1").copy(
+            currentPositionSeconds = 3L, lastPausedAtEpochMs = 222_000L)
+        release.complete(Unit)
+        pull.await()
+        assertEquals(0, mirror.appliedCount)
+        assertEquals(3L, mirror.rows.getValue("ed-1").currentPositionSeconds)
+        assertEquals(222_000L, mirror.rows.getValue("ed-1").lastPausedAtEpochMs)
+        assertTrue("no push was needed to protect the local checkpoint", store.pushed.isEmpty())
+        assertNull("unapplied remote state must not advance watermark", ledger.lastSyncedServerMs("account-a", "ed-1"))
+    }
+
+    @Test
+    fun `account switched during suspended local apply cannot receive old owner progress`() = runBlocking {
+        val identity = SwitchingIdentity()
+        val (mirror, bookId) = seededMirror()
+        val ledger = FakeLedger()
+        val store = FakeStore().apply {
+            cloud = mapOf(keyFor(identity) to newerCloudRow())
+            sessionMatches = { uid -> identity.profile.uid == uid }
+        }
+        val controller = ProgressSyncController(identity, mirror, store, ledger)
+        val before = mirror.rows.getValue("ed-1")
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        mirror.beforeApply = { entered.complete(Unit); release.await() }
+        val pull = async { controller.pullBeforeResume(bookId) }
+        entered.await()
+        identity.switchToB()
+        release.complete(Unit)
+        pull.await()
+        assertEquals(0, mirror.appliedCount)
+        assertEquals(before, mirror.rows.getValue("ed-1"))
+        assertNull(ledger.lastSyncedServerMs("account-a", "ed-1"))
+        assertNull(ledger.lastSyncedServerMs("account-b", "ed-1"))
     }
 
     @Test

@@ -140,6 +140,72 @@ class CatalogHealthTest(unittest.TestCase):
         self.assertEqual('unavailable', metrics['content_complaints']['status'])
 
 
+    def test_source_success_cli_is_read_only_and_redacts_identifiers(self):
+        cooldowns = Path(self.temp.name) / 'private-cooldowns.tsv'
+        cooldowns.write_text('https://private.example/token\t0\t0\t0\t700\n'
+                             'personal-source\t2\t900\t120000\t600')
+        self.db.commit()
+        before_db, before_export = self.path.read_bytes(), cooldowns.read_bytes()
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors), patch.object(health.time, 'time_ns', return_value=1_000_000_000):
+            self.assertEqual(0, health.main(['--test-db', str(self.path), '--test-source-cooldowns', str(cooldowns)]))
+        self.assertEqual(before_db, self.path.read_bytes())
+        self.assertEqual(before_export, cooldowns.read_bytes())
+        result = json.loads(output.getvalue())
+        self.assertEqual({'status': 'available', 'epoch_millis': 700}, result['metrics']['last_success'])
+        self.assertIn('not catalog freshness', result['definitions']['last_success'])
+        for secret in ('private.example', 'personal-source', str(cooldowns)):
+            self.assertNotIn(secret, output.getvalue() + errors.getvalue())
+
+    def test_missing_or_unreadable_source_export_keeps_other_metrics(self):
+        self.db.commit()
+        for contents in (None, b'\xff'):
+            path = Path(self.temp.name) / 'missing-or-invalid.tsv'
+            if contents is not None:
+                path.write_bytes(contents)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(0, health.main(['--test-db', str(self.path), '--test-source-cooldowns', str(path)]))
+            metrics = json.loads(output.getvalue())['metrics']
+            self.assertEqual('unavailable', metrics['last_success']['status'])
+            self.assertEqual('available', metrics['unique_works']['status'])
+
+    def test_source_export_cli_reads_at_most_limit_plus_one_byte(self):
+        self.db.commit()
+        stream = io.BytesIO(b'x' * 4_000_001)
+        with patch.object(stream, 'read', wraps=stream.read) as read, patch.object(Path, 'open', return_value=stream), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(0, health.main(['--test-db', str(self.path), '--test-source-cooldowns', 'fixture.tsv']))
+            read.assert_called_once_with(4_000_001)
+        self.assertEqual('unavailable', json.loads(output.getvalue())['metrics']['last_success']['status'])
+
+
+class SourceSuccessTest(unittest.TestCase):
+    def test_latest_success_survives_failure_and_legacy_rows(self):
+        text = 'old\t1\t100\t60000\nready\t0\t0\t0\t600\nfailed\t2\t900\t120000\t800\n'
+        self.assertEqual({'status': 'available', 'epoch_millis': 800}, health.source_last_success(text, 1000))
+
+    def test_absence_legacy_and_no_success_are_unknown(self):
+        for text in (None, '', 'old\t1\t100\t60000', 'new\t0\t0\t0\t'):
+            with self.subTest(text=text):
+                self.assertEqual('unavailable', health.source_last_success(text, 1000)['status'])
+
+    def test_invalid_export_does_not_salvage_a_plausible_success(self):
+        invalid = [
+            'missing', 's\t0\t0\t0\t100\textra', ' \t0\t0\t0\t100',
+            's\t-1\t0\t0\t100', 's\t2147483648\t0\t0\t100',
+            's\t0\t1001\t0\t100', 's\t0\t0\t0\t1001',
+            's\t0\t0\t0\t-1', 's\t0\t0\t0\tnan',
+            's\t0\t0\t0\t١', 's\t0\t0\t9223372036854775808\t100',
+            's\t0\t0\t0\t' + '9' * 5000,
+            'same\t0\t0\t0\t100\nsame\t0\t0\t0\t200',
+            'x' * 4_000_001,
+        ]
+        for text in invalid:
+            with self.subTest(text=text[:80]):
+                result = health.source_last_success('valid\t0\t0\t0\t50\n' + text, 1000)
+                self.assertEqual('unavailable', result['status'])
+                self.assertNotIn('epoch_millis', result)
+
+
 def export(rows):
     body = []
     for index, (finding, confidence, automatic) in enumerate(rows):

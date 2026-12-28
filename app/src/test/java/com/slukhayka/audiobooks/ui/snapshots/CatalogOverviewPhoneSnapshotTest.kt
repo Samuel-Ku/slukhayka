@@ -54,7 +54,7 @@ class CatalogOverviewPhoneSnapshotTest {
                 // Render the fixture only once both overlapping shelves have their book.
                 withTimeout(15_000) {
                     catalog.discoveryCollections.first { shelves ->
-                        listOf("Класика", "Історична проза").all { name ->
+                        listOf("Класика", "Історична проза", "Роман").all { name ->
                             shelves.any { it.name == name && it.books.any { book -> book.catalogWorkId == written.work.id } }
                         }
                     }
@@ -86,23 +86,40 @@ class CatalogOverviewPhoneSnapshotTest {
     }
 
     @Test fun mixedCollectionsKeepCatalogEntryVisible() {
-        content(false)
-        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Переглянути всі").fetchSemanticsNodes().isNotEmpty() }
+        // A personalised shelf can read the same Room rows independently of the fixture catalog.
+        val preferences = ApplicationProvider.getApplicationContext<App>().recommendationPreferences
+        val enabled = preferences.settings.value.localPersonalizationEnabled
+        try {
+            preferences.setLocalEnabled(false)
+            captureMixedCollections()
+        } finally {
+            preferences.setLocalEnabled(enabled)
+        }
+    }
+
+    private fun captureMixedCollections() {
+        val workId = content(false)
+        // The title also occurs on other shelves. Wait for the curated card
+        // and both collapsed genre rows in the same composition.
+        val card = compose.onNodeWithTag("collection_book_${workId.hashCode()}")
+        val classics = compose.onNodeWithTag("overview_see_all_Класика")
+        val genres = listOf("Історична проза", "Роман").map { compose.onNodeWithTag("overview_see_all_$it") }
+        try {
+            compose.waitUntil(15_000) {
+                classics.isDisplayed() && card.isDisplayed() && genres.all { it.isDisplayed() }
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(compose.onRoot().printToString(), e)
+        }
         compose.onNodeWithTag("overview_mode_catalog").assertIsDisplayed()
-        compose.onAllNodesWithContentDescription("Переглянути всі").onFirst().assertIsDisplayed()
+        classics.assertContentDescriptionEquals("Переглянути всі")
+        genres.forEach { it.assertTextContains("1 книга") }
+        compose.onNodeWithText("Маруся Чурай").assertIsDisplayed()
         val search = compose.onNodeWithTag("home_search_surface").getUnclippedBoundsInRoot()
         val modes = compose.onNodeWithTag("overview_mode_catalog").getUnclippedBoundsInRoot()
         val routes = compose.onNodeWithTag("navigation_chip_Рейтинг").getUnclippedBoundsInRoot()
         org.junit.Assert.assertTrue("The chips must clear the search field", modes.top >= search.bottom + 8.dp)
         org.junit.Assert.assertEquals("Mode and navigation share one rail", modes.top, routes.top)
-        // The header can appear before the book row has been laid out.
-        val firstBook = compose.onAllNodesWithText("Маруся Чурай").onFirst()
-        try {
-            compose.waitUntil(15000) { firstBook.isDisplayed() }
-        } catch (e: Throwable) {
-            throw AssertionError(compose.onRoot().printToString(), e)
-        }
-        firstBook.assertIsDisplayed()
         compose.onRoot().captureRoboImage("src/test/snapshots/catalog_overview_collections_phone.png")
     }
     @Test fun catalogKeepsSearchAndModeVisibleAfterScrollingBooks() {

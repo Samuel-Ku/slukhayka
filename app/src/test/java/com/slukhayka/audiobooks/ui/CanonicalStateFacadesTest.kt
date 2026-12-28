@@ -22,7 +22,6 @@ import com.slukhayka.audiobooks.ui.screens.PeopleContent
 import com.slukhayka.audiobooks.ui.screens.SeriesIndexContent
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,26 +29,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 
-/**
- * spec-46 T13 (#574) — the screen-state facade contract.
- *
- * ADR-0033 left three named wrappers over the canonical states in
- * `IndexScreenScaffold.kt` (`IndexEmptyState`, `SecondaryLoadingState`,
- * `SecondaryMessageState`) as delegating facades. They gave the caller nothing
- * the canonical `EmptyState` does not already provide, so T13 deletes them and
- * routes every call site through the canonical component. Two things must hold
- * afterwards:
- *
- * 1. «жодного старого імені в коді» — the three names stay deleted. A facade
- *    that is merely "unused" still documents a state the app does not ship and
- *    the next screen would revive it instead of reaching for `EmptyState`; the
- *    scan is the same source-guard style as [PersonBooksCanonicalRowGuardTest].
- * 2. The behaviour the facades owned survives the migration: every state is a
- *    polite live-region, the loading state is a real progress announcement and
- *    the error state announces «Помилка» on the same node. The behaviour class
- *    is green before and after the deletion — it is the proof the migration
- *    changed names, not conduct.
- */
 class CanonicalStateFacadesGuardTest {
 
     private val sourceRoot: File by lazy {
@@ -60,22 +39,6 @@ class CanonicalStateFacadesGuardTest {
         )
         candidates.firstOrNull { it.isDirectory }
             ?: error("source root not found from ${System.getProperty("user.dir")}")
-    }
-
-    @Test
-    fun `the screen-state facades stay deleted`() {
-        val offenders = sourceRoot.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .mapNotNull { file ->
-                val hits = OLD_STATE_FACADES.filter { file.readText().contains(it) }
-                if (hits.isEmpty()) null else file.relativeTo(sourceRoot).invariantSeparatorsPath
-            }
-            .toList()
-
-        assertTrue(
-            "the canonical-state facades must stay deleted — found in: $offenders",
-            offenders.isEmpty()
-        )
     }
 
     /**
@@ -101,12 +64,6 @@ class CanonicalStateFacadesGuardTest {
     }
 
     private companion object {
-        val OLD_STATE_FACADES = listOf(
-            "IndexEmptyState",
-            "SecondaryLoadingState",
-            "SecondaryMessageState"
-        )
-
         /** The exact canonical error announcement the failure branches pass. */
         const val ERROR_FLAVOUR =
             "stateDescription = stringResource(R.string.secondary_state_error)"

@@ -143,8 +143,13 @@ class FullSuiteWrapperTest(unittest.TestCase):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             fresh = set(self.leftovers()) - known
-            if fresh:
-                return sorted(fresh)[-1]
+            # mkdir precedes writing owner.pid. Gradle receives this TMPDIR
+            # only after the wrapper has finished claiming the directory.
+            if fresh and self.gradle_log.is_file():
+                started = self.gradle_log.read_text(encoding="utf-8").splitlines()
+                for name in sorted(fresh):
+                    if str(self.tmp / name) in started:
+                        return name
             if process.poll() is not None:
                 break
             time.sleep(0.05)

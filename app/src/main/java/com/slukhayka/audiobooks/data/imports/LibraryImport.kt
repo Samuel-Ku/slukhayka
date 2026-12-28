@@ -2468,12 +2468,12 @@ class LibraryImport(
      */
     suspend fun rescanLocalFolder(treeUri: String): RescanReport = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext RescanReport(treeUri)
-        val entries = runCatching { LocalFolderScanner.scan(ctx, Uri.parse(treeUri)) }.getOrElse {
+        val scan = runCatching { LocalFolderScanner.scanForRescan(ctx, Uri.parse(treeUri)) }.getOrElse {
             Log.w("AudiobookRepo", "Re-scan could not open tree $treeUri", it)
             return@withContext RescanReport(treeUri)
         }
-        if (entries.isEmpty()) return@withContext RescanReport(treeUri)
-        rescanAudioEntries(entries, treeUri)
+        if (scan.entries.isEmpty() && scan.partialDocumentUris.isEmpty()) return@withContext RescanReport(treeUri)
+        rescanAudioEntries(scan.entries, treeUri, scan.partialDocumentUris)
     }
 
     /**
@@ -2487,7 +2487,11 @@ class LibraryImport(
      * copies survive every outcome (wayfinder #59): nothing here ever deletes a
      * row or a file.
      */
-    suspend fun rescanAudioEntries(entries: List<LocalAudioEntry>, treeUri: String): RescanReport =
+    suspend fun rescanAudioEntries(
+        entries: List<LocalAudioEntry>,
+        treeUri: String,
+        partialDocumentUris: Set<String> = emptySet()
+    ): RescanReport =
         withContext(Dispatchers.IO) {
             // #618 — a rescan is a local write: serialise it with imports and sweep
             // stale staging leftovers before it runs.
@@ -2530,7 +2534,7 @@ class LibraryImport(
                         )
                     }
                 }
-                if (scanned.isEmpty()) return@withLock RescanReport(treeUri, skippedFiles = entries.size)
+                if (scanned.isEmpty() && partialDocumentUris.isEmpty()) return@withLock RescanReport(treeUri, skippedFiles = entries.size)
 
                 // ADR-0007: hashes live on the track rows — the library-wide dedupe
                 // pool is every track's content hash.
@@ -2589,7 +2593,7 @@ class LibraryImport(
                         owners.isEmpty() || bookId in owners
                     }.toSet())
 
-                var report = RescanReport(treeUri, skippedFiles = entries.size - scanned.size)
+                var report = RescanReport(treeUri, skippedFiles = entries.size - scanned.size + partialDocumentUris.size)
                 suspend fun chapterInputFor(file: FolderRescan.RescanFile): LocalChapterInput? {
                     val entry = entries.first { it.fileName == file.fileName && it.parentFolder == file.parentFolder }
                     return when (val result = chapterForRescan(entry, sanitizeLocalBaseName(file.fileName), file.contentHash)) {
@@ -2691,7 +2695,11 @@ class LibraryImport(
                     }
                     val diff = FolderRescan.computeDiff(storedTracks, libraryHashSet, files)
                     val lineage = memory.firstOrNull { it.bookId == book.id }
-                    val missing = if (lineage == null) diff.missingTracks else diff.missingTracks.filter { it.contentHash in lineage.hashes }
+                    val partialHashes = localTracks.filter { it.url in partialDocumentUris }
+                        .mapNotNull { it.contentHash }.toSet()
+                    val missing = diff.missingTracks.filter {
+                        it.contentHash !in partialHashes && (lineage == null || it.contentHash in lineage.hashes)
+                    }
                     val moved = if (lineage == null) diff.movedFiles else files.filter { file ->
                         localTracks.any { it.contentHash == file.contentHash } &&
                             file.contentHash !in lineage.files[LocalImportGrouping.fileKey(file.fileName, file.parentFolder)]?.hashes.orEmpty()

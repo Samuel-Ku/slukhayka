@@ -1,4 +1,4 @@
-"""SQLite in memory, Room schema 56. Run from the repository root.
+"""SQLite in memory, Room schema 58. Run from the repository root.
 
 python3 scripts/bench_catalog_language.py 100 1000 10000
 git show 4a159a40:app/src/main/java/com/slukhayka/audiobooks/data/db/AudiobookDao.kt \
@@ -15,7 +15,7 @@ from time import perf_counter
 
 APP = Path(__file__).resolve().parents[1] / "app"
 DAO = APP / "src/main/java/com/slukhayka/audiobooks/data/db/AudiobookDao.kt"
-SCHEMA = APP / "schemas/com.slukhayka.audiobooks.data.db.AudiobookDatabase/56.json"
+SCHEMA = APP / "schemas/com.slukhayka.audiobooks.data.db.AudiobookDatabase/58.json"
 SORTS = ("pagedWorksFeedRecent", "pagedWorksFeedByTitle")
 COUNT = "observeFilteredWorkCount"
 

@@ -34,7 +34,13 @@ data class WorkFacetFilter(
     /** Only explicit full narrations qualify; unknown is not full. */
     val unabridgedOnly: Boolean = false,
     /** No listening state or completed pass on any rendition of the Work. */
-    val unplayedOnly: Boolean = false
+    val unplayedOnly: Boolean = false,
+    /**
+     * Any selected source may carry the Work. [languages] is the global Work
+     * preference (Spec-45). Use [catalogLanguages] for the selected rendition.
+     * [playableNow] excludes shared Editions when a site cannot be identified.
+     */
+    val sourceIds: Set<String> = emptySet()
 ) {
     init {
         require(genreIds.size <= MAX_VALUES_PER_DIMENSION)
@@ -43,6 +49,8 @@ data class WorkFacetFilter(
         require(languages.size <= MAX_VALUES_PER_DIMENSION)
         require(catalogLanguages.size <= MAX_VALUES_PER_DIMENSION)
         require(narratorIds.size <= MAX_VALUES_PER_DIMENSION)
+        require(sourceIds.size <= MAX_VALUES_PER_DIMENSION)
+        require(sourceIds.none { it.isBlank() })
     }
 
     companion object {

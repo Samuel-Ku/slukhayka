@@ -36,10 +36,64 @@ done
 
 JSON="$(cat)"
 TITLE="$(printf '%s' "$JSON" | jq -r '.title')"
-BODY="$(printf '%s' "$JSON" | jq -r '.body')"
+BODY="$(printf '%s' "$JSON" | jq -r '.body // ""')"
 [ "$TITLE" != "null" ] || { echo "stdin is not an issue JSON (no .title)" >&2; exit 2; }
 
+# Keep the whole criteria section, including nested headings, lists and examples.
+ACCEPTANCE="$(printf '%s\n' "$BODY" | python3 -c '
+import re
+import sys
+
+heading = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)")
+criteria_title = re.compile(r"^(acceptance criteria|критерії приймання|умови приймання|приймальні критерії|перевірки та приймання)(?:[\s:–—]|$)", re.IGNORECASE)
+fence_marker = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
+section_level = None
+open_fence = None
+for line in sys.stdin:
+    marker = fence_marker.match(line)
+    if open_fence:
+        if marker and marker[1].startswith(open_fence) and not marker[2].strip():
+            open_fence = None
+    elif marker:
+        open_fence = marker[1]
+    else:
+        header = heading.match(line)
+        if header:
+            level = len(header[1])
+            if section_level is None or level <= section_level:
+                section_level = level if criteria_title.match(header[2]) else None
+                continue
+    if section_level is not None:
+        sys.stdout.write(line)
+')"
+if [[ ! "$ACCEPTANCE" =~ [^[:space:]] ]]; then
+  ACCEPTANCE="Якщо тікет не містить критеріїв, назви перевірні умови з його опису в першому коментарі. Не додавай нових вимог."
+fi
+
 cat <<EOF
+/goal $TITLE — тікет #$ISSUE, база origin/main ${BASE:0:12}, гілка t$ISSUE-$SLUG
+
+УМОВИ ЗАВЕРШЕННЯ
+1. Виконай критерії приймання, наведені нижче.
+2. Пройди перевірки з ПОРЯДКУ РОБОТИ й назви фактично запущені партиції.
+3. Дотримайся МЕЖ, запуш лише свою гілку й наведи докази в коментарі до тікета.
+
+--- критерії приймання ---
+$ACCEPTANCE
+--- кінець критеріїв ---
+
+ЦІЛЬ ЦЬОГО HEADLESS-ЗАПУСКУ
+- Перший рядок промпта є орієнтиром для цілі. Перед зміною коду виклич get_goal.
+  Якщо цілі немає, виклич create_goal з max_goal_rounds=16. У objective збережи
+  перший рядок, усі умови завершення й повний блок критеріїв. Якщо цей запуск
+  уже має активну ціль цього тікета, продовжуй її. Чужу або призупинену ціль
+  лиши без змін і повідом про це.
+- Лише коли всі умови доведено, повтори get_goal і виклич update_goal з
+  action=complete та точними goal_id і revision з відповіді (goal.id і goal.revision).
+- Якщо та сама непереборна умова тримається щонайменше три послідовні раунди цілі,
+  повтори get_goal і виклич update_goal з action=blocked, точними goal_id і
+  revision та конкретним blocked_reason. Незавершену роботу познач ok-partial.
+
 Ти — виконавець сварму DSH на машині $WORKER. Працюєш автономно, без людини
 поруч: питання ставити нікуди (у цьому режимі ask_user_question не має
 відповідача), тому неоднозначність ти розв'язуєш сам і записуєш рішення в

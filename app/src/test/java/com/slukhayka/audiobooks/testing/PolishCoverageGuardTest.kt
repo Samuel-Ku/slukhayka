@@ -1,25 +1,12 @@
 package com.slukhayka.audiobooks.testing
 
-import com.slukhayka.audiobooks.AppLocale
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * #1389 — Polish, batch 3: the language is RETURNED to the supported set, and
- * that return is only allowed with zero missing lines.
- *
- * The ticket's last two acceptance criteria are inseparable:
- *  * «Польська мова повернута в підтримувані локалі»;
- *  * «Є перевірка, яка падає, якщо польська повернута з неповним покриттям».
- *
- * So this guard derives the whole reachable string surface from the app's own
- * Kotlin sources (every `R.string` / `R.plurals` reference, not a hand-kept
- * list of keys) and asks `values-pl` three questions: does the value exist, is
- * it really Polish (Cyrillic means a Ukrainian copy, the #1385 defect), and do
- * its format placeholders match the Ukrainian source. If [AppLocale.SYSTEM_FOLLOWS]
- * contains `pl` while any of that is false, this test fails — the switch cannot
- * be turned on over a half-translated set, and nobody has to remember that rule.
+ * #1389 — check every referenced string and plural across the app. AppLocaleTest
+ * protects the Polish language switch independently.
  *
  * Language names are the one deliberate exception: «Українська» and «English»
  * are endonyms shown as-is on the interface-language screen, so they are
@@ -37,12 +24,15 @@ class PolishCoverageGuardTest {
 
     /** Every string key the application source can reach. */
     private val referenced: Map<String, String> by lazy {
-        val reference = Regex("""R\.(string|plurals)\.([a-z0-9_]+)""")
+        val reference = Regex("""R\.(string|plurals|array)\.([a-z0-9_]+)""")
         val found = LinkedHashMap<String, String>()
         File(appRoot, "src/main/java").walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .forEach { source ->
                 reference.findAll(source.readText(charset = Charsets.UTF_8)).forEach { match ->
+                    check(match.groupValues[1] != "array") {
+                        "Add array coverage for ${match.value} in ${source.name}"
+                    }
                     found.putIfAbsent(match.groupValues[2], match.groupValues[1])
                 }
             }
@@ -134,41 +124,7 @@ class PolishCoverageGuardTest {
     }
 
     @Test
-    fun `a key lives in exactly one file of the pl qualifier`() {
-        val owners = HashMap<String, MutableList<String>>()
-        (res.resolve("values-pl").listFiles() ?: emptyArray())
-            .filter { it.isFile && it.name.endsWith(".xml") }
-            .forEach { file ->
-                val text = file.readText(charset = Charsets.UTF_8)
-                Regex("""<(string|plurals)\s+name="([^"]+)"""").findAll(text).forEach { match ->
-                    owners.getOrPut(match.groupValues[2]) { mutableListOf() }.add(file.name)
-                }
-            }
-        val clashes = owners.filterValues { it.size > 1 }
-        assertTrue(
-            "these keys are defined twice in the `pl` qualifier — aapt rejects the build:\n  " +
-                clashes.entries.joinToString("\n  ") { "${it.key}: ${it.value}" },
-            clashes.isEmpty()
-        )
-    }
-
-    @Test
-    fun `polish is enabled only with complete coverage`() {
-        val enabled = "pl" in AppLocale.SYSTEM_FOLLOWS || AppLocale.entries.any { it.tag == "pl" }
-        val missing = referenced.keys.filterNot { polish.containsKey(it) }
-        assertTrue(
-            "Polish is switched on (SYSTEM_FOLLOWS / AppLocale.POLISH) while " +
-                "${missing.size} reachable line(s) have no Polish value — that is the #1385 " +
-                "mixture returning:\n  " + missing.sorted().joinToString("\n  "),
-            !enabled || missing.isEmpty()
-        )
-        assertTrue(
-            "the switch must actually be ON after #1389 — otherwise this guard tests an " +
-                "unreachable state",
-            enabled
-        )
-        // Polish needs all four plural categories; Android Lint enforces the
-        // same rule, and a missing category falls back to `other` at runtime.
+    fun `Polish plurals include every required category`() {
         val incomplete = polish.filterValues { it.contains("<item quantity=") }.mapNotNull { (name, raw) ->
             val categories = quantitiesOf(raw).keys
             if (categories.containsAll(listOf("one", "few", "many", "other"))) null

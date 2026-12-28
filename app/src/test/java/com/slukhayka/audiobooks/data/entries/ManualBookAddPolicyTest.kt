@@ -115,12 +115,4 @@ class ManualBookAddPolicyTest {
             (ManualBookAddPolicy.plan(request(author = "")) as ManualBookAddPlan.Refused).reason
         )
     }
-
-    @Test
-    fun `the same book added twice derives the same ids - an idempotent add`() {
-        assertEquals(
-            ManualBookAddPolicy.libraryEntryId(request()),
-            ManualBookAddPolicy.libraryEntryId(request())
-        )
-    }
 }

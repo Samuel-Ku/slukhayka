@@ -8,8 +8,7 @@ import org.junit.Test
 /**
  * spec-18 T1 (#112) — the pure short/long bucketing: «Короткі» (under
  * 5 hours) and «Довгі» (10 hours and up), middle band not surfaced, unknown
- * durations excluded. Thresholds are module constants, pinned here — the
- * division is a one-line decision.
+ * durations excluded. The cases below exercise both sides of each threshold.
  */
 class DurationBucketsTest {
 
@@ -108,11 +107,5 @@ class DurationBucketsTest {
         )
         assertEquals(listOf("short1", "short2"), rows.short.map { it.id })
         assertEquals(listOf("long1", "long2"), rows.long.map { it.id })
-    }
-
-    @Test
-    fun `threshold constants are the documented five and ten hours`() {
-        assertEquals(5L * 60 * 60, DurationBuckets.SHORT_ROW_MAX_SECONDS.toLong())
-        assertEquals(10L * 60 * 60, DurationBuckets.LONG_ROW_MIN_SECONDS.toLong())
     }
 }

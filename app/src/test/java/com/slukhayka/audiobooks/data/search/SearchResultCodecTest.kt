@@ -152,17 +152,9 @@ class SearchResultCodecTest {
         }
 
         val decoded = SearchResultCodec.fromMap(SearchResultCodec.toMap(fetchedAt, manyCards))
-        assertEquals(SearchResultCodec.MAX_RESULTS, decoded?.results?.size)
-    }
-
-    @Test
-    fun `the write cap is about 50 cards`() {
-        // spec-33 T3 (#228): «Ліміт ~50 карток на результат» — the cap sits
-        // in the 50s, not in the hundreds, so the shared base stays bounded.
-        assertTrue(
-            "MAX_RESULTS=${SearchResultCodec.MAX_RESULTS} should be ~50",
-            SearchResultCodec.MAX_RESULTS in 40..60
-        )
+        val count = requireNotNull(decoded).results.size
+        assertEquals(SearchResultCodec.MAX_RESULTS, count)
+        assertTrue("Expected about 50 encoded cards, got $count", count in 40..60)
     }
 
     @Test

@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Spec-32 T4 (#234) — the pure self-healing decision: only a 404/403 stream
+ * Spec-32 T4 (#234) — the pure self-healing decision: only a 404/403/410 stream
  * failure heals (one background re-fetch + one retry with the fresh URL);
  * every other status or an exhausted heal budget surfaces the honest failure
  * immediately. The cause-chain walk ([StreamHealPolicy.responseCodeOf]) is
@@ -15,56 +15,24 @@ import org.junit.Test
 class StreamHealPolicyTest {
 
     @Test
-    fun `a 404 stream failure heals`() {
-        assertTrue(StreamHealPolicy.shouldHeal(404, healAttempts = 0))
+    fun `eligible HTTP failures get exactly one attempt`() {
+        for (code in listOf(403, 404, 410)) {
+            assertTrue("HTTP $code", StreamHealPolicy.shouldHeal(code, 0))
+            assertFalse("HTTP $code after retry", StreamHealPolicy.shouldHeal(code, 1))
+            assertFalse("HTTP $code past budget", StreamHealPolicy.shouldHeal(code, 2))
+            assertTrue("HTTP $code", StreamHealPolicy.budgetExhausted(code, 1))
+        }
     }
 
     @Test
-    fun `a 403 stream failure heals`() {
-        assertTrue(StreamHealPolicy.shouldHeal(403, healAttempts = 0))
-    }
-
-    @Test
-    fun `a 410 expired signature heals exactly once`() {
-        assertTrue(StreamHealPolicy.shouldHeal(410, healAttempts = 0))
-        assertFalse(StreamHealPolicy.shouldHeal(410, healAttempts = 1))
-        assertTrue(StreamHealPolicy.budgetExhausted(410, healAttempts = 1))
-    }
-
-    @Test
-    fun `a moved file (301) never heals`() {
-        assertFalse(StreamHealPolicy.shouldHeal(301, healAttempts = 0))
-        assertFalse(StreamHealPolicy.shouldHeal(302, healAttempts = 0))
-    }
-
-    @Test
-    fun `a server error never heals`() {
-        assertFalse(StreamHealPolicy.shouldHeal(500, healAttempts = 0))
-        assertFalse(StreamHealPolicy.shouldHeal(503, healAttempts = 0))
-    }
-
-    @Test
-    fun `an unknown status never heals`() {
-        assertFalse(StreamHealPolicy.shouldHeal(200, healAttempts = 0))
-        assertFalse(StreamHealPolicy.shouldHeal(429, healAttempts = 0))
-    }
-
-    @Test
-    fun `a missing status never heals`() {
-        assertFalse(StreamHealPolicy.shouldHeal(null, healAttempts = 0))
-    }
-
-    @Test
-    fun `the heal budget is one retry per chapter prepare`() {
-        assertTrue(StreamHealPolicy.shouldHeal(404, healAttempts = 0))
-        assertFalse("one heal already used -> no second retry", StreamHealPolicy.shouldHeal(404, healAttempts = 1))
-        assertFalse(StreamHealPolicy.shouldHeal(403, healAttempts = 1))
-        assertFalse(StreamHealPolicy.shouldHeal(404, healAttempts = 2))
+    fun `other failures never trigger a retry`() {
+        for (code in listOf(null, 200, 301, 302, 429, 500, 503)) {
+            assertFalse("status $code", StreamHealPolicy.shouldHeal(code, 0))
+        }
     }
 
     @Test
     fun `the exhaustion mirror fires exactly when the budget is spent`() {
-        assertTrue(StreamHealPolicy.budgetExhausted(404, healAttempts = 1))
         assertTrue(StreamHealPolicy.budgetExhausted(403, healAttempts = 2))
         assertFalse(StreamHealPolicy.budgetExhausted(404, healAttempts = 0))
         assertFalse("a server error is never a spent heal budget", StreamHealPolicy.budgetExhausted(500, healAttempts = 5))

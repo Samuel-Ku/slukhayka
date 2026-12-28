@@ -80,5 +80,4 @@ class LanguageCodeTest {
         // LibriVox's "Multilingual" is a collection label, not a language.
         assertNull(LanguageCode.normalize("Multilingual"))
     }
-
 }

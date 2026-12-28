@@ -3,12 +3,8 @@ package com.slukhayka.audiobooks.data.downloads
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.DownloadState
-import com.slukhayka.audiobooks.data.source.HttpFetcher
-import com.slukhayka.audiobooks.testing.FakeFetcher
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,11 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * #392 — Foundation: downloadState + size estimation via HEAD + MB progress.
- * Verifies that downloadState survives and that estimate/MB use the shared
- * HttpFetcher (same headers/privacy route) without direct connections.
- */
+/** Room projections for download state before and after the library entry exists. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class OfflineDownloadsFoundationTest {
@@ -51,7 +43,6 @@ class OfflineDownloadsFoundationTest {
         val workId = "work-state-1"
         // Insert a Work so FK for work_sources would pass, but we only test library_entries
         dao.upsertWork(com.slukhayka.audiobooks.data.db.WorkEntity(id = workId, mergeKey = workId, title = "T", author = "A", addedAt = 0L))
-        dao.upsertLibraryEntry(id = bookId, workId = workId, isFavorite = false, createdAt = 0L, downloadProgress = 0f, downloadState = DownloadState.IDLE)
         dao.insertAudiobooks(
             listOf(
                 com.slukhayka.audiobooks.data.db.AudiobookEntity(
@@ -60,11 +51,19 @@ class OfflineDownloadsFoundationTest {
                 )
             )
         )
-        // Simulate download start: set DOWNLOADING
+        dao.upsertLibraryEntry(id = bookId, workId = workId, isFavorite = false, createdAt = 0L,
+            downloadProgress = 0.5f, downloadState = DownloadState.DOWNLOADING)
+        val inserted = requireNotNull(dao.getAudiobookById(bookId))
+        assertEquals(DownloadState.DOWNLOADING, inserted.downloadState)
+        assertEquals(0.5f, inserted.downloadProgress, 0.001f)
+        // Pause before resuming so the update has to change both fields.
+        dao.updateDownloadStateWithState(bookId, false, 0.5f, DownloadState.PAUSED)
+        assertEquals(DownloadState.PAUSED, dao.getAudiobookById(bookId)?.downloadState)
         dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0.05f, state = DownloadState.DOWNLOADING)
         val row = dao.getAudiobookById(bookId)
         assertNotNull(row)
         assertEquals(DownloadState.DOWNLOADING, row!!.downloadState)
+        assertEquals(0.05f, row.downloadProgress, 0.001f)
         // Simulate finish: set IDLE
         dao.updateDownloadStateWithState(bookId, isDownloaded = true, progress = 1f, state = DownloadState.IDLE)
         val row2 = dao.getAudiobookById(bookId)
@@ -93,27 +92,5 @@ class OfflineDownloadsFoundationTest {
         )
 
         assertEquals(DownloadState.IDLE, dao.getAudiobookById(bookId)?.downloadState)
-    }
-
-    @Test
-    fun `downloadState survives process death — read back via BookRow`() = runBlocking {
-        val dao = db.audiobookDao()
-        val bookId = "book-persist-1"
-        val workId = "work-persist-1"
-        dao.upsertWork(com.slukhayka.audiobooks.data.db.WorkEntity(id = workId, mergeKey = workId, title = "T", author = "A", addedAt = 0L))
-        dao.insertAudiobooks(
-            listOf(
-                com.slukhayka.audiobooks.data.db.AudiobookEntity(
-                    id = bookId, title = "T", author = "A", narrator = "", description = "", coverDrawableRes = 0,
-                    genre = "", sourceUrl = "https://4read.org/t.html", isDownloaded = false, totalDurationSeconds = 0, totalChapters = 2
-                )
-            )
-        )
-        dao.upsertLibraryEntry(id = bookId, workId = workId, isFavorite = false, createdAt = 0L, downloadProgress = 0.5f, downloadState = DownloadState.DOWNLOADING)
-        // Simulate process death: close and reopen in-memory DB is not possible, but we can verify via BookRow read
-        val bookRow = dao.getAudiobookById(bookId)
-        assertNotNull(bookRow)
-        assertEquals(DownloadState.DOWNLOADING, bookRow!!.downloadState)
-        assertEquals(0.5f, bookRow.downloadProgress, 0.001f)
     }
 }

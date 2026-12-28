@@ -31,13 +31,6 @@ import java.io.File
  *     extension's magic bytes, so a fourth broken file cannot be committed
  *     quietly.
  *
- * The split into two tests is deliberate and follows
- * [InstrumentedCoverageGuardTest]: one test says "the rest of the tree is
- * clean", the other says "the debt is exactly this list". A single test that
- * merely excluded the known offenders would pass forever on `main` and would
- * also hide the good news — the day the owner regenerates the art, the debt
- * list must shrink, and that edit has to be as visible as an addition.
- *
  * Like [SnapshotGoldenBytesGuardTest] and
  * [com.slukhayka.audiobooks.ui.HardcodedColorGuardTest], this is a disk read on
  * the JVM: no device and no Android runtime. It deliberately names no
@@ -82,37 +75,6 @@ class DrawableMagicBytesGuardTest {
     }
 
     /**
-     * The tree minus the recorded #997 debt. This is where a NEW offender
-     * fails: exactly the recorded files may lie about their format, nothing
-     * else.
-     */
-    @Test
-    fun `every drawable outside the recorded 997 debt matches its extension`() {
-        val offenders = drawableFiles
-            .filterNot { it.isRecordedDebt }
-            .filterNot { it.isValid }
-
-        assertTrue(
-            buildString {
-                appendLine("these files declare a format their magic bytes contradict:")
-                offenders.forEach {
-                    appendLine("  ${it.relative}  [.${it.extension} -> ${it.expectedLabel}]")
-                    appendLine("      ${it.detail}")
-                }
-                appendLine()
-                appendLine("Scanned: ${drawableFiles.size} files in ${drawableDirs.joinToString { it.name }}.")
-                appendLine("A file whose extension lies will not decode, and the UI silently falls back")
-                appendLine("to the typographic cover (#997): the reader sees two texts on the same rows.")
-                appendLine("Regenerate the asset as real art of the declared format. Do not paper over it")
-                appendLine("by renaming the file to a matching extension — the content would still be broken.")
-                appendLine("If this is genuinely impossible right now, add it to $DEBT_PROPERTY in this file")
-                appendLine("with the reason and the owner who owns the fix — never silently.")
-            },
-            offenders.isEmpty()
-        )
-    }
-
-    /**
      * The debt itself, frozen. Growth and shrinkage are both failures here, so
      * neither can happen quietly: one means the defect spread, the other means
      * the art was fixed and the list is now stale.
@@ -129,7 +91,9 @@ class DrawableMagicBytesGuardTest {
             buildString {
                 if (newlyBroken.isNotEmpty()) {
                     appendLine("NEW files in drawable* do not match their extension — the #997 defect spread:")
-                    newlyBroken.forEach { appendLine("  $it") }
+                    drawableFiles.filter { it.relative in newlyBroken }.forEach {
+                        appendLine("  ${it.relative} — ${it.detail}")
+                    }
                     appendLine("  Fix the bytes (real art), or record it in $DEBT_PROPERTY with a reason")
                     appendLine("  and the owner — the point of the list is that it cannot grow silently.")
                     appendLine()
@@ -170,11 +134,8 @@ class DrawableMagicBytesGuardTest {
         val relative = "${dir.name}/${file.name}"
         return DrawableFile(
             relative = relative,
-            extension = extension,
-            expectedLabel = expectation?.label ?: "(no format is declared by this extension)",
             isValid = valid,
             detail = if (valid) "" else describeFailure(file, expectation!!.label, head),
-            isRecordedDebt = KNOWN_BROKEN.any { it.relative == relative }
         )
     }
 
@@ -195,11 +156,8 @@ class DrawableMagicBytesGuardTest {
 
     private data class DrawableFile(
         val relative: String,
-        val extension: String,
-        val expectedLabel: String,
         val isValid: Boolean,
         val detail: String,
-        val isRecordedDebt: Boolean
     )
 
     private data class KnownBroken(val relative: String, val reason: String)

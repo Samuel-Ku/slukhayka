@@ -53,15 +53,6 @@ class NarrationRatingsStoreTest {
     )
 
     @Test
-    fun `putRating writes under the deterministic key`() = runBlocking {
-        val transport = FakeTransport()
-
-        assertTrue(transport.putRating(rating()))
-
-        assertEquals(setOf("work_u1_ed1"), transport.documents.keys)
-    }
-
-    @Test
     fun `a re-edit replaces the same document`() = runBlocking {
         val transport = FakeTransport()
         transport.putRating(rating(stars = 2))
@@ -120,10 +111,11 @@ class NarrationRatingsStoreTest {
     fun `delete removes only the owner's own key`() = runBlocking {
         val transport = FakeTransport()
         transport.putRating(rating(uid = "mine"))
-
         assertFalse(transport.deleteRating("work", "someone-else", "ed1"))
         assertEquals(setOf("work_mine_ed1"), transport.documents.keys)
+
+        transport.putRating(rating(uid = "someone-else"))
         assertTrue(transport.deleteRating("work", "mine", "ed1"))
-        assertEquals(emptyMap<String, Map<String, Any>>(), transport.documents)
+        assertEquals(setOf("work_someone-else_ed1"), transport.documents.keys)
     }
 }

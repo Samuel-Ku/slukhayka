@@ -17,14 +17,6 @@ class DeviceBindingDocumentIdTest {
     private val androidId = "9a3f1c7e55d21b04"
 
     @Test
-    fun `the derivation is stable for the same device`() {
-        assertEquals(
-            DeviceBindingDocumentId.of(androidId),
-            DeviceBindingDocumentId.of(androidId)
-        )
-    }
-
-    @Test
     fun `the golden vector pins the namespace and the input form`() {
         // sha256("slukhayka/device-bindings/v1" + NUL + raw), computed outside
         // this code; changing the namespace or the separator must change this.

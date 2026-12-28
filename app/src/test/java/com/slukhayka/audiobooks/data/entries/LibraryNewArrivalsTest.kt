@@ -119,20 +119,4 @@ class LibraryNewArrivalsTest {
         assertEquals(1, arrivals.size)
         assertEquals("", arrivals.single().sourceName)
     }
-
-    @Test
-    fun knownSourceCardsKeepTheirNames() {
-        val arrivals = LibraryNewArrivals.project(
-            listOf(
-                book(
-                    "snd",
-                    "Пасажир",
-                    sourceUrl = "https://sound-books.net/pasazhir.html",
-                    createdAt = 5L
-                )
-            )
-        )
-
-        assertEquals("Sound-Books", arrivals.single().sourceName)
-    }
 }

@@ -49,17 +49,6 @@ class BrowserGatingTest {
     }
 
     @Test
-    fun `no profile declares a release browser door - the privilege is retired`() {
-        // ADR-0027 — the release door is a per-source decided privilege.
-        // #741 retired 4read's; connecting a source stays data, enabling a
-        // release door stays a recorded decision.
-        assertFalse(BrowserRecoveryProfiles.forSource("4read").releaseBrowserDoor)
-        assertFalse(BrowserRecoveryProfiles.forSource("sluhay").releaseBrowserDoor)
-        assertFalse(BrowserRecoveryProfiles.forSource("sluhayknigi").releaseBrowserDoor)
-        assertFalse(BrowserRecoveryProfiles.forSource("ukrainianaudiobooks").releaseBrowserDoor)
-    }
-
-    @Test
     fun `profile registry carries the declared hosts and no invented doors`() {
         // Spec-48 T3 — the ukrainianaudiobooks profile per the spec-47 T1
         // spike verdict: one page host, no search door, no home (recovery

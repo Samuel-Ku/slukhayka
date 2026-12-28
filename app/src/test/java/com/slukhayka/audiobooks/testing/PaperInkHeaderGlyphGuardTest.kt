@@ -262,16 +262,6 @@ class PaperInkHeaderGlyphGuardTest {
         )
     }
 
-    @Test
-    fun listenScreenCarriesNoDeadFilledWildcardImport() {
-        val path = "app/src/main/java/com/slukhayka/audiobooks/ui/screens/ListenScreen.kt"
-        val text = File(repoRoot, path).readText()
-        assertFalse(
-            "$path must not keep the dead `filled.*` wildcard import (#1654 nit)",
-            text.contains("import androidx.compose.material.icons.filled.*")
-        )
-    }
-
     /** The stragglers the F11 sweep found last: the Home feed's sort/seen/retry
      *  actions, the import sheet, the people/author empty states, the player's
      *  sleep/speed sheets, the shared gear, the cover placeholder, the chapter

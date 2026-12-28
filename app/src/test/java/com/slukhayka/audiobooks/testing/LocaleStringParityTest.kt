@@ -85,5 +85,4 @@ class LocaleStringParityTest {
             polish - ukrainian
         )
     }
-
 }

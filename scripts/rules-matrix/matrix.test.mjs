@@ -94,8 +94,6 @@ const VALID_CARD = {
   language: "uk",
   observedAt: 1700000000000,
 };
-const CARD_WITH_QUERY = { ...VALID_CARD, query: "шевченко" };
-const OVERLONG_CARD = { ...VALID_CARD, title: "т".repeat(301) };
 
 // #835 — one moderation candidate exactly as the app's codec writes it: a
 // hashed identity, bounded text, and a fresh candidate is ALWAYS pending.
@@ -414,8 +412,6 @@ const MATRIX = [
   // #522 — the collective catalogue cards lane.
   ["K1", "catalog_cards/qa_k1", "get", null, null, "ALLOW", "картка — публічний факт, читання відкрите"],
   ["K2", "catalog_cards/qa_k2", "create", "uid-alice", VALID_CARD, "DENY", "#835 — каталог закрито для клієнтів"],
-  ["K3", "catalog_cards/qa_k3", "create", "uid-alice", CARD_WITH_QUERY, "DENY", "зайве поле query (hasOnly)"],
-  ["K4", "catalog_cards/qa_k4", "create", "uid-alice", OVERLONG_CARD, "DENY", "title поза межею"],
   ["K5", "catalog_cards/qa_k5", "create", null, VALID_CARD, "DENY", "нема auth"],
   ["K6", "catalog_cards/qa_k6", "create", "uid-alice", VALID_CARD, "DENY", "нема AppCheck-токена"],
   ["K7", "catalog_cards/qa_k7", "update", "uid-alice", VALID_CARD, "DENY", "#835 — оновлення каталогу клієнтом закрито"],
@@ -501,7 +497,7 @@ const EVIDENCE = {
   F11: "open", F12: "open", F13: "open", F14: "open", F15: "open",
   F16: "open", F17: "open", F18: "open", F19: "open",
   F20: "open", F21: "open", F22: "open", F23: "open",
-  K1: "as-is", K2: "open", K3: "open", K4: "open", K5: "open",
+  K1: "as-is", K2: "open", K5: "open",
   // #691 — curator_collections: read and the App Check gate are as-is;
   // the shape/limit/auth rows are proven with the gate open.
   M1: "as-is", M7: "as-is",

@@ -41,8 +41,8 @@ import com.slukhayka.audiobooks.data.facets.GenreIdentity
 import org.robolectric.annotation.Config
 
 /**
- * Repository seam (spec-23 T4): the endless merged feed pages through a
- * large synthetic catalogue without gaps or duplicates, and the local facet
+ * Repository seam (spec-23 T4): [AcceptanceGateTest] walks the large
+ * catalogue for gaps and duplicates. Here the local facet
  * sets / sort state compose with paging. Pages are pulled directly from
  * the PagingSource (deterministic — no flow-collection timing), which is
  * what Pager does over these sources: an initial Refresh followed by
@@ -377,29 +377,6 @@ class WorkFeedPagingTest {
             setOf("English Fantasy", "English Detective"),
             collectAll(catalog.pagedWorkFeedByTitle(WorkFacetFilter(genreIds = setOf("fantasy", "detective")))).map { it.title }.toSet()
         )
-    }
-
-    @Test
-    fun `feed pages through a large synthetic catalogue without gaps or duplicates`() = runBlocking {
-        val catalog = catalog()
-        val count = 500
-        for (i in 0 until count) {
-            catalog.writeWorkEdition(
-                sourceId = "4read",
-                title = "Книга $i",
-                author = "Автор ${i % 50}",
-                narrator = "",
-                sourceUrl = "https://4read.org/book-$i.html"
-            )
-        }
-        assertEquals(count, dao.countWorks())
-
-        val rows = collectAll(catalog.pagedWorkFeedRecent())
-
-        // Every synthetic book present exactly once — no gaps, no duplicates.
-        assertEquals(count, rows.size)
-        assertEquals(count, rows.map { it.workId }.toSet().size)
-        assertEquals(count, rows.map { it.title }.toSet().size)
     }
 
     @Test

@@ -124,6 +124,107 @@ class WorkFeedPagingTest {
     }
 
     @Test
+    fun `full narration and unplayed filters agree in Room and fake`() = runBlocking {
+        for (storage in listOf(dao, com.slukhayka.audiobooks.testing.FakeAudiobookDao())) {
+            var now = 10_000L
+            val catalog = SourceCatalog(storage, emptyList(), LibraryImport(storage, context, emptyList()),
+                feedNowMillis = { now })
+            val work = catalog.writeWorkEdition("sluhayua", "Full narration", "Автор", "",
+                "https://sluhay.com.ua/full-narration").work
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
+                EditionFacetDelta("full", work.id, narratorId = "a", language = "uk", isAbridged = false,
+                    durationSeconds = 3_600L, availabilityAvailable = true,
+                    availabilityObservedAtMillis = 9_000L, availabilityTtlSeconds = 60L, updatedAt = 1L),
+                EditionFacetDelta("abridged", work.id, narratorId = "b", language = "pl", isAbridged = true,
+                    durationSeconds = 36_000L, availabilityAvailable = true,
+                    availabilityObservedAtMillis = 9_000L, availabilityTtlSeconds = 30L, updatedAt = 2L),
+                EditionFacetDelta("unknown", work.id, language = "uk", durationSeconds = 7_200L,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 9_000L,
+                    availabilityTtlSeconds = 90L, updatedAt = 3L)
+            ))))
+            val full = WorkFacetFilter(unabridgedOnly = true, unplayedOnly = true, playableNow = true)
+            suspend fun expect(filter: WorkFacetFilter, size: Int) {
+                assertEquals(size, catalog.filteredWorkCount(filter).first())
+                for (source in listOf(catalog.pagedWorkFeedRecent(filter), catalog.pagedWorkFeedByTitle(filter))) {
+                    val rows = collectAll(source)
+                    assertEquals(size, rows.size)
+                    if (size > 0 && filter.unabridgedOnly) {
+                        assertEquals("full", rows.single().matchingEditionId)
+                        assertEquals(3_600L, rows.single().durationSeconds)
+                        assertEquals(3_600L, rows.single().durationMaxSeconds)
+                    }
+                }
+            }
+            expect(full, 1)
+            now = 69_000L
+            expect(full, 0)
+            now = 10_000L
+            expect(full.copy(narratorIds = setOf("b")), 0)
+            expect(full.copy(catalogLanguages = setOf("pl")), 0)
+            expect(full.copy(languages = setOf("pl")), 0)
+            expect(full.copy(durationBucketIds = setOf(FacetDurationBucket.FIVE_TO_TEN_HOURS.wireName)), 0)
+            assertEquals(listOf(69_000L), storage.observeAvailabilityBoundaries(
+                emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+                availabilityNowMillis = 10_000L, unabridgedOnly = 1, unplayedOnly = 1).first())
+            // State on another rendition excludes the whole Work, even at zero.
+            storage.insertEdition(com.slukhayka.audiobooks.data.db.EditionEntity("other", work.id))
+            storage.savePlaybackProgress(com.slukhayka.audiobooks.data.db.PlaybackProgressEntity("other", "other-copy"))
+            expect(full, 0)
+            assertEquals(emptyList<Long>(), storage.observeAvailabilityBoundaries(
+                emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+                availabilityNowMillis = 10_000L, unabridgedOnly = 1, unplayedOnly = 1).first())
+            expect(full.copy(unplayedOnly = false, hideFinished = true), 1)
+            storage.deletePlaybackProgressForEdition("other")
+            expect(full, 1)
+            storage.upsertLibraryEntry("copy", work.id, false, 0L, 0f)
+            storage.insertEdition(com.slukhayka.audiobooks.data.db.EditionEntity("library-edition", "copy"))
+            storage.savePlaybackProgress(com.slukhayka.audiobooks.data.db.PlaybackProgressEntity("library-edition", "unrelated"))
+            expect(full, 0)
+            storage.deletePlaybackProgressForEdition("library-edition")
+            storage.savePlaybackProgress(com.slukhayka.audiobooks.data.db.PlaybackProgressEntity("missing-edition", "copy"))
+            expect(full, 0)
+            storage.deletePlaybackProgressForEdition("missing-edition")
+            expect(full, 1)
+            storage.savePlaybackProgress(com.slukhayka.audiobooks.data.db.PlaybackProgressEntity("unknown", "unrelated"))
+            expect(full, 0)
+            storage.deletePlaybackProgressForEdition("unknown")
+            for (pass in listOf(
+                com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+                    "pass", "unrelated", work.id, "AUDIO", "FINISHED", 0L, 1L, null, "seconds", 0),
+                com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+                    "pass", "copy", "unrelated", "AUDIO", "FINISHED", 0L, 1L, null, "seconds", 0),
+                com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+                    "pass", "unrelated", "unrelated", "AUDIO", "FINISHED", 0L, 1L, "library-edition", "seconds", 0),
+                com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+                    "pass", "unrelated", "unrelated", "AUDIO", "FINISHED", 0L, 1L, "unknown", "seconds", 0)
+            )) {
+                storage.upsertReadthrough(pass)
+                expect(full, 0)
+                expect(WorkFacetFilter(), 1)
+                storage.deleteReadthrough("pass")
+                expect(full, 1)
+            }
+            // A library entry ID is not a Work ID without a matching entry.
+            storage.upsertReadthrough(com.slukhayka.audiobooks.data.db.ReadthroughEntity(
+                "orphan", work.id, "unrelated", "AUDIO", "FINISHED", 0L, 1L, null, "seconds", 0))
+            expect(full, 1)
+            storage.deleteReadthrough("orphan")
+            // Null deltas preserve existing completeness; use a separate unknown Work.
+            val unknownWork = catalog.writeWorkEdition("sluhayua", "Unknown completeness", "Автор", "",
+                "https://sluhay.com.ua/unknown-completeness").work
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(unknownWork.id), editions = listOf(
+                EditionFacetDelta("fresh-unknown", unknownWork.id, language = "uk", durationSeconds = 3_600L,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 9_000L,
+                    availabilityTtlSeconds = 60L, updatedAt = 1L)
+            ))))
+            expect(full.copy(includeUnknown = true), 1)
+            assertEquals(listOf(work.id), collectAll(catalog.pagedWorkFeedRecent(full.copy(includeUnknown = true))).map { it.workId })
+            expect(full.copy(unabridgedOnly = false), 2)
+            expect(WorkFacetFilter(), 2)
+        }
+    }
+
+    @Test
     fun `language filter keeps selected-language and unknown works and hides the rest`() = runBlocking {
         val catalog = catalog()
         // Same author/title works, distinct by title for readable assertions.
@@ -710,7 +811,7 @@ class WorkFeedPagingTest {
             catalog.facetWriter.apply(listOf(LocalFacetDelta(
                 work = WorkFacetDelta(work.id, canonicalAuthorId = "author-match", updatedAt = System.currentTimeMillis() + 1),
                 editions = listOf(EditionFacetDelta("maximum-$index", work.id, narratorId = "voice-match",
-                    language = "uk", durationSeconds = 3_600L, availabilityAvailable = true,
+                    language = "uk", isAbridged = false, durationSeconds = 3_600L, availabilityAvailable = true,
                     availabilityObservedAtMillis = 9_000L, availabilityTtlSeconds = 60L, updatedAt = 1L))
             )))
         }
@@ -724,7 +825,7 @@ class WorkFeedPagingTest {
             narratorIds = fullSet("voice-match"),
             languages = fullSet("uk"), catalogLanguages = fullSet("uk"),
             durationBucketIds = fullSet(FacetDurationBucket.UNDER_FIVE_HOURS.wireName),
-            playableNow = true
+            playableNow = true, unabridgedOnly = true, unplayedOnly = true
         )
         for (values in listOf(filter.genreIds, filter.authorIds, filter.narratorIds,
             filter.languages, filter.catalogLanguages, filter.durationBucketIds)) assertEquals(24, values.size)

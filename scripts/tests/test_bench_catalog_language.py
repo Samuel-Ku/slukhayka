@@ -90,6 +90,76 @@ class CatalogLanguageTest(unittest.TestCase):
             self.assertEqual([("fresh", "fresh")],
                              [(r["workId"], r["matchingEditionId"]) for r in rows])
 
+    def test_selected_site_must_carry_the_matching_rendition(self):
+        catalog.work(self.db, "w", "Book", 1)
+        catalog.edition(self.db, "uk-ed", "w", "uk")
+        catalog.edition(self.db, "pl-ed", "w", "pl")
+        self.db.execute("""INSERT INTO edition_facets
+            (editionId,workId,narratorId,updatedAt,availabilityAvailable,
+             availabilityObservedAtMillis,availabilityTtlSeconds)
+            VALUES('uk-ed','w','one',1,1,1000,30),('pl-ed','w','two',1,1,1000,60)""")
+        self.db.execute("""INSERT INTO work_sources
+            (id,workId,sourceId,sourceUrl,streamOnly,addedAt,editionId)
+            VALUES('second','w','other','https://example.org/pl',1,0,'pl-ed')""")
+        site = dict(sourceActive=1, sourceIds="s")
+        self.assertEqual(1, self.rows(catalog.COUNT, **site)[0][0])
+        self.assertEqual(0, self.rows(catalog.COUNT, sourceActive=1, sourceIds="missing")[0][0])
+        active = dict(site, playableNow=1, availabilityNowMillis=2000)
+        for link, conflict, expected in ((None, 0, []), ("uk-ed", 1, []), ("uk-ed", 0, ["uk-ed"])):
+            self.db.execute("UPDATE work_sources SET editionId=?, editionEvidenceConflict=? WHERE id='w'",
+                            (link, conflict))
+            for method in catalog.SORTS:
+                row, = self.rows(method, **site)
+                self.assertEqual(link if not conflict else None, row["matchingEditionId"])
+            self.assertEqual(len(expected), self.rows(catalog.COUNT, **active)[0][0])
+            self.assertEqual([31000] if expected else [], [r[0] for r in self.rows(
+                "observeAvailabilityBoundaries", **active)])
+            for method in catalog.SORTS:
+                self.assertEqual(expected, [r["matchingEditionId"] for r in self.rows(method, **active)])
+                self.assertEqual([], self.rows(method, **active, narratorActive=1, narratorIds="two"))
+                self.assertEqual([], self.rows(method, **active, catalogLanguageActive=1, catalogLanguages="pl"))
+        self.assertEqual(0, self.rows(catalog.COUNT, **dict(active, availabilityNowMillis=31000))[0][0])
+
+    def test_source_cannot_claim_shared_availability_or_another_catalog_language(self):
+        catalog.work(self.db, "w", "Book", 1)
+        for key, lang in (("ed", "en"), ("uk-ed", "uk")):
+            catalog.edition(self.db, key, "w", lang)
+            self.db.execute("""INSERT INTO edition_facets
+                (editionId,workId,language,updatedAt,availabilityAvailable,
+                 availabilityObservedAtMillis,availabilityTtlSeconds)
+                VALUES(?,'w',?,1,1,1000,30)""", (key, lang))
+        self.db.execute("UPDATE work_sources SET editionId='ed' WHERE id='w'")
+        self.db.execute("""INSERT INTO work_sources
+            (id,workId,sourceId,sourceUrl,streamOnly,addedAt,editionId)
+            VALUES('alt','w','other','https://example.org/uk',1,0,'uk-ed')""")
+        site = dict(sourceActive=1, sourceIds="s", availabilityNowMillis=2000)
+        for method in (*catalog.SORTS, catalog.COUNT):
+            def count(**filters):
+                rows = self.rows(method, **site, **filters)
+                return rows[0][0] if method == catalog.COUNT else len(rows)
+            self.assertEqual(1, count(langActive=1, languages="uk"))
+            self.assertEqual(0, count(catalogLanguageActive=1, catalogLanguages="uk"))
+            self.assertEqual(1, count(playableNow=1))
+        self.db.execute("UPDATE work_sources SET editionId='ed' WHERE id='alt'")
+        for source in ("s", "other"):
+            site["sourceIds"] = source
+            self.assertEqual(1, self.rows(catalog.COUNT, **site)[0][0])
+            self.assertEqual(0, self.rows(catalog.COUNT, **site, playableNow=1)[0][0])
+            for method in catalog.SORTS:
+                self.assertEqual([], self.rows(method, **site, playableNow=1))
+            self.assertEqual([], self.rows("observeAvailabilityBoundaries", **site))
+
+        self.db.execute("DELETE FROM work_sources WHERE id='alt'")
+        self.db.execute("""INSERT INTO sources (id,bookId,editionId,type,url,streamOnly,addedAt)
+                           VALUES('copy','book','ed','local','file:///copy',0,0)""")
+        site["sourceIds"] = "s"
+        self.assertEqual(0, self.rows(catalog.COUNT, **site, playableNow=1)[0][0])
+        for method in catalog.SORTS:
+            self.assertEqual([], self.rows(method, **site, playableNow=1))
+        self.assertEqual([], self.rows("observeAvailabilityBoundaries", **site))
+        self.db.execute("UPDATE sources SET type='s' WHERE id='copy'")
+        self.assertEqual(1, self.rows(catalog.COUNT, **site, playableNow=1)[0][0])
+
     def test_selected_narrator_must_own_the_available_language(self):
         catalog.work(self.db, "w", "Book", 1)
         for voice, language in (("a", "uk"), ("b", "pl")):
@@ -175,7 +245,7 @@ class CatalogLanguageTest(unittest.TestCase):
 
     def test_expanded_filters_execute_under_999_positional_bind_limit(self):
         sizes = dict(genreIds=56, durationBucketIds=24, authorIds=24,
-                     languages=24, catalogLanguages=24, narratorIds=24)
+                     languages=24, catalogLanguages=24, narratorIds=24, sourceIds=24)
         self.db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
         for method in (*catalog.SORTS, catalog.COUNT, "observeAvailabilityBoundaries"):
             sql = catalog.query(self.source, method)

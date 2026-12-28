@@ -143,6 +143,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -251,9 +252,8 @@ class App : Application() {
      * the order is explicit here: persisted route first (as before), then the
      * attestation, then the block.
      */
-    private fun launchAfterAppCheck(block: suspend CoroutineScope.() -> Unit) {
+    internal fun launchAfterAppCheck(block: suspend CoroutineScope.() -> Unit): Job =
         startupAppCheck.launchAfter(startupScope, privacyInstalled, block)
-    }
 
     /** #411 — the only process-wide door to anonymous crash reporting. */
     val crashReporting: CrashReporting by lazy {
@@ -1907,6 +1907,13 @@ class App : Application() {
             playerManager.attachCastHook(controller)
             controller.bind()
         }
+    }
+
+    override fun onTerminate() {
+        // Simulated processes can share a JVM. A delayed catalog import must
+        // not run against an Application that has already been torn down.
+        startupScope.cancel()
+        super.onTerminate()
     }
 
     override fun onCreate() {

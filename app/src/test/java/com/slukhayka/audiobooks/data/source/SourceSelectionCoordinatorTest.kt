@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * #429 — Tabular JVM tests for [SourceSelectionCoordinator].
  *
- * Every test injects a [FakeClock] so no network or wall clock is involved.
+ * Callers supply candidates from one edition. The timing tests use [FakeClock].
  * The tests verify:
  * - Priority order (LOCAL → DIRECT → UNKNOWN → BROWSER)
  * - Tie-break stability (name, id, url)
@@ -17,7 +17,6 @@ import org.junit.Test
  * - First-success stop
  * - Browser-required verdict
  * - Unavailable verdict
- * - Edition isolation (callers enforce editionId; coordinator does not)
  */
 class SourceSelectionCoordinatorTest {
 

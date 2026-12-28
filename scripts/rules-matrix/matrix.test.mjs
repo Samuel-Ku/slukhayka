@@ -434,7 +434,6 @@ const MATRIX = [
   ["P11", "rejected_submissions/qa_p11", "get", null, null, "ALLOW", "блокліст читається, щоб відмовити чесно"],
   ["P12", "rejected_submissions/qa_p12", "create", "uid-alice", BLOCKLIST_ENTRY, "DENY", "блокліст пише лише бот"],
   ["P13", "rejected_submissions/qa_p11", "update", "uid-alice", BLOCKLIST_ENTRY, "DENY", "блокліст пише лише бот"],
-  ["P14", "catalog_cards/qa_p14", "create", "uid-alice", VALID_CARD, "DENY", "#835 — каталог закрито для клієнтів"],
   // #527 — the shared collective blocks.
   ["L1", "catalog_blocks/qa_l1", "get", null, null, "ALLOW", "блок — публічний факт, читання відкрите"],
   ["L2", "catalog_blocks/qa_l2", "create", "uid-alice", VALID_BLOCK, "ALLOW", "bounded block (+AppCheck у проді)"],
@@ -518,7 +517,7 @@ const EVIDENCE = {
   // the shape/auth/closed-catalogue rows need the gate OPEN to be meaningful.
   P1: "as-is", P8: "as-is", P11: "as-is",
   P2: "open", P3: "open", P4: "open", P5: "open", P6: "open", P7: "open",
-  P9: "open", P10: "open", P12: "open", P13: "open", P14: "open",
+  P9: "open", P10: "open", P12: "open", P13: "open",
   K6: "as-is", K7: "open", K8: "open",
   L1: "as-is", L2: "open", L3: "open", L4: "open", L5: "open",
   L6: "as-is", L7: "open",

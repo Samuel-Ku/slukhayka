@@ -154,7 +154,6 @@ class RoomAchievementStoreTest {
             for (id in ids) store.pin(id)
 
             val shown = store.observeShowcase().first().map { it.id }
-            assertEquals("на вітрині рівно три", 3, shown.size)
             assertEquals("найновіший пін попереду, найстаріший витіснено",
                 listOf("d", "c", "b"), shown)
 

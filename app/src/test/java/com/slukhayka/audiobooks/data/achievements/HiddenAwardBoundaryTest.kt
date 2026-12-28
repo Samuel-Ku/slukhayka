@@ -141,12 +141,8 @@ class HiddenAwardBoundaryTest {
         }
     }
 
-    /**
-     * The window's upper edge is 03:59, not 04:00 — and a completion at 01:59
-     * is early morning, not night. Both false neighbours together must leave the
-     * award closed even when two completions exist.
-     */
-    @Test fun `night watch needs 02 00 and rejects 01 59 and 04 00`() = runBlocking {
+    /** Two separate non-night completions still cannot satisfy the award. */
+    @Test fun `night watch rejects two completions outside its window`() = runBlocking {
         val source = freshDatabase()
         val dao = database!!
         record(dao, newBookId(dao), PlaybackEventKind.COMPLETED, at(2026, 3, 10, 1, 59))

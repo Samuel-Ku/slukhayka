@@ -195,11 +195,6 @@ class WorkFeedOriginQueryTest {
     @Test
     fun `an inactive origin filter hides nothing`() {
         seedWork("only-group", "https://t.me/slukhayka")
-        assertEquals(
-            "вимкнений фільтр не має ховати нічого",
-            titlesWithSharedOnly(only = false),
-            titlesWithSharedOnly(only = false)
-        )
         assertTrue(titlesWithSharedOnly(only = false).contains("Книга only-group"))
     }
 }

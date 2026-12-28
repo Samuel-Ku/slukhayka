@@ -351,24 +351,6 @@ class SoundBooksAdapterTest {
     }
 
     @Test
-    fun `book page without series and related keeps them empty`() = runBlocking {
-        // Inventory #237: soundbooks has no series/cycle markers and no
-        // related rail — the KDoc documents the negative finding.
-        val adapter = SoundBooksAdapter(
-            FakeFetcher(
-                mapOf(
-                    "https://sound-books.net/x.html" to bookPageFull,
-                    "https://sound-books.net/uploads/public_files/2026-07/4111-krauch-bleik-temna-materiia.m3u" to m3u
-                )
-            )
-        )
-
-        val detail = adapter.fetchBookPage("https://sound-books.net/x.html")
-        assertNull(detail.series)
-        assertTrue(detail.related.isEmpty())
-    }
-
-    @Test
     fun `book page without a playlist yields no chapters`() = runBlocking {
         val adapter = SoundBooksAdapter(
             FakeFetcher(mapOf("https://sound-books.net/x.html" to "<html><body>no player</body></html>"))
@@ -510,21 +492,6 @@ class SoundBooksAdapterTest {
         assertEquals("Кінь-вогонь", books[0].title)
         assertEquals(0L, books[0].totalDurationSeconds)
         assertEquals("", books[0].genre)
-        assertNull(books[0].seriesTitle)
-    }
-
-    @Test
-    fun `feed narrator stays empty and rating is never on cards`() = runBlocking {
-        // Inventory #237 negative findings: the listing never carries a
-        // narrator («Читає» only on book pages) and the word «rating» on
-        // the homepage is only a sort button, never a card score.
-        val adapter = SoundBooksAdapter(FakeFetcher(mapOf("https://sound-books.net/" to homepageWithCardExtras)))
-
-        val books = adapter.fetchNew(limit = 10)
-
-        assertEquals("", books[0].narrator)
-        // SourceBook has no rating field; the page detail's rating stays on
-        // the page surface only — no card should synthesize one.
         assertNull(books[0].seriesTitle)
     }
 

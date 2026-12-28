@@ -111,21 +111,11 @@ class PlaybackEventPolicyTest {
     @Test
     fun `prune ids are deduplicated when an event is both stale and beyond cap`() {
         val events = (1..55L).map { event(it, PlaybackEventKind.SEEK, timestamp = it) }
-        // Newest 50 have timestamps 6..55 (all fresh); only cap pruning applies.
-        val prune = PlaybackEventPolicy.pruneIds(events, nowMs = 1000L)
-
-        assertEquals(5, prune.size)
-        assertEquals(5, prune.distinct().size)
-    }
-
-    @Test
-    fun `stale prune and cap prune results are the same set`() {
-        // 55 seek candidates, the 5 oldest are both stale-eligible (kind) and
-        // beyond cap — the pruned set is exactly the 5 oldest, deduplicated.
-        val now = 1000L
-        val events = (1..55L).map { event(it, PlaybackEventKind.SEEK, timestamp = it) }
-
-        val prune = PlaybackEventPolicy.pruneIds(events, nowMs = now)
+        // IDs 1..5 are both beyond the cap and older than the undo age limit.
+        val prune = PlaybackEventPolicy.pruneIds(
+            events,
+            nowMs = PlaybackEventPolicy.UNDO_CANDIDATE_MAX_AGE_MS + 6L
+        )
 
         assertEquals((1L..5L).toList(), prune.sorted())
     }
@@ -166,14 +156,4 @@ class PlaybackEventPolicyTest {
         assertEquals(listOf(3L), prune)
     }
 
-    @Test
-    fun `the state row is not part of the policy input`() {
-        // The policy only ever returns event ids; the progress row is a
-        // different table and cannot be produced by pruneIds.
-        val events = (1..55L).map { event(it, PlaybackEventKind.RESUME, timestamp = it) }
-
-        val prune = PlaybackEventPolicy.pruneIds(events, nowMs = 1000L)
-
-        assertTrue(prune.none { it == 0L })
-    }
 }

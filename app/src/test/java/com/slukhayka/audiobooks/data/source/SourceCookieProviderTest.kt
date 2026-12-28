@@ -31,10 +31,6 @@ class SourceCookieProviderTest {
         assertEquals("cf_clearance=sluhay; session=abc", provider.cookieFor("https://www.sluhay.com/other"))
         assertEquals("cf_clearance=4read; other=xyz", provider.cookieFor("https://4read.org/book.html"))
         assertEquals("reasd_token=123", provider.cookieFor("https://s1.reasd.org/5370/01.mp3"))
-        // Strict isolation: 4read cookie never copied to reasd host
-        assertTrue(provider.cookieFor("https://s1.reasd.org/5370/01.mp3") != "cf_clearance=4read; other=xyz")
-        // No cross-source leak
-        assertTrue(provider.cookieFor("https://sluhay.com/page") != "cf_clearance=4read; other=xyz")
         assertEquals("", provider.cookieFor("https://evil.com/"))
         assertEquals("", provider.cookieFor("https://redirectto.cc/track.mp3"))
     }
@@ -143,7 +139,6 @@ class SourceCookieProviderTest {
         assertEquals("cf_clearance=4read_cookie", provider.cookieFor("https://4read.org/book.html"))
         // Reading for reasd host returns only its own, never 4read's
         assertEquals("s1_token=reasd_only", provider.cookieFor("https://s1.reasd.org/5370/01.mp3"))
-        assertTrue(provider.cookieFor("https://s1.reasd.org/5370/01.mp3") != "cf_clearance=4read_cookie")
         // Each allowlisted host is isolated even though SourceBrowserPolicy
         // considers both hosts allowed for the same source (4read).
         assertTrue(SourceBrowserPolicy.isUrlAllowed("https://4read.org/book.html", "4read"))

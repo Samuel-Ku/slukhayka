@@ -73,10 +73,8 @@ class PopularityAssertionPolicyTest {
     }
 
     @Test
-    fun `expired signals are not dropped but excluded from freshness`() {
-        // The assertion is provenance: an expired row stays queryable, only
-        // its freshness verdict flips — the reader decides what to do.
-        assertFalse(PopularityAssertionPolicy.isFresh(observedAt = 0L, nowMs = PopularityAssertionPolicy.POPULARITY_TTL_MS))
+    fun `a missing observation time is never fresh even inside the ttl`() {
+        assertFalse(PopularityAssertionPolicy.isFresh(observedAt = 0L, nowMs = 1L))
     }
 
     // ------------------------------------------------------------------

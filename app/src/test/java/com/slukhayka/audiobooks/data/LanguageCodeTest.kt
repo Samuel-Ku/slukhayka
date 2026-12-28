@@ -81,9 +81,4 @@ class LanguageCodeTest {
         assertNull(LanguageCode.normalize("Multilingual"))
     }
 
-    @Test
-    fun `constants are the canonical tags`() {
-        assertEquals("uk", LanguageCode.UKRAINIAN)
-        assertEquals("en", LanguageCode.ENGLISH)
-    }
 }

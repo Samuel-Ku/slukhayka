@@ -34,11 +34,6 @@ class SourceRefusalCodecsTest {
     @Test
     fun `count document carries a count field only - never book identity`() {
         assertEquals(mapOf("count" to 3L), SourceRefusalCountCodec.toMap(3L))
-        assertEquals(
-            "refusals are a source property even in the data",
-            setOf("count"),
-            SourceRefusalCountCodec.toMap(1L).keys
-        )
     }
 
     @Test

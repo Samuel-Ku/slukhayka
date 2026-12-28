@@ -39,7 +39,6 @@ class BackupRulesConsistencyGuardTest {
 
         sections.forEach { (name, stores) ->
             assertEquals("$name drifted from the pinned durable stores", EXPECTED, stores)
-            assertEquals("$name lost the identity/progress contract", CONTRACT, stores intersect CONTRACT)
         }
     }
 
@@ -84,10 +83,5 @@ class BackupRulesConsistencyGuardTest {
             "sharedpref" to "crash_reporting_consent.xml"
         )
 
-        /** The named contract: silent listener identity + listening progress. */
-        val CONTRACT = setOf(
-            "sharedpref" to "listener_identity.xml",
-            "database" to "read4_audiobook_database"
-        )
     }
 }

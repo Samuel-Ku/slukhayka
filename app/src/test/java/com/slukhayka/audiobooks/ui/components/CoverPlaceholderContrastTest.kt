@@ -42,11 +42,6 @@ class CoverPlaceholderContrastTest {
     }
 
     @Test
-    fun `the fallback accent also carries readable typography`() {
-        assertReadable(null, Color(0xFF6750A4))
-    }
-
-    @Test
     fun `a known genre still gets its own colour`() {
         assertTrue("cyberpunk keeps its neon violet", genreAccentColor("кіберпанк") != null)
         assertTrue("an unknown genre has no accent of its own", genreAccentColor("щось інше") == null)

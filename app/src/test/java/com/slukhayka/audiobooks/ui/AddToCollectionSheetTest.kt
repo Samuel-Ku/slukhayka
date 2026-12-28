@@ -111,21 +111,6 @@ class AddToCollectionSheetTest {
     }
 
     @Test
-    fun `a collection that already holds the book reports it as already there`() {
-        setSheetContent(
-            listOf(
-                collection("with", "Уже тут", listOf(bookId)),
-                collection("without", "Ще ні", listOf("other-book"))
-            )
-        )
-
-        // The row exists in both cases; the DIFFERENCE is the ticked checkbox,
-        // which is the store's fact surfaced in the UI.
-        composeTestRule.onNodeWithTag("collection_row_with").assertExists()
-        composeTestRule.onNodeWithTag("collection_row_without").assertExists()
-    }
-
-    @Test
     fun `a new collection is created inline with a hygienic title`() {
         var createdTitle: String? = null
         var createdDescription: String? = null

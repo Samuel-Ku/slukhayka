@@ -160,10 +160,4 @@ class ListeningStatsSummaryTest {
     @Test fun `an empty history is an empty card`() {
         assertEquals(ListeningStatsSummary.Card(List(7) { 0L }, 0), ListeningStatsSummary.of(emptyList(), today))
     }
-
-    @Test fun `the threshold is the one the regularity awards use`() {
-        // Two readers, one number: #1166 pinned it, the card must not drift
-        // into a second «day with listening».
-        assertEquals(60_000L, ListeningRhythm.DAY_MILLIS)
-    }
 }

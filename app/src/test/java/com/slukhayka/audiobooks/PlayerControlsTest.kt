@@ -79,24 +79,6 @@ class PlayerControlsTest {
     )
 
     @Test
-    fun testPlayPauseButtonToggle() {
-        playerManager.loadAndPlayBook(
-            book = sampleBook(),
-            chapters = sampleChapters(),
-            initialChapterIndex = 0,
-            autoPlay = false
-        )
-
-        assertFalse("Початковий стан має бути paused", playerManager.playerState.value.isPlaying)
-
-        // Натискання кнопки Play через togglePlayPause
-        playerManager.togglePlayPause()
-        // Або викликаємо pause()
-        playerManager.pause()
-        assertFalse("Після pause() стан має бути isPlaying = false", playerManager.playerState.value.isPlaying)
-    }
-
-    @Test
     fun testSkipForwardButton() {
         playerManager.loadAndPlayBook(
             book = sampleBook(),

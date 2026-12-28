@@ -10,8 +10,6 @@ import com.slukhayka.audiobooks.data.metadata.PopularityAssertionPolicy
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,8 +70,10 @@ class PopularityAssertionStoreTest {
 
         val rows = dao.popularityAssertions(kind = PopularityAssertionEntity.KIND_RANK)
         assertEquals(2, rows.size)
-        assertTrue(rows.all { it.sourceId == it.sourceId && it.rawValue.isNotBlank() && it.observedAt > 0 })
-        assertEquals(setOf("soundbooks-top", "sluhayua-popular"), rows.map { it.sourceId }.toSet())
+        assertEquals(
+            mapOf("soundbooks-top" to ("12" to 1_000L), "sluhayua-popular" to ("3" to 2_000L)),
+            rows.associate { it.sourceId to (it.rawValue to it.observedAt) }
+        )
     }
 
     @Test

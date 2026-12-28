@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.slukhayka.audiobooks.App
+import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
@@ -35,7 +36,9 @@ class CatalogOverviewPhoneSnapshotTest {
         app.getSharedPreferences("catalog_overview", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         // The fixed corpus is installed below; avoid adding the bundled cold-start corpus mid-capture.
         com.slukhayka.audiobooks.data.collective.PrefsColdStartSeedFlag(app).markDone()
-        // The empty fixture catalog must also exclude live new-arrival rails above the seeded shelf.
+        // HomeScreen reads library arrivals from Room independently of the catalog.
+        // Books left by another snapshot push the genre rows below the fold.
+        runBlocking(Dispatchers.IO) { AudiobookDatabase.getDatabase(app).clearAllTables() }
         val viewModel = MainViewModel(app, collectiveSources = { emptyList() })
         val catalog = com.slukhayka.audiobooks.data.catalog.SourceCatalog(app.audiobookDao, emptyList(), viewModel.libraryImport,
             collectionLists = listOf(com.slukhayka.audiobooks.data.collections.CollectionList("fixture-classics", "Класика",

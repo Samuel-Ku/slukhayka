@@ -537,7 +537,7 @@ describe("the review sheet is its own modal (#1697)", () => {
 });
 
 describe("the finish prompt opens the same form", () => {
-  it("the ListenerReviewFormSheet is one shared component with both modes", async () => {
+  it("the new review dialog names the book and labels the form", async () => {
     setUiLocale("en");
     render(
       <ListenerReviewFormSheet

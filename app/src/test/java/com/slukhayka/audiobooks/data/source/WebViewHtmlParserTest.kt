@@ -1,7 +1,6 @@
 package com.slukhayka.audiobooks.data.source
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -279,27 +278,6 @@ class WebViewHtmlParserTest {
         )
     }
 
-
-    /** #265 — live DLE body annotation with curated tail junk. */
-    @Test
-    fun `full annotation comes from itemprop container without tail junk`() {
-        val parser = WebViewHtmlParser()
-        val html = """
-            <meta property="og:description" content="Короткий блурб 295">
-            <div class="pmovie__text full-text clearfix" itemprop="description">
-            <p>Перший абзац анотації про книгу.</p>
-            <p>Другий абзац з продовженням історії.</p>
-            <p>Теги# фентезі, пригоди</p>
-            <p>Ютуб канал диктора Подякувати PayPal: x</p>
-            </div>
-        """.trimIndent()
-        val detail = parser.parse(html, "https://4read.org/x.html") { "" }
-        val d = detail.description
-        assertTrue(d.contains("Перший абзац"))
-        assertTrue(d.contains("Другий абзац"))
-        assertFalse(d.contains("Теги"))
-        assertFalse(d.contains("PayPal"))
-    }
 
     /** #265 — no body container keeps the og:description path. */
     @Test

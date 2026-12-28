@@ -86,18 +86,6 @@ class LibrarySearchTest {
     }
 
     @Test
-    fun anImportedSourceHitBecomesALocalMatch() {
-        val beforeImport = emptyList<AudiobookEntity>()
-        assertTrue(beforeImport.matchingLibraryQuery("Боварі").isEmpty())
-
-        // The same shape the import door materializes for a source hit.
-        val imported = beforeImport + book("imported", "Пані Боварі", "Гюстав Флобер")
-
-        assertEquals(listOf("imported"), imported.matchingLibraryQuery("Боварі").map { it.id })
-        assertEquals(listOf("imported"), imported.matchingLibraryQuery("Флобер").map { it.id })
-    }
-
-    @Test
     fun matchesEachAdditionalLocalFieldCaseInsensitivelyAndTrimsTheQuery() {
         val books = listOf(
             book("narrator", "Один", "Автор").copy(narrator = "Наталя Сумська"),

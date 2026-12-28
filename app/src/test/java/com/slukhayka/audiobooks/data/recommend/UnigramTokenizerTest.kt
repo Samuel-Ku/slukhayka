@@ -42,7 +42,6 @@ class UnigramTokenizerTest {
     fun `encodes a known word to its vocab ids`() {
         val ids = tokenizer().encode("кобзар")
         // Metaspace: "▁кобзар" is a single piece → its vocab id.
-        assertTrue(ids.isNotEmpty())
         assertArrayEquals(intArrayOf(6), ids)
     }
 
@@ -80,11 +79,4 @@ class UnigramTokenizerTest {
         assertTrue(tokenizer().encode("   ").isEmpty())
     }
 
-    @Test
-    fun `viterbi picks the higher-score longer piece over character pieces`() {
-        // "кобзар" could split as ▁ко+б+за+... but ▁кобзар carries the
-        // best total score, so the single piece wins.
-        val ids = tokenizer().encode("кобзар")
-        assertArrayEquals(intArrayOf(6), ids)
-    }
 }

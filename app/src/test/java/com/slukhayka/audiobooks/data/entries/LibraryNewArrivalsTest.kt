@@ -89,7 +89,6 @@ class LibraryNewArrivalsTest {
 
         assertEquals(listOf("wa"), LibraryNewArrivals.project(before).map { it.workKey })
         assertEquals(listOf("wb", "wa"), LibraryNewArrivals.project(afterImport).map { it.workKey })
-        assertEquals(emptyList<String>(), LibraryNewArrivals.project(emptyList()).map { it.workKey })
     }
 
     @Test

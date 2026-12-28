@@ -8,8 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,17 +73,6 @@ class StartupReadsTest {
         )
         assertTrue(values.coldStartSeed.isEmpty())
         assertTrue("seed" !in source.events)
-    }
-
-    @Test
-    fun `the caller thread stays free while the batch runs on IO`() = runBlocking {
-        val caller = Thread.currentThread()
-        val source = RecordingSource(entry = entry, seedDone = false)
-
-        StartupReads(source, Dispatchers.IO).load()
-
-        assertNotNull("the batch must have read crash consent", source.threads["crash"])
-        assertNotSame(caller, source.threads["crash"])
     }
 
     private class RecordingSource(

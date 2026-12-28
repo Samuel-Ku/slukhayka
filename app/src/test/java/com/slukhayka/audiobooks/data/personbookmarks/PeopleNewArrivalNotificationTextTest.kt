@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -115,7 +114,6 @@ class PeopleNewArrivalNotificationTextTest {
     @Test
     fun `the count reached by the worker is what the title says`() {
         val copy = texts(12, listOf("Анна"))
-        assertTrue("the title must carry the actual count: ${copy.title}", copy.title.startsWith("12 "))
         assertEquals("12 нових книг", copy.title)
     }
 }

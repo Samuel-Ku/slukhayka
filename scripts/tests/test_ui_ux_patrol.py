@@ -90,7 +90,8 @@ def valid_body(focus, slug, *, evidence="app/src/main/java/X.kt:12", marker=True
 class FocusRotationTest(unittest.TestCase):
     def test_same_day_gives_same_focus(self):
         self.assertEqual(
-            patrol.focus_for(NOW)["key"], patrol.focus_for(NOW)["key"]
+            patrol.focus_for(NOW.replace(hour=0, minute=0))["key"],
+            patrol.focus_for(NOW.replace(hour=23, minute=59))["key"],
         )
 
     def test_seven_consecutive_days_cover_every_focus(self):

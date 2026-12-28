@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.data.universe
 
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,7 +49,7 @@ class WikidataRetryPolicyTest {
         // The cap at 6 doublings keeps the delay finite for any attempt.
         val d10 = WikidataRetryPolicy.backoffDelayMs(10, initialDelayMs = 250, random = Random(1))
         val d20 = WikidataRetryPolicy.backoffDelayMs(20, initialDelayMs = 250, random = Random(1))
-        assertTrue(d10 > 0)
-        assertTrue(d20 > 0)
+        assertTrue(d10 in 16_000L until 32_000L)
+        assertEquals(d10, d20)
     }
 }

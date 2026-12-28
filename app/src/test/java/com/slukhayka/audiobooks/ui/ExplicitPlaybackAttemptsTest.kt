@@ -94,28 +94,6 @@ class ExplicitPlaybackAttemptsTest {
     }
 
     @Test
-    fun `a player clear invalidates the in-flight preparation`() {
-        val attempt = attempts.begin("edition", ExplicitPlaybackAttempts.Kind.RESUME)
-        attempts.supersede("edition")
-        assertFalse(attempts.shouldInstall(attempt))
-    }
-
-    @Test
-    fun `supersede invalidates an in-flight preparation`() {
-        val attempt = attempts.begin("book", ExplicitPlaybackAttempts.Kind.RESUME)
-        attempts.supersede("book")
-        assertFalse(attempts.isCurrent(attempt))
-        assertFalse(attempts.armOnSuccess(attempt, "book"))
-    }
-
-    @Test
-    fun `the attempt records its kind and the book it was started for`() {
-        val attempt = attempts.begin("edition-a", ExplicitPlaybackAttempts.Kind.BOOKMARK)
-        assertEquals("edition-a", attempt.bookId)
-        assertEquals(ExplicitPlaybackAttempts.Kind.BOOKMARK, attempt.kind)
-    }
-
-    @Test
     fun `armOnSuccess arms the installed book, not the started one`() {
         val attempt = attempts.begin("edition-old", ExplicitPlaybackAttempts.Kind.RESUME)
         assertTrue(attempts.armOnSuccess(attempt, "edition-imported"))

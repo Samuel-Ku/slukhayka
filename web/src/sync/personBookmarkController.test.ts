@@ -164,7 +164,7 @@ describe('sync — LWW in both directions, pull never deletes', () => {
     expect((await domain.personBookmarkOf(AUTHOR_ID))?.updatedAt).toBe(localBefore!.updatedAt)
   })
 
-  it('a null store or sync-off makes sync a no-op and keeps local rows', async () => {
+  it('a null store makes sync a no-op and keeps local rows', async () => {
     const { controller, domain, store } = makeController({ uid: 'uid-1', store: null })
     await controller.toggle('author', 'Шевченко')
     await controller.sync()

@@ -434,6 +434,5 @@ class ListenComposerTest {
     @Test
     fun `finished block is last in the default order so the live blocks stay above the fold`() {
         assertEquals(ListenComposer.BlockId.FINISHED, ListenComposer.DEFAULT_ORDER.last())
-        assertTrue(ListenComposer.BlockId.FINISHED in ListenComposer.DEFAULT_ORDER)
     }
 }

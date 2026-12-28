@@ -4,7 +4,6 @@ import com.slukhayka.audiobooks.data.collective.CatalogSeedCodec
 import com.slukhayka.audiobooks.data.collections.MiniJson
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -40,8 +39,5 @@ class SeedCatalogKeyTest {
         assertEquals("one worker row per seed card", cards.size, works.size)
         assertEquals("no duplicate work keys", keys.size, keys.toSet().size)
         assertEquals("worker keys are the app merge keys", cards.map { it.mergeKey }.toSet(), keys.toSet())
-        for (card in cards) {
-            assertTrue("missing app key ${card.mergeKey}", card.mergeKey in keys)
-        }
     }
 }

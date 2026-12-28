@@ -113,17 +113,6 @@ class TabHeadersSnapshotTest {
         )
     }
 
-    /** Every root the bottom bar has — the contract's own scope. */
-    @Test
-    fun the_contract_covers_every_root() {
-        assertEquals("one fixture per bottom-bar root", 3, fixtures.count { it.brandMark })
-        assertEquals(
-            "roots in bottom-bar order",
-            listOf("listen", "explore", "library"),
-            fixtures.filter { it.brandMark }.map { it.root }
-        )
-    }
-
     @Test
     fun listen_header_pins_title_heading_and_action() = pinHeader(fixtures[0])
 

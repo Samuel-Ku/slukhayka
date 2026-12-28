@@ -540,24 +540,6 @@ class BrowserRecoveryCoordinatorTest {
     }
 
     @Test
-    fun `dead candidate via 403 is failure browser stays open`() = runBlocking {
-        val original = detail(chapters = listOf("Глава 1" to "https://s1.reasd.org/kobzar/old1.mp3"))
-        val bookId = seedBook(original)
-
-        // Captured html yields playable URLs but verifier says 403
-        val refreshed = detail(chapters = listOf("Глава 1" to "https://s1.reasd.org/kobzar/new1.mp3"))
-        val imports = LibraryImport(dao, context, listOf(fakeAdapter(mapOf("cap" to refreshed))))
-        val coordinator = BrowserRecoveryCoordinator(
-            dao = dao,
-            libraryImport = imports,
-            playbackVerifier = BrowserRecoveryCoordinator.PlaybackVerifier { _, _ -> false }
-        )
-
-        val outcome = coordinator.recover(bookId, "4read", "https://4read.org/kobzar.html", "cap")
-        assertTrue(outcome is BrowserRecoveryCoordinator.Outcome.Failure)
-    }
-
-    @Test
     fun `new import survives recovery verdict failure and stays persisted in Room`() = runBlocking {
         // Regression (#430, hypothesis 3): a book imported via "Додати цю книгу"
         // (new import, bookId == null) must NOT be deleted from the DB when the

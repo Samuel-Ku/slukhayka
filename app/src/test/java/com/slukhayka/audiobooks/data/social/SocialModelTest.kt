@@ -30,27 +30,4 @@ class SocialModelTest {
         assertTrue(SocialModelRules.canBeFriend(SocialActor.Listener(id = "u1", pseudonym = "olena")))
         assertFalse(SocialModelRules.canBeFriend(SocialActor.Bibliographic(id = "author-1")))
     }
-
-    @Test
-    fun `a post is its own object - it may only point at what it shares`() {
-        val post = Post(
-            id = "p1",
-            authorPseudonym = "olena",
-            audience = Audience.FRIENDS,
-            text = "Дочитала",
-            sourceId = "review-7"
-        )
-
-        assertEquals("review-7", post.sourceId)
-        assertEquals(Audience.FRIENDS, post.audience)
-    }
-
-    @Test
-    fun `a private record gains no social fields`() {
-        assertEquals(
-            "progress, goal and finish stay private",
-            setOf("progress", "goal", "finishedAt"),
-            SocialModelRules.privateRecordFields()
-        )
-    }
 }

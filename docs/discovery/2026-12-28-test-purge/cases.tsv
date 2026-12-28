@@ -1,0 +1,37 @@
+id	case	decision	reason
+8132	#934 — media owns position and natural chapter end > checkpoints actual confirmed progress before an unplayed relay pause	keep	A pause before relay playback must preserve the seven-second position across restart.
+8132	#934 — media owns position and natural chapter end > checkpoints actual confirmed progress before an unplayed relay terminal error	keep	A failed relay must resume the original chapter at seven seconds without completing it.
+8174	PlayerBookmarksStore > reads valid bookmarks in order with indexes present: true	keep	The index path must query by work and empty edition without scanning the object store.
+8174	PlayerBookmarksStore > reads valid bookmarks in order with indexes present: false	keep	Legacy databases must scan twice and still exclude malformed rows while preserving order.
+8210	LocalListeningStateStore > rejects "just a string" (a non-object payload)	keep	Reject a JSON string where a listening snapshot object is required.
+8210	LocalListeningStateStore > rejects {"editionId":"ed-1","chapterIndex":-1,"positionSeconds":120,"isCompleted":false,"preferredSpeed":1.25,"lastPausedAtEpochMs":1000} (a negative chapter)	keep	Block chapter indices before the first chapter.
+8210	LocalListeningStateStore > rejects {"editionId":"ed-1","chapterIndex":1.5,"positionSeconds":120,"isCompleted":false,"preferredSpeed":1.25,"lastPausedAtEpochMs":1000} (a fractional chapter)	keep	Do not coerce a fractional chapter index to a different chapter.
+8210	LocalListeningStateStore > rejects {"editionId":"ed-1","chapterIndex":3,"positionSeconds":-3,"isCompleted":false,"preferredSpeed":1.25,"lastPausedAtEpochMs":1000} (a negative position)	keep	Prevent restoration before the beginning of a recording.
+8210	LocalListeningStateStore > rejects {"editionId":"ed-1","chapterIndex":3,"positionSeconds":120,"isCompleted":"yes","preferredSpeed":1.25,"lastPausedAtEpochMs":1000} (a non-boolean completion flag)	keep	A truthy string must not mark the book complete.
+8210	LocalListeningStateStore > rejects {"editionId":"ed-1","chapterIndex":3,"positionSeconds":120,"isCompleted":false,"preferredSpeed":"fast","lastPausedAtEpochMs":1000} (a non-number speed)	keep	Non-numeric playback speed cannot enter restored settings.
+8210	LocalListeningStateStore > rejects {"editionId":"","chapterIndex":3,"positionSeconds":120,"isCompleted":false,"preferredSpeed":1.25,"lastPausedAtEpochMs":1000} (an empty edition id)	keep	A snapshot without edition identity cannot be resumed safely.
+8294	shouldPull — only strictly newer server states apply > no remote document	keep	Missing cloud state cannot replace an existing local position.
+8294	shouldPull — only strictly newer server states apply > corrupt stamp never applies	keep	An invalid server timestamp must not win on first sync.
+8294	shouldPull — only strictly newer server states apply > first sight of the cloud	keep	Accept a valid cloud row when there is no previous stamp.
+8294	shouldPull — only strictly newer server states apply > newer than what we saw	keep	Pull 9000 over 5000 to avoid keeping stale local state.
+8294	shouldPull — only strictly newer server states apply > equal means we already are the server state	keep	Do not reapply the same server revision.
+8294	shouldPull — only strictly newer server states apply > older than what we saw	keep	Reject 4000 after 5000 to prevent rollback.
+8295	shouldPush — honest moments bypass the pacing window > immediate push ignores everything	keep	An explicit push bypasses ordinary pacing.
+8295	shouldPush — honest moments bypass the pacing window > first tick pushes at once	keep	Do not delay the first push when there has been no prior attempt.
+8295	shouldPush — honest moments bypass the pacing window > tick inside the window waits	keep	An ordinary tick at 30 seconds must not write early.
+8295	shouldPush — honest moments bypass the pacing window > exactly at the window's end goes	keep	At precisely 60 seconds the throttle must release.
+8295	shouldPush — honest moments bypass the pacing window > tick past the window goes	keep	Do not restrict eligibility to the exact boundary millisecond.
+8671	formatClock > formats 0 seconds as 00:00	keep	Display the zero position with both fields padded.
+8671	formatClock > formats 42 seconds as 00:42	keep	Keep a zero minute field for a sub-minute position.
+8671	formatClock > formats 3599 seconds as 59:59	keep	The last second before one hour uses two fields.
+8671	formatClock > formats 3600 seconds as 1:00:00	keep	The first full hour introduces a third field and resets minutes.
+8671	formatClock > formats 7507 seconds as 2:05:07	keep	Pad the single-digit minutes and seconds independently after two hours.
+8671	formatClock > formats 46800 seconds as 13:00:00	keep	Preserve double-digit hours on long recordings.
+5040	uk	keep	Check all three tabs at normal size and equal width on a 411 dp screen, including Збережене.
+5040	en	keep	Check all three tabs at normal size and equal width on a 411 dp screen, including Shelves.
+5041	uk	keep	Check all three tabs at 15% larger type on a 411 dp screen, including Збережене.
+5041	en	keep	Check all three tabs at 15% larger type on a 411 dp screen, including Shelves.
+5042	uk	keep	Check all three tabs at 50% larger type on a 411 dp screen, including Збережене.
+5042	en	keep	Check all three tabs at 50% larger type on a 411 dp screen, including Shelves.
+5043	uk	keep	Check all three tabs at double-size type on a 411 dp screen, including Збережене.
+5043	en	keep	Check all three tabs at double-size type on a 411 dp screen, including Shelves.

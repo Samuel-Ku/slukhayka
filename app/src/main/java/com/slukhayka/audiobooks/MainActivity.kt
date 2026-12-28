@@ -612,6 +612,11 @@ fun AudiobookApp(
     DisposableEffect(lifecycleOwner) {
         App.instance.crashContextTracker.updateAppVisibility(AppVisibility.FOREGROUND)
         val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> viewModel.onLocalAccessPaused()
+                Lifecycle.Event.ON_RESUME -> viewModel.onLocalAccessResumed()
+                else -> Unit
+            }
             appVisibility = when (event) {
                 Lifecycle.Event.ON_START,
                 Lifecycle.Event.ON_RESUME -> AppVisibility.FOREGROUND

@@ -12,6 +12,7 @@ import com.slukhayka.audiobooks.data.source.SourceRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,6 +57,43 @@ class WorkSearchIndexRoomTest {
             val match = SearchIndexNormalize.matchQuery(query) ?: return@runBlocking emptyList()
             dao.matchWorkSearch(match, limit)
         }
+
+    @Test
+    fun `version three projection repair restores parenthetical text and keeps progress identity`() = runBlocking {
+        // FTS4 also indexes workId. Keep the parenthetical words after a subtitle
+        // separator so the legacy key cannot satisfy the query by itself.
+        val written = catalog().writeWorkEdition(
+            "t1", "Обсерваторія: ніч (Коло 42)", "Орися Лугова", "Голос",
+            "https://t1.example/observatory", language = "uk")
+        val work = written.work
+        val claims = dao.getWorkSourcesForWorkSync(work.id)
+        val edition = dao.getEditionForWork(work.id)!!
+        val book = com.slukhayka.audiobooks.data.db.AudiobookEntity(
+            id = work.id, title = work.title, author = work.author, narrator = "Голос",
+            description = "", coverDrawableRes = 0, genre = "", sourceUrl = claims.single().sourceUrl)
+        dao.insertAudiobooks(listOf(book))
+        val progress = com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
+            editionId = edition.id, bookId = book.id, currentPositionSeconds = 123L,
+            lastPausedAtEpochMs = 7000L)
+        dao.savePlaybackProgress(progress)
+        dao.deleteWorkSearchRows(work.id)
+        dao.insertWorkSearchRow(work.id, "обсерваторія ніч", "орися лугова", "", "голос")
+        assertEquals(1, dao.workSearchRowCount())
+        assertFalse(work.id.contains("коло", ignoreCase = true))
+        assertTrue(matchIds("Коло 42").isEmpty())
+        var version = 3
+        dao.repairWorkSearchIndex(version) { version = it }
+        assertEquals(4, version)
+        assertEquals(listOf(work.id), matchIds("Коло 42"))
+        assertTrue(matchIds("Коло 43").isEmpty())
+        assertEquals(work, dao.getWorkById(work.id))
+        assertEquals(claims, dao.getWorkSourcesForWorkSync(work.id))
+        assertEquals(edition, dao.getEditionById(edition.id))
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+        assertEquals(1, dao.workSearchRowCount())
+        dao.repairWorkSearchIndex(version) { error("current projection must not rerun repair") }
+        assertEquals(progress, dao.getPlaybackProgressSync(book.id))
+    }
 
     @Test
     fun `cancelled projection repair never persists completion`() = runBlocking {

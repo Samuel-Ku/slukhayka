@@ -5,7 +5,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.yield
 
-const val WORK_SEARCH_PROJECTION_VERSION = 3
+const val WORK_SEARCH_PROJECTION_VERSION = 4
 
 /** Rebuild the local projection in bounded transactions, then persist completion. */
 suspend fun AudiobookDao.repairWorkSearchIndex(

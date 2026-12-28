@@ -1389,7 +1389,7 @@ class SourceCatalog(
         val alternateTokens = alternate?.let(SearchMatch::tokens)
         val expressions = listOfNotNull(match, alternate?.let { SearchIndexNormalize.matchQuery(it) }).distinct()
         val firstPages = expressions.associateWith { dao.matchWorkSearch(it, localSearchLimit) }
-        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.titleField(query), localSearchLimit)
+        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.searchableTitleField(query), localSearchLimit)
         val directIds = (exactIds + firstPages.values.flatten()).distinct()
         val ranked = linkedMapOf<String, Int>()
         val retainedHits = mutableMapOf<String, SearchMatch.Result>()

@@ -814,6 +814,37 @@ class CatalogCardActionCoordinatorTest {
     }
 
     @Test
+    fun `a refused selected narration cannot be replaced by title and author alone`() = runTest {
+        val attempts = mutableListOf<String>()
+        val gateway = object : CatalogCardActionGateway<String> {
+            override suspend fun savedBook(target: CatalogCardTarget): String? = null
+            override suspend fun sourceCandidates(target: CatalogCardTarget) = listOf(browserSource())
+            override suspend fun crossResolveDirectSource(target: CatalogCardTarget): SourceEntity? {
+                attempts += "resolve"
+                return directSource().source
+            }
+            override suspend fun import(target: CatalogCardTarget, source: SourceEntity): String? {
+                attempts += "import"
+                return null
+            }
+            override suspend fun open(book: String) = false
+            override suspend fun play(book: String, source: SourceEntity?) = false
+        }
+        val coordinator = CatalogCardActionCoordinator(
+            scope = this, gateway = gateway, sourceProbe = successfulProbe,
+            refusedSourceIds = { setOf("4read") }
+        )
+        for (action in listOf(CatalogCardAction.PLAY, CatalogCardAction.OPEN)) {
+            coordinator.start(CatalogCardTarget("work-1", "Книга", selectedEditionId = "ed-1"), action)
+            advanceUntilIdle()
+            val failure = coordinator.state.value as CatalogCardActionState.Failed
+            assertEquals(CatalogCardFailure.AUDIO_REFUSED, failure.reason)
+            assertEquals(listOf("resolve"), attempts)
+            attempts.clear()
+        }
+    }
+
+    @Test
     fun `refused-only play mapping miss stays honest without importing`() = runTest {
         var imports = 0
         val gateway = object : CatalogCardActionGateway<String> {

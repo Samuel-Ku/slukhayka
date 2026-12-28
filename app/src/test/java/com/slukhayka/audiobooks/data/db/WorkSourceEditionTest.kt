@@ -363,4 +363,51 @@ class WorkSourceEditionTest {
         assertEquals(claim.copy(editionId = null), dao.getWorkSourcesForWorkSync(workId).single())
         assertEquals(workId, dao.getWorkById(workId)!!.id)
     }
+    @Test
+    fun `selected mirror Edition chooses its proven carrier without physical Sources`() = runBlocking {
+        val workId = "mirror-selection"
+        dao.upsertWork(WorkEntity(workId, workId, "Межі голосів", "Автор"))
+        val a = EditionEntity("voice-a", workId, language = "uk", narrator = "Голос А", addedAt = 1L)
+        val b = EditionEntity("voice-b", workId, language = "pl", narrator = "Голос Б", addedAt = 1L)
+        dao.insertEdition(a); dao.insertEdition(b)
+        val first = WorkSourceEntity("local-a", workId, "local", "file:///voice-a", editionId = a.id)
+        val second = WorkSourceEntity("remote-b", workId, "soundbooks", "https://sound-books.net/voice-b", editionId = b.id)
+        dao.upsertWorkSource(first); dao.upsertWorkSource(second)
+        assertTrue(dao.getSourcesForEditionSync(a.id).isEmpty())
+        assertTrue(dao.getSourcesForEditionSync(b.id).isEmpty())
+        val browse = catalog.workSourcesForWork(workId)
+        assertEquals(first.id, browse.first().id)
+        assertEquals(setOf(first.id, second.id), browse.map { it.id }.toSet())
+        assertEquals(listOf(second), catalog.workSourcesForWork(workId, selectedEditionId = b.id))
+        assertEquals(listOf(first), catalog.workSourcesForWork(workId, selectedEditionId = a.id))
+        assertEquals(browse, catalog.workSourcesForWork(workId))
+    }
+
+    @Test
+    fun `strict mirror selection excludes unknown conflicting foreign and stale Edition ownership`() = runBlocking {
+        val workId = "selected-owner"
+        val foreign = "foreign-owner"
+        dao.upsertWork(WorkEntity(workId, workId, "Власник", "Автор"))
+        dao.upsertWork(WorkEntity(foreign, foreign, "Інший", "Автор"))
+        val chosen = EditionEntity("selected-edition", workId, language = "pl", narrator = "Голос", addedAt = 1L)
+        dao.insertEdition(chosen)
+        dao.insertEdition(EditionEntity("foreign-edition", foreign, addedAt = 1L))
+        val carriers = listOf(
+            WorkSourceEntity("good", workId, "soundbooks", "https://example.test/good", editionId = chosen.id),
+            WorkSourceEntity("unknown", workId, "sluhayua", "https://example.test/unknown"),
+            WorkSourceEntity("conflict", workId, "librivox", "https://example.test/conflict",
+                editionId = chosen.id, editionEvidenceConflict = true),
+            WorkSourceEntity("foreign", workId, "sluhayua", "https://example.test/foreign", editionId = "foreign-edition"),
+            WorkSourceEntity("missing", workId, "soundbooks", "https://example.test/missing", editionId = "absent-edition")
+        )
+        carriers.forEach { dao.replaceWorkSource(it) }
+        assertEquals(listOf(carriers.first()), catalog.workSourcesForWork(workId, selectedEditionId = chosen.id))
+        assertTrue(catalog.workSourcesForWork(workId, selectedEditionId = "foreign-edition").isEmpty())
+        assertTrue(catalog.workSourcesForWork(workId, selectedEditionId = "absent-edition").isEmpty())
+        assertEquals(carriers.map { it.id }.toSet(), catalog.workSourcesForWork(workId).map { it.id }.toSet())
+        dao.insertEdition(chosen.copy(workId = foreign))
+        assertTrue(catalog.workSourcesForWork(workId, selectedEditionId = chosen.id).isEmpty())
+        assertEquals(carriers.map { it.id }.toSet(), catalog.workSourcesForWork(workId).map { it.id }.toSet())
+    }
+
 }

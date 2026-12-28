@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 109 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 110 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -2106,6 +2106,24 @@ GUARDS = (
                 find='RUNBOOK = REPO_ROOT / "docs" / "runbooks" '
                      '/ "component-updates.md"',
                 replace='RUNBOOK = REPO_ROOT / "renovate.json"',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_agent_rules.AgentRulesTest"
+             ".test_operating_rules_are_pinned_in_agents",
+        protects="операційні правила агентів в always-loaded AGENTS.md: тихе "
+                 "послаблення рядка «Never say done without proof...» лишає чат "
+                 "без доказової вимоги, а строжу нічого пінити. AGENTS.md у копії "
+                 "механізму є симлінком, тому мутація править копійований pin "
+                 "у scripts/agent_rules.py: рядок розійшовся з документом — "
+                 "сторож мусить почервоніти",
+        edits=(
+            Edit(
+                file="scripts/agent_rules.py",
+                find='    "2. Never say done without proof from the real thing: the run, '
+                     'the value, the diff.",\n',
+                replace='    "2. Never say done without proof.  # mutated",\n',
             ),
         ),
     ),

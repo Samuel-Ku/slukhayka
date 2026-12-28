@@ -59,6 +59,7 @@ internal class ListenerCollectionVotes(
         authorId: String,
     ) {
         private val voterKey = CollectionIdentity.voterKey(uid, collectionId)
+        private val writeKey = voterKey to documentId
         private val isOwn = authorId.isNotBlank() && authorId == CuratorIdentity.authorId(uid)
         private val confirmed = MutableStateFlow<Int?>(null)
         val stars = confirmed.asStateFlow()
@@ -68,6 +69,10 @@ internal class ListenerCollectionVotes(
 
         suspend fun load() {
             if (!current() || isOwn || voterKey.isEmpty()) return
+            // A previous page may still be saving this listener's vote. Wait
+            // for that commit, but never hold the write lock during a read.
+            pendingWrites[writeKey]?.withLock { }
+            if (!current()) return
             val read = ++revision
             val saved = withContext(io) { gate.myVote(voterKey) }
             // This gate also returns null on a failed read. A vote can be
@@ -79,8 +84,7 @@ internal class ListenerCollectionVotes(
         fun save(stars: Int, title: String, bookId: String? = null) {
             if (!current() || isOwn) return
             scope.launch {
-                val key = voterKey to documentId
-                val writes = pendingWrites.getOrPut(key) { Mutex() }
+                val writes = pendingWrites.getOrPut(writeKey) { Mutex() }
                 try {
                     writes.withLock {
                         if (!current()) return@withLock
@@ -97,7 +101,7 @@ internal class ListenerCollectionVotes(
                         }
                     }
                 } finally {
-                    if (!writes.isLocked) pendingWrites.remove(key, writes)
+                    if (!writes.isLocked) pendingWrites.remove(writeKey, writes)
                 }
             }
         }

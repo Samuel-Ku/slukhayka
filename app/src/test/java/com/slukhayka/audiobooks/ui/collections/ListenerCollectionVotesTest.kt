@@ -111,6 +111,31 @@ class ListenerCollectionVotesTest {
     }
 
     @Test
+    fun `returning listener reads their pending vote even without voting again`() = runTest {
+        val votes = module()
+        val a = publish("A")
+        val key = CollectionIdentity.voterKey(uid, "A")
+        store.vote(a.documentId, key, 4)
+        val release = CompletableDeferred<Unit>()
+        beforeWrite = { release.await() }
+        votes.forCollection(uid, a).save(1, a.title)
+        runCurrent()
+
+        uid = "other"
+        votes.forCollection(uid, a)
+        uid = "reader"
+        val reopened = votes.forCollection(uid, a)
+        launch { reopened.load() }
+        runCurrent()
+        assertEquals(4, store.myVote(key))
+
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(1, store.myVote(key))
+        assertEquals(1, reopened.stars.value)
+    }
+
+    @Test
     fun `returning listener saves after their previous pending vote while another listener can still vote`() = runTest {
         val votes = module()
         val a = publish("A")

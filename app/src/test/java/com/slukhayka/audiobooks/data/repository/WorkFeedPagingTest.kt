@@ -22,6 +22,9 @@ import com.slukhayka.audiobooks.data.facets.WorkFacetDelta
 import com.slukhayka.audiobooks.data.facets.WorkFacetFilter
 import com.slukhayka.audiobooks.data.metadata.FacetDurationBucket
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1341,6 +1344,99 @@ class WorkFeedPagingTest {
         assertEquals(listOf(10_000L), dao.observeAvailabilityBoundaries(
             listOf("fantasy"), 1, emptyList(), 0, emptyList(), 0, emptyList(), 0,
             catalogLanguages = listOf("uk"), catalogLanguageActive = 1, availabilityNowMillis = 0L).first())
+    }
+
+    @Test
+    fun `captured subgenres join parent paging count and deadlines without changing assertions`() = runBlocking {
+        val catalog = catalog()
+        val portal = catalog.writeWorkEdition("sluhayua", "Портал", "Автор", "",
+            "https://sluhay.com.ua/portal", genreTexts = listOf("Попаданці")).work
+        val space = catalog.writeWorkEdition("soundbooks", "Космос", "Автор", "",
+            "https://sound-books.net/space", genreTexts = listOf("Космічна фантастика")).work
+        catalog.writeWorkEdition("soundbooks", "Магія", "Автор", "",
+            "https://sound-books.net/magic", genreTexts = listOf("Фентезі"))
+        val parent = WorkFacetFilter(genreIds = setOf("science-fiction"))
+        val expected = setOf("Портал", "Космос")
+        assertEquals(expected, collectAll(catalog.pagedWorkFeedRecent(parent)).map { it.title }.toSet())
+        assertEquals(expected, collectAll(catalog.pagedWorkFeedByTitle(parent)).map { it.title }.toSet())
+        assertEquals(2, catalog.filteredWorkCount(parent).first())
+        val child = WorkFacetFilter(genreIds = setOf("portal-fantasy"))
+        assertEquals(listOf("Портал"), collectAll(catalog.pagedWorkFeedRecent(child)).map { it.title })
+        assertEquals(1, catalog.filteredWorkCount(child).first())
+        assertEquals(listOf("Магія"), collectAll(catalog.pagedWorkFeedRecent(
+            WorkFacetFilter(genreIds = setOf("fantasy")))).map { it.title })
+        for (work in listOf(portal, space)) {
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(work.id), editions = listOf(
+                EditionFacetDelta(editionId = "${work.id}-available", workId = work.id,
+                    availabilityAvailable = true, availabilityObservedAtMillis = 0L,
+                    availabilityTtlSeconds = if (work.id == portal.id) 10L else 20L, updatedAt = 1L)
+            ))))
+        }
+        assertEquals(listOf(10_000L, 20_000L), dao.observeAvailabilityBoundaries(
+            com.slukhayka.audiobooks.data.facets.GenreIdentity.queryIds(parent.genreIds), 1,
+            emptyList(), 0, emptyList(), 0, emptyList(), 0, availabilityNowMillis = 0L).first())
+        db.openHelper.readableDatabase.query(
+            "SELECT rawText FROM genre_assertions WHERE workId='${portal.id}'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Попаданці", cursor.getString(0))
+        }
+    }
+
+    @Test
+    fun `parent option count follows distinct Works when child counts stay unchanged`() = runBlocking {
+        val catalog = catalog()
+        suspend fun work(title: String) = catalog.writeWorkEdition("sluhayua", title, "Автор", "",
+            "https://sluhay.com.ua/parent-count-$title").work
+        val parent = work("Батьківський")
+        val overlap = work("Два піджанри")
+        val other = work("Нове членство")
+        work("Невідомий жанр")
+        fun genres(workId: String, revision: Long, vararg labels: String) = LocalFacetDelta(WorkFacetDelta(
+            workId = workId,
+            genreSourceReplacements = listOf(GenreSourceFacetReplacement(
+                sourceId = "sluhayua", documentUpdatedAt = revision,
+                assertions = labels.map { label -> CanonicalGenreFacetAssertion(
+                    genreId = com.slukhayka.audiobooks.data.facets.GenreIdentity.fromSourceText(label).single().id,
+                    rawText = label, sourceId = "sluhayua", observedAt = revision,
+                    assertionId = "$workId-$label", documentUpdatedAt = revision
+                ) }
+            ))
+        ))
+        catalog.facetWriter.apply(listOf(
+            genres(parent.id, 1L, "Фантастика"),
+            genres(overlap.id, 1L, "Попаданці", "Космічна фантастика", "Фентезі")
+        ))
+        val directBefore = dao.observeCatalogGenreFacetOptions().first()
+        val updates = kotlinx.coroutines.channels.Channel<List<com.slukhayka.audiobooks.data.db.GenreFacetOption>>(
+            kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val job = launch { catalog.catalogGenreFacetOptions.collect { updates.send(it) } }
+        suspend fun awaitParent(count: Int) = kotlinx.coroutines.withTimeout(5_000) {
+            var options = updates.receive()
+            while (options.single { it.id == "science-fiction" }.workCount != count) options = updates.receive()
+            options
+        }
+        try {
+            val initial = awaitParent(2)
+            assertEquals(1, initial.single { it.id == "portal-fantasy" }.workCount)
+            assertEquals(1, initial.single { it.id == "fantasy" }.workCount)
+            assertEquals(2, catalog.filteredWorkCount(WorkFacetFilter(genreIds = setOf("science-fiction"))).first())
+            // Same per-genre counts, different overlap: the union grows from two Works to three.
+            catalog.facetWriter.apply(listOf(
+                genres(overlap.id, 2L, "Попаданці", "Фентезі"),
+                genres(other.id, 2L, "Космічна фантастика")
+            ))
+            assertEquals(directBefore, dao.observeCatalogGenreFacetOptions().first())
+            val updated = awaitParent(3)
+            assertEquals(1, updated.single { it.id == "portal-fantasy" }.workCount)
+            val filter = WorkFacetFilter(genreIds = setOf("science-fiction"))
+            assertEquals(3, catalog.filteredWorkCount(filter).first())
+            assertEquals(setOf(parent.id, overlap.id, other.id),
+                collectAll(catalog.pagedWorkFeedRecent(filter)).map { it.workId }.toSet())
+        } finally {
+            job.cancelAndJoin()
+            updates.close()
+        }
     }
 
 }

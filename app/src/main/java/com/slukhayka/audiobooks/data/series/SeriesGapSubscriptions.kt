@@ -39,20 +39,41 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
         val narratorEvents: List<SeriesNarratorArrival> = emptyList()
     )
 
+    private enum class Kind { NARRATORS, GAPS }
+
+    // Register before dispatch, so withdrawal from any store also cancels a pending first opt-in.
+    private suspend fun <T> optIn(
+        seriesTitle: String,
+        kind: Kind,
+        baseline: suspend (String) -> T,
+        commit: (State, String, T) -> Boolean
+    ): Boolean {
+        val title = seriesTitle.trim().takeIf { it.isNotEmpty() } ?: return false
+        val attempt = Any()
+        synchronized(lock) { pendingOptIns[attempt] = kind to title }
+        try {
+            return withContext(Dispatchers.IO) {
+                val history = baseline(title)
+                currentCoroutineContext().ensureActive()
+                synchronized(lock) {
+                    if (attempt !in pendingOptIns) return@synchronized false
+                    commit(read(), title, history)
+                }
+            }
+        } finally {
+            synchronized(lock) { pendingOptIns.remove(attempt) }
+        }
+    }
+
     /** Independent consent: subscribing to gaps never subscribes to voices. Existing voices are history. */
-    suspend fun subscribeNarrators(seriesTitle: String): Boolean = withContext(Dispatchers.IO) {
-        val title = seriesTitle.trim().takeIf { it.isNotEmpty() } ?: return@withContext false
-        val voices = narrators(title)
-        currentCoroutineContext().ensureActive()
-        synchronized(lock) {
-            val state = read()
-            if (state.narratorSubscriptions.any { it.title == title }) return@synchronized true
-            if (voices.isEmpty()) return@synchronized false
+    suspend fun subscribeNarrators(seriesTitle: String): Boolean =
+        optIn(seriesTitle, Kind.NARRATORS, ::narrators) { state, title, voices ->
+            if (state.narratorSubscriptions.any { it.title == title }) return@optIn true
+            if (voices.isEmpty()) return@optIn false
             save(state.copy(narratorSubscriptions = state.narratorSubscriptions +
                 NarratorSubscription(title, UUID.randomUUID().toString(), voices.mapValues { it.value.keys })))
             true
         }
-    }
 
     fun isNarratorSubscribed(seriesTitle: String): Boolean = synchronized(lock) {
         read().narratorSubscriptions.any { it.title == seriesTitle.trim() }
@@ -60,6 +81,7 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
 
     fun unsubscribeNarrators(seriesTitle: String) = synchronized(lock) {
         val title = seriesTitle.trim()
+        pendingOptIns.values.removeAll { it == (Kind.NARRATORS to title) }
         val state = read()
         save(state.copy(narratorSubscriptions = state.narratorSubscriptions.filterNot { it.title == title },
             narratorEvents = state.narratorEvents.filterNot { it.seriesTitle == title }))
@@ -73,17 +95,13 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
     }
 
     /** Idempotent while subscribed: an existing gap's history is never reset by another tap. */
-    suspend fun subscribe(seriesTitle: String): Boolean = withContext(Dispatchers.IO) {
-        val title = seriesTitle.trim().takeIf { it.isNotEmpty() } ?: return@withContext false
-        val gaps = seriesProgress(members(title)).gaps
-        synchronized(lock) {
-            val state = read()
-            if (state.subscriptions.any { it.title == title }) return@synchronized true
-            if (gaps.isEmpty()) return@synchronized false
+    suspend fun subscribe(seriesTitle: String): Boolean =
+        optIn(seriesTitle, Kind.GAPS, { seriesProgress(members(it)).gaps }) { state, title, gaps ->
+            if (state.subscriptions.any { it.title == title }) return@optIn true
+            if (gaps.isEmpty()) return@optIn false
             save(state.copy(subscriptions = state.subscriptions + Subscription(title, UUID.randomUUID().toString(), gaps)))
             true
         }
-    }
 
     fun isSubscribed(seriesTitle: String): Boolean = synchronized(lock) {
         read().subscriptions.any { it.title == seriesTitle.trim() }
@@ -92,6 +110,7 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
     /** Withdrawal removes pending personal events too. An in-flight scan cannot re-arm it. */
     fun unsubscribe(seriesTitle: String) = synchronized(lock) {
         val title = seriesTitle.trim()
+        pendingOptIns.values.removeAll { it == (Kind.GAPS to title) }
         val state = read()
         save(state.copy(subscriptions = state.subscriptions.filterNot { it.title == title },
             events = state.events.filterNot { it.seriesTitle == title }))
@@ -104,7 +123,10 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
         save(state.copy(events = state.events.filterNot { it.id == eventId }))
     }
 
-    fun clear() = synchronized(lock) { check(prefs.edit().remove(KEY).commit()) }
+    fun clear() = synchronized(lock) {
+        pendingOptIns.clear()
+        check(prefs.edit().remove(KEY).commit())
+    }
 
     /** Returns newly queued events only. Undelivered events also survive in [pendingArrivals]. */
     suspend fun reconcile(): List<SeriesPartArrival> = withContext(Dispatchers.IO) {
@@ -178,7 +200,6 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
         }
     }
 
-    /** Only metadata already held locally; no source lookup, guessed voice or Edition creation. */
     private suspend fun narrators(title: String): Map<String, Map<String, String>> {
         val workIds = members(title).map { it.workId }.filter { it.isNotBlank() }.distinct()
         val names = mutableMapOf<String, MutableMap<String, String>>()
@@ -276,6 +297,9 @@ class SeriesGapSubscriptions(context: Context, private val dao: AudiobookDao) {
 
     private companion object {
         val lock = Any()
+        // Only active opt-ins live here; withdrawal invalidates their identity
+        // across instances without retaining generations for every former title.
+        val pendingOptIns = mutableMapOf<Any, Pair<Kind, String>>()
         const val FILE = "series_gap_subscriptions"
         const val KEY = "state"
     }

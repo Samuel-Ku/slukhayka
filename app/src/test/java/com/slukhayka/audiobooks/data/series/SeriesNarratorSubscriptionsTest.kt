@@ -219,4 +219,58 @@ class SeriesNarratorSubscriptionsTest {
         assertFalse(store().subscribeNarrators(title))
         assertFalse(store().isNarratorSubscribed(title))
     }
+
+    @Test fun `gap withdrawal invalidates a suspended initial opt in across instances`() = runBlocking {
+        assertInitialOptInWithdrawn(narrators = false, clearAll = false)
+    }
+
+    @Test fun `voice withdrawal invalidates a suspended initial opt in across instances`() = runBlocking {
+        assertInitialOptInWithdrawn(narrators = true, clearAll = false)
+    }
+
+    @Test fun `global clear invalidates a suspended initial gap opt in across instances`() = runBlocking {
+        assertInitialOptInWithdrawn(narrators = false, clearAll = true)
+    }
+
+    @Test fun `global clear invalidates a suspended initial voice opt in across instances`() = runBlocking {
+        assertInitialOptInWithdrawn(narrators = true, clearAll = true)
+    }
+
+    private suspend fun assertInitialOptInWithdrawn(narrators: Boolean, clearAll: Boolean) = coroutineScope {
+        work(); work("work-three", 3); voice("Марта Осіння")
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val guarded = object : AudiobookDao by dao {
+            override suspend fun seriesMembersForTitle(title: String): List<com.slukhayka.audiobooks.data.db.SeriesMemberEntity> {
+                val rows = dao.seriesMembersForTitle(title)
+                entered.complete(Unit)
+                release.await()
+                return rows
+            }
+        }
+        val subscribing = SeriesGapSubscriptions(context, guarded)
+        val pending = async {
+            if (narrators) subscribing.subscribeNarrators(title) else subscribing.subscribe(title)
+        }
+        try {
+            kotlinx.coroutines.withTimeout(5_000L) { entered.await() }
+            val withdrawing = store()
+            assertFalse(withdrawing.isSubscribed(title))
+            assertFalse(withdrawing.isNarratorSubscribed(title))
+            if (clearAll) withdrawing.clear()
+            else if (narrators) withdrawing.unsubscribeNarrators(title)
+            else withdrawing.unsubscribe(title)
+        } finally {
+            release.complete(Unit)
+        }
+        assertFalse("withdrawn initial consent must report failure", pending.await())
+        assertFalse("reopening cannot restore the gap opt in", store().isSubscribed(title))
+        assertFalse("reopening cannot restore the voice opt in", store().isNarratorSubscribed(title))
+        work("work-two", 2); voice("Остап Верес")
+        assertTrue(store().reconcile().isEmpty())
+        assertTrue(store().pendingArrivals().isEmpty())
+        assertTrue(store().pendingNarratorArrivals().isEmpty())
+        assertEquals(0, dao.countLibraryEntries())
+    }
+
 }

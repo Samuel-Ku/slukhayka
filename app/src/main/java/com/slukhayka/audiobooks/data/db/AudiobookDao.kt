@@ -663,7 +663,6 @@ interface AudiobookDao {
     @Query("SELECT * FROM editions WHERE id = :editionId")
     suspend fun getEditionById(editionId: String): EditionEntity?
 
-    /** Batched named rendition evidence; facet person ids are not display names. */
     @Query("SELECT * FROM editions WHERE id IN (:editionIds)")
     suspend fun getEditionsByIds(editionIds: List<String>): List<EditionEntity>
 

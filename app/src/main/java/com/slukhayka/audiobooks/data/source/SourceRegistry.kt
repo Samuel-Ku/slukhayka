@@ -321,7 +321,7 @@ object SourceRegistry {
             contentLanguage = "uk",
             accessMode = SourceAccessMode.DIRECT,
             order = 13,
-            catalogUrl = "https://chitaka.com.ua/audioknyhy/",
+            catalogUrl = "https://chitaka.com.ua/audioknigi/",
             transportHosts = setOf("chitaka.com.ua")
         ),
         SourceFacts(

@@ -13,6 +13,23 @@ import org.junit.Test
  * `docs/wayfinder/research/fixtures/sluhayua/`).
  */
 class SluhayuaAdapterTest {
+    @Test
+    fun freeBookUsesOnlyTheDeclaredAudioHost() = runBlocking {
+        val url = "https://sluhay.com.ua/1063874:lina-kostenko-krila"
+        val page = """
+            <meta property="og:title" content="Крила — Ліна Костенко"/>
+            {"isAccessibleForFree":true}
+            \"chapters\":[{\"index\":0,\"url\":\"https://mp3.sluhay.com.ua//1/test/001.mp3\"}]
+        """.trimIndent()
+        suspend fun book(html: String) = SluhayuaAdapter(FakeFetcher(mapOf(url to html))).fetchBookPage(url)
+        val result = book(page)
+        assertEquals("Крила", result.title)
+        assertEquals("Ліна Костенко", result.author)
+        assertEquals("https://mp3.sluhay.com.ua//1/test/001.mp3", result.chapters.single().streamUrl)
+        assertTrue(book(page.replace("ua/", "ua.evil.example/")).chapters.isEmpty())
+        assertTrue(book(page.replace("true", "false")).chapters.isEmpty())
+    }
+
 
     // Live `/find/allcards?search=Шевченко` response (search-shevchenko.json,
     // trimmed to 2 of 16 real matches — «кобзар» itself has no matches on the site).

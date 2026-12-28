@@ -12,6 +12,7 @@ import com.slukhayka.audiobooks.data.catalog.FeedSnapshotStore
 import com.slukhayka.audiobooks.data.catalog.PlaybackFallbackResolver
 import com.slukhayka.audiobooks.data.catalog.PopularityAssertionStore
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
+import com.slukhayka.audiobooks.data.catalog.CatalogSnapshot
 import com.slukhayka.audiobooks.data.collections.OpenLibraryTrendingSource
 import com.slukhayka.audiobooks.data.collections.SluhayuaPopularSource
 import com.slukhayka.audiobooks.data.collections.SoundBooksTopSource
@@ -1297,7 +1298,7 @@ class App : Application() {
             // and the AudioIgniter playlist feeds real chapters.
             KnigiOnlineAdapter(),
             // Spec-50 T4 — chitaka.com.ua joins the registry (T1 verdict
-            // PASS, server-fetch): the /audioknyhy/ listing feeds the union;
+            // PASS, server-fetch): the /audioknigi/ listing feeds the union;
             // single-file books ride one chapter each (audio-only boundary).
             ChitakaAdapter(),
             // ADR-0035 / #606: the Telegram public-preview adapter — NOT a
@@ -2091,28 +2092,45 @@ class App : Application() {
                 delay(UNIVERSE_REFRESH_INTERVAL_MILLIS)
             }
         }
-        // Spec-37: the daily catalogue-depth pass — the persisted Works layer
-        // only ever grew from the homepage sections (~60 books), so the
-        // «Весь каталог» endless feed ran dry after a few hundred rows even
-        // though paging itself worked. Once per day (persisted throttle,
-        // lazy after startup) the bounded 4read crawl walks the category and
-        // series listings — pagination included, under the module's own page
-        // budget — so depth accumulates run over run via merge-on-write.
-        // Best-effort and silent; never blocks startup.
-        // #1741 — the crawl goes through sourceCatalog, whose shared stores
-        // are Firestore, so it waits for App Check like the sync above.
+        // A failed refresh never clears the offline mirror. Only signed rows enter Room.
         launchAfterAppCheck {
             delay(CATALOG_HYDRATION_START_DELAY_MILLIS)
             val prefs = getSharedPreferences(PREFS_CATALOG_HYDRATION, MODE_PRIVATE)
-            if (System.currentTimeMillis() - prefs.getLong(KEY_LAST_HYDRATED_AT, 0L) <
-                CATALOG_HYDRATION_INTERVAL_MILLIS
-            ) {
-                return@launchAfterAppCheck
+            var installed = prefs.getLong("installed", 0L)
+            suspend fun applySnapshot(snapshot: CatalogSnapshot) {
+                if (snapshot.revision <= installed) return
+                val start = if (prefs.getLong("pending", 0L) == snapshot.revision) {
+                    prefs.getInt("offset", 0).coerceIn(0, snapshot.rows.size)
+                } else {
+                    snapshot.unchangedPrefix(prefs.getInt("rows", 0), prefs.getString("digest", null))
+                }
+                sourceCatalog.importSnapshot(snapshot.rows.asSequence(), start) { committed ->
+                    prefs.edit().putLong("pending", snapshot.revision).putInt("offset", committed).apply()
+                }
+                installed = snapshot.revision
+                prefs.edit().putLong("installed", installed).putInt("rows", snapshot.rows.size)
+                    .putString("digest", snapshot.prefixDigest(snapshot.rows.size))
+                    .remove("pending").remove("offset").apply()
             }
-            runCatching { sourceCatalog.hydrateFourReadCatalog() }
-            prefs.edit()
-                .putLong(KEY_LAST_HYDRATED_AT, System.currentTimeMillis())
-                .apply()
+            try {
+                val bundled = assets.open(CatalogSnapshot.ASSET).bufferedReader().use { reader ->
+                    reader.readLine()
+                    reader.readLine().split('\t')[1].toLong()
+                }
+                if (bundled > installed) {
+                    val text = assets.open(CatalogSnapshot.ASSET).bufferedReader().use { it.readText() }
+                    applySnapshot(CatalogSnapshot.parse(text))
+                }
+                val now = System.currentTimeMillis()
+                if (now - prefs.getLong("checked", 0L) !in 0L until 86_400_000L) {
+                    prefs.edit().putLong("checked", now).apply()
+                    CatalogSnapshot.newer(HttpFetcher(), installed)?.let { applySnapshot(it) }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("SourceCatalog", "Catalogue import interrupted", failure)
+            }
         }
         // Spec-36 T1 (#244): the daily app-release check — lazy (seconds after
         // startup), throttled to once per day inside the module, best-effort
@@ -2181,11 +2199,8 @@ class App : Application() {
         /** Spec-36 T1 (#244): the release check starts this many ms after launch. */
         private const val UPDATE_CHECK_START_DELAY_MILLIS: Long = 10_000L
 
-        /** Spec-37: the daily catalogue-depth pass cadence and its lazy start. */
-        private const val CATALOG_HYDRATION_INTERVAL_MILLIS: Long = 24L * 60 * 60 * 1000
         private const val CATALOG_HYDRATION_START_DELAY_MILLIS: Long = 20_000L
         private const val PREFS_CATALOG_HYDRATION = "catalog_hydration"
-        private const val KEY_LAST_HYDRATED_AT = "last_hydrated_at"
     }
 }
 

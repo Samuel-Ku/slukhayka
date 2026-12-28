@@ -74,28 +74,29 @@ class LibriVoxAdapter(
         return archiveDocsFrom(json).mapNotNull { it.toSourceBook() }.take(limit)
     }
 
-    /**
-     * A (spec `2026-09-10-remove-4read-source`) — a broad slice of the
-     * librivox.org catalogue through its T1-verified JSON API, PAGINATED
-     * through the api's own `offset` parameter: pages of [limit] records
-     * until the limit is reached or a page contributes nothing. Bounded by
-     * [limit] and the empty-page stop — never an unbounded crawl.
-     */
+    // The API caps requests at 500. Only raw rows advance the offset,
+    // including excluded languages and rows without an Archive identifier.
     override suspend fun fetchCatalog(limit: Int): List<SourceBook> {
         if (limit <= 0) return emptyList()
-        val books = mutableListOf<SourceBook>()
+        val pageSize = limit.coerceAtMost(500)
+        val books = linkedMapOf<String, SourceBook>()
         var offset = 0
-        while (books.size < limit) {
+        val seenPages = mutableSetOf<String>()
+        while (books.size < limit && offset.toLong() < limit.toLong() + 2 * pageSize) {
             val json = fetcher.getText(
-                "https://librivox.org/api/feed/audiobooks/?format=json&limit=$limit&offset=$offset",
+                "https://librivox.org/api/feed/audiobooks/?format=json&limit=$pageSize&offset=$offset",
                 emptyMap(), SourceRequestClass.TTL_REFRESH, FeedSnapshotPolicy.CATALOG_TTL_MS
             )
-            val page = apiBooksFrom(json).mapNotNull { it.toSourceBook() }
-            if (page.isEmpty()) break
-            books += page
-            offset += limit
+            val rows = root(json)?.get("books") as? List<*> ?: break
+            if (rows.isEmpty() || !seenPages.add(json)) break
+            for (row in rows) {
+                val book = ApiBook(row as? Map<*, *> ?: continue).toSourceBook() ?: continue
+                books.putIfAbsent(book.url, book)
+                if (books.size == limit) break
+            }
+            offset += rows.size
         }
-        return books.take(limit)
+        return books.values.toList()
     }
 
     /**
@@ -293,12 +294,6 @@ class LibriVoxAdapter(
             .orEmpty()
             .mapNotNull { it as? Map<*, *> }
             .map(::ArchiveDoc)
-
-    private fun apiBooksFrom(json: String): List<ApiBook> =
-        (root(json)?.get("books") as? List<*>)
-            .orEmpty()
-            .mapNotNull { it as? Map<*, *> }
-            .map(::ApiBook)
 
     /**
      * Spec-45 (#405) R3 (#510) — the confirmed narrator claim from the

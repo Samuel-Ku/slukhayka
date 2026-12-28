@@ -384,7 +384,7 @@ class SourceCatalog(
     /** TTL of the in-memory live-collections cache (spec-10 T4 shape). */
     private val newFeedTtlMs = 15 * 60 * 1000L
     // #824 — MATCH cap per query (cards, before source fan-out) and the
-    // bound on live hits mirrored per search gap-fill.
+    // bound on live hits mirrored per source in a search gap-fill.
     private val localSearchLimit = 50
     private val searchGapFillMax = 20
 
@@ -1107,6 +1107,7 @@ class SourceCatalog(
                 page.nextCursor
             )
         }
+        persistEnumerated(page.books.map { it.effectiveFor(adapter) })
         val kind = com.slukhayka.audiobooks.data.collective.CollectiveBlockKind.COLLECTIONS
         // #1238 — the identity and the provenance name the COLLECTION PAGE,
         // never the page cursor: page 2 is still the same collection, while a
@@ -1607,47 +1608,14 @@ class SourceCatalog(
      * never promotion-by-persistence (ADR-0040). Bounded and best-effort.
      */
     private suspend fun persistSearchGapFill(books: List<SourceBook>) {
-        val mergeable = books
-            .filter {
-                !SourceRegistry.isScam(it.sourceId) &&
-                    it.title.isNotBlank() && it.author.isNotBlank() && it.url.isNotBlank() &&
-                    MergeKey.catalogKeyFor(it.title, it.author, it.seriesTitle).isNotBlank()
-            }
-            .take(searchGapFillMax)
-        if (mergeable.isEmpty()) return
-        try {
-            writeBatchRunner {
-                for (book in mergeable) {
-                    try {
-                        val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
-                        val existing = dao.findWorkByMergeKey(mergeKey)
-                        if (dao.isBookTombstoned(existing?.id ?: mergeKey)) continue
-                        writeWorkEdition(
-                            sourceId = book.sourceId,
-                            title = book.title,
-                            author = book.author,
-                            narrator = book.narrator,
-                            sourceUrl = book.url,
-                            streamOnly = streamOnlyFor(book.sourceId),
-                            coverImageUrl = book.coverImageUrl,
-                            durationSeconds = book.totalDurationSeconds.takeIf { it > 0 },
-                            seriesTitle = book.seriesTitle,
-                            seriesIndex = book.seriesIndex,
-                            genreTexts = null,
-                            language = book.language,
-                            description = book.description
-                        )
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        Log.w("SourceCatalog", "search gap-fill skipped", failure)
-                    }
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Log.w("SourceCatalog", "search gap-fill pass skipped", failure)
+        // A prolific first source must not crowd every later source out of Room.
+        books.groupBy { it.sourceId }.values.forEach { hits ->
+            persistEnumerated(hits.asSequence()
+                .filter { MergeKey.catalogKeyFor(it.title, it.author, it.seriesTitle).isNotBlank() }
+                .distinctBy { it.url }
+                .take(searchGapFillMax)
+                .map { it.copy(genre = "") }
+                .toList())
         }
     }
 
@@ -2506,6 +2474,20 @@ class SourceCatalog(
         )
     }
 
+    // Checkpoint only committed batches. Replaying a batch after process death is safe.
+    internal suspend fun importSnapshot(
+        rows: Sequence<String>, start: Int, checkpoint: (Int) -> Unit
+    ) {
+        var offset = start
+        for (batch in rows.drop(start).chunked(100)) {
+            val books = batch.map { CatalogSnapshot.book(it) }
+            persistEnumerated(books, strict = true)
+            offset += batch.size
+            checkpoint(offset)
+            kotlinx.coroutines.yield()
+        }
+    }
+
     /**
      * ADR-0041 (#731) — the Catalog Mirror write-through: every enumerated
      * card that carries a Work identity (title, author, url) lands in the
@@ -2518,7 +2500,7 @@ class SourceCatalog(
      * card never aborts the refresh or the published list, and an empty
      * enumeration writes nothing.
      */
-    private suspend fun persistEnumerated(books: List<SourceBook>) {
+    private suspend fun persistEnumerated(books: List<SourceBook>, strict: Boolean = false) {
         // A scam source never enters the Catalog Mirror: its audio is not the
         // book, and the mirror feeds every discovery surface.
         val mergeable = books.filter {
@@ -2553,6 +2535,7 @@ class SourceCatalog(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        if (strict) throw failure
                         Log.w("SourceCatalog", "catalog mirror write skipped", failure)
                     }
                 }
@@ -2560,6 +2543,7 @@ class SourceCatalog(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            if (strict) throw failure
             Log.w("SourceCatalog", "catalog mirror pass skipped", failure)
         }
     }

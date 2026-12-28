@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Slukhayka catalogue refresh
+
+[Timer]
+OnCalendar=*-*-* 10:15:00 Europe/Warsaw
+Persistent=true
+
+[Install]
+WantedBy=timers.target

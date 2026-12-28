@@ -354,7 +354,9 @@ class MainActivityAccessibilityTest {
         // channel the harness already retrieves.
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
         composeTestRule.waitForIdle()
-        chapter.performClick()
+        // The layout can shift during the accessibility pass. Bring the
+        // chapter back into view before dispatching the physical tap.
+        chapter.performScrollTo().assertIsDisplayed().performClick()
 
         composeTestRule.waitUntilExactlyOneExists(
             hasTestTag("full_player_screen"),

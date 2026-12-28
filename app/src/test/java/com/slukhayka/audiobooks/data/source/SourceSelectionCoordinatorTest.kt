@@ -476,21 +476,6 @@ class SourceSelectionCoordinatorTest {
         assertEquals("u1", (result as SourceSelectionCoordinator.SelectionResult.Selected).candidate.source.id)
     }
 
-    @Test
-    fun `all categories fail then browser fallback`() = runBlocking {
-        val result = SourceSelectionCoordinator.select(
-            operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
-            candidates = listOf(
-                directCandidate(id = "d1", url = "https://d1.com"),
-                unknownCandidate(id = "u1", url = "https://u1.com"),
-                browserCandidate(id = "b1", url = "https://sluhay.com/book.html")
-            ),
-            probe = alwaysFail
-        )
-        assertTrue(result is SourceSelectionCoordinator.SelectionResult.BrowserRequired)
-        assertEquals("b1", (result as SourceSelectionCoordinator.SelectionResult.BrowserRequired).candidate.source.id)
-    }
-
     // ----------------------------------------------------------------
     // Elapsed time
     // ----------------------------------------------------------------

@@ -481,6 +481,11 @@ class LibraryImport(
                 // and never overwrites a personal origin.
                 val existingEntry = dao.libraryEntryById(existing.id)
                 val workId = existing.workId?.takeIf { it.isNotBlank() } ?: existing.id
+                dao.getSourcesForBookSync(existing.id).filter {
+                    it.type == sourceId && it.url == detail.url
+                }.mapNotNull { it.editionId }.distinct().singleOrNull()?.let {
+                    dao.linkWorkSourceEdition(workId, sourceId, detail.url, it)
+                }
                 when {
                     existingEntry == null -> dao.insertLibraryEntryWithOrigin(
                         id = existing.id,
@@ -730,6 +735,7 @@ class LibraryImport(
         val current = dao.getAudiobookById(currentBookId)?.toAudiobookEntity()
             ?: return null
         if (dao.getAudiobookById(siblingBookId) == null) return null
+        val siblingEdition = dao.getEditionForWork(siblingBookId)
         val siblingChapters = dao.getChaptersListForBook(siblingBookId)
         val siblingOriginalIds = ChapterOrder.originalIds(dao, siblingBookId, siblingChapters)
             ?: return null
@@ -758,9 +764,7 @@ class LibraryImport(
         // row is removed — one Edition owns this rendition, one Listening
         // State row anchors its progress.
         val targetEditionId = if (newNarrator != currentEdition.narrator) {
-            val derived = EditionId.forBook(current.mergeKey, currentBookId, newNarrator, currentEdition.language)
-            if (derived != currentEdition.id) dao.deleteEditionById(currentEdition.id)
-            derived
+            EditionId.forBook(current.mergeKey, currentBookId, newNarrator, currentEdition.language)
         } else {
             currentEdition.id
         }
@@ -778,6 +782,8 @@ class LibraryImport(
                     addedAt = 0L
                 )
             )
+            dao.reparentWorkSourceEditions(currentEdition.id, targetEditionId)
+            dao.deleteEditionById(currentEdition.id)
             dao.insertChapters(chapters)
             // The Listening State row is keyed by the Edition id (ADR-0007):
             // when the narrator rename re-derives the id, the progress moves
@@ -820,6 +826,9 @@ class LibraryImport(
         dao.getSourcesForBookSync(currentBookId).forEach { source ->
             dao.insertSources(listOf(source.copy(editionId = targetEditionId)))
         }
+        siblingEdition?.let {
+            dao.reparentWorkSourceEditions(it.id, targetEditionId)
+        }
         val siblingSources = dao.getSourcesForBookSync(siblingBookId)
         val reAnchored = siblingSources.map { source ->
             source.copy(id = "${source.type}-$targetEditionId", bookId = currentBookId, editionId = targetEditionId)
@@ -834,9 +843,7 @@ class LibraryImport(
         dao.insertSources(reAnchored)
         dao.insertTracks(tracks)
 
-        // The browse-layer claim needs no move: work_sources hang off the
-        // shared Work row (both cards share one works id), so the sibling's
-        // claim already describes the surviving card.
+        // Carrier rows stay on the shared Work; their Edition proof now follows the target.
 
         // The emptied sibling leaves the library; the tombstone keeps its
         // row identity hidden from catalogue refreshes (re-imports of the
@@ -849,6 +856,12 @@ class LibraryImport(
         dao.deleteBookmarksForBook(siblingBookId)
         dao.deletePlaybackProgressForBook(siblingBookId)
         dao.deletePlaybackEventsForBook(siblingBookId)
+        siblingEdition?.takeIf { it.id != targetEditionId }?.let {
+            if (dao.getSourcesForEditionSync(it.id).isEmpty()) {
+                dao.deleteEditionFacet(it.id)
+                dao.deleteEditionById(it.id)
+            }
+        }
         dao.insertTombstone(TombstoneEntity(bookId = siblingBookId))
         dao.deleteLibraryEntry(siblingBookId)
         dao.deleteAudiobook(siblingBookId)
@@ -1396,6 +1409,15 @@ class LibraryImport(
                 // is a no-op even when the edition id — which embeds a fresh bookId
                 // for blank-identity submissions — differs across calls.
                 dao.getSourceByUrl(url.trim())?.let { existing ->
+                    val storedEdition = existing.editionId?.let { dao.getEditionById(it) }
+                    val work = mergeKey.takeIf { it.isNotBlank() }?.let { dao.findWorkByMergeKey(it) }
+                    val sameWork = storedEdition != null && work != null &&
+                        (storedEdition.workId == work.id || dao.libraryEntryById(storedEdition.workId)?.workId == work.id)
+                    if (existing.type == "youtube" && work != null && storedEdition != null && sameWork &&
+                        !plan.narrator.isNullOrBlank() && storedEdition.narrator.isNotBlank() &&
+                        storedEdition.narrator != plan.narrator) {
+                        dao.invalidateWorkSourceEdition(work.id, "youtube", url.trim())
+                    }
                     imported = SubmittedImport(SubmittedImportResult.ALREADY_ADDED, existing.bookId, existing.id)
                     return@writeBatchRunner
                 }
@@ -1526,6 +1548,7 @@ class LibraryImport(
                         )
                     }
                 )
+                dao.linkWorkSourceEdition(workId.ifBlank { editionBookId }, "youtube", url, editionId)
                 // An explicit add is a user action: a tombstone of the Work is cleared.
                 dao.deleteTombstone(workId.ifBlank { editionBookId })
                 if (!explicitOrder.isNullOrEmpty()) {
@@ -1631,6 +1654,7 @@ class LibraryImport(
             downloadProgress = 0f
         )
         dao.updateLibraryEntryOrigin(bookId, com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin.EXPLICIT_SAVE.name)
+        dao.linkWorkSourceEdition(workId, com.slukhayka.audiobooks.data.source.SourceIds.TELEGRAM, url, editionId)
         // An explicit submission is a user action: a Work tombstone is cleared.
         dao.deleteTombstone(workId)
         SubmittedImport(SubmittedImportResult.IMPORTED, bookId, null)
@@ -1838,6 +1862,9 @@ class LibraryImport(
                     sourceUrl = book.url,
                     streamOnly = streamOnlyFor(sourceId),
                     coverImageUrl = book.coverImageUrl,
+                    editionId = dao.getSourcesForBookSync(bookId).filter {
+                        it.type == sourceId && it.url == book.url
+                    }.mapNotNull { it.editionId }.distinct().singleOrNull(),
                     addedAt = System.currentTimeMillis()
                 )
             )
@@ -2441,12 +2468,12 @@ class LibraryImport(
      */
     suspend fun rescanLocalFolder(treeUri: String): RescanReport = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext RescanReport(treeUri)
-        val entries = runCatching { LocalFolderScanner.scan(ctx, Uri.parse(treeUri)) }.getOrElse {
+        val scan = runCatching { LocalFolderScanner.scanForRescan(ctx, Uri.parse(treeUri)) }.getOrElse {
             Log.w("AudiobookRepo", "Re-scan could not open tree $treeUri", it)
             return@withContext RescanReport(treeUri)
         }
-        if (entries.isEmpty()) return@withContext RescanReport(treeUri)
-        rescanAudioEntries(entries, treeUri)
+        if (scan.entries.isEmpty() && scan.partialDocumentUris.isEmpty()) return@withContext RescanReport(treeUri)
+        rescanAudioEntries(scan.entries, treeUri, scan.partialDocumentUris)
     }
 
     /**
@@ -2460,7 +2487,11 @@ class LibraryImport(
      * copies survive every outcome (wayfinder #59): nothing here ever deletes a
      * row or a file.
      */
-    suspend fun rescanAudioEntries(entries: List<LocalAudioEntry>, treeUri: String): RescanReport =
+    suspend fun rescanAudioEntries(
+        entries: List<LocalAudioEntry>,
+        treeUri: String,
+        partialDocumentUris: Set<String> = emptySet()
+    ): RescanReport =
         withContext(Dispatchers.IO) {
             // #618 — a rescan is a local write: serialise it with imports and sweep
             // stale staging leftovers before it runs.
@@ -2503,7 +2534,7 @@ class LibraryImport(
                         )
                     }
                 }
-                if (scanned.isEmpty()) return@withLock RescanReport(treeUri, skippedFiles = entries.size)
+                if (scanned.isEmpty() && partialDocumentUris.isEmpty()) return@withLock RescanReport(treeUri, skippedFiles = entries.size)
 
                 // ADR-0007: hashes live on the track rows — the library-wide dedupe
                 // pool is every track's content hash.
@@ -2562,7 +2593,7 @@ class LibraryImport(
                         owners.isEmpty() || bookId in owners
                     }.toSet())
 
-                var report = RescanReport(treeUri, skippedFiles = entries.size - scanned.size)
+                var report = RescanReport(treeUri, skippedFiles = entries.size - scanned.size + partialDocumentUris.size)
                 suspend fun chapterInputFor(file: FolderRescan.RescanFile): LocalChapterInput? {
                     val entry = entries.first { it.fileName == file.fileName && it.parentFolder == file.parentFolder }
                     return when (val result = chapterForRescan(entry, sanitizeLocalBaseName(file.fileName), file.contentHash)) {
@@ -2664,7 +2695,11 @@ class LibraryImport(
                     }
                     val diff = FolderRescan.computeDiff(storedTracks, libraryHashSet, files)
                     val lineage = memory.firstOrNull { it.bookId == book.id }
-                    val missing = if (lineage == null) diff.missingTracks else diff.missingTracks.filter { it.contentHash in lineage.hashes }
+                    val partialHashes = localTracks.filter { it.url in partialDocumentUris }
+                        .mapNotNull { it.contentHash }.toSet()
+                    val missing = diff.missingTracks.filter {
+                        it.contentHash !in partialHashes && (lineage == null || it.contentHash in lineage.hashes)
+                    }
                     val moved = if (lineage == null) diff.movedFiles else files.filter { file ->
                         localTracks.any { it.contentHash == file.contentHash } &&
                             file.contentHash !in lineage.files[LocalImportGrouping.fileKey(file.fileName, file.parentFolder)]?.hashes.orEmpty()

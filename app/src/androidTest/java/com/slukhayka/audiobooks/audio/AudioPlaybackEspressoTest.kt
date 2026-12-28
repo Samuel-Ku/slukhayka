@@ -11,9 +11,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.room.withTransaction
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.UUID
 
 /**
  * End-to-end audio playback smoke test for an Android emulator.
@@ -108,9 +112,19 @@ class AudioPlaybackEspressoTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
-    private val fixtureBookId: String = "espresso-fixture-book"
-    private val fixtureChapterId: String = "espresso-fixture-chapter-1"
-    private val fixtureBookTitle: String = "Emulator Fixture Audiobook"
+    // JUnit creates one instance per method; the runner's database and App
+    // survive all four methods. SmartRetryMemo.shared also retains verdicts
+    // by bookId across Activities. Each instance owns a separate fixture graph.
+    private val fixtureId = UUID.randomUUID().toString()
+    private val fixtureBookId = "espresso-fixture-book-$fixtureId"
+    private val fixtureChapterId = "espresso-fixture-chapter-$fixtureId"
+    private val siblingId = "espresso-fixture-sibling-$fixtureId"
+    private val siblingChapterId = "espresso-sibling-chapter-$fixtureId"
+    private val siblingTrackId = "espresso-sibling-track-$fixtureId"
+    private val fixtureWorkKey = "emulator fixture audiobook $fixtureId|4read test harness"
+    private val fixtureAudio: File
+        get() = File(app.filesDir, "fixture_short-$fixtureId.mp3")
+    private val fixtureBookTitle: String = "Emulator Fixture Audiobook $fixtureId"
     private val goldenRelPath: String = "golden/player_screen.png"
     private var failingAudio: NanoHTTPD? = null
     private val failedAudioRequests = AtomicInteger()
@@ -118,30 +132,63 @@ class AudioPlaybackEspressoTest {
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
-    /**
-     * Copy the bundled silent MP3 into `filesDir` (ExoPlayer cannot read
-     * directly from `assets/` for arbitrary content URIs without an
-     * `AssetDataSource` registered, but reading a `file://` URI is always
-     * supported). Then deterministically seed the Room database with one
-     * downloaded book + one chapter pointing at the local fixture file.
-     */
-    /**
-     * This test seeds a fixture book into the scratch database the runner
-     * owns ([com.slukhayka.audiobooks.IsolatedDatabaseTestRunner]) — never
-     * the listener's library. Only the copied audio needs removing here.
-     */
+    /** Remove only this method's graph from the invocation-scoped scratch DB. */
     @After
     fun removeFixtureAudio() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            (app as App).playerManager.stopAndClear()
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val manager = (app as App).playerManager
+                manager.stopAndClear()
+                // stopAndClear stops the engine but retains its Media3 queue.
+                manager.player.clearMediaItems()
+                assertEmptyPlayer("after")
+            }
+            runBlocking {
+                val database = AudiobookDatabase.getDatabase(app)
+                val dao = database.audiobookDao()
+                database.withTransaction {
+                    for (bookId in listOf(fixtureBookId, siblingId)) {
+                        dao.deletePlaybackProgressForBook(bookId)
+                        dao.deleteBookmarksForBook(bookId)
+                        dao.deletePlaybackEventsForBook(bookId)
+                        dao.deleteTracksForBook(bookId)
+                        dao.deleteSourcesForBook(bookId)
+                        dao.deleteChaptersForBook(bookId)
+                        dao.deleteEditionsForWork(bookId)
+                        dao.deleteLibraryEntry(bookId)
+                        dao.deleteAudiobook(bookId)
+                    }
+                    for (bookId in listOf(fixtureBookId, siblingId)) {
+                        check(dao.getAudiobookById(bookId) == null)
+                        check(dao.getPlaybackProgressSync(bookId) == null)
+                    }
+                    dao.deleteWorkSearchRows(fixtureWorkKey)
+                    dao.deleteWork(fixtureWorkKey)
+                }
+            }
+        } finally {
+            failingAudio?.stop()
+            fixtureAudio.delete()
         }
-        failingAudio?.stop()
-        File(app.filesDir, "fixture_short.mp3").delete()
+    }
+
+    private fun assertEmptyPlayer(phase: String) {
+        val manager = (app as App).playerManager
+        val player = manager.player
+        check(manager.playerState.value.currentBook == null) { "Previous book restored at $phase" }
+        check(player.mediaItemCount == 0 && player.currentMediaItem == null) { "Queue retained at $phase" }
+        android.util.Log.i("AudioFixture", "$phase $fixtureId book=null queue=0")
     }
 
     @Before
     fun seedDeterministicLibrary() {
-        val target = File(app.filesDir, "fixture_short.mp3")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertEmptyPlayer("before")
+            val manager = (app as App).playerManager
+            manager.stopAndClear()
+            manager.player.clearMediaItems()
+        }
+        val target = fixtureAudio
         // Always re-copy the fixture from the test APK's assets: the asset is
         // the source of truth, and a stale on-device copy (e.g. from a build
         // whose fixture was corrupted) must not survive an upgrade. The asset
@@ -159,12 +206,6 @@ class AudioPlaybackEspressoTest {
 
         runBlocking {
             val dao = AudiobookDatabase.getDatabase(app).audiobookDao()
-            // Re-runs on a device that already played the fixture would leave a
-            // playback-progress row behind, which turns the Listen tab's
-            // "Нещодавно слухали" section on for the fixture book and changes
-            // the UI the test asserts against. Clean the fixture's session data
-            // so every run starts from the same state.
-            dao.deletePlaybackProgressForBook(fixtureBookId)
             val book = AudiobookEntity(
                 id = fixtureBookId,
                 title = fixtureBookTitle,
@@ -385,7 +426,11 @@ class AudioPlaybackEspressoTest {
             .onNodeWithTag("book_detail_chapter_$fixtureChapterId")
             .performScrollTo()
             .assertIsDisplayed()
-            .performClick()
+            // The chapter can move when other renditions finish loading.
+            // Invoke the displayed row's own action once, without a stale touch coordinate.
+            .performSemanticsAction(SemanticsActions.OnClick) { click ->
+                check(click()) { "Chapter rejected the click" }
+            }
         composeTestRule.waitForIdle()
 
     }
@@ -405,10 +450,9 @@ class AudioPlaybackEspressoTest {
         failingAudio = server
         val primaryPage = "http://127.0.0.1:" + server.listeningPort + "/book"
         val primaryAudio = "http://127.0.0.1:" + server.listeningPort + "/expired.mp3"
-        val siblingId = "espresso-fixture-sibling"
         val primaryEdition = EditionId.forBook("", fixtureBookId)
         val siblingEdition = EditionId.forBook("", siblingId)
-        val workKey = "emulator fixture audiobook|4read test harness"
+        val workKey = fixtureWorkKey
         runBlocking {
             val dao = AudiobookDatabase.getDatabase(app).audiobookDao()
             val original = requireNotNull(dao.getAudiobookById(fixtureBookId)).toAudiobookEntity()
@@ -424,7 +468,7 @@ class AudioPlaybackEspressoTest {
             dao.insertEdition(EditionEntity(siblingEdition, siblingId, language, original.narrator, 1, 1L))
             dao.insertChapters(listOf(
                 ChapterEntity(fixtureChapterId, fixtureBookId, 0, "Глава 01: Silent Fixture", 1L, primaryEdition),
-                ChapterEntity("espresso-sibling-chapter", siblingId, 0, "Глава 01: Silent Fixture", 1L, siblingEdition),
+                ChapterEntity(siblingChapterId, siblingId, 0, "Глава 01: Silent Fixture", 1L, siblingEdition),
             ))
             val primarySource = "soundbooks-" + primaryEdition
             val siblingSource = "librivox-" + siblingEdition
@@ -434,8 +478,8 @@ class AudioPlaybackEspressoTest {
             ))
             dao.insertTracks(listOf(
                 SourceTrackEntity("soundbooks-" + primaryEdition + "-tr-1", primarySource, 0, primaryAudio),
-                SourceTrackEntity("espresso-sibling-track", siblingSource, 0, "asset:///fixture_short.mp3",
-                    localFilePath = File(app.filesDir, "fixture_short.mp3").absolutePath, isDownloaded = true),
+                SourceTrackEntity(siblingTrackId, siblingSource, 0, "asset:///fixture_short.mp3",
+                    localFilePath = fixtureAudio.absolutePath, isDownloaded = true),
             ))
             val selected = (app as App).sourceCatalog.getPlayableChapters(fixtureBookId)
             assertTrue("The selected UK rendition starts on the remote primary, not the sibling", selected.single().sourceId == "soundbooks" && selected.single().track?.localFilePath == null)

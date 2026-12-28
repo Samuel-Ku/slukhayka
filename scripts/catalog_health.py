@@ -82,7 +82,34 @@ def assessment_metrics(xml_text, now_millis):
         return unavailable
 
 
-def report(connection, now_millis=None, assessments_xml=None):
+def source_last_success(cooldowns_tsv, now_millis):
+    """Last recorded successful Source use, not a catalog fetch or a live check."""
+    unavailable = {'status': 'unavailable', 'reason': 'no valid Source success export'}
+    if cooldowns_tsv is None or len(cooldowns_tsv) > 4_000_000:
+        return unavailable
+    seen, successes = set(), []
+    for line in cooldowns_tsv.splitlines():
+        fields = line.split('\t')
+        if len(fields) not in (4, 5) or not fields[0].strip() or fields[0] in seen:
+            return unavailable
+        seen.add(fields[0])
+        numbers = fields[1:4] + ([fields[4]] if len(fields) == 5 and fields[4] else [])
+        if any(not value.isascii() or not value.isdecimal() or len(value) > 19 for value in numbers):
+            return unavailable
+        values = [int(value) for value in numbers]
+        if values[0] > 2147483647 or any(value > 9223372036854775807 for value in values[1:]):
+            return unavailable
+        if values[1] > now_millis:
+            return unavailable
+        if len(values) == 4:
+            if values[3] > now_millis:
+                return unavailable
+            successes.append(values[3])
+    return ({'status': 'available', 'epoch_millis': max(successes)}
+            if successes else unavailable)
+
+
+def report(connection, now_millis=None, assessments_xml=None, cooldowns_tsv=None):
     """Return metrics with count == len(ids), or an explicit unavailable reason."""
     if now_millis is None:
         now_millis = time.time_ns() // 1_000_000
@@ -111,7 +138,7 @@ def report(connection, now_millis=None, assessments_xml=None):
             metrics[name] = {'status': 'available', 'count': len(ids), 'ids': ids}
         except sqlite3.OperationalError:
             metrics[name] = {'status': 'unavailable', 'reason': 'required schema unavailable'}
-    for name in ('broken_sources', 'complaints', 'last_success'):
+    for name in ('broken_sources', 'complaints'):
         metrics[name] = {'status': 'unavailable', 'reason': 'no persisted catalog record'}
     try:
         timestamp = connection.execute('SELECT max(fetchedAt) FROM feed_snapshots').fetchone()[0]
@@ -123,12 +150,14 @@ def report(connection, now_millis=None, assessments_xml=None):
     except sqlite3.OperationalError:
         metrics['last_catalog_snapshot'] = {'status': 'unavailable', 'reason': 'required schema unavailable'}
     metrics.update(assessment_metrics(assessments_xml, now_millis))
+    metrics['last_success'] = source_last_success(cooldowns_tsv, now_millis)
     return {'scope': 'local test database only; persisted observations, not live checks',
             'id_format': 'sha256 of stored stable ID',
             'as_of_epoch_millis': now_millis,
             'definitions': {'available_renditions': 'distinct editions with availability=true and fresh assertions under EditionAvailabilityPolicy',
                             'failed_launches': 'recorded playback failure IDs, not inferred launch attempts',
-                            'duplicate_works': 'work IDs sharing a nonempty exact mergeKey'},
+                            'duplicate_works': 'work IDs sharing a nonempty exact mergeKey',
+                            'last_success': 'latest recorded successful Source use in the supplied cooldown export; not catalog freshness or live availability'},
             'metrics': metrics}
 
 
@@ -138,6 +167,8 @@ def main(argv=None):
                         help='existing synthetic/test SQLite file only; never supply a user database')
     parser.add_argument('--test-assessments', type=Path,
                         help='explicit synthetic source_content_assessments SharedPreferences XML only')
+    parser.add_argument('--test-source-cooldowns', type=Path,
+                        help='explicit synthetic SourceCooldownStore TSV only; records Source use, not catalog fetches')
     args = parser.parse_args(argv)
     try:
         path = args.test_db.resolve(strict=True)
@@ -154,7 +185,16 @@ def main(argv=None):
                         assessment_xml = raw.decode('utf-8')
                 except (OSError, UnicodeError):
                     pass
-            result = report(connection, assessments_xml=assessment_xml)
+            cooldowns_tsv = None
+            if args.test_source_cooldowns:
+                try:
+                    with args.test_source_cooldowns.open('rb') as export:
+                        raw = export.read(4_000_001)
+                    if len(raw) <= 4_000_000:
+                        cooldowns_tsv = raw.decode('utf-8')
+                except (OSError, UnicodeError):
+                    pass
+            result = report(connection, assessments_xml=assessment_xml, cooldowns_tsv=cooldowns_tsv)
     except (OSError, sqlite3.Error, ValueError):
         parser.exit(2, 'catalog health: cannot read the supplied test database\n')
     print(json.dumps(result, sort_keys=True, indent=2))

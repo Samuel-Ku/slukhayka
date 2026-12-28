@@ -337,6 +337,7 @@ class LibraryEntries(
         dao.deletePlaybackEventsForBook(bookId)
         // ADR-0009: the Library Entry row leaves with the book (the Work row
         // stays — it is the browse layer's identity, not the user's copy).
+        dao.retainCatalogEditionsForRemovedEntry(bookId)
         dao.deleteLibraryEntry(bookId)
         dao.deleteAudiobook(bookId)
     }
@@ -363,6 +364,7 @@ class LibraryEntries(
         dao.deleteSourcesForBook(bookId)
         dao.deletePlaybackEventsForBook(bookId)
         // ADR-0009: the Library Entry row leaves with the book.
+        dao.retainCatalogEditionsForRemovedEntry(bookId)
         dao.deleteLibraryEntry(bookId)
         dao.deleteAudiobook(bookId)
     }

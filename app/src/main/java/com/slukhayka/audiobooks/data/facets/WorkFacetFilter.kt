@@ -28,7 +28,13 @@ data class WorkFacetFilter(
     val catalogLanguages: Set<String> = emptySet(),
     val includeUnknown: Boolean = false,
     /** Require a fresh positive availability assertion on the same matching Edition. */
-    val playableNow: Boolean = false
+    val playableNow: Boolean = false,
+    /** Exact edition_facets narrator identifiers; unknown never matches an explicit selection. */
+    val narratorIds: Set<String> = emptySet(),
+    /** Only explicit full narrations qualify; unknown is not full. */
+    val unabridgedOnly: Boolean = false,
+    /** No listening state or completed pass on any rendition of the Work. */
+    val unplayedOnly: Boolean = false
 ) {
     init {
         require(genreIds.size <= MAX_VALUES_PER_DIMENSION)
@@ -36,6 +42,7 @@ data class WorkFacetFilter(
         require(authorIds.size <= MAX_VALUES_PER_DIMENSION)
         require(languages.size <= MAX_VALUES_PER_DIMENSION)
         require(catalogLanguages.size <= MAX_VALUES_PER_DIMENSION)
+        require(narratorIds.size <= MAX_VALUES_PER_DIMENSION)
     }
 
     companion object {

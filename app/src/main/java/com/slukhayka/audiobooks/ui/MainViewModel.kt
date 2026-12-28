@@ -4723,6 +4723,7 @@ class MainViewModel @JvmOverloads constructor(
     fun selectBook(bookId: String?) {
         val universeGeneration = synchronized(bookUniversePublicationLock) {
             val generation = bookUniverseGeneration.incrementAndGet()
+            if (_selectedBookId.value != bookId) pausedLocalAccessBookId = null
             _selectedBookId.value = bookId
             _selectedBookUniverse.value = null
             generation
@@ -4854,6 +4855,21 @@ class MainViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    private val localAccessRefresh = MutableStateFlow(0L)
+    private var pausedLocalAccessBookId: String? = null
+
+    fun onLocalAccessPaused() {
+        pausedLocalAccessBookId = _selectedBookId.value
+    }
+
+    fun onLocalAccessResumed() {
+        val pausedBookId = pausedLocalAccessBookId
+        pausedLocalAccessBookId = null
+        if (pausedBookId != null && pausedBookId == _selectedBookId.value) {
+            localAccessRefresh.update { it + 1 }
+        }
+    }
+
     /**
      * #1230 — whether the open book is a LOCAL book whose files no longer
      * read, plus the facts the recovery panel needs. This is the one read
@@ -4866,7 +4882,9 @@ class MainViewModel @JvmOverloads constructor(
      * a revoked grant must surface here as «відновити доступ», not hide
      * behind the scheme.
      */
-    val bookLocalAccess: StateFlow<LocalAccessRecovery.State?> = _selectedBookId
+    val bookLocalAccess: StateFlow<LocalAccessRecovery.State?> = combine(
+        _selectedBookId, localAccessRefresh
+    ) { bookId, _ -> bookId }
         .flatMapLatest { bookId ->
             if (bookId == null) flowOf(null as LocalAccessRecovery.State?)
             else {
@@ -6932,75 +6950,45 @@ class MainViewModel @JvmOverloads constructor(
         StateFlow<List<com.slukhayka.audiobooks.data.collections.PublishedCollection>> =
         _collectionsWithBook.asStateFlow()
     private var collectionsWithBookRequest = 0L
+    private var collectionsWithBookId: String? = null
 
-    /** Reads the VISIBLE published collections that contain this book. */
+    /** A late action on the previous book cannot start a newer request for that book. */
     fun loadCollectionsWithBook(bookId: String) {
-        val request = ++collectionsWithBookRequest
-        if (!publicCollectionsAvailable || bookId.isBlank()) {
-            _collectionsWithBook.value = emptyList()
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            // #692 — a failed read keeps the last good list (stale fallback); a
-            // real empty clears it; data replaces it.
-            when (val result = App.instance.publicCollectionsGate.readContaining(bookId)) {
+        viewModelScope.launch {
+            if (_selectedBookId.value != bookId) return@launch
+            val request = ++collectionsWithBookRequest
+            if (collectionsWithBookId != bookId) {
+                collectionsWithBookId = bookId
+                _collectionsWithBook.value = emptyList()
+            }
+            if (!publicCollectionsAvailable || bookId.isBlank()) {
+                _collectionsWithBook.value = emptyList()
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) { App.instance.publicCollectionsGate.readContaining(bookId) }
+            if (request != collectionsWithBookRequest || _selectedBookId.value != bookId) return@launch
+            // A failed refresh keeps only this book’s last good list.
+            when (result) {
                 is com.slukhayka.audiobooks.data.collections.CollectionReadResult.Data ->
-                    if (request == collectionsWithBookRequest) {
-                        _collectionsWithBook.value = result.collections
-                    }
+                    _collectionsWithBook.value = result.collections
                 com.slukhayka.audiobooks.data.collections.CollectionReadResult.Empty ->
-                    if (request == collectionsWithBookRequest) {
-                        _collectionsWithBook.value = emptyList()
-                    }
+                    _collectionsWithBook.value = emptyList()
                 com.slukhayka.audiobooks.data.collections.CollectionReadResult.Failure -> Unit
             }
         }
     }
 
-    // Spec-51 (#694) — the viewer's own vote on the collection they opened.
-    private val _publicCollectionMyVote = MutableStateFlow<Int?>(null)
-    val publicCollectionMyVote: StateFlow<Int?> = _publicCollectionMyVote.asStateFlow()
-    private val _publicCollectionVoteResults = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
-
-    /** true = stored, false = an honest refusal (offline / no identity). */
-    val publicCollectionVoteResults: SharedFlow<Boolean> = _publicCollectionVoteResults.asSharedFlow()
-
-    /** Reads the listener's own stars for one collection (voterKey = sha256(uid+id)). */
-    fun loadMyCollectionVote(collectionId: String) {
-        val key = com.slukhayka.audiobooks.data.collections.CollectionIdentity
-            .voterKey(_listenerIdentity.value?.uid, collectionId)
-        if (!publicCollectionsAvailable || key.isEmpty()) {
-            _publicCollectionMyVote.value = null
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            _publicCollectionMyVote.value = App.instance.publicCollectionsGate.myVote(key)
-        }
-    }
-
-    /**
-     * One vote per person; a re-vote replaces it. Online-only: a refusal is
-     * announced and nothing is queued or faked.
-     */
-    fun voteCollection(bookId: String, documentId: String, collectionId: String, stars: Int) {
-        val key = com.slukhayka.audiobooks.data.collections.CollectionIdentity
-            .voterKey(_listenerIdentity.value?.uid, collectionId)
-        if (!publicCollectionsAvailable || key.isEmpty()) {
-            viewModelScope.launch { _publicCollectionVoteResults.emit(false) }
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val stored = App.instance.publicCollectionsGate.vote(documentId, key, stars) ==
-                com.slukhayka.audiobooks.data.collections.PublishResult.Published
-            if (stored) {
-                _publicCollectionMyVote.value = stars
-                // The server aggregate is the truth: re-read the surfaces
-                // instead of inventing the new average locally.
-                loadCollectionsWithBook(bookId)
+    internal val collectionVotes by lazy {
+        com.slukhayka.audiobooks.ui.collections.ListenerCollectionVotes(
+            scope = viewModelScope,
+            gate = App.instance.publicCollectionsGate,
+            currentUid = { _listenerIdentity.value?.uid },
+            onStored = { bookId ->
+                // Aggregates always come from the store. A rail vote has no book owner.
+                if (bookId != null) loadCollectionsWithBook(bookId)
                 loadPublicCollectionsRail()
-            }
-            _publicCollectionVoteResults.emit(stored)
-        }
+            },
+        )
     }
 
     // Spec-51 (#696) — the reporter's LOCAL «приховано вами» set: a reported
@@ -7061,9 +7049,6 @@ class MainViewModel @JvmOverloads constructor(
 
     fun openPublicCollection(documentId: String) {
         _publicCollectionSheetId.value = documentId
-        val collection = (_publicCollectionsRail.value + _collectionsWithBook.value +
-            _curatorProfileCollections.value).firstOrNull { it.documentId == documentId }
-        if (collection != null) loadMyCollectionVote(collection.collectionId)
     }
 
     fun closePublicCollection() {

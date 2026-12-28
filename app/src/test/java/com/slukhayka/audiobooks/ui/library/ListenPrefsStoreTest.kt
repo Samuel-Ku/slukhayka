@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.testing.TestDataFactory
+import com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
@@ -71,7 +72,7 @@ class ListenPrefsStoreTest {
             ListenComposer.BlockId.RECENTLY_ADDED,
             ListenComposer.BlockId.FINISHED,
         )
-        writer.moveBlockUp(short)
+        writer.swapAdjacent(ListenComposer.DEFAULT_ORDER, travel, short)
         writer.hideBlock(travel)
         writer.dismissBook("a")
 
@@ -83,7 +84,7 @@ class ListenPrefsStoreTest {
         assertEquals(setOf(travel), first.hiddenBlockIds)
         assertEquals(setOf("a"), first.dismissedBookIds)
 
-        writer.moveBlockDown(short)
+        writer.swapAdjacent(movedOrder, short, travel)
         writer.hideBlock(short)
         writer.unhideBlock(travel)
         writer.dismissBook("b")
@@ -111,7 +112,7 @@ class ListenPrefsStoreTest {
     @Test
     fun `moving a block up persists the new order`() {
         val store = store()
-        store.moveBlockUp(ListenComposer.BlockId.TRAVEL)
+        store.swapAdjacent(ListenComposer.DEFAULT_ORDER, BlockId.NEXT_IN_SERIES, BlockId.TRAVEL)
         // Default order is HERO, ALMOST_DONE, RETURN, NEXT_IN_SERIES, TRAVEL…;
         // one move-up puts TRAVEL one step higher (position 3, 0-based).
         assertEquals(3, store.order.indexOf(ListenComposer.BlockId.TRAVEL))
@@ -127,10 +128,10 @@ class ListenPrefsStoreTest {
     @Test
     fun `moving the first block up is a no-op that leaves the default order`() {
         val store = store()
-        store.moveBlockUp(ListenComposer.BlockId.HERO)
+        store.swapAdjacent(ListenComposer.DEFAULT_ORDER, BlockId.ALMOST_DONE, BlockId.HERO)
         // Nothing was written — an empty persisted order means default priority.
         assertTrue(store.order.isEmpty())
-        assertEquals(ListenComposer.DEFAULT_ORDER, ListenComposer.DEFAULT_ORDER)
+        assertEquals(ListenComposer.DEFAULT_ORDER, ListenComposer.effectiveOrder(store.order))
     }
 
     @Test
@@ -180,7 +181,7 @@ class ListenPrefsStoreTest {
     fun `reorder after dismiss keeps both independent`() {
         val store = store()
         store.dismissBook("book-x")
-        store.moveBlockDown(ListenComposer.BlockId.HERO)
+        store.swapAdjacent(ListenComposer.DEFAULT_ORDER, BlockId.HERO, BlockId.ALMOST_DONE)
 
         val reloaded = store()
         assertTrue(reloaded.dismissedBookIds.contains("book-x"))
@@ -203,7 +204,7 @@ class ListenPrefsStoreTest {
         val store = store()
         assertEquals(legacyOrder, store.order)
 
-        store.moveBlockUp(ListenComposer.BlockId.FINISHED)
+        store.swapAdjacent(ListenComposer.DEFAULT_ORDER, BlockId.RECENTLY_ADDED, BlockId.FINISHED)
 
         val movedOrder = store.order
         assertEquals(
@@ -232,7 +233,7 @@ class ListenPrefsStoreTest {
         seedSavedOrder(legacyOrder)
         val store = store()
 
-        store.moveBlockDown(ListenComposer.BlockId.RECENTLY_ADDED)
+        store.swapAdjacent(listOf(BlockId.RECENTLY_ADDED, BlockId.FINISHED), BlockId.RECENTLY_ADDED, BlockId.FINISHED)
 
         val movedOrder = store.order
         assertEquals(
@@ -311,7 +312,7 @@ class ListenPrefsStoreTest {
         store.unhideBlock(travel)
         assertShelves(travelFirst, travel)
 
-        store.moveBlockUp(short)
+        store.swapAdjacent(travelFirst, travel, short)
         assertShelves(shortFirst, short)
         store.hideBlock(short)
         assertShelves(shortFirst, travel)

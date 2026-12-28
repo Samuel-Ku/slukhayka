@@ -579,7 +579,7 @@
     <string name="collection_report_error">Nie udało się wysłać zgłoszenia. Spróbuj ponownie.</string>
     <string name="collection_report_undo">Pokaż ponownie</string>
     <string name="collection_reported">Kolekcja została dla Ciebie ukryta</string>
-    <string name="collection_vote_error">Nie udało się zapisać oceny. Spróbuj ponownie.</string>
+    <string name="collection_vote_error">Nie udało się zapisać oceny kolekcji „%1$s”. Spróbuj ponownie.</string>
     <string name="debug_overlay_title">Diagnostyka odtwarzania</string>
     <string name="feedback_accepted">Zapisano do wysłania. Publikacja może wymagać internetu.</string>
     <string name="feedback_body">Recenzja — opcjonalnie</string>

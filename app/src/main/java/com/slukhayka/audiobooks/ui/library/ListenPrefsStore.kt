@@ -2,11 +2,13 @@ package com.slukhayka.audiobooks.ui.library
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
+import java.util.Collections
 
 internal data class ListenPrefsSnapshot(
     override val order: List<ListenComposer.BlockId>,
@@ -46,35 +48,6 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
     override val hiddenBlockIds get() = snapshot().hiddenBlockIds
     override val dismissedBookIds get() = snapshot().dismissedBookIds
 
-    /**
-     * The order a move works on: the same effective order the sheet displays
-     * ([ListenComposer.effectiveOrder]), not the raw persisted list. A prefs
-     * file saved before a shelf id shipped names a partial order, and moving
-     * against it silently no-ops and re-saves the same incomplete list (#1856).
-     */
-    private fun movableOrder(): List<ListenComposer.BlockId> =
-        ListenComposer.effectiveOrder(order)
-
-    /** Moves a block one step up (towards the top). No-op when already first. */
-    fun moveBlockUp(id: ListenComposer.BlockId) {
-        val current = movableOrder().toMutableList()
-        val index = current.indexOf(id)
-        if (index <= 0) return
-        current.removeAt(index)
-        current.add(index - 1, id)
-        persistOrder(current)
-    }
-
-    /** Moves a block one step down (towards the bottom). No-op when already last. */
-    fun moveBlockDown(id: ListenComposer.BlockId) {
-        val current = movableOrder().toMutableList()
-        val index = current.indexOf(id)
-        if (index < 0 || index >= current.lastIndex) return
-        current.removeAt(index)
-        current.add(index + 1, id)
-        persistOrder(current)
-    }
-
     /** Hides a block; it stays computed but unrendered. Restorable. */
     fun hideBlock(id: ListenComposer.BlockId) {
         prefs.edit().putStringSet(KEY_HIDDEN, hiddenBlockIds.map { it.name }.toSet() + id.name).apply()
@@ -98,6 +71,20 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
     /** Reverses a «Не цікаво». */
     fun undismissBook(bookId: String) {
         prefs.edit().putStringSet(KEY_DISMISSED, dismissedBookIds - bookId).apply()
+    }
+
+    internal fun swapAdjacent(managed: List<BlockId>, above: BlockId, below: BlockId) {
+        fun List<BlockId>.hasPair() = zipWithNext().any { (a, b) -> a == above && b == below }
+
+        // Eligibility may have changed since rendering. A previous tap may also
+        // have reached preferences before the next snapshot reaches this flow.
+        if (!managed.hasPair()) return
+        val order = ListenComposer.effectiveOrder(this.order).toMutableList()
+        if (!order.filter { it in managed }.hasPair()) return
+
+        // Temporarily ineligible shelves keep their exact slots when they return.
+        Collections.swap(order, order.indexOf(above), order.indexOf(below))
+        persistOrder(order)
     }
 
     private fun persistOrder(order: List<ListenComposer.BlockId>) {

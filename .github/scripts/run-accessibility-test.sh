@@ -18,15 +18,13 @@ set -uo pipefail
 
 report_dir="app/build/reports/androidTests"
 mkdir -p "$report_dir"
-# #408: deterministic 3-button navigation for the emulator journey — TalkBack
-# ordering depends on the nav mode; force it before the test run.
-adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
-adb shell cmd overlay list | grep -F "[x] com.android.internal.systemui.navbar.threebutton"
-adb logcat -c
-
-# #424: the APKs are prebuilt before the emulator starts; wait until Android
-# package service answers instead of racing it (the #424 readiness contract).
-scripts/wait-for-android-package-service.sh
+# Bound every adb call outside Gradle. A disconnected emulator left logcat
+# waiting for 45 minutes, and the next attempt also needs a live device.
+timeout -k 5s 180s scripts/wait-for-android-package-service.sh || exit 1
+# #408: deterministic 3-button navigation for the emulator journey.
+timeout -k 5s 15s adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || exit 1
+timeout -k 5s 15s adb shell cmd overlay list | grep -F "[x] com.android.internal.systemui.navbar.threebutton" || exit 1
+timeout -k 5s 15s adb logcat -c || exit 1
 
 suites=(
   com.slukhayka.audiobooks.accessibility.MainActivityAccessibilityTest
@@ -50,11 +48,16 @@ for suite in "${suites[@]}"; do
   else
     printf '    RED — tail of %s/%s.log\n' "$report_dir" "${suite##*.}"
     tail -n 200 "$report_dir/${suite##*.}.log"
+    if [[ $(timeout -k 2s 5s adb get-state 2>/dev/null) != device ]]; then
+      echo "::error::Emulator disconnected during $suite. Remaining suites require a fresh emulator."
+      exit 75
+    fi
     failed+=("$suite")
   fi
 done
 
-adb logcat -d > "$report_dir/accessibility-api35-logcat.txt" || true
+timeout -k 5s 15s adb logcat -d > "$report_dir/accessibility-api35-logcat.txt" ||
+  echo "::warning::Could not collect emulator logcat. See the individual suite logs."
 
 if [[ ${#failed[@]} -gt 0 ]]; then
   printf '%d of %d suite(s) failed:\n' "${#failed[@]}" "${#suites[@]}" >&2

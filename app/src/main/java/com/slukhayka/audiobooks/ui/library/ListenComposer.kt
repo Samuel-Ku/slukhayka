@@ -156,9 +156,9 @@ object ListenComposer {
     }
 
     /**
-     * The one order the screen renders and the «Керувати полицями» sheet
-     * rearranges: the user's saved order with every id it does not mention
-     * appended in [DEFAULT_ORDER] order. A prefs file saved before
+     * The full order keeps a slot even for shelves that are currently ineligible.
+     * The sheet shows only composed rows. Missing ids join the saved order
+     * in [DEFAULT_ORDER] order. A prefs file saved before
      * [BlockId.FINISHED] shipped therefore keeps its eight arranged shelves
      * and shows the ninth after them instead of losing it (#1856).
      */

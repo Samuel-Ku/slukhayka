@@ -121,6 +121,9 @@ class NarrationClaimDoorTest {
             type = "sluhayua", url = "https://sluhay.com.ua/42"
         )
         dao.insertSources(listOf(currentSource))
+        dao.upsertWorkSource(
+            WorkSourceEntity("current-claim", mergeKey, "sluhayua", currentSource.url, editionId = currentEdition.id)
+        )
         dao.savePlaybackProgress(
             com.slukhayka.audiobooks.data.db.PlaybackProgressEntity(
                 editionId = currentEdition.id, bookId = currentId,
@@ -162,7 +165,8 @@ class NarrationClaimDoorTest {
         dao.upsertWorkSource(
             WorkSourceEntity(
                 id = "$mergeKey|soundbooks|claim", workId = mergeKey,
-                sourceId = "soundbooks", sourceUrl = "https://sound-books.net/lisova-pisnia"
+                sourceId = "soundbooks", sourceUrl = "https://sound-books.net/lisova-pisnia",
+                editionId = siblingEdition.id
             )
         )
     }
@@ -199,6 +203,10 @@ class NarrationClaimDoorTest {
     @Test
     fun `claim re-anchors the sibling source and fills the narrator`() = runBlocking {
         seed()
+        val otherEdition = EditionEntity("other-voice", mergeKey, narrator = "Інший голос", language = "en", addedAt = 17L)
+        dao.insertEdition(otherEdition)
+        val otherClaim = WorkSourceEntity("other-claim", mergeKey, "other", "https://sound-books.net/lisova-pisnia", editionId = otherEdition.id)
+        dao.upsertWorkSource(otherClaim)
         val merged = libraryImport.claimSameNarration(currentId, siblingId, "Степан Бандура")
 
         assertNotNull(merged)
@@ -225,9 +233,14 @@ class NarrationClaimDoorTest {
         // The merged card plays through the current Edition's chapters.
         assertTrue(dao.getChaptersListForBook(currentId).isNotEmpty())
 
-        // The browse claim hangs off the shared Work row — untouched.
+        // The Work anchor stays; only the two participating Edition proofs move.
         val claims = dao.getWorkSourcesForWorkSync(mergeKey)
-        assertTrue(claims.any { it.sourceId == "soundbooks" })
+        assertEquals(newEditionId, claims.single { it.sourceId == "soundbooks" }.editionId)
+        assertEquals(newEditionId, claims.single { it.sourceId == "sluhayua" }.editionId)
+        assertEquals(otherClaim, claims.single { it.sourceId == "other" })
+        assertEquals(otherEdition, dao.getEditionById(otherEdition.id))
+        assertNull(dao.getEditionById("ed-current"))
+        assertNull(dao.getEditionById("ed-sibling"))
     }
 
     @Test

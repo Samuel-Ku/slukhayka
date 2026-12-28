@@ -260,8 +260,7 @@ internal fun ListenScreen(
             ListenShelvesManageDoor(
                 blocks = state.managementBlocks,
                 hiddenIds = state.hiddenBlockIds,
-                onMoveUp = shelves::moveBlockUp,
-                onMoveDown = shelves::moveBlockDown,
+                onSwap = shelves::swapAdjacent,
                 onHide = shelves::hideBlock,
                 onUnhide = shelves::unhideBlock,
                 onRestoreAll = shelves::restoreHiddenBlocks
@@ -338,8 +337,7 @@ fun ListenShelvesManageEntry(
 fun ListenShelvesManageDoor(
     blocks: List<ListenComposer.Block>,
     hiddenIds: Set<ListenComposer.BlockId>,
-    onMoveUp: (ListenComposer.BlockId) -> Unit,
-    onMoveDown: (ListenComposer.BlockId) -> Unit,
+    onSwap: (above: ListenComposer.BlockId, below: ListenComposer.BlockId) -> Unit,
     onHide: (ListenComposer.BlockId) -> Unit,
     onUnhide: (ListenComposer.BlockId) -> Unit,
     onRestoreAll: () -> Unit
@@ -361,8 +359,7 @@ fun ListenShelvesManageDoor(
         ListenShelvesSheet(
             blocks = blocks,
             hiddenIds = hiddenIds,
-            onMoveUp = onMoveUp,
-            onMoveDown = onMoveDown,
+            onSwap = onSwap,
             onHide = onHide,
             onUnhide = onUnhide,
             onRestoreAll = onRestoreAll,
@@ -380,8 +377,7 @@ fun ListenShelvesManageDoor(
 fun ListenShelvesSheet(
     blocks: List<ListenComposer.Block>,
     hiddenIds: Set<ListenComposer.BlockId>,
-    onMoveUp: (ListenComposer.BlockId) -> Unit,
-    onMoveDown: (ListenComposer.BlockId) -> Unit,
+    onSwap: (above: ListenComposer.BlockId, below: ListenComposer.BlockId) -> Unit,
     onHide: (ListenComposer.BlockId) -> Unit,
     onUnhide: (ListenComposer.BlockId) -> Unit,
     onRestoreAll: () -> Unit,
@@ -401,8 +397,7 @@ fun ListenShelvesSheet(
         ListenShelvesSheetContent(
             blocks = blocks,
             hiddenIds = hiddenIds,
-            onMoveUp = onMoveUp,
-            onMoveDown = onMoveDown,
+            onSwap = onSwap,
             onHide = onHide,
             onUnhide = onUnhide,
             onRestoreAll = onRestoreAll,
@@ -421,8 +416,7 @@ fun ListenShelvesSheet(
 fun ListenShelvesSheetContent(
     blocks: List<ListenComposer.Block>,
     hiddenIds: Set<ListenComposer.BlockId>,
-    onMoveUp: (ListenComposer.BlockId) -> Unit,
-    onMoveDown: (ListenComposer.BlockId) -> Unit,
+    onSwap: (above: ListenComposer.BlockId, below: ListenComposer.BlockId) -> Unit,
     onHide: (ListenComposer.BlockId) -> Unit,
     onUnhide: (ListenComposer.BlockId) -> Unit,
     onRestoreAll: () -> Unit,
@@ -474,13 +468,15 @@ fun ListenShelvesSheetContent(
         }
         Spacer(modifier = Modifier.height(8.dp))
         blocks.forEachIndexed { index, block ->
+            val previous = blocks.getOrNull(index - 1)?.id
+            val next = blocks.getOrNull(index + 1)?.id
             ListenShelfRow(
                 block = block,
                 hidden = block.id in hiddenIds,
-                canMoveUp = index > 0,
-                canMoveDown = index < blocks.lastIndex,
-                onMoveUp = { onMoveUp(block.id) },
-                onMoveDown = { onMoveDown(block.id) },
+                canMoveUp = previous != null,
+                canMoveDown = next != null,
+                onMoveUp = { previous?.let { onSwap(it, block.id) } },
+                onMoveDown = { next?.let { onSwap(block.id, it) } },
                 onToggleVisibility = { if (block.id in hiddenIds) onUnhide(block.id) else onHide(block.id) }
             )
         }

@@ -292,7 +292,7 @@
     <string name="collection_by_pseudonym">добірка слухача %1$s</string>
     <string name="collection_no_ratings">Ще без оцінок</string>
     <string name="collection_your_rating">Ваша оцінка</string>
-    <string name="collection_vote_error">Не вдалося зберегти оцінку. Спробуйте ще раз.</string>
+    <string name="collection_vote_error">Не вдалося зберегти оцінку добірки «%1$s». Спробуйте ще раз.</string>
     <string name="collection_report">Поскаржитись</string>
     <string name="collection_reported">Добірку приховано для вас</string>
     <string name="collection_report_undo">Показати знову</string>

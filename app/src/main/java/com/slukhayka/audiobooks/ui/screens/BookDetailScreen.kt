@@ -73,6 +73,7 @@ import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.library.siblingNarrations
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.data.reviews.ReviewDeleteResult
@@ -230,7 +231,7 @@ internal fun BookDetailCollectionRow(onAdd: () -> Unit, sizeLine: BookDetailSize
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.heightIn(min = 48.dp).testTag("add_to_collection_open")
         ) {
-            Icon(PaperInkIcons.Plus, null, Modifier.size(18.dp))
+            Icon(PaperInkIcons.Plus, null, Modifier.size(PaperInkIconSizes.CompactAction))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.book_detail_add_to_collection), style = MaterialTheme.typography.labelLarge)
         }

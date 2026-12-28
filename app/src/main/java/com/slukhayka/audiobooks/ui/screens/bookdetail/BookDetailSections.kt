@@ -75,6 +75,7 @@ import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.screens.BookDetailLinkOrigin
 import com.slukhayka.audiobooks.ui.screens.PersonBookmarkControl
 import com.slukhayka.audiobooks.ui.screens.BookDetailPresentation
@@ -373,7 +374,12 @@ fun BookDetailCanonicalSummary(
                         )
                         if (onGenreClick != null) {
                             Spacer(Modifier.width(4.dp))
-                            Icon(PaperInkIcons.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                PaperInkIcons.ChevronRight,
+                                null,
+                                Modifier.size(PaperInkIconSizes.CompactDisclosure),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
@@ -542,7 +548,11 @@ fun BookDetailDescription(presentation: BookDetailPresentation) {
             modifier = Modifier.heightIn(min = 48.dp).testTag("book_detail_description_toggle")
         ) {
             Text(stringResource(if (expanded) R.string.book_detail_less else R.string.book_detail_read_more))
-            Icon(if (expanded) PaperInkIcons.ChevronUp else PaperInkIcons.ChevronDown, null, Modifier.size(18.dp))
+            Icon(
+                if (expanded) PaperInkIcons.ChevronUp else PaperInkIcons.ChevronDown,
+                null,
+                Modifier.size(PaperInkIconSizes.CompactAction)
+            )
         }
     }
 }

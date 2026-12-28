@@ -145,7 +145,7 @@ class DeviceCiTest(unittest.TestCase):
         source = MODULE.parents[1] / 'app/src/androidTest/java/com/slukhayka/audiobooks/accessibility/MainActivityAccessibilityTest.kt'
         self.assertIn('@SdkSuppress(minSdkVersion = 34)', source.read_text())
 
-    def test_api34_runs_all_five_and_invalid_api_is_not_applicability(self):
+    def test_api34_runs_all_suites_and_invalid_api_is_not_applicability(self):
         self.assertEqual(device_ci.suite_plan(34), {'applicable': list(device_ci.SUITES), 'incompatible': []})
         for value in [0, 23, '33', True, None]:
             with self.subTest(value=value), self.assertRaises(device_ci.DeviceError):
@@ -173,11 +173,11 @@ class DeviceCiTest(unittest.TestCase):
             root = Path(directory)
             with patch.object(device_ci, 'verify_artifacts', return_value={'sourceSha': 'a' * 40}), \
                  patch.object(device_ci, 'validate_apk_manifests', return_value={}):
-                with self.assertRaisesRegex(device_ci.DeviceError, '1 of 4 applicable'):
+                with self.assertRaisesRegex(device_ci.DeviceError, '1 of 5 applicable'):
                     device_ci.run_suites(device, root, root / 'reports')
             receipt = json.loads((root / 'reports/suite-results.json').read_text())
         self.assertEqual(attempted, list(device_ci.SUITES[1:]))
-        self.assertEqual([x['status'] for x in receipt['results']], ['success', 'success', 'failure', 'success'])
+        self.assertEqual([x['status'] for x in receipt['results']], ['success', 'success', 'failure', 'success', 'success'])
         self.assertEqual(receipt['incompatible'][0]['suite'], device_ci.SUITES[0])
         self.assertEqual(receipt['results'][2]['suite'], device_ci.SUITES[3])
         self.assertEqual(receipt['results'][0]['tests'], 1)

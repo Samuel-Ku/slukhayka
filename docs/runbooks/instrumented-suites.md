@@ -1,8 +1,7 @@
 # Інструментовані сюїти: запуск і межа CI
 
 Інструментовані тести живуть у `app/src/androidTest/` і виконуються лише на
-пристрої або емуляторі. У CI біжить **п'ять сюїт цього набору** — та сама
-п'ятірка, що й локально, по одному gradle-виклику на клас. Решта класів
+пристрої або емуляторі. У CI біжить **шість сюїт цього набору**, як і локально. Gradle запускає кожен клас окремо. Решта класів
 компілюється кожним прогоном і не виконується ніде. Це борг **#984**,
 зафіксований списком у `InstrumentedCoverageGuardTest`: додати клас у прогін
 можна лише явним рішенням, бо це ціна CI, а не код. Розширення з одного класу
@@ -15,7 +14,7 @@
 ## Коротко
 
 ```bash
-scripts/run-instrumented-suites.sh          # п'ять сюїт, послідовно, по одному класу
+scripts/run-instrumented-suites.sh          # шість сюїт, послідовно, по одному класу
 scripts/run-instrumented-suites.sh com.slukhayka.audiobooks.accessibility.UiSurfaceAuditTest
 ```
 
@@ -33,6 +32,7 @@ scripts/run-instrumented-suites.sh com.slukhayka.audiobooks.accessibility.UiSurf
 | `accessibility.UiSurfaceAuditTest` | 21 контрольована сцена × `fontScale` 1f і 2f: твірні розміри, перекриття, порожні стани |
 | `accessibility.SettingsNavigationTest` | чотири корені × шестерня → налаштування → BACK; сім маршрутів кнопкою, dispatcher та системним Back; IME перед очищенням пошуку; повернення з підрозділу й сторінки колекцій; вихід із кореня |
 | `accessibility.BottomBarLargeTextLayoutTest` | підписи нижнього бару при 200 % тексту (винесено із `SettingsNavigationTest`) |
+| `accessibility.BookDetailRatingGestureTest` | незалежність улюбленого читця й оцінки начитки, оцінка після відпускання пальця та розгортання опису |
 
 Перші чотири — це набір тікета **#852**; `BottomBarLargeTextLayoutTest`
 з'явився, коли з'ясувалось, що двом тестам одного класу потрібні різні хости.

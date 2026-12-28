@@ -90,7 +90,7 @@ class ApiReceiptTest(unittest.TestCase):
         self.assertEqual(receipt['suiteResults']['results'][0]['status'], 'failure')
         self.assertIn('SettingsNavigationTest failed', receipt['detail'])
 
-    def test_oneplus_job_uses_only_its_pinned_workflow_artifact_and_all_five_results(self):
+    def test_oneplus_job_uses_only_its_pinned_workflow_artifact_and_all_suite_results(self):
         import tempfile
         import json
         from unittest.mock import Mock
@@ -143,7 +143,7 @@ class ApiReceiptTest(unittest.TestCase):
         self.assertEqual(receipt['context'],'device/oneplus8pro')
         self.assertEqual(receipt['incompatibleSuites'],[])
         self.assertEqual(receipt['suites'],list(device_ci.SUITES))
-        self.assertEqual(len(receipt['suiteResults']['results']),5)
+        self.assertEqual(len(receipt['suiteResults']['results']), 6)
 
 
 class StableSignerTest(unittest.TestCase):

@@ -249,7 +249,7 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
             dao.insertChapters(
                 publication.chapters.drop(existingChapters).mapIndexed { offset, chapter ->
                     ChapterEntity(
-                        id = "$workId-ch${existingChapters + offset + 1}",
+                        id = "$editionId-ch${existingChapters + offset + 1}",
                         bookId = workId,
                         editionId = editionId,
                         chapterIndex = existingChapters + offset,

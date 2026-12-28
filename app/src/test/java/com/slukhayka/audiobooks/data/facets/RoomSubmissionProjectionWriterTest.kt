@@ -78,6 +78,65 @@ class RoomSubmissionProjectionWriterTest {
     )
 
     @Test
+    fun `different narrators of one work retain their own chapters and tracks`() = runBlocking {
+        val first = publication("https://www.youtube.com/playlist?list=PLfirstVoice")
+        val second = publication(
+            "https://www.youtube.com/playlist?list=PLsecondVoice",
+            narrator = "Інший виконавець",
+            chapters = listOf(SubmissionChapter("Інша начитка", "https://www.youtube.com/watch?v=biwxkjI06KA"))
+        )
+        writer.apply(listOf(first))
+        val firstSource = dao.getSourceByUrl(first.sourceUrl)!!
+        val firstEditionId = firstSource.editionId!!
+        val firstChapters = dao.getChaptersListForEdition(firstEditionId)
+        val firstTracks = dao.getTracksForSourceSync(firstSource.id)
+
+        writer.apply(listOf(second))
+        val secondSource = dao.getSourceByUrl(second.sourceUrl)!!
+        val secondEditionId = secondSource.editionId!!
+        val secondChapters = dao.getChaptersListForEdition(secondEditionId)
+        assertEquals(firstSource.bookId, secondSource.bookId)
+        assertTrue(firstEditionId != secondEditionId)
+        assertEquals(firstChapters, dao.getChaptersListForEdition(firstEditionId))
+        assertEquals(first.chapters.map { it.title }, firstChapters.map { it.title })
+        assertEquals(second.chapters.map { it.title }, secondChapters.map { it.title })
+        assertTrue(firstChapters.map { it.id }.intersect(secondChapters.map { it.id }.toSet()).isEmpty())
+        assertEquals(firstTracks, dao.getTracksForSourceSync(firstSource.id))
+        assertEquals(second.chapters.map { it.watchUrl }, dao.getTracksForSourceSync(secondSource.id).map { it.url })
+        assertEquals(2, dao.getEditionById(firstEditionId)!!.totalChapters)
+        assertEquals(1, dao.getEditionById(secondEditionId)!!.totalChapters)
+
+        writer.apply(listOf(first, second))
+        assertEquals(firstChapters, dao.getChaptersListForEdition(firstEditionId))
+        assertEquals(secondChapters, dao.getChaptersListForEdition(secondEditionId))
+    }
+
+    @Test
+    fun `extending a legacy edition retains its existing chapter identities`() = runBlocking {
+        val first = publication("https://www.youtube.com/playlist?list=PLlegacyVoice")
+        writer.apply(listOf(first))
+        val source = dao.getSourceByUrl(first.sourceUrl)!!
+        val editionId = source.editionId!!
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE chapters SET id = bookId || '-ch' || (chapterIndex + 1) WHERE editionId = ?",
+            arrayOf(editionId)
+        )
+        val legacyChapters = dao.getChaptersListForEdition(editionId)
+        assertEquals(listOf("${source.bookId}-ch1", "${source.bookId}-ch2"), legacyChapters.map { it.id })
+        val extended = publication(
+            "https://www.youtube.com/playlist?list=PLlegacyVoiceExtended",
+            chapters = first.chapters + SubmissionChapter("Розділ 3", "https://www.youtube.com/watch?v=6XIPkMFZf-0")
+        )
+        writer.apply(listOf(extended))
+        val chapters = dao.getChaptersListForEdition(editionId)
+        assertEquals(legacyChapters, chapters.take(2))
+        assertEquals(extended.chapters.map { it.title }, chapters.map { it.title })
+        assertEquals(listOf(0, 1, 2), chapters.map { it.chapterIndex })
+        writer.apply(listOf(first, extended))
+        assertEquals(chapters, dao.getChaptersListForEdition(editionId))
+    }
+
+    @Test
     fun `colliding publication URL hashes keep separate sources tracks and retries`() = runBlocking {
         val firstUrl = "https://www.youtube.com/playlist?list=PLAa"
         val secondUrl = "https://www.youtube.com/playlist?list=PLBB"

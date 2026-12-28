@@ -94,8 +94,6 @@ const VALID_CARD = {
   language: "uk",
   observedAt: 1700000000000,
 };
-const CARD_WITH_QUERY = { ...VALID_CARD, query: "шевченко" };
-const OVERLONG_CARD = { ...VALID_CARD, title: "т".repeat(301) };
 
 // #835 — one moderation candidate exactly as the app's codec writes it: a
 // hashed identity, bounded text, and a fresh candidate is ALWAYS pending.
@@ -414,8 +412,6 @@ const MATRIX = [
   // #522 — the collective catalogue cards lane.
   ["K1", "catalog_cards/qa_k1", "get", null, null, "ALLOW", "картка — публічний факт, читання відкрите"],
   ["K2", "catalog_cards/qa_k2", "create", "uid-alice", VALID_CARD, "DENY", "#835 — каталог закрито для клієнтів"],
-  ["K3", "catalog_cards/qa_k3", "create", "uid-alice", CARD_WITH_QUERY, "DENY", "зайве поле query (hasOnly)"],
-  ["K4", "catalog_cards/qa_k4", "create", "uid-alice", OVERLONG_CARD, "DENY", "title поза межею"],
   ["K5", "catalog_cards/qa_k5", "create", null, VALID_CARD, "DENY", "нема auth"],
   ["K6", "catalog_cards/qa_k6", "create", "uid-alice", VALID_CARD, "DENY", "нема AppCheck-токена"],
   ["K7", "catalog_cards/qa_k7", "update", "uid-alice", VALID_CARD, "DENY", "#835 — оновлення каталогу клієнтом закрито"],
@@ -434,7 +430,6 @@ const MATRIX = [
   ["P11", "rejected_submissions/qa_p11", "get", null, null, "ALLOW", "блокліст читається, щоб відмовити чесно"],
   ["P12", "rejected_submissions/qa_p12", "create", "uid-alice", BLOCKLIST_ENTRY, "DENY", "блокліст пише лише бот"],
   ["P13", "rejected_submissions/qa_p11", "update", "uid-alice", BLOCKLIST_ENTRY, "DENY", "блокліст пише лише бот"],
-  ["P14", "catalog_cards/qa_p14", "create", "uid-alice", VALID_CARD, "DENY", "#835 — каталог закрито для клієнтів"],
   // #527 — the shared collective blocks.
   ["L1", "catalog_blocks/qa_l1", "get", null, null, "ALLOW", "блок — публічний факт, читання відкрите"],
   ["L2", "catalog_blocks/qa_l2", "create", "uid-alice", VALID_BLOCK, "ALLOW", "bounded block (+AppCheck у проді)"],
@@ -502,7 +497,7 @@ const EVIDENCE = {
   F11: "open", F12: "open", F13: "open", F14: "open", F15: "open",
   F16: "open", F17: "open", F18: "open", F19: "open",
   F20: "open", F21: "open", F22: "open", F23: "open",
-  K1: "as-is", K2: "open", K3: "open", K4: "open", K5: "open",
+  K1: "as-is", K2: "open", K5: "open",
   // #691 — curator_collections: read and the App Check gate are as-is;
   // the shape/limit/auth rows are proven with the gate open.
   M1: "as-is", M7: "as-is",
@@ -518,7 +513,7 @@ const EVIDENCE = {
   // the shape/auth/closed-catalogue rows need the gate OPEN to be meaningful.
   P1: "as-is", P8: "as-is", P11: "as-is",
   P2: "open", P3: "open", P4: "open", P5: "open", P6: "open", P7: "open",
-  P9: "open", P10: "open", P12: "open", P13: "open", P14: "open",
+  P9: "open", P10: "open", P12: "open", P13: "open",
   K6: "as-is", K7: "open", K8: "open",
   L1: "as-is", L2: "open", L3: "open", L4: "open", L5: "open",
   L6: "as-is", L7: "open",

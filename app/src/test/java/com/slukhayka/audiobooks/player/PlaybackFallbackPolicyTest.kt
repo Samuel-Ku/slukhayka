@@ -19,34 +19,21 @@ class PlaybackFallbackPolicyTest {
     }
 
     @Test
-    fun `a 403 stream failure attempts once`() {
-        assertTrue(PlaybackFallbackPolicy.shouldAttempt(403, fallbackAttempts = 0))
+    fun `eligible HTTP failures get exactly one attempt`() {
+        for (code in listOf(403, 404)) {
+            assertTrue("HTTP $code", PlaybackFallbackPolicy.shouldAttempt(code, 0))
+            assertFalse("HTTP $code after retry", PlaybackFallbackPolicy.shouldAttempt(code, 1))
+            assertFalse("HTTP $code past budget", PlaybackFallbackPolicy.shouldAttempt(code, 2))
+        }
     }
 
     @Test
-    fun `a 404 stream failure attempts once`() {
-        assertTrue(PlaybackFallbackPolicy.shouldAttempt(404, fallbackAttempts = 0))
+    fun `other failures never trigger a retry`() {
+        for (code in listOf(null, 301, 429, 500, 503)) {
+            assertFalse("status $code", PlaybackFallbackPolicy.shouldAttempt(code, 0))
+        }
     }
 
-    @Test
-    fun `a spent budget never attempts again`() {
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(403, fallbackAttempts = 1))
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(404, fallbackAttempts = 1))
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(403, fallbackAttempts = 2))
-    }
-
-    @Test
-    fun `a network error without a code never attempts`() {
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(null, fallbackAttempts = 0))
-    }
-
-    @Test
-    fun `server errors and redirects never attempt`() {
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(500, fallbackAttempts = 0))
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(503, fallbackAttempts = 0))
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(301, fallbackAttempts = 0))
-        assertFalse(PlaybackFallbackPolicy.shouldAttempt(429, fallbackAttempts = 0))
-    }
     @Test
     fun `cross Edition boundaries require positive equal durations not equal counts or totals`() {
         assertTrue(PlaybackFallbackPolicy.sameChapterBoundaries(listOf(2400L, 1200L), listOf(2400L, 1200L)))
@@ -55,5 +42,4 @@ class PlaybackFallbackPolicyTest {
         assertFalse(PlaybackFallbackPolicy.sameChapterBoundaries(listOf(0L, 1200L), listOf(0L, 1200L)))
         assertFalse(PlaybackFallbackPolicy.sameChapterBoundaries(emptyList(), emptyList()))
     }
-
 }

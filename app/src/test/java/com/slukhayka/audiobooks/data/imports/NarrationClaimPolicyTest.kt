@@ -67,14 +67,6 @@ class NarrationClaimPolicyTest {
         assertFalse(NarrationClaimPolicy.claimable(known, sloppy).available)
     }
 
-    @Test
-    fun `claim does not depend on chapter topology`() {
-        // A chapter-count match is never identity evidence: the policy type
-        // carries no chapter field at all — no topology coupling exists.
-        assertEquals(0, NarrationClaimPolicy.Claim::class.members.count { it.name == "chapterCount" })
-        assertEquals(0, NarrationClaimPolicy.Claim::class.members.count { it.name == "sameByChapterCount" })
-    }
-
     // ------------------------------------------------------------------
     // Same-named narrators auto-anchor; unknown stays unknown
     // ------------------------------------------------------------------

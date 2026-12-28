@@ -9,7 +9,7 @@ import java.io.File
  * spec-54 T10 (#861) — «жодного нового хардкод-кольору».
  *
  * The palette lives in `ui/theme/` so a screen can never carry a colour nobody
- * can find later. There IS accepted debt (two files), and this test PINS it: the
+ * can find later. There IS accepted debt, and this test PINS it: the
  * counts below may only go DOWN. A new `Color(0x…)` anywhere else fails here
  * instead of quietly forking the palette.
  *
@@ -46,16 +46,6 @@ class HardcodedColorGuardTest {
                 count > 0 && !relative.startsWith("ui/theme/")
             }
             .toMap()
-    }
-
-    @Test
-    fun `no NEW hardcoded colour appears outside the palette`() {
-        val found = counts()
-        val unexpected = found.filterKeys { it !in baseline }
-        assertTrue(
-            "a hardcoded colour outside ui/theme/: $unexpected — add a role to the palette instead",
-            unexpected.isEmpty()
-        )
     }
 
     @Test

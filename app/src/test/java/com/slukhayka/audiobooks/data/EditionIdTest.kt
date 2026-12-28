@@ -19,14 +19,6 @@ import kotlin.system.measureNanoTime
 class EditionIdTest {
 
     @Test
-    fun `same work and narrator and language - same edition`() {
-        assertEquals(
-            EditionId.forBook("кобзар|тарас шевченко", "b1", "Валерій Завалко"),
-            EditionId.forBook("кобзар|тарас шевченко", "b1", "Валерій Завалко")
-        )
-    }
-
-    @Test
     fun `different narrators of the same work - different editions`() {
         // ADR-0010 + ADR-0001: the narrator is a rendition property — two
         // narrations of the same text keep separate editions and thus

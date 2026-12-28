@@ -1,7 +1,6 @@
 package com.slukhayka.audiobooks.ui.icons
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -42,31 +41,8 @@ class IconSizeTokenGuardTest {
     }
 
     @Test
-    fun `no file gains a literal icon size`() {
-        val budget = IconSizeGuard.offendersByFile(sourceRoot)
-        val over = budget.filter { (file, count) -> count > (ALLOWANCE[file] ?: 0) }
-        assertTrue(
-            "Literal icon sizes are not allowed — name a PaperInkIconSizes role " +
-                "instead, or size the call site from a token. Files over budget: " +
-                over.entries.joinToString { (file, count) ->
-                    "$file: $count (allowed ${ALLOWANCE[file] ?: 0})"
-                },
-            over.isEmpty()
-        )
-    }
-
-    @Test
-    fun `no file keeps a budget it no longer needs`() {
-        val budget = IconSizeGuard.offendersByFile(sourceRoot)
-        val stale = ALLOWANCE.filter { (file, allowed) -> (budget[file] ?: 0) < allowed }
-        assertTrue(
-            "These allowances no longer match the code — a migration removed literal sizes and " +
-                "must lower the number in the same commit: " +
-                stale.entries.joinToString { (file, allowed) ->
-                    "$file: allowed $allowed, present ${budget[file] ?: 0}"
-                },
-            stale.isEmpty()
-        )
+    fun `literal icon sizes match the remaining allowance by file`() {
+        assertEquals(ALLOWANCE, IconSizeGuard.offendersByFile(sourceRoot))
     }
 
     @Test

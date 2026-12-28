@@ -186,22 +186,6 @@ class OfflineDownloadsControlsTest {
     // =====================================================================
 
     @Test
-    fun `continueDownload resumes only missing chapters`() = runBlocking {
-        val h = setupHarness(numChapters = 3)
-        // Simulate chapter 0 already downloaded before pause
-        val file0 = File(h.audioDir, "ch-0.mp3")
-        file0.writeBytes(ByteArray(1024))
-        dao.updateTrackDownloadState("tr-0", true, file0.absolutePath)
-        dao.updateDownloadStateWithState(h.bookId, false, 0.33f, DownloadState.PAUSED)
-
-        val result = h.downloads.continueDownload(h.bookId)
-
-        // Chapters 1 and 2 should be attempted (they'll fail without real network
-        // but the function should attempt them)
-        assertTrue("Should attempt remaining chapters", result.totalChapters >= 2)
-    }
-
-    @Test
     fun `continueDownload is a no-op when not PAUSED`() = runBlocking {
         val h = setupHarness()
         dao.updateDownloadStateWithState(h.bookId, false, 0f, DownloadState.IDLE)

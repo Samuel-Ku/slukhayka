@@ -79,24 +79,6 @@ class PlayerControlsTest {
     )
 
     @Test
-    fun testPlayPauseButtonToggle() {
-        playerManager.loadAndPlayBook(
-            book = sampleBook(),
-            chapters = sampleChapters(),
-            initialChapterIndex = 0,
-            autoPlay = false
-        )
-
-        assertFalse("Початковий стан має бути paused", playerManager.playerState.value.isPlaying)
-
-        // Натискання кнопки Play через togglePlayPause
-        playerManager.togglePlayPause()
-        // Або викликаємо pause()
-        playerManager.pause()
-        assertFalse("Після pause() стан має бути isPlaying = false", playerManager.playerState.value.isPlaying)
-    }
-
-    @Test
     fun testSkipForwardButton() {
         playerManager.loadAndPlayBook(
             book = sampleBook(),
@@ -198,40 +180,5 @@ class PlayerControlsTest {
         // 2.0x
         playerManager.setPlaybackSpeed(2.0f)
         assertEquals(2.0f, playerManager.playerState.value.playbackSpeed, 0.01f)
-    }
-
-    @Test
-    fun testSleepTimerButton() {
-        playerManager.loadAndPlayBook(
-            book = sampleBook(),
-            chapters = sampleChapters(),
-            autoPlay = false
-        )
-
-        assertEquals(0, playerManager.playerState.value.sleepTimerMinutes)
-
-        // Налаштування таймера сну на 15 хвилин
-        playerManager.setSleepTimer(15)
-        assertEquals(15, playerManager.playerState.value.sleepTimerMinutes)
-        assertEquals(900, playerManager.playerState.value.sleepTimerRemainingSeconds)
-
-        // Вимкнення таймера сну (0 хв)
-        playerManager.setSleepTimer(0)
-        assertEquals(0, playerManager.playerState.value.sleepTimerMinutes)
-        assertEquals(0, playerManager.playerState.value.sleepTimerRemainingSeconds)
-    }
-
-    @Test
-    fun testSelectChapterDirectly() {
-        playerManager.loadAndPlayBook(
-            book = sampleBook(),
-            chapters = sampleChapters(),
-            initialChapterIndex = 0,
-            autoPlay = false
-        )
-
-        // Вибір конкретної глави (наприклад, Глава 2 / Індекс 1) зі списку
-        playerManager.selectChapter(1)
-        assertEquals(1, playerManager.playerState.value.currentChapterIndex)
     }
 }

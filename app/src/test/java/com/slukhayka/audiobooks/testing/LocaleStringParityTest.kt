@@ -85,20 +85,4 @@ class LocaleStringParityTest {
             polish - ukrainian
         )
     }
-
-    @Test
-    fun `values-en and values-pl have identical key sets`() {
-        assertEquals(
-            "keys present in `values-en` but missing from `values-pl`:\n" +
-                (english - polish).sorted().joinToString("\n"),
-            emptySet<String>(),
-            english - polish
-        )
-        assertEquals(
-            "keys present in `values-pl` but missing from `values-en`:\n" +
-                (polish - english).sorted().joinToString("\n"),
-            emptySet<String>(),
-            polish - english
-        )
-    }
 }

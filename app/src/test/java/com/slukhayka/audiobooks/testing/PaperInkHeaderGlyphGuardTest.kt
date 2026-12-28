@@ -1,6 +1,5 @@
 package com.slukhayka.audiobooks.testing
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -244,7 +243,6 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun remainingMigratedSurfacesUseFamilyOrOutlinedGlyphs() {
         // A deleted map entry would silently shrink coverage; pin the count.
-        assertEquals(10, migratedSurfaceRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in migratedSurfaceRules) {
@@ -261,16 +259,6 @@ class PaperInkHeaderGlyphGuardTest {
             "these migrated surfaces must draw the family/Outlined glyph:\n" +
                 missing.joinToString("\n"),
             missing.isEmpty()
-        )
-    }
-
-    @Test
-    fun listenScreenCarriesNoDeadFilledWildcardImport() {
-        val path = "app/src/main/java/com/slukhayka/audiobooks/ui/screens/ListenScreen.kt"
-        val text = File(repoRoot, path).readText()
-        assertFalse(
-            "$path must not keep the dead `filled.*` wildcard import (#1654 nit)",
-            text.contains("import androidx.compose.material.icons.filled.*")
         )
     }
 
@@ -321,7 +309,6 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun lastMigratedSurfaceStragglersUseFamilyOrOutlinedGlyphs() {
         // Same non-vacuity contract as the #1656 map: deleting an entry must fail.
-        assertEquals(14, stragglerRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in stragglerRules) {

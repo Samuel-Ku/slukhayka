@@ -210,6 +210,8 @@ class InstrumentedCoverageGuardTest {
             "RecommendationCover" + "Failure",
             "SearchReturn" + "Navigation",
             // audio/
+            // #2048 requires a host to stop the dedicated CI process between two runs.
+            "Cold" + "Resume",
             // #533 AC5 — opt-in live network runs (`-P…liveSources=true`): both
             // import real books from sluhayua/soundbooks/audiobookmp3, so they
             // can never be part of an offline CI leg. The first downloads a

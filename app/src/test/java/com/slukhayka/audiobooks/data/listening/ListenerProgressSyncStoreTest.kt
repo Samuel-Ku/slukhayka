@@ -18,6 +18,7 @@ import org.junit.Test
 class ListenerProgressSyncStoreTest {
 
     private class FakeTransport : ListenerProgressSyncStore {
+        override fun isCurrentSession(uid: String) = uid == "listener"
         val documents = mutableMapOf<String, Map<String, Any>>()
         var failWrites = false
         var cancelWrites = false
@@ -32,24 +33,33 @@ class ListenerProgressSyncStoreTest {
         override suspend fun fetchDocument(documentId: String): Map<String, Any>? {
             if (cancelFetches) throw CancellationException("fetch cancelled")
             if (failFetches) throw IllegalStateException("transport down")
-            return documents[documentId]
-        }
-
-        override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
-            if (cancelWrites) throw CancellationException("write cancelled")
-            if (failWrites) throw IllegalStateException("transport down")
-            documents[documentId] = fields
-            return true
-        }
-
-        override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? {
             if (cancelStampRead) throw CancellationException("stamp read cancelled")
             stampReads++
             beforeStamp()
-            val stamp = serverStamp ?: return null
-            return confirmedListeningWriteStamp(documents[documentId]?.plus(ProgressSyncCodec.FIELD_UPDATED_AT to stamp), expectedFields)
+            val fields = documents[documentId] ?: return null
+            val stamp = (fields[ProgressSyncCodec.FIELD_UPDATED_AT] as? Number)?.toLong() ?: serverStamp ?: return null
+            val revision = ProgressRevision(stamp / 1000, ((stamp % 1000) * 1000000).toInt(), progressFingerprint(fields))
+            return fields + mapOf(ProgressSyncCodec.FIELD_UPDATED_AT to stamp, ProgressSyncCodec.LOCAL_REVISION to revision)
+        }
+
+        override suspend fun writeConditionalDocument(documentId: String, fields: Map<String, Any>,
+            expected: ProgressRevision?, stillAllowed: () -> Boolean): Boolean {
+            if (cancelWrites) throw CancellationException("write cancelled")
+            if (failWrites) throw IllegalStateException("transport down")
+            val existing = documents[documentId]
+            val stamp = serverStamp
+            val current = if (existing != null && stamp != null)
+                ProgressRevision(stamp / 1000, ((stamp % 1000) * 1000000).toInt(), progressFingerprint(existing)) else null
+            return when (conditionalProgressDecision(existing != null, current, expected, progressFingerprint(fields), stillAllowed())) {
+                ProgressWriteDecision.REJECT -> false
+                ProgressWriteDecision.ACKNOWLEDGE -> true
+                ProgressWriteDecision.WRITE -> { documents[documentId] = fields; true }
+            }
         }
     }
+
+    private suspend fun FakeTransport.send(uid: String, state: RemoteListeningState): Long? =
+        pushConditional(uid, state, null) { true }?.millis
 
     private fun payload(editionId: String = "ed-1", positionSeconds: Long = 30L) =
         RemoteListeningState(
@@ -62,6 +72,21 @@ class ListenerProgressSyncStoreTest {
         )
 
     @Test
+    fun `exact conditional decisions reject nanos and fingerprint drift and allow idempotent ack`() {
+        val a = ProgressRevision(1, 100, "a")
+        val b = ProgressRevision(1, 101, "b")
+        assertEquals(ProgressWriteDecision.REJECT, conditionalProgressDecision(true, b, a, "new", true))
+        assertEquals(ProgressWriteDecision.REJECT, conditionalProgressDecision(true, a.copy(fingerprint = "b"), a, "new", true))
+        assertEquals(ProgressWriteDecision.WRITE, conditionalProgressDecision(true, a, a, "rewind", true))
+        assertEquals(ProgressWriteDecision.ACKNOWLEDGE, conditionalProgressDecision(true, b, a, "b", true))
+        assertEquals(ProgressWriteDecision.REJECT, conditionalProgressDecision(true, b, a, "b", false))
+        assertEquals(ProgressWriteDecision.REJECT, conditionalProgressDecision(true, b, a, "b", true, true))
+        assertEquals(ProgressWriteDecision.WRITE, conditionalProgressDecision(false, null, null, "new", true))
+        assertEquals(ProgressWriteDecision.REJECT, conditionalProgressDecision(false, null, a, "new", true))
+        assertEquals(ProgressWriteDecision.REJECT, conditionalProgressDecision(true, null, null, "new", true))
+    }
+
+    @Test
     fun `write A followed by remote B never acknowledges B as locally applied`() = runBlocking {
         val transport = FakeTransport()
         val a = payload(positionSeconds = 10L)
@@ -72,7 +97,7 @@ class ListenerProgressSyncStoreTest {
                 (ProgressSyncCodec.FIELD_UPDATED_AT to b.updatedAtServerMs)
             transport.serverStamp = b.updatedAtServerMs
         }
-        assertNull(transport.push("listener", a))
+        assertNull(transport.send("listener", a))
         assertEquals(1, transport.stampReads)
         assertEquals(90L, transport.pull("listener", a.editionId)?.positionSeconds)
         assertTrue(ProgressSyncPolicy.shouldPull(b, 1000L))
@@ -81,7 +106,7 @@ class ListenerProgressSyncStoreTest {
     @Test
     fun `push writes the codec document and returns the server stamp`() = runBlocking {
         val transport = FakeTransport()
-        val stamp = transport.push("listener", payload())
+        val stamp = transport.send("listener", payload())
 
         assertEquals(1234L, stamp)
         val stored = transport.documents["listener_ed-1"]
@@ -94,7 +119,7 @@ class ListenerProgressSyncStoreTest {
     @Test
     fun `a failing push is silent and stampless`() = runBlocking {
         val transport = FakeTransport().apply { failWrites = true }
-        assertNull(transport.push("listener", payload()))
+        assertNull(transport.send("listener", payload()))
         assertTrue(transport.documents.isEmpty())
     }
 
@@ -102,7 +127,7 @@ class ListenerProgressSyncStoreTest {
     fun `push propagates cancellation during write`() = runBlocking {
         val transport = FakeTransport().apply { cancelWrites = true }
         try {
-            transport.push("listener", payload())
+            transport.send("listener", payload())
             fail("Expected CancellationException")
         } catch (_: CancellationException) {
             assertTrue(transport.documents.isEmpty())
@@ -113,7 +138,7 @@ class ListenerProgressSyncStoreTest {
     fun `push propagates cancellation during server stamp read`() = runBlocking {
         val transport = FakeTransport().apply { cancelStampRead = true }
         try {
-            transport.push("listener", payload())
+            transport.send("listener", payload())
             fail("Expected CancellationException")
         } catch (_: CancellationException) {
             assertNotNull(transport.documents["listener_ed-1"])
@@ -134,7 +159,7 @@ class ListenerProgressSyncStoreTest {
     @Test
     fun `pull decodes a stored document`() = runBlocking {
         val transport = FakeTransport()
-        transport.push("listener", payload(positionSeconds = 77L))
+        transport.send("listener", payload(positionSeconds = 77L))
         transport.documents["listener_ed-1"] =
             transport.documents["listener_ed-1"]!! + mapOf(ProgressSyncCodec.FIELD_UPDATED_AT to 9999L)
 

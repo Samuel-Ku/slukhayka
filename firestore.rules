@@ -549,7 +549,17 @@ service cloud.firestore {
     }
 
     match /listening_state/{document} {
-      allow read: if isAppCheckValid()
+      // Restrict interpolated UIDs to literal regex characters. Existing rows
+      // continue to use their stored owner, including legacy/custom UID formats.
+      function isMissingOwnKey() {
+        return request.auth.uid.matches('^[A-Za-z0-9_-]{1,128}$')
+          && document.matches(request.auth.uid + '_[^/]{1,300}')
+          && !exists(/databases/$(database)/documents/listening_state/$(document));
+      }
+      allow get: if isAppCheckValid()
+        && request.auth != null
+        && (isMissingOwnKey() || resource.data.uid == request.auth.uid);
+      allow list: if isAppCheckValid()
         && request.auth != null
         && resource.data.uid == request.auth.uid;
       allow create: if isAppCheckValid()

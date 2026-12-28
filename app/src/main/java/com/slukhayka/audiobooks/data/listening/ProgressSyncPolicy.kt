@@ -13,7 +13,8 @@ data class RemoteListeningState(
     val isCompleted: Boolean,
     val preferredSpeed: Float?,
     /** Firestore's SERVER timestamp of the newest write — the ONLY clock that arbitrates. */
-    val updatedAtServerMs: Long
+    val updatedAtServerMs: Long,
+    val revision: ProgressRevision? = null
 )
 
 /**
@@ -66,6 +67,8 @@ object ProgressSyncPolicy {
  */
 object ProgressSyncCodec {
 
+    internal const val LOCAL_REVISION = "_localExactRevision"
+
     const val FIELD_EDITION_ID = "editionId"
     const val FIELD_UID = "uid"
     const val FIELD_CHAPTER_INDEX = "chapterIndex"
@@ -114,7 +117,43 @@ object ProgressSyncCodec {
             positionSeconds = positionSeconds,
             isCompleted = isCompleted,
             preferredSpeed = speed,
-            updatedAtServerMs = updatedAt
+            updatedAtServerMs = updatedAt,
+            revision = document[LOCAL_REVISION] as? ProgressRevision
         )
     }
+}
+
+/** Local proof of an acknowledged representation. Never transmitted. */
+data class ProgressRevision(val seconds: Long, val nanos: Int, val fingerprint: String = "") : Comparable<ProgressRevision> {
+    init { require(nanos in 0..999999999) }
+    val millis: Long get() = seconds * 1000L + nanos / 1000000
+    override fun compareTo(other: ProgressRevision): Int =
+        compareValuesBy(this, other, ProgressRevision::seconds, ProgressRevision::nanos)
+}
+
+internal fun progressFingerprint(fields: Map<String, Any>): String {
+    val canonical = fields.filterKeys { it != ProgressSyncCodec.FIELD_UPDATED_AT && it != ProgressSyncCodec.LOCAL_REVISION }
+        .toSortedMap().entries.joinToString("") { (key, value) ->
+            val text = if (value is Number) value.toDouble().toString() else value.toString()
+            "${key.length}:$key${text.length}:$text"
+        }
+    return java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+}
+
+internal enum class ProgressWriteDecision { REJECT, ACKNOWLEDGE, WRITE }
+
+internal fun conditionalProgressDecision(
+    exists: Boolean,
+    current: ProgressRevision?,
+    expected: ProgressRevision?,
+    desiredFingerprint: String,
+    allowed: Boolean,
+    pendingWrites: Boolean = false
+): ProgressWriteDecision {
+    if (!allowed || pendingWrites || desiredFingerprint.isBlank()) return ProgressWriteDecision.REJECT
+    if (!exists) return if (expected == null) ProgressWriteDecision.WRITE else ProgressWriteDecision.REJECT
+    if (current == null || current.fingerprint.isBlank()) return ProgressWriteDecision.REJECT
+    if (current.fingerprint == desiredFingerprint) return ProgressWriteDecision.ACKNOWLEDGE
+    return if (current == expected) ProgressWriteDecision.WRITE else ProgressWriteDecision.REJECT
 }

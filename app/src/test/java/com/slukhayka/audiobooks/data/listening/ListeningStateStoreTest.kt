@@ -181,4 +181,81 @@ class ListeningStateStoreTest {
         assertEquals(chapter.id, store.chapterIdForBookmark(saved))
     }
 
+
+    @Test
+    fun `conditional remote apply preserves a checkpoint saved since the pull snapshot`() = runTest {
+        store.updateProgress(book.id, 0, 10L)
+        val expected = dao.getPlaybackProgressSync(book.id)!!
+        val remote = RemoteListeningState(expected.editionId, 0, 500L, false, 1f, 7_000L)
+        store.updateProgress(book.id, 0, 120L)
+        assertFalse(store.applyRemoteProgressIfUnchanged(book.id, remote, expected, { true }, 99L))
+        assertEquals(120L, dao.getPlaybackProgressSync(book.id)!!.currentPositionSeconds)
+        val latest = dao.getPlaybackProgressSync(book.id)!!
+        assertFalse(store.applyRemoteProgressIfUnchanged(book.id, remote, latest, { false }, 99L))
+        assertEquals(latest, dao.getPlaybackProgressSync(book.id))
+        assertTrue(store.applyRemoteProgressIfUnchanged(book.id, remote, latest, { true }, 99L))
+        assertEquals(500L, dao.getPlaybackProgressSync(book.id)!!.currentPositionSeconds)
+    }
+
+    @Test
+    fun `conditional remote apply checks the watermark guard after its suspended row read`() = runTest {
+        store.updateProgress(book.id, 0, 10L)
+        val expected = dao.getPlaybackProgressSync(book.id)!!
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var armed = true
+        var current = true
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getPlaybackProgressSyncByEdition(editionId: String): PlaybackProgressEntity? {
+                val row = dao.getPlaybackProgressSyncByEdition(editionId)
+                if (armed) {
+                    armed = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                return row
+            }
+        }
+        val conditionalStore = ListeningStateStore(delayedDao)
+        val remote = RemoteListeningState(expected.editionId, 0, 500L, false, 1f, 7_000L)
+        var applied = true
+        val pull = launch {
+            applied = conditionalStore.applyRemoteProgressIfUnchanged(book.id, remote, expected, { current }, 99L)
+        }
+        entered.await()
+        current = false
+        release.complete(Unit)
+        pull.join()
+        assertFalse(applied)
+        assertEquals(expected, dao.getPlaybackProgressSync(book.id))
+    }
+
+    @Test
+    fun `conditional remote apply does not wait behind an in flight local checkpoint`() = runTest {
+        store.updateProgress(book.id, 0, 10L)
+        val expected = dao.getPlaybackProgressSync(book.id)!!
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var armed = true
+        val delayedDao = object : AudiobookDao by dao {
+            override suspend fun getPlaybackProgressSyncByEdition(editionId: String): PlaybackProgressEntity? {
+                val row = dao.getPlaybackProgressSyncByEdition(editionId)
+                if (armed) {
+                    armed = false
+                    entered.complete(Unit)
+                    release.await()
+                }
+                return row
+            }
+        }
+        val conditionalStore = ListeningStateStore(delayedDao)
+        val checkpoint = launch { conditionalStore.updateProgress(book.id, 0, 120L) }
+        entered.await()
+        val remote = RemoteListeningState(expected.editionId, 0, 500L, false, 1f, 7_000L)
+        assertFalse(conditionalStore.applyRemoteProgressIfUnchanged(book.id, remote, expected, { true }, 99L))
+        release.complete(Unit)
+        checkpoint.join()
+        assertEquals(120L, dao.getPlaybackProgressSync(book.id)!!.currentPositionSeconds)
+    }
+
 }

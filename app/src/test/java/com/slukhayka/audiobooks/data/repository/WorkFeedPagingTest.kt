@@ -808,6 +808,8 @@ class WorkFeedPagingTest {
             val work = catalog.writeWorkEdition("sluhayua", "Maximum $index", "Автор", "",
                 "https://sluhay.com.ua/maximum-$index", genreTexts = listOf("Попаданці")).work
             expected += work.id
+            dao.insertEdition(EditionEntity("maximum-$index", work.id, language = "uk", narrator = "voice-match", addedAt = 1L))
+            dao.linkWorkSourceEdition(work.id, "sluhayua", "https://sluhay.com.ua/maximum-$index", "maximum-$index")
             catalog.facetWriter.apply(listOf(LocalFacetDelta(
                 work = WorkFacetDelta(work.id, canonicalAuthorId = "author-match", updatedAt = System.currentTimeMillis() + 1),
                 editions = listOf(EditionFacetDelta("maximum-$index", work.id, narratorId = "voice-match",
@@ -822,12 +824,12 @@ class WorkFeedPagingTest {
         val filter = WorkFacetFilter(
             genreIds = genres + (1..11).map { "unknown-genre-$it" },
             authorIds = fullSet("author-match"),
-            narratorIds = fullSet("voice-match"),
+            narratorIds = fullSet("voice-match"), sourceIds = fullSet("sluhayua"),
             languages = fullSet("uk"), catalogLanguages = fullSet("uk"),
             durationBucketIds = fullSet(FacetDurationBucket.UNDER_FIVE_HOURS.wireName),
             playableNow = true, unabridgedOnly = true, unplayedOnly = true
         )
-        for (values in listOf(filter.genreIds, filter.authorIds, filter.narratorIds,
+        for (values in listOf(filter.genreIds, filter.authorIds, filter.narratorIds, filter.sourceIds,
             filter.languages, filter.catalogLanguages, filter.durationBucketIds)) assertEquals(24, values.size)
         assertEquals(56, GenreIdentity.queryIds(filter.genreIds).size)
         for (source in listOf(catalog.pagedWorkFeedRecent(filter), catalog.pagedWorkFeedByTitle(filter))) {
@@ -1705,6 +1707,92 @@ class WorkFeedPagingTest {
             job.cancelAndJoin()
             updates.close()
         }
+    }
+
+    @Test
+    fun `selected source owns the same rendition across pages counts and deadlines`() = runBlocking {
+        val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()),
+            feedNowMillis = { 10_000L })
+        val expected = mutableSetOf<String>()
+        repeat(28) { index ->
+            val id = "source-filter-$index"
+            expected += id
+            dao.upsertWork(WorkEntity(id, id, "Джерела $index", "Автор"))
+            for ((source, language) in listOf("sluhayua" to "uk", "soundbooks" to "pl")) {
+                val edition = "$id-$source"
+                dao.insertEdition(EditionEntity(edition, id, language = language, narrator = source, addedAt = 1L))
+                dao.upsertWorkSource(WorkSourceEntity("$id-claim-$source", id, source,
+                    "https://example.test/$edition", editionId = edition))
+                catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(id), editions = listOf(
+                    EditionFacetDelta(edition, id, narratorId = source, language = language,
+                        durationSeconds = if (language == "uk") 72_000L else 3_600L,
+                        isAbridged = language != "uk", availabilityAvailable = language != "uk",
+                        availabilityObservedAtMillis = 9_000L,
+                        availabilityTtlSeconds = if (language == "uk") 30L else 60L, updatedAt = 1L)
+                ))))
+            }
+        }
+        suspend fun expect(filter: WorkFacetFilter, wanted: Set<String>) {
+            assertEquals(wanted.size, catalog.filteredWorkCount(filter).first())
+            for (page in listOf(catalog.pagedWorkFeedRecent(filter), catalog.pagedWorkFeedByTitle(filter))) {
+                val rows = collectAll(page)
+                assertEquals(wanted, rows.map { it.workId }.toSet())
+                assertEquals(wanted.size, rows.size)
+                if (filter.playableNow && wanted.isNotEmpty()) {
+                    rows.forEach { row ->
+                        assertEquals("${row.workId}-soundbooks", row.matchingEditionId)
+                        assertEquals(3_600L, row.durationSeconds)
+                        assertEquals(3_600L, row.durationMaxSeconds)
+                    }
+                }
+            }
+        }
+        val first = WorkFacetFilter(sourceIds = setOf("sluhayua"))
+        expect(first, expected)
+        expect(first.copy(catalogLanguages = setOf("pl")), emptySet())
+        expect(first.copy(narratorIds = setOf("soundbooks")), emptySet())
+        expect(first.copy(durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName)), emptySet())
+        expect(first.copy(playableNow = true), emptySet())
+        expect(first.copy(unabridgedOnly = true), expected)
+        val second = WorkFacetFilter(sourceIds = setOf("soundbooks"), catalogLanguages = setOf("pl"),
+            narratorIds = setOf("soundbooks"), durationBucketIds = setOf(FacetDurationBucket.UNDER_FIVE_HOURS.wireName),
+            playableNow = true)
+        expect(second, expected)
+        expect(second.copy(unabridgedOnly = true), emptySet())
+        expect(second.copy(sourceIds = setOf("missing")), emptySet())
+        expect(WorkFacetFilter(), expected)
+        assertEquals(listOf(69_000L), dao.observeAvailabilityBoundaries(
+            emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+            availabilityNowMillis = 10_000L, sourceIds = listOf("soundbooks"), sourceActive = 1).first())
+        assertEquals(emptyList<Long>(), dao.observeAvailabilityBoundaries(
+            emptyList(), 0, emptyList(), 0, emptyList(), 0, emptyList(), 0,
+            availabilityNowMillis = 10_000L, sourceIds = listOf("sluhayua"), sourceActive = 1).first())
+    }
+
+    @Test
+    fun `source alone keeps unknown carriers but strict rendition filters reject absent foreign or conflicting proof`() = runBlocking {
+        val catalog = catalog()
+        for (id in listOf("unknown", "conflict", "foreign", "owner")) {
+            dao.upsertWork(WorkEntity(id, id, id, "Автор"))
+            dao.insertEdition(EditionEntity("$id-edition", id, language = "uk", addedAt = 1L))
+            catalog.facetWriter.apply(listOf(LocalFacetDelta(work = WorkFacetDelta(id), editions = listOf(
+                EditionFacetDelta("$id-edition", id, language = "uk", updatedAt = 1L)
+            ))))
+            dao.replaceWorkSource(WorkSourceEntity("$id-carrier", id, "sluhayua", "https://example.test/$id",
+                editionId = when(id) { "unknown" -> null; "foreign" -> "owner-edition"; else -> "$id-edition" },
+                editionEvidenceConflict = id == "conflict"))
+        }
+        suspend fun ids(filter: WorkFacetFilter): Set<String> {
+            val recent = collectAll(catalog.pagedWorkFeedRecent(filter))
+            val byTitle = collectAll(catalog.pagedWorkFeedByTitle(filter))
+            assertEquals(recent.map { it.workId }.toSet(), byTitle.map { it.workId }.toSet())
+            assertEquals(recent.size, catalog.filteredWorkCount(filter).first())
+            return recent.map { it.workId }.toSet()
+        }
+        val source = WorkFacetFilter(sourceIds = setOf("sluhayua"))
+        assertEquals(setOf("unknown", "conflict", "foreign", "owner"), ids(source))
+        assertEquals(setOf("owner"), ids(source.copy(catalogLanguages = setOf("uk"))))
+        assertEquals(setOf("owner"), ids(source.copy(catalogLanguages = setOf("uk"), includeUnknown = true)))
     }
 
 }

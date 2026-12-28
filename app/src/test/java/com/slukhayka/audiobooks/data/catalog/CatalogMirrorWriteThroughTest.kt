@@ -308,9 +308,23 @@ class CatalogMirrorWriteThroughTest {
         val text = file.readText()
         assertTrue(runCatching { CatalogSnapshot.parse(text.replaceFirst("Monte Cristo", "Tampered")) }.isFailure)
         val snapshot = CatalogSnapshot.parse(text)
+        val digest = snapshot.prefixDigest(25)
+        assertEquals(25, snapshot.unchangedPrefix(25, digest))
+        assertEquals(0, snapshot.unchangedPrefix(26, digest))
+        assertEquals(0, snapshot.unchangedPrefix(snapshot.rows.size + 1, digest))
+        val ukrainian = snapshot.rows.map { CatalogSnapshot.book(it) }.filter { it.language == "uk" }
+        val works = ukrainian.map { MergeKey.keyFor(it.title, it.author) }.toSet()
+        println("Ukrainian links=" + ukrainian.size + " keys=" + works.size)
+        assertTrue(ukrainian.size > 10000)
+        assertTrue(works.size > 7000)
         repository.importSnapshot(snapshot.rows.asSequence(), 0) { committed = it }
         val visible = dao.observeCatalogWorkCount().first()
         println("Imported $committed links, $visible visible works, " + dao.workSearchRowCount() + " indexed")
+        val languages = dao.observeCatalogLanguages().first()
+        val ukCount = languages.single { it.code == "uk" }.workCount
+        println("Ukrainian in language filter=" + ukCount)
+        assertTrue(ukCount > 7000)
+        assertTrue(languages.none { it.code == "ru" })
         assertTrue(visible > 10000)
         assertEquals(visible, dao.workSearchRowCount())
         assertEquals(committed, dao.countWorkSources())

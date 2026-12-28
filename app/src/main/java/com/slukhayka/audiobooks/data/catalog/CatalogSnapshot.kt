@@ -10,6 +10,19 @@ import java.net.URI
 
 /** The same signed, public, metadata-only snapshot ships offline and over HTTPS. */
 internal class CatalogSnapshot private constructor(val revision: Long, val rows: List<String>) {
+    // Only skip rows whose exact signed bytes already reached a completed import.
+    fun prefixDigest(count: Int): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        for (index in 0 until count) {
+            digest.update(rows[index].toByteArray())
+            digest.update(10.toByte())
+        }
+        return android.util.Base64.encodeToString(digest.digest(), android.util.Base64.NO_WRAP)
+    }
+
+    fun unchangedPrefix(count: Int, expected: String?): Int =
+        if (count in 1..rows.size && expected != null && prefixDigest(count) == expected) count else 0
+
     companion object {
         const val ASSET = "catalog-v1.tsv"
         private const val URL = "https://openclaw-home.tail10002e.ts.net:10000/catalog-v1.tsv"

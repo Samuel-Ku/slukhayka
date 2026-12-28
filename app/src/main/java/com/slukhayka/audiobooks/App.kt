@@ -1298,7 +1298,7 @@ class App : Application() {
             // and the AudioIgniter playlist feeds real chapters.
             KnigiOnlineAdapter(),
             // Spec-50 T4 — chitaka.com.ua joins the registry (T1 verdict
-            // PASS, server-fetch): the /audioknyhy/ listing feeds the union;
+            // PASS, server-fetch): the /audioknigi/ listing feeds the union;
             // single-file books ride one chapter each (audio-only boundary).
             ChitakaAdapter(),
             // ADR-0035 / #606: the Telegram public-preview adapter — NOT a
@@ -2099,15 +2099,25 @@ class App : Application() {
             var installed = prefs.getLong("installed", 0L)
             suspend fun applySnapshot(snapshot: CatalogSnapshot) {
                 if (snapshot.revision <= installed) return
-                val start = if (prefs.getLong("pending", 0L) == snapshot.revision) prefs.getInt("offset", 0) else 0
+                val start = if (prefs.getLong("pending", 0L) == snapshot.revision) {
+                    prefs.getInt("offset", 0).coerceIn(0, snapshot.rows.size)
+                } else {
+                    snapshot.unchangedPrefix(prefs.getInt("rows", 0), prefs.getString("digest", null))
+                }
                 sourceCatalog.importSnapshot(snapshot.rows.asSequence(), start) { committed ->
                     prefs.edit().putLong("pending", snapshot.revision).putInt("offset", committed).apply()
                 }
                 installed = snapshot.revision
-                prefs.edit().putLong("installed", installed).remove("pending").remove("offset").apply()
+                prefs.edit().putLong("installed", installed).putInt("rows", snapshot.rows.size)
+                    .putString("digest", snapshot.prefixDigest(snapshot.rows.size))
+                    .remove("pending").remove("offset").apply()
             }
             try {
-                if (installed == 0L) {
+                val bundled = assets.open(CatalogSnapshot.ASSET).bufferedReader().use { reader ->
+                    reader.readLine()
+                    reader.readLine().split('\t')[1].toLong()
+                }
+                if (bundled > installed) {
                     val text = assets.open(CatalogSnapshot.ASSET).bufferedReader().use { it.readText() }
                     applySnapshot(CatalogSnapshot.parse(text))
                 }

@@ -90,6 +90,23 @@ class CatalogLanguageTest(unittest.TestCase):
             self.assertEqual([("fresh", "fresh")],
                              [(r["workId"], r["matchingEditionId"]) for r in rows])
 
+    def test_selected_narrator_must_own_the_available_language(self):
+        catalog.work(self.db, "w", "Book", 1)
+        for voice, language in (("a", "uk"), ("b", "pl")):
+            catalog.edition(self.db, voice, "w", language)
+            self.db.execute("""INSERT INTO edition_facets
+                (editionId,workId,narratorId,updatedAt,availabilityAvailable,
+                 availabilityObservedAtMillis,availabilityTtlSeconds)
+                VALUES(?,'w',?,1,1,1,60)""", (voice, voice))
+        options = dict(catalogLanguageActive=1, playableNow=1, availabilityNowMillis=1000,
+                       narratorActive=1, narratorIds="b")
+        for language, expected in (("uk", []), ("pl", ["b"])):
+            options["catalogLanguages"] = language
+            self.assertEqual(len(expected), self.rows(catalog.COUNT, **options)[0][0])
+            for method in catalog.SORTS:
+                rows = self.rows(method, **options)
+                self.assertEqual(expected, [row["matchingEditionId"] for row in rows])
+
     def legacy_query(self, method):
         # Restore only the ownership predicate from 4a159a40. Keep the rest of
         # the DAO query identical, even in a shallow checkout without Git history.

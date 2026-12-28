@@ -153,7 +153,7 @@ class AndroidEmulatorReadinessTest(unittest.TestCase):
             (self.fake_adb, 'case "$*" in *"overlay list") echo "[x] com.android.internal.systemui.navbar.threebutton";; get-state) exit 1;; esac'),
             (self.root / "gradlew", 'echo attempted >> attempts; exit 1'),
         ):
-            path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+            path.write_text(f"#!/usr/bin/env bash\n# Emulator disconnect fixture\n{body}\n")
             path.chmod(0o755)
         script = next(line.strip().removeprefix("script: ") for line in WORKFLOW.read_text().splitlines()
                       if line.strip().startswith("script: bash .github/scripts/run-accessibility-test.sh"))

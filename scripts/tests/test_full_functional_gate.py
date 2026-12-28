@@ -9,11 +9,14 @@
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODULE = REPO_ROOT / "scripts" / "full_functional_gate.py"
@@ -34,18 +37,28 @@ def run_gate(*args, env=None):
 
 
 def passing_report(expected_ids, commit=COMMIT, apk_sha256="b" * 64):
-    return {
-        "schemaVersion": 1,
+    report = {
+        "schemaVersion": 2,
+        "upgradeFrom": {"versionName": "1.4.1", "apkSha256": "c" * 64},
+        "controlSet": {"versionName": "1.4.1", "books": "Захар Беркут",
+                       "expected": "Продовження з 00:45", "observed": "Початок з 00:00",
+                       "evidence": "https://example.org/run/41"},
+        "upgradeTestedAt": "2026-12-13T16:30:00+01:00",
         "versionName": "1.4.2",
         "commit": commit,
         "apkSha256": apk_sha256,
         "device": {"serial": "2e7073f4", "model": "IN2023", "android": "14"},
         "testedAt": "2026-12-13T15:00:00+01:00",
         "results": [
-            {"id": item_id, "verdict": "pass", "evidence": EVIDENCE}
+            {"id": item_id, "verdict": "pass", "evidence": EVIDENCE,
+             **({"searchEvidence": {"query": "Захар Беркут", "source": item_id[5:]}}
+                if item_id.startswith("play-") else {})}
             for item_id in expected_ids
         ],
     }
+
+    report["upgradeResults"] = [dict(row, evidence="Після оновлення. " + EVIDENCE) for row in report["results"]]
+    return report
 
 
 class ChecklistCoverageTest(unittest.TestCase):
@@ -53,6 +66,7 @@ class ChecklistCoverageTest(unittest.TestCase):
         checklist = gate.load_json(gate.DEFAULT_CHECKLIST, "checklist")
         sources = gate.load_json(gate.DEFAULT_SOURCES, "sources")
         expected = gate.expected_item_ids(checklist, sources)
+        self.assertIn("widget-resume", expected)
         for row in sources["sources"]:
             wanted = (f"source-refused-{row['id']}" if row.get("scam") is True
                       else f"play-{row['id']}")
@@ -66,6 +80,10 @@ class ChecklistCoverageTest(unittest.TestCase):
         sources = gate.load_json(gate.DEFAULT_SOURCES, "sources")
         expected = gate.expected_item_ids(checklist, sources)
         self.assertEqual(expected, [r["id"] for r in report["results"]])
+        self.assertEqual(2, report["schemaVersion"])
+        self.assertEqual(expected, [r["id"] for r in report["upgradeResults"]])
+        self.assertTrue(all(r["verdict"] == "blocked" for r in report["upgradeResults"]))
+        self.assertIsNot(report["results"], report["upgradeResults"])
         self.assertEqual(COMMIT, report["commit"])
         self.assertTrue(all(r["verdict"] == "blocked" for r in report["results"]))
 
@@ -86,6 +104,8 @@ class ValidatorTest(unittest.TestCase):
         report["results"] = gate.scaffold(checklist, self.expected, COMMIT)["results"]
         for item in report["results"]:
             item["verdict"] = "pass"
+            if item["id"].startswith("play-"):
+                item["searchEvidence"] = {"query": "Захар Беркут", "source": item["id"][5:]}
         failures = gate.validate_report(report, self.expected, COMMIT, report["apkSha256"])
         self.assertEqual(len(self.expected), len(failures))
 
@@ -142,7 +162,67 @@ class ValidatorTest(unittest.TestCase):
         self.assertTrue(any("is null" in f for f in failures), failures)
 
 
+    def test_upgrade_results_are_independently_required_and_validated(self):
+        for fault in ("absent", "missing", "blocked", "duplicate", "unknown"):
+            with self.subTest(fault=fault):
+                report = passing_report(self.expected)
+                if fault == "absent":
+                    del report["upgradeResults"]
+                elif fault == "missing":
+                    report["upgradeResults"].pop()
+                elif fault == "blocked":
+                    report["upgradeResults"][0]["verdict"] = "blocked"
+                elif fault == "duplicate":
+                    report["upgradeResults"].append(dict(report["upgradeResults"][0]))
+                else:
+                    report["upgradeResults"].append({"id": "ghost", "verdict": "pass", "evidence": EVIDENCE})
+                self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
+
+    def test_both_runs_require_real_search_evidence_for_every_play_source(self):
+        for run in ("results", "upgradeResults"):
+            for source in (key for key in self.expected if key.startswith("play-")):
+                for invalid in (None, "", "   ", "TODO", "не перевірено", 123, "x",
+                                {"query": "Книга"}, {"source": "site"}, {"query": "TODO", "source": "site"}):
+                    with self.subTest(run=run, source=source, invalid=invalid):
+                        report = passing_report(self.expected)
+                        row = next(r for r in report[run] if r["id"] == source)
+                        if invalid is None:
+                            row.pop("searchEvidence")
+                        else:
+                            row["searchEvidence"] = invalid
+                        self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
+
+    def test_upgrade_cannot_reuse_clean_observations_or_the_candidate_as_baseline(self):
+        for field in ("upgradeResults", "upgradeTestedAt", "upgradeFrom", "controlSet"):
+            with self.subTest(field=field):
+                report = passing_report(self.expected)
+                report[field] = {
+                    "upgradeResults": list(reversed(report["results"])),
+                    "upgradeTestedAt": report["testedAt"],
+                    "upgradeFrom": {"versionName": "1.4.1", "apkSha256": report["apkSha256"]},
+                    "controlSet": "missing.json",
+                }[field]
+                self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
+
+    def test_old_schema_and_missing_upgrade_baseline_never_pass(self):
+        report = passing_report(self.expected)
+        report["schemaVersion"] = 1
+        self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
+        for field in ("upgradeFrom", "controlSet"):
+            for invalid in (None, "", "   ", 123):
+                with self.subTest(field=field, invalid=invalid):
+                    report = passing_report(self.expected)
+                    report[field] = invalid
+                    self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
+
+
+# Hooks export GIT_DIR and GIT_INDEX_FILE. A nested git init must never
+# reinitialize the caller's repository or stage files into its index.
+isolated_git = patch.dict(os.environ, {"PATH": os.environ["PATH"]}, clear=True)
+
+
 class CandidateTest(unittest.TestCase):
+    @isolated_git
     def test_only_a_report_commit_can_follow_the_tested_revision(self):
         with tempfile.TemporaryDirectory() as work:
             repo = Path(work)
@@ -186,6 +266,46 @@ class ProcessTest(unittest.TestCase):
         path.write_text(json.dumps(report, ensure_ascii=False), "utf-8")
         return path
 
+    @isolated_git
+    def test_pre_release_requires_both_runs_for_the_candidate(self):
+        # Exercise the actual shell entry point without contacting GitHub or YouTube.
+        root = self.dir
+        (root / "scripts").mkdir()
+        for source in (MODULE, MODULE.with_name("pre-release.sh"), gate.DEFAULT_CHECKLIST, gate.DEFAULT_SOURCES):
+            shutil.copyfile(source, root / source.relative_to(REPO_ROOT))
+        for tool in ("gh", "gradlew"):
+            path = root / tool
+            path.write_text("#!/bin/sh\necho 0\n", encoding="utf-8")
+            path.chmod(0o755)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "commit", "-qm", "candidate"], cwd=root, check=True)
+
+        def pre_release():
+            return subprocess.run(["bash", "scripts/pre-release.sh"], cwd=root, text=True,
+                                  env={"PATH": f"{root}:{Path(sys.executable).parent}:/usr/bin:/bin"},
+                                  capture_output=True, timeout=30)
+
+        path = root / gate.DEFAULT_REPORT.relative_to(REPO_ROOT)
+        path.parent.mkdir(parents=True)
+        missing = pre_release()
+        self.assertEqual(1, missing.returncode)
+        self.assertIn("no functional gate report", missing.stderr)
+        report = passing_report(self.expected, commit=gate.head_commit(root))
+        path.write_text(json.dumps(report), "utf-8")
+        complete = pre_release()
+        self.assertEqual(0, complete.returncode, complete.stderr)
+        report["upgradeResults"].pop()
+        path.write_text(json.dumps(report), "utf-8")
+        partial = pre_release()
+        self.assertEqual(1, partial.returncode)
+        self.assertIn("upgradeResults: missing result", partial.stderr)
+        path.write_text(json.dumps(passing_report(self.expected)), "utf-8")
+        wrong = pre_release()
+        self.assertEqual(1, wrong.returncode)
+        self.assertIn("report is bound to commit", wrong.stderr)
+
     def test_missing_report_fails_with_named_path(self):
         proc = run_gate("--report", str(self.dir / "absent.json"), "--commit", COMMIT)
         self.assertEqual(1, proc.returncode)
@@ -196,6 +316,13 @@ class ProcessTest(unittest.TestCase):
         proc = run_gate("--report", str(report), "--commit", COMMIT)
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("OK", proc.stdout)
+
+    def test_cli_rejects_incomplete_upgrade_report(self):
+        data = passing_report(self.expected)
+        data["upgradeResults"].pop()
+        report = self.write_report(data)
+        proc = run_gate("--report", str(report), "--commit", COMMIT)
+        self.assertEqual(1, proc.returncode, proc.stderr)
 
     def test_scaffold_report_alone_does_not_pass(self):
         report = self.write_report(passing_report(self.expected))

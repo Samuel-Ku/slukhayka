@@ -53,16 +53,20 @@ class BottomBarLargeTextLayoutTest {
             .assertDoesNotExist()
         listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library).forEach { res ->
             val label = rule.activity.getString(res)
-            val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithText(label, useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            val lastLine = layout.lineCount - 1
-            assertTrue(
-                "Clipped label: $label",
-                lastLine >= 0 && !layout.isLineEllipsized(lastLine) &&
-                    layout.getLineEnd(lastLine, visibleEnd = true) == label.length,
-            )
+                .assertFullNavigationLabel(label, "fontScale=2.0")
         }
     }
+}
+
+internal fun SemanticsNodeInteraction.assertFullNavigationLabel(label: String, scenario: String) {
+    val layouts = mutableListOf<TextLayoutResult>()
+    assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    val layout = layouts.single()
+    val lastLine = layout.lineCount - 1
+    assertTrue(
+        "$scenario clipped navigation label '$label'",
+        lastLine >= 0 && !layout.isLineEllipsized(lastLine) &&
+            layout.getLineEnd(lastLine, visibleEnd = true) == label.length,
+    )
 }

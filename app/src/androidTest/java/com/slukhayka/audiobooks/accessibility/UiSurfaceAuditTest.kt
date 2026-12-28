@@ -230,8 +230,9 @@ class UiSurfaceAuditTest {
                         rule.onNodeWithText(context.getString(R.string.nav_friends), useUnmergedTree = true)
                             .assertDoesNotExist()
                         listOf(R.string.nav_listen, R.string.nav_explore, R.string.nav_library).forEach { res ->
-                            rule.onNodeWithText(context.getString(res), useUnmergedTree = true)
-                                .assertIsDisplayed()
+                            val label = context.getString(res)
+                            rule.onNodeWithText(label, useUnmergedTree = true)
+                                .assertFullNavigationLabel(label, "scene=$name locale=$locale fontScale=$fontScale")
                         }
                     }
                     if (name == "book") {

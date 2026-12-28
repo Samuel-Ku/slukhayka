@@ -36,9 +36,6 @@ class ImportedEntriesLoaderTest {
             assertEquals("read failed=IllegalStateException", records.single().message)
             assertEquals(null, records.single().thrown)
             assertEquals(null, records.single().parameters)
-            val namedCaller = ImportedEntriesLoader(pending = { rows })
-            namedCaller.refresh()
-            assertEquals(ImportedEntriesLoader.State.Ready(rows), namedCaller.state.value)
         } finally {
             logger.removeHandler(handler)
             logger.level = oldLevel

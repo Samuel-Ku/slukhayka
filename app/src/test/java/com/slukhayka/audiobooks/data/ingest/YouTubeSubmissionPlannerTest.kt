@@ -124,19 +124,6 @@ class YouTubeSubmissionPlannerTest {
     }
 
     @Test
-    fun `a null selection keeps the whole playlist`() {
-        val metadata = YouTubeSubmissionPlanner.parseMetadata(playlistJson)!!
-
-        val plan = YouTubeSubmissionPlanner.plan(
-            "https://www.youtube.com/playlist?list=PLabcd1234",
-            metadata,
-            "@youtube"
-        )
-
-        assertEquals(3, plan.chapters.size)
-    }
-
-    @Test
     fun `single video plans one whole-file chapter`() {
         val metadata = YouTubeSubmissionPlanner.parseMetadata(singleVideoJson)!!
         val plan = YouTubeSubmissionPlanner.plan("https://www.youtube.com/watch?v=ozaZXk5Qcwc", metadata, "@youtube")

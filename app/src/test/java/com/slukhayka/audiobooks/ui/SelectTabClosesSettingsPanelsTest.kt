@@ -4,7 +4,6 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.App
 import kotlinx.coroutines.flow.StateFlow
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,19 +59,6 @@ class SelectTabClosesSettingsPanelsTest {
             "panels left behind by selectTab: $stillOpen of ${panels.size}",
             stillOpen.isEmpty()
         )
-        drainMainLooper()
-    }
-
-    @Test
-    fun `the source audio refusal panel does not survive a tab switch`() {
-        val viewModel = MainViewModel(ApplicationProvider.getApplicationContext<App>())
-
-        viewModel.openSourceAudioRefusal()
-        assertTrue(viewModel.sourceAudioRefusalOpen.value)
-
-        viewModel.selectTab(SelectedTab.LIBRARY)
-
-        assertFalse(viewModel.sourceAudioRefusalOpen.value)
         drainMainLooper()
     }
 

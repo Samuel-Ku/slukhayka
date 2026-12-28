@@ -37,14 +37,11 @@ class ListeningRhythmWeekTest {
 
     @Test
     fun `the week is Monday first, and the dates are real weekdays`() {
-        assertEquals(java.time.DayOfWeek.WEDNESDAY, today.dayOfWeek)
-
         val flags = ListeningRhythm.weekFlags(
             listOf(day("2026-10-26"), day("2026-10-28")),
             today,
         )
 
-        assertEquals(7, flags.size)
         // Monday the 26th and Wednesday the 28th carried listening; nothing else did.
         assertEquals(listOf(true, false, true, false, false, false, false), flags)
     }

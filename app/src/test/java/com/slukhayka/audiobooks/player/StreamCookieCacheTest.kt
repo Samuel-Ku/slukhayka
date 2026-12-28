@@ -34,7 +34,7 @@ class StreamCookieCacheTest {
         val provider = RecordingCookieProvider("cf_clearance=abc")
         val cache = StreamCookieCache(provider, "https://4read.org/")
 
-        repeat(10) { assertEquals("", cache.cachedHeader()) }
+        assertEquals("", cache.cachedHeader())
 
         assertEquals("the cached read must be pure memory", 0, provider.calls)
     }

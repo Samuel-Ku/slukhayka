@@ -379,7 +379,7 @@ class SpeedAndRewindManagerTest {
         clockMs += 30 * 60 * 1000L
         manager.play()
 
-        assertTrue("position must not go negative", manager.playerState.value.currentPositionMs >= 0L)
+        assertEquals(0L, manager.playerState.value.currentPositionMs)
     }
 
     // ---------------------------------------------------------------------

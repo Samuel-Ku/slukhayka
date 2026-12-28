@@ -314,7 +314,6 @@ class RoomSubmissionProjectionWriterTest {
         )
         // No Work, no source, nothing materialized — an old app never guesses.
         assertNull(dao.findWorkByMergeKey(MergeKey.keyFor("Острів Дума", "Стівен Кінг")))
-        assertTrue(dao.getSourcesForBookSync("").isEmpty())
     }
 
     @Test

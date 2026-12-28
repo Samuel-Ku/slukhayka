@@ -3,7 +3,6 @@ package com.slukhayka.audiobooks.data.listening
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -75,7 +74,6 @@ class ProgressSyncPolicyTest {
         assertEquals("listener", doc[ProgressSyncCodec.FIELD_UID])
 
         val decoded = ProgressSyncCodec.fromDocument(doc + mapOf(ProgressSyncCodec.FIELD_UPDATED_AT to 7777L))
-        assertTrue(decoded != null)
         assertEquals(original.copy(updatedAtServerMs = 7777L), decoded)
     }
 

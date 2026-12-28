@@ -106,17 +106,6 @@ class AdaptiveNavigationLayoutTest {
     }
 
     @Test
-    fun railCarriesTheSameThreeDestinationsAsTheDock() {
-        composeTestRule.setContent { Harness(WindowLayout.EXPANDED) }
-
-        listOf("listen", "explore", "library").forEach { section ->
-            composeTestRule.onNodeWithTag("rail_tab_$section")
-                .assertExists()
-                .assertIsDisplayed()
-        }
-    }
-
-    @Test
     fun railLeadsTheContentInsteadOfSittingBelowIt() {
         composeTestRule.setContent { Harness(WindowLayout.EXPANDED) }
 

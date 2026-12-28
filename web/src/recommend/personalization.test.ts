@@ -290,7 +290,7 @@ describe('rankPersonalShelf — diversity and exploration', () => {
     expect(picks).toEqual([])
   })
 
-  it('exploration slots carry no reason chip (Android isExploration)', () => {
+  it('a two-item shelf has no exploration slot', () => {
     const picks = rankPersonalShelf(
       [
         candidate({ mergeKey: 'c1', title: 'Майстер і Маргарита. Том 2', author: 'Інший' }),
@@ -303,8 +303,6 @@ describe('rankPersonalShelf — diversity and exploration', () => {
       Date.now(),
       2,
     )
-    // topN=2 → 1 personal + 1 exploration (floor(0.2×2) = 0 → no slots,
-    // so both are personal picks; a larger topN yields exploration slots).
     expect(picks.length).toBe(2)
     for (const pick of picks) {
       expect(pick.exploration).toBe(false)

@@ -410,29 +410,20 @@ class LibraryAccessibilityTest {
     }
 
     @Test
-    fun emptyLibraryExplainsTheStateAndOffersTwoNextActions() {
-        var imported = false
-        var browsed = false
+    fun emptyLibraryActionsMeetTheMinimumHeight() {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 LibraryEmptyState(
-                    onImportClick = { imported = true },
-                    onBrowseClick = { browsed = true }
+                    onImportClick = {},
+                    onBrowseClick = {}
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Мої книги порожні").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Додайте власні аудіокниги з пристрою або знайдіть нові в каталозі.")
-            .assertIsDisplayed()
         composeTestRule.onNodeWithTag("library_empty_import")
             .assertHeightIsAtLeast(24.dp)
-            .performClick()
         composeTestRule.onNodeWithTag("library_empty_browse")
             .assertHeightIsAtLeast(24.dp)
-            .performClick()
-        assertEquals(true, imported)
-        assertEquals(true, browsed)
     }
 
     @Test

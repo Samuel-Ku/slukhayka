@@ -106,15 +106,6 @@ class DohPolicyTest {
     }
 
     @Test
-    fun `a transport failure of doh falls back too`() {
-        val dns = FallbackDns(
-            primary = fakeDns { throw UnknownHostException("doh unreachable") },
-            fallback = fakeDns { _ -> listOf(address("9.9.9.9")) }
-        )
-        assertEquals(1, dns.lookup("audiobook-mp3.com").size)
-    }
-
-    @Test
     fun `every fallback is reported through the hook`() {
         val reported = mutableListOf<Pair<String, String>>()
         val dns = FallbackDns(

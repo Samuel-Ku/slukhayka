@@ -223,6 +223,5 @@ class FriendsFeedPolicyTest {
         )
 
         assertEquals(emptyList<Row>(), result)
-        assertTrue("the filter must not invent posts", result.isEmpty())
     }
 }

@@ -29,6 +29,8 @@
 """
 
 import importlib.util
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -1627,19 +1629,23 @@ class ReportPrTest(unittest.TestCase):
 
         return chdir()
 
-    def test_marker_is_stripped_from_the_committed_report(self):
-        body = branch_hygiene.ISSUE_MARKER + "\n# Порядок\n"
-        committed = body[len(branch_hygiene.ISSUE_MARKER):].lstrip("\n")
-        self.assertEqual("# Порядок\n", committed)
-
     def test_report_lands_on_a_rolling_branch_and_opens_one_pr(self):
         calls = []
-        with unittest.mock.patch.object(branch_hygiene, "run", self.fake_run(calls)), \
-                self.in_work():
-            number, error = branch_hygiene.publish_report_pr("# звіт\n")
+        with (
+            unittest.mock.patch.object(branch_hygiene, "run", self.fake_run(calls)),
+            unittest.mock.patch.object(branch_hygiene, "load_facts", return_value={"branches": []}),
+            unittest.mock.patch.object(
+                branch_hygiene, "render_report",
+                return_value=branch_hygiene.ISSUE_MARKER + "\n# звіт\n",
+            ),
+            self.in_work(),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+        ):
+            self.assertEqual(branch_hygiene.main(["report", "--pr", "--no-llm"]), 0)
 
-        self.assertEqual(error, "")
-        self.assertEqual(number, 42)
+        self.assertIn("Звіт-PR: #42", stderr.getvalue())
+        self.assertIn(branch_hygiene.ISSUE_MARKER, stdout.getvalue())
         files = subprocess.run(
             ["git", "ls-tree", "-r", "--name-only", "origin/branch-hygiene/report"],
             cwd=self.work, capture_output=True, text=True, check=True,

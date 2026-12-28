@@ -57,16 +57,11 @@ class BottomBarLargeTextLayoutTest {
             rule.onNodeWithText(label, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
-            // `hasVisualOverflow` reports a false positive for the centred,
-            // max-two-line nav label in this Compose version (same quirk as the
-            // Robolectric NavigationTabsTest): the laid-out size fits the
-            // constraint, yet the flag stays set. Compare the real size with the
-            // constraint the Text was measured against — that is the clipping
-            // fact the label contract is about.
+            val lastLine = layout.lineCount - 1
             assertTrue(
-                "Clipped label: $label size=${layout.size}, max=${layout.layoutInput.constraints}",
-                layout.size.width <= layout.layoutInput.constraints.maxWidth &&
-                    layout.size.height <= layout.layoutInput.constraints.maxHeight,
+                "Clipped label: $label",
+                lastLine >= 0 && !layout.isLineEllipsized(lastLine) &&
+                    layout.getLineEnd(lastLine, visibleEnd = true) == label.length,
             )
         }
     }

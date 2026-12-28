@@ -201,7 +201,6 @@ class SecondWindAwardTest {
         assertTrue("перший прогін видає «Друге дихання»", "second_wind" in first)
 
         val second = AchievementEvaluator.evaluate(snapshot, first.toSet()).map { it.id }
-        assertFalse("повторний прогін не видає «Друге дихання» вдруге", "second_wind" in second)
         assertTrue("повторний прогін не видає нічого з уже здобутого", second.none { it in first })
     }
 

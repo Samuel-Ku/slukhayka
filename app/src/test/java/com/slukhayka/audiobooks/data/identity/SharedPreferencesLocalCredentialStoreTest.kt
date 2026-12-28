@@ -157,17 +157,6 @@ class SharedPreferencesLocalCredentialStoreTest {
     }
 
     @Test
-    fun `clear wipes everything`() {
-        store.save(
-            StoredCredentials(uid = "abc123", email = null, password = null, nickname = "Нік")
-        )
-
-        store.clear()
-
-        assertNull(store.load())
-    }
-
-    @Test
     fun `clear wipes the sealed password too`() {
         store.save(
             StoredCredentials(

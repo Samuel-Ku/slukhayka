@@ -167,9 +167,6 @@ class PaperInkTokensTest {
             ColorContrast.relativeLuminance(dark.surfaceContainerHighest) >
                 ColorContrast.relativeLuminance(dark.background),
         )
-
-        assertEquals("both schemes define a primary", true, light.primary != Color.Unspecified && dark.primary != Color.Unspecified)
-        assertEquals("both schemes define a lamp", true, light.tertiary != Color.Unspecified && dark.tertiary != Color.Unspecified)
     }
 
     @Test

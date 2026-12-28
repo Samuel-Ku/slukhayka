@@ -7,7 +7,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.ListeningStatEntity
 import com.slukhayka.audiobooks.ui.achievements.achievementName
-import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -93,7 +92,6 @@ class RegularityAwardsTest {
 
     @Test fun `Mondays count by weekday, and nine is not ten`() = withSource { db, source ->
         val firstMonday = LocalDate.of(2026, 1, 5)
-        assertEquals(DayOfWeek.MONDAY, firstMonday.dayOfWeek)
         (0 until 9).forEach { db.heard(firstMonday.plusWeeks(it.toLong()).toString()) }
         db.heard(firstMonday.plusDays(1).toString())
         assertEquals(9L, source.observe().first().mondaysListened)

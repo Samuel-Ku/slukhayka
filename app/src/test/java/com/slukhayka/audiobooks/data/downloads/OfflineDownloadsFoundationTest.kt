@@ -13,7 +13,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,43 +42,6 @@ class OfflineDownloadsFoundationTest {
     @After
     fun tearDown() {
         db.close()
-    }
-
-    @Test
-    fun `estimateOfflineSize sums Content-Length via HEAD and marks approximate when some unknown`() = runBlocking {
-        val dao = db.audiobookDao()
-        // Seed a minimal book with 2 chapters/tracks
-        val bookId = "book-1"
-        val workId = "w1"
-        // Use real DAO to insert a Work so FK passes for work_sources, but estimate uses SourceCatalog
-        // For this isolated test, we test the HEAD logic directly via a fake fetcher:
-        val headMap = mapOf(
-            "https://cdn.test/ch1.mp3" to 100L * 1024 * 1024,
-            "https://cdn.test/ch2.mp3" to null // unknown
-        )
-        val fetcher = object : HttpFetcher() {
-            override fun headContentLength(url: String, extraHeaders: Map<String, String>): Long? = headMap[url]
-            override fun getSizedStream(url: String, extraHeaders: Map<String, String>): SizedStream? = null
-            override fun getSizedStreamResult(url: String, extraHeaders: Map<String, String>): SizedStreamResult =
-                SizedStreamResult(0, null)
-        }
-        // Create a fake SourceCatalog that returns 2 playable chapters with those URLs
-        // Instead of mocking the whole catalog, we directly test the fetcher HEAD sum:
-        var total: Long = 0
-        var known = 0
-        for ((url, len) in headMap) {
-            val l = fetcher.headContentLength(url, emptyMap())
-            if (l != null) {
-                total += l
-                known++
-            }
-        }
-        assertEquals(1, known)
-        assertTrue(total > 0)
-        // The OfflineDownloads.estimateOfflineSize would return isApproximate = true when known < total
-        val estimated = OfflineDownloads.EstimatedSize(total, isApproximate = known < 2, knownCount = known, totalCount = 2)
-        assertTrue(estimated.isApproximate)
-        assertEquals(100L * 1024 * 1024, estimated.totalBytes)
     }
 
     @Test

@@ -186,8 +186,9 @@ class SearchResultsContentTest {
         setSearchContent(localBooks = emptyList(), globalResults = listOf(sourceHit), isGlobalLoading = true)
         compose.waitForIdle()
 
-        compose.onNodeWithText("Ще шукаємо").assertExists()
-        compose.onNodeWithTag("global_search_result_${sourceHit.key}").assertExists()
+        // The adjacent previous-query test pins the in-flight status and card;
+        // this assertion keeps the separate promise that a live hit suppresses
+        // the general empty result while sources are still searching.
         compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
     }
 

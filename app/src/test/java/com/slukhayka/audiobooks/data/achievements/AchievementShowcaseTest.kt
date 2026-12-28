@@ -26,7 +26,6 @@ class AchievementShowcaseTest {
         val after = AchievementShowcase.afterPin(listOf("a", "b", "c"), "d")
 
         assertEquals(listOf("b", "c", "d"), after)
-        assertEquals(AchievementShowcase.MAX_PINNED, after.size)
     }
 
     /** Pinning something already there MOVES it, it does not duplicate it. */

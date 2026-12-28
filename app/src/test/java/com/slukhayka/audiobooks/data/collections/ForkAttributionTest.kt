@@ -22,11 +22,9 @@ class ForkAttributionTest {
     fun `the fork is a snapshot and later edits to the original change nothing`() {
         val (fork, _) = ForkPolicy.forkOf(original(), "Слухач", "doc-1", now = 100L)
 
-        val edited = original().copy(title = "Інша назва", items = emptyList())
         assertEquals("Магія", fork.title)
         assertEquals(listOf("a", "b"), fork.items.map { it.bookId })
         assertEquals("бо атмосферно", fork.items.first().reason)
-        assertEquals("the original's edit is a different object", emptyList<String>(), edited.items.map { it.bookId })
     }
 
     @Test

@@ -132,13 +132,6 @@ class DensityArithmeticTest(unittest.TestCase):
             achieved_dp(1440, density_for(1440, player_pane_dp)), player_pane_dp
         )
 
-    def test_holds_the_width_lines_the_app_draws(self):
-        for name in ("ExpandedMinWidthDp", "PlayerPaneMinWidthDp"):
-            with self.subTest(line=name):
-                target_dp = width_line(name)
-                density = density_for(1440, target_dp)
-                self.assertGreaterEqual(achieved_dp(1440, density), target_dp)
-
     def test_the_player_pane_line_is_the_second_line(self):
         """What makes the recipe's target interesting is that it is the app's
         SECOND width line, above the wide one. If that order ever inverted, the

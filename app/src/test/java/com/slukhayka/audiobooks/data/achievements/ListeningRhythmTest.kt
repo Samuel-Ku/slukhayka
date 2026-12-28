@@ -1,7 +1,6 @@
 package com.slukhayka.audiobooks.data.achievements
 
 import com.slukhayka.audiobooks.data.achievements.ListeningRhythm.Day
-import java.time.DayOfWeek
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -74,7 +73,6 @@ class ListeningRhythmTest {
 
     @Test fun `Mondays are counted by weekday and only when the day was really heard`() {
         val monday = LocalDate.of(2026, 1, 5)
-        assertEquals(DayOfWeek.MONDAY, monday.dayOfWeek)
         val nineMondays = (0 until 9).map { day(monday.plusWeeks(it.toLong()).toString()) }
         assertEquals(9, ListeningRhythm.mondays(nineMondays))
         assertEquals(10, ListeningRhythm.mondays(nineMondays + day(monday.plusWeeks(9).toString())))

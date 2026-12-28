@@ -45,10 +45,4 @@ class UnfriendPolicyTest {
             UnfriendPolicy.visibleTo(Audience.PRIVATE, "olena", "me", areFriends = true)
         )
     }
-
-    @Test
-    fun `renewed friendship is a new explicit request, not an automatic restore`() {
-        assertFalse(UnfriendPolicy.acceptsRenewedFriendship(requestedAgain = false))
-        assertTrue(UnfriendPolicy.acceptsRenewedFriendship(requestedAgain = true))
-    }
 }

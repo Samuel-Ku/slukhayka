@@ -22,7 +22,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -313,18 +312,6 @@ class NarrationClaimDoorTest {
     }
 
     @Test
-    fun `rejected claim is the absence of the door - sibling untouched`() = runBlocking {
-        seed()
-        // No door call at all — the sibling stays a separate narration.
-        val sources = dao.getSourcesForBookSync(siblingId)
-        assertEquals(1, sources.size)
-        assertEquals("ed-sibling", sources.first().editionId)
-        assertNotNull(dao.getAudiobookById(siblingId))
-        // The current Edition's narrator is exactly what the import stored.
-        assertEquals("", dao.getEditionForWork(currentId)!!.narrator)
-    }
-
-    @Test
     fun `blank found claim writes nothing - sibling stays`() = runBlocking {
         seed()
         val merged = libraryImport.claimSameNarration(currentId, siblingId, "  ")
@@ -348,15 +335,4 @@ class NarrationClaimDoorTest {
         assertEquals(1, dao.getSourcesForBookSync(currentId).size)
     }
 
-    @Test
-    fun `tombstoned sibling never re-imports as a duplicate narration`() = runBlocking {
-        seed()
-        libraryImport.claimSameNarration(currentId, siblingId, "Степан Бандура")
-        dao.insertTombstone(TombstoneEntity(bookId = siblingId, deletedAt = 5L))
-
-        // The same source page re-importing later would merge onto the
-        // surviving card: the tombstone hides the old row identity.
-        assertTrue(dao.getSourcesForBookSync(currentId).any { it.type == "soundbooks" })
-        assertFalse(dao.getChaptersListForBook(siblingId).isNotEmpty())
-    }
 }

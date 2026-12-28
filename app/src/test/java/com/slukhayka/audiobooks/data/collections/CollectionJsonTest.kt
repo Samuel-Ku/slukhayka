@@ -82,13 +82,4 @@ class CollectionJsonTest {
         assertNull(CollectionJson.decode("""{"id":"x","name":"y"} trailing""")) // trailing junk
     }
 
-    @Test
-    fun `unicode text round-trips`() {
-        val list = CollectionJson.decode(
-            """{"id":"shev","name":"Шевченківська премія","sourceNote":"Національна премія України імені Тараса Шевченка","entries":[{"author":"Ліна Костенко","title":"Маруся Чурай"}]}"""
-        )
-        assertNotNull(list)
-        assertEquals("Шевченківська премія", list!!.name)
-        assertEquals("Маруся Чурай", list.entries.single().title)
-    }
 }

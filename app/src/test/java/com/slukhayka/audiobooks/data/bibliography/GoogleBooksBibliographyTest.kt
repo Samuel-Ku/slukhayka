@@ -10,7 +10,6 @@ import com.slukhayka.audiobooks.testing.FakeFetcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -173,9 +172,6 @@ class GoogleBooksBibliographyTest {
             "https://transport.example.workers.dev/api/bibliography/isbn?isbn=9786177023202",
             url
         )
-        assertFalse("no key may ever travel in a client URL", url.contains("key="))
-        assertFalse("no Google API key material", url.contains("AIza"))
-        assertFalse("the client must not open googleapis.com itself", url.contains("googleapis.com"))
     }
 
     // --- cache, budget and the declared rhythm ------------------------------

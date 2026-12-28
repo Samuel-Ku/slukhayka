@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.ingest.TelegramMembershipPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,11 +99,6 @@ class CommunitySourceRefusalTest {
         assertTrue(
             "нормалізація не має викидати групу спільноти з відмов",
             communitySourceId in refusal.refusedSources.value
-        )
-        assertNotEquals(
-            "група спільноти — не псевдо-джерело `local`",
-            "local",
-            communitySourceId
         )
         refusal.allow(communitySourceId)
     }

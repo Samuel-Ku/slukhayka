@@ -115,18 +115,12 @@ async function openPlayerFromCatalogue(): Promise<HTMLElement> {
 /** Open a real book page first, then start a chapter: the page stays beneath. */
 async function openBookPageThenOverlay(): Promise<void> {
   const user = userEvent.setup();
-  await waitFor(() =>
-    expect(
-      screen.getAllByRole("button", {
-        name: /Відкрити книгу: Старий і море/,
-      }).length
-    ).toBeGreaterThan(0)
+  const openings = await screen.findAllByRole(
+    "button",
+    { name: /Відкрити книгу: Старий і море/ },
+    { timeout: 3_000 }
   );
-  await user.click(
-    screen.getAllByRole("button", {
-      name: /Відкрити книгу: Старий і море/,
-    })[0]
-  );
+  await user.click(openings[0]);
   await user.click(
     await screen.findByRole("button", { name: /Слухати: Розділ 1/ })
   );

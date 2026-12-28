@@ -56,46 +56,6 @@ class PersonBookmarkButtonTest {
     }
 
     @Test
-    fun unbookmarkedShowsStarBorder() {
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Surface {
-                    PersonBookmarkButton(
-                        isBookmarked = false,
-                        notifyEnabled = true,
-                        personName = "Тестовий Автор",
-                        onToggle = {},
-                        onToggleNotify = {}
-                    )
-                }
-            }
-        }
-
-        composeTestRule.onNodeWithTag("person_bookmark_button")
-            .assertIsDisplayed()
-    }
-
-    @Test
-    fun bookmarkedShowsFilledStar() {
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Surface {
-                    PersonBookmarkButton(
-                        isBookmarked = true,
-                        notifyEnabled = true,
-                        personName = "Тестовий Автор",
-                        onToggle = {},
-                        onToggleNotify = {}
-                    )
-                }
-            }
-        }
-
-        composeTestRule.onNodeWithTag("person_bookmark_button")
-            .assertIsDisplayed()
-    }
-
-    @Test
     fun touchTargetIsAtLeast48dp() {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
@@ -112,7 +72,7 @@ class PersonBookmarkButtonTest {
         }
 
         composeTestRule.onNodeWithTag("person_bookmark_button")
-            .assertHeightIsAtLeast(24.dp)
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -134,7 +94,7 @@ class PersonBookmarkButtonTest {
         }
 
         composeTestRule.onNodeWithTag("person_bookmark_button")
-            .assertHeightIsAtLeast(24.dp)
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test

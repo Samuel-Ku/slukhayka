@@ -121,8 +121,9 @@ class NarrationRatingsStoreTest {
         val transport = FakeTransport()
         transport.putRating(rating(uid = "mine"))
 
+        assertFalse(transport.deleteRating("work", "someone-else", "ed1"))
+        assertEquals(setOf("work_mine_ed1"), transport.documents.keys)
         assertTrue(transport.deleteRating("work", "mine", "ed1"))
-        assertTrue(transport.deleteRating("work", "someone-else", "ed1").not() || true)
         assertEquals(emptyMap<String, Map<String, Any>>(), transport.documents)
     }
 }

@@ -62,16 +62,15 @@ describe('parseRange', () => {
 })
 
 describe('buildRangeResponse', () => {
-  it('synthesizes a correct 206 slice with Content-Range', () => {
+  it('synthesizes a correct 206 slice with Content-Range', async () => {
     const body = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).buffer
     const response = buildRangeResponse(body, 10, { start: 3, end: 6 }, 'audio/mpeg')
     expect(response.status).toBe(206)
     expect(response.headers.get('Content-Range')).toBe('bytes 3-6/10')
     expect(response.headers.get('Content-Length')).toBe('4')
     expect(response.headers.get('Content-Type')).toBe('audio/mpeg')
-    void response.arrayBuffer().then((bytes) => {
-      expect(new Uint8Array(bytes)).toEqual(new Uint8Array([3, 4, 5, 6]))
-    })
+    const bytes = await response.arrayBuffer()
+    expect(new Uint8Array(bytes)).toEqual(new Uint8Array([3, 4, 5, 6]))
   })
 })
 

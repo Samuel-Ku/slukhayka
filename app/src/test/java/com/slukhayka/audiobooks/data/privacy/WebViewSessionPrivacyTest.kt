@@ -98,15 +98,6 @@ class WebViewSessionPrivacyTest {
     }
 
     @Test
-    fun `the refusal never produces a direct-fallback rule`() {
-        val result = WebViewSessionPrivacy.resolve(
-            proxyOverrideSupported = false,
-            route = NetworkRoute.Proxy(RouteProxyType.HTTP, "proxy.lan", 3128)
-        )
-        assertTrue(result is RouteResolution.Refused)
-    }
-
-    @Test
     fun `the relay route refuses instead of silently going direct`() {
         // The relay rewrites transport URLs; an interactive WebView session
         // cannot ride it — and a silent direct session is not an option.

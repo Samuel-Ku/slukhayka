@@ -58,7 +58,6 @@ class ShowcasePublicationTest {
             nameOf
         )
 
-        assertEquals(ShowcasePublication.MAX_PUBLISHED, published.size)
         assertEquals(listOf("first_book", "books_25", "night_watch"), published.map { it.id })
     }
 

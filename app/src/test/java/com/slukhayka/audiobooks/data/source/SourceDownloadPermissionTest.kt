@@ -30,7 +30,6 @@ class SourceDownloadPermissionTest {
 
         assertEquals(DownloadPermissionVerdict.DENIED, RobotsDownloadRules.verdictFor(robots, "/uk-audio-6163-x"))
         assertEquals(DownloadPermissionVerdict.ALLOWED, RobotsDownloadRules.verdictFor(robots, "/uk"))
-        assertFalse(RobotsDownloadRules.verdictFor(robots, "/uk") == DownloadPermissionVerdict.DENIED)
     }
 
     @Test

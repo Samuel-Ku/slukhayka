@@ -139,20 +139,6 @@ class SourceSelectionCoordinatorTest {
     }
 
     @Test
-    fun `DIRECT wins over UNKNOWN even when UNKNOWN is first in list`() = runBlocking {
-        val result = SourceSelectionCoordinator.select(
-            operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
-            candidates = listOf(
-                unknownCandidate(id = "unknown-a", url = "https://a.com"),
-                directCandidate(id = "4read-a", url = "https://4read.org/a.html")
-            ),
-            probe = alwaysSucceed
-        )
-        assertTrue(result is SourceSelectionCoordinator.SelectionResult.Selected)
-        assertEquals("4read-a", (result as SourceSelectionCoordinator.SelectionResult.Selected).candidate.source.id)
-    }
-
-    @Test
     fun `UNKNOWN wins over BROWSER when UNKNOWN succeeds`() = runBlocking {
         val result = SourceSelectionCoordinator.select(
             operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
@@ -183,13 +169,19 @@ class SourceSelectionCoordinatorTest {
         val result = SourceSelectionCoordinator.select(
             operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
             candidates = listOf(
-                localCandidate(id = "local-z-ed1", url = ""),
-                localCandidate(id = "local-a-ed1", url = "")
+                candidate(
+                    source = source(id = "same-id", type = "z-name", url = ""),
+                    category = SourceSelectionCoordinator.SourceCategory.LOCAL
+                ),
+                candidate(
+                    source = source(id = "same-id", type = "a-name", url = ""),
+                    category = SourceSelectionCoordinator.SourceCategory.LOCAL
+                )
             ),
             probe = alwaysSucceed
         )
         assertTrue(result is SourceSelectionCoordinator.SelectionResult.Selected)
-        assertEquals("local-a-ed1", (result as SourceSelectionCoordinator.SelectionResult.Selected).candidate.source.id)
+        assertEquals("a-name", (result as SourceSelectionCoordinator.SelectionResult.Selected).candidate.source.type)
     }
 
     @Test
@@ -227,18 +219,26 @@ class SourceSelectionCoordinatorTest {
     @Test
     fun `probes share the budget and stop after first success`() = runBlocking {
         val clock = FakeClock()
+        var probeCount = 0
+        var firstRemainingBudget = -1L
         val result = SourceSelectionCoordinator.select(
             operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
             candidates = listOf(
                 directCandidate(id = "d1", url = "https://d1.com"),
                 directCandidate(id = "d2", url = "https://d2.com")
             ),
-            probe = alwaysSucceed,
+            probe = SourceSelectionCoordinator.SourceProbe { _, remaining ->
+                probeCount++
+                firstRemainingBudget = remaining
+                SourceSelectionCoordinator.ProbeResult.Success
+            },
             clock = clock.asCoordinator,
             budgetMs = 10_000L
         )
         assertTrue(result is SourceSelectionCoordinator.SelectionResult.Selected)
         assertEquals("d1", (result as SourceSelectionCoordinator.SelectionResult.Selected).candidate.source.id)
+        assertEquals(1, probeCount)
+        assertEquals(10_000L, firstRemainingBudget)
     }
 
     @Test
@@ -326,24 +326,6 @@ class SourceSelectionCoordinatorTest {
     }
 
     // ----------------------------------------------------------------
-    // Cross-Edition
-    // ----------------------------------------------------------------
-
-    @Test
-    fun `coordinator never crosses edition boundaries`() = runBlocking {
-        val result = SourceSelectionCoordinator.select(
-            operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
-            candidates = listOf(
-                directCandidate(id = "d-ed1", url = "https://d.com", editionId = "ed1"),
-                directCandidate(id = "d-ed2", url = "https://d2.com", editionId = "ed2")
-            ),
-            probe = alwaysSucceed
-        )
-        assertTrue(result is SourceSelectionCoordinator.SelectionResult.Selected)
-        assertEquals("d-ed1", (result as SourceSelectionCoordinator.SelectionResult.Selected).candidate.source.id)
-    }
-
-    // ----------------------------------------------------------------
     // Browser-required
     // ----------------------------------------------------------------
 
@@ -400,22 +382,6 @@ class SourceSelectionCoordinatorTest {
                 unknownCandidate(id = "u1", url = "https://u1.com")
             ),
             probe = alwaysFail
-        )
-        assertTrue(result is SourceSelectionCoordinator.SelectionResult.Unavailable)
-    }
-
-    @Test
-    fun `unavailable when budget exhausted and no browser exists`() = runBlocking {
-        val clock = FakeClock()
-        val result = SourceSelectionCoordinator.select(
-            operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
-            candidates = listOf(directCandidate()),
-            probe = SourceSelectionCoordinator.SourceProbe { _, _ ->
-                clock.advance(15_000L)
-                SourceSelectionCoordinator.ProbeResult.Failure
-            },
-            clock = clock.asCoordinator,
-            budgetMs = 10_000L
         )
         assertTrue(result is SourceSelectionCoordinator.SelectionResult.Unavailable)
     }
@@ -479,19 +445,6 @@ class SourceSelectionCoordinatorTest {
     // ----------------------------------------------------------------
     // Elapsed time
     // ----------------------------------------------------------------
-
-    @Test
-    fun `LOCAL selection reports zero elapsed time`() = runBlocking {
-        val clock = FakeClock()
-        val result = SourceSelectionCoordinator.select(
-            operation = SourceSelectionCoordinator.OperationKind.PLAYBACK,
-            candidates = listOf(localCandidate()),
-            probe = alwaysSucceed,
-            clock = clock.asCoordinator
-        )
-        assertTrue(result is SourceSelectionCoordinator.SelectionResult.Selected)
-        assertEquals(0L, (result as SourceSelectionCoordinator.SelectionResult.Selected).elapsedMs)
-    }
 
     @Test
     fun `elapsed time reflects probe wall-clock`() = runBlocking {

@@ -78,7 +78,6 @@ class TelegramMediaFetcherTest {
 
         assertEquals(TelegramSessionPolicy.REASON_NOT_MEMBER, refused.reason)
         assertEquals("https://t.me/slukhayka", refused.joinDeepLink)
-        assertTrue("a refusal is never an empty success", refused.joinDeepLink.isNotBlank())
     }
 
     @Test

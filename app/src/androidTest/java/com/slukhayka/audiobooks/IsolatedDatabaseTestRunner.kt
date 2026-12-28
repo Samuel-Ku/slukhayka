@@ -16,17 +16,29 @@ import com.slukhayka.audiobooks.data.db.AudiobookDatabase
  *
  * The override lands in [AndroidJUnitRunner.onCreate], which the framework
  * calls before `Application.onCreate` — and the app opens its database
- * lazily, so nothing has touched it yet. The scratch file is deleted on the
- * way in, so every run starts from a known-empty database.
+ * lazily, so nothing has touched it yet. Ordinary runs always start empty.
+ * Only the dedicated two-process test reopens its own separate scratch file.
  *
  * Production is untouched: `databaseNameOverride` stays null outside tests.
  */
 class IsolatedDatabaseTestRunner : AndroidJUnitRunner() {
 
     override fun onCreate(arguments: Bundle) {
-        AudiobookDatabase.databaseNameOverride = TEST_DATABASE_NAME
-        // Fresh scratch file per run: nothing survives from a previous suite.
-        targetContext.deleteDatabase(TEST_DATABASE_NAME)
+        val phase = arguments.getString("coldResumePhase")
+        val scratch = if (phase == null) TEST_DATABASE_NAME else {
+            require(targetContext.packageName == "com.slukhayka.audiobooks.ci.oneplus8pro")
+            require(arguments.getString("class") ==
+                "com.slukhayka.audiobooks.audio.ColdResumeTest#survivesProcessDeath")
+            require(phase == "play" || phase == "verify")
+            require(arguments.getString("coldResumeId").orEmpty().matches(Regex("[0-9a-f]{16}")))
+            COLD_RESUME_DATABASE
+        }
+        AudiobookDatabase.databaseNameOverride = scratch
+        if (phase == "verify") {
+            check(targetContext.getDatabasePath(scratch).isFile) { "Missing cold resume fixture" }
+        } else {
+            targetContext.deleteDatabase(scratch)
+        }
         super.onCreate(arguments)
     }
 
@@ -36,5 +48,6 @@ class IsolatedDatabaseTestRunner : AndroidJUnitRunner() {
          * — that separation is the whole point of this runner.
          */
         const val TEST_DATABASE_NAME = "read4_audiobook_database_test"
+        const val COLD_RESUME_DATABASE = "read4_audiobook_database_test_resume"
     }
 }

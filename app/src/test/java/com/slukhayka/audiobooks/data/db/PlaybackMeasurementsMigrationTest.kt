@@ -81,16 +81,14 @@ class PlaybackMeasurementsMigrationTest {
             }
             db.query("PRAGMA user_version").use {
                 check(it.moveToFirst())
-                // Версія після ВСІХ міграцій — тепер 55 (54->55 повертає
-                // дані, які v1.6 сховав фільтром origin). Тест пінить, що
-                // ланцюг дійшов до останньої версії рівно раз.
-                assertEquals("ланцюг міграцій дійшов до останньої версії", 57, it.getInt(0))
+                // Повний ланцюг включає 57→58 з доказом начитки джерела.
+                assertEquals("ланцюг міграцій дійшов до останньої версії", 58, it.getInt(0))
             }
         } finally {
             migrated.close()
         }
 
-        // Reopen: Room runs 53→54 exactly once (user_version is 54), so the
+        // Reopen: the full migration chain has reached version 58, so the
         // second open is a no-op and every number must be exactly as it was.
         // DDL replay is not idempotent by nature — this is the honest form of
         // "running it again changes nothing" for a schema migration.

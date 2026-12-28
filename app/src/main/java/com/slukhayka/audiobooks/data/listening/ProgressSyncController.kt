@@ -20,16 +20,14 @@ interface ProgressMirror {
     /** The current row of one Edition — exactly what a resume would read. */
     suspend fun progressByEdition(editionId: String): PlaybackProgressEntity?
 
-    /**
-     * Applies a remote mirror into the local row. Local recency and THIS
-     * device's pause marker stay local: Smart Rewind belongs to the pause
-     * made here (ADR-0003) and is never imported from the cloud.
-     */
-    suspend fun applyRemoteProgress(
+    /** Atomically reject a pull when a local checkpoint or sync proof changed during transport. */
+    suspend fun applyRemoteProgressIfUnchanged(
         bookId: String,
         state: RemoteListeningState,
+        expected: PlaybackProgressEntity?,
+        canApply: () -> Boolean,
         nowMs: Long = System.currentTimeMillis()
-    )
+    ): Boolean
 }
 
 /**
@@ -81,24 +79,46 @@ class ProgressSyncController(
         val result = withTimeoutOrNull(pullBudgetMs) {
             val uid = identityUid() ?: return@withTimeoutOrNull null
             if (!canSync(uid)) return@withTimeoutOrNull null
+            val expectedLocal = mirror.progressByEdition(editionId)
             val remote = remoteStore.pull(uid, editionId) ?: return@withTimeoutOrNull null
             if (!canSync(uid)) return@withTimeoutOrNull null
             val syncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
-            if (!ProgressSyncPolicy.shouldPull(remote, syncedAtServerMs)) return@withTimeoutOrNull null
+            if (!shouldApply(remote, uid, editionId, syncedAtServerMs)) {
+                // A legacy millisecond mark cannot distinguish two writes in that
+                // millisecond. Upgrade its proof only if the payload is already
+                // reflected locally; never erase an unsynced local checkpoint.
+                if (remote.revision != null && ledger.exactRevision(uid, editionId) == null &&
+                    syncedAtServerMs == remote.revision.millis &&
+                    sameProgress(mirror.progressByEdition(editionId), remote) && canSync(uid)
+                ) recordRevisionIfNewer(uid, editionId, remote.revision)
+                return@withTimeoutOrNull null
+            }
             if (!canSync(uid)) return@withTimeoutOrNull null
-            uid to remote
+            Triple(uid, remote, expectedLocal)
         }
         // The budget expiring and the cloud holding nothing land in the same
         // place: there is no remote row to apply and the local one stands.
-        val (uid, remote) = result ?: return@withContext
+        val (uid, remote, expectedLocal) = result ?: return@withContext
 
         if (!isEnabled()) return@withContext
         // The last identity check can suspend while a newer push is acknowledged.
         // Re-read the local watermark before applying; this adds no transport work.
         val latestSyncedAtServerMs = ledger.lastSyncedServerMs(uid, editionId)
-        if (!ProgressSyncPolicy.shouldPull(remote, latestSyncedAtServerMs)) return@withContext
-        mirror.applyRemoteProgress(bookId, remote)
-        if (isEnabled()) recordSyncedIfNewer(uid, editionId, remote.updatedAtServerMs)
+        if (!shouldApply(remote, uid, editionId, latestSyncedAtServerMs)) return@withContext
+        val previousRevision = ledger.exactRevision(uid, editionId)
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        val applied = mirror.applyRemoteProgressIfUnchanged(bookId, remote, expectedLocal, {
+            isEnabled() && job?.isActive != false && remoteStore.isCurrentSession(uid) &&
+                shouldApply(remote, uid, editionId, ledger.lastSyncedServerMs(uid, editionId))
+        })
+        if (!applied) return@withContext
+        // A committed mirror row needs its revision even if the resume budget
+        // elapsed during the local write. Do not fetch identity again here.
+        if (isEnabled() && remoteStore.isCurrentSession(uid)) {
+            val revision = remote.revision
+            if (revision != null) recordRevisionIfNewer(uid, editionId, revision, previousRevision)
+            else recordSyncedIfNewer(uid, editionId, remote.updatedAtServerMs)
+        }
     }
 
     suspend fun pushAfterSave(bookId: String, immediate: Boolean): Unit =
@@ -107,6 +127,7 @@ class ProgressSyncController(
             val remoteStore = store ?: return@withContext
             val uid = identityUid() ?: return@withContext
             val editionId = mirror.editionIdForSync(bookId) ?: return@withContext
+            val expected = ledger.exactRevision(uid, editionId)
             val local = mirror.progressByEdition(editionId) ?: return@withContext
 
             if (!ProgressSyncPolicy.shouldPush(nowMs(), ledger.lastPushAttemptMs(uid, editionId), immediate)) {
@@ -124,11 +145,48 @@ class ProgressSyncController(
             if (!canSync(uid)) return@withContext
             ledger.recordPushAttempt(uid, editionId, nowMs())
             if (!canSync(uid)) return@withContext
-            val serverStamp = remoteStore.push(uid, payload)
-            if (serverStamp != null && serverStamp > 0L && canSync(uid)) {
-                recordSyncedIfNewer(uid, editionId, serverStamp)
+            val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+            val revision = remoteStore.pushConditional(uid, payload, expected) {
+                isEnabled() && job?.isActive != false
+            }
+            val serverStamp = revision?.millis
+            if (revision != null && serverStamp != null && serverStamp > 0L && canSync(uid)) {
+                recordRevisionIfNewer(uid, editionId, revision, expected)
             }
         }
+
+    private fun shouldApply(remote: RemoteListeningState, uid: String, editionId: String, legacyMs: Long?): Boolean {
+        val revision = remote.revision ?: return ProgressSyncPolicy.shouldPull(remote, legacyMs)
+        val previous = ledger.exactRevision(uid, editionId)
+        return if (previous == null) legacyMs == null || revision.millis > legacyMs
+        else revision > previous || (revision.compareTo(previous) == 0 && revision != previous)
+    }
+
+    private fun sameProgress(local: PlaybackProgressEntity?, remote: RemoteListeningState): Boolean =
+        local != null && local.currentChapterIndex == remote.chapterIndex &&
+            local.currentPositionSeconds == remote.positionSeconds &&
+            local.isCompleted == remote.isCompleted && local.preferredSpeed == remote.preferredSpeed
+
+    private fun recordRevisionIfNewer(
+        uid: String,
+        editionId: String,
+        revision: ProgressRevision,
+        expectedPrevious: ProgressRevision? = null
+    ) {
+        synchronized(ledger) {
+            val previous = ledger.exactRevision(uid, editionId)
+            val legacyMs = ledger.lastSyncedServerMs(uid, editionId)
+            if (previous != null) {
+                // Equal timestamps with a different payload can be acknowledged
+                // only while the proof read before this operation is unchanged.
+                if (revision > previous || (revision.compareTo(previous) == 0 && previous == expectedPrevious)) {
+                    ledger.recordExactRevision(uid, editionId, revision)
+                }
+            } else if (legacyMs == null || revision.millis >= legacyMs) {
+                ledger.recordExactRevision(uid, editionId, revision)
+            }
+        }
+    }
 
     private fun recordSyncedIfNewer(uid: String, editionId: String, serverStamp: Long) {
         synchronized(ledger) {

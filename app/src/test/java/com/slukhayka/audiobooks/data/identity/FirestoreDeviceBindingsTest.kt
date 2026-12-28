@@ -102,6 +102,9 @@ class FirestoreDeviceBindingsTest {
 
             override suspend fun write(documentId: String, values: Map<String, Any?>) =
                 throw IllegalStateException("offline")
+
+            override suspend fun createIfAbsent(documentId: String, values: Map<String, Any?>, stillCurrent: () -> Boolean): Boolean =
+                throw IllegalStateException("offline")
         }
         val bindings = FirestoreDeviceBindings(offline) { androidId }
 
@@ -128,6 +131,12 @@ class FirestoreDeviceBindingsTest {
 
         override suspend fun write(documentId: String, values: Map<String, Any?>) {
             stored[documentId] = values
+        }
+
+        override suspend fun createIfAbsent(documentId: String, values: Map<String, Any?>, stillCurrent: () -> Boolean): Boolean {
+            if (!stillCurrent()) return false
+            if (documentId !in stored) stored[documentId] = values.toMap()
+            return true
         }
     }
 }

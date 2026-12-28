@@ -77,3 +77,30 @@ remain unchanged. Turning sync off preserves local Listening State and blocks
 new sync operations. A transport write already dispatched to Firestore may
 still finish or be delivered from its offline queue; the switch cannot retract
 it. Web linking behavior is unchanged.
+
+## Android Q24 conditional progress updates (#2064)
+
+Android orders accepted checkpoints by server time. It sends a change in an
+online Firestore transaction only when the server still holds the revision
+the device acknowledged before reading the local position. The local ledger
+keeps seconds, nanoseconds and a fingerprint of the acknowledged payload.
+These fields stay on the device. Identical payloads can recover a lost
+acknowledgement without a write. A listener can deliberately seek backwards.
+
+When offline, the checkpoint stays in Room. This client no longer queues
+unconditional progress writes. A later save may retry. A conflicting remote
+revision remains available for the next pull. A local save during a pull
+prevents the older response from overwriting that new checkpoint. The
+session and consent checks run again before applying the response.
+
+A legacy millisecond mark cannot identify two updates in the same
+millisecond. For a tie, a matching payload establishes an exact revision.
+If the payloads differ, preserve both copies until the payloads match or a
+newer remote revision arrives. This can delay convergence indefinitely.
+Older apps, queued writes from previous versions and web clients still use
+their original policies.
+
+Before releasing this client, verify the rule that permits an authenticated,
+App Check validated transaction to read an absent key for its first write.
+Existing documents require the stored owner. Without the rule, first writes
+fail closed and local listening remains available.

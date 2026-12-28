@@ -469,10 +469,23 @@ const MATRIX = [
   ["M11", "curator_collection_votes/qa_m11", "create", "uid-alice", VOTE_WITH_BAD_STARS, "DENY", "#694 — зірки поза 1..5"],
   ["M12", "curator_collection_votes/qa_m12", "create", "uid-alice", VOTE_WITH_EXTRA_FIELD, "DENY", "#694 — сирий uid у документі голосу (hasOnly)"],
   ["M13", "curator_collection_votes/qa_m13", "create", null, VALID_COLLECTION_VOTE, "DENY", "#694 — нема auth"],
+  // #2064 — missing progress reads are exact-key only; existing owner rules survive.
+  ["PG1", "listening_state/uid-alice_missing-progress", "get-missing", "uid-alice", null, "ALLOW", "власний відсутній документ"],
+  ["PG2", "listening_state/uid-bob_missing-progress", "get", "uid-alice", null, "DENY", "чужий відсутній документ"],
+  ["PG3", "listening_state/uid-alice_existing-progress", "get-existing", "uid-alice", null, "ALLOW", "власний наявний документ"],
+  ["PG4", "listening_state/uid-alice_overlap-progress", "get-existing", "uid-alice", null, "DENY", "чужий власник під схожим префіксом"],
+  ["PG5", "listening_state", "list", "uid-alice", null, "DENY", "загальний перелік не розширено"],
+  ["PG6", "listening_state/uid-alice_missing-progress", "get", null, null, "DENY", "без auth відсутність не читається"],
+  ["PG7", "listening_state/uid-alice_missing-progress", "get", "uid-alice", null, "DENY", "App Check закритий для відсутнього документа"],
+  ["PG8", "listening_state/uid-alice_existing-progress", "get", "uid-alice", null, "DENY", "App Check закритий для наявного документа"],
+  ["PG9", "listening_state", "list", "uid-alice", null, "DENY", "App Check закритий для переліку"],
+  ["PG10", "listening_state/uid-bob_existing-progress", "get-existing", "uid-alice", null, "DENY", "чужий наявний документ"],
 ];
 
 // Який прогін є доказом кожного рядка.
 const EVIDENCE = {
+  PG1: "open", PG2: "open", PG3: "open", PG4: "open", PG5: "open", PG6: "open",
+  PG7: "as-is", PG8: "as-is", PG9: "as-is", PG10: "open",
   R1: "as-is", R4: "as-is", D1: "as-is", D4: "as-is",
   D5: "as-is", D6: "as-is", D7: "as-is", D8: "as-is", D9: "as-is",
   D10: "as-is", D11: "as-is", D12: "open", D13: "open", D14: "open", D15: "open",
@@ -554,6 +567,10 @@ async function attempt(row) {
       : doc(collection(client.db, collectionName), docId);
     if (method === "list") await getDocs(ref);
     else if (method === "get") await getDoc(ref);
+    else if (method === "get-missing") {
+      const snapshot = await getDoc(ref);
+      if (snapshot.exists()) return "ERROR:unexpected-existing";
+    }
     else if (method === "get-existing") {
       const snapshot = await getDoc(ref);
       if (!snapshot.exists()) return "ERROR:not-found";
@@ -586,6 +603,14 @@ async function runPass(gateLabel) {
   // are denied, while a fresh install can retrieve an existing v1 binding.
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
+    for (const [id, uid] of [
+      ["uid-alice_existing-progress", "uid-alice"],
+      ["uid-bob_existing-progress", "uid-bob"],
+      ["uid-alice_overlap-progress", "uid-alice_overlap"],
+    ]) {
+      await setDoc(doc(db, "listening_state", id), { uid, editionId: "synthetic-progress", chapterIndex: 0,
+        positionSeconds: 30, isCompleted: false, updatedAt: new Date(1700000000000) });
+    }
     for (const id of ["c31fdccc8c3e3502f819f15774dfbe7f617e54b0db6a38c5135dac4631a1ee7b", "0123456789abcdef"]) {
       await setDoc(doc(db, "device_bindings", id), { uid: "uid-alice", cred: "sealed-bytes" });
     }

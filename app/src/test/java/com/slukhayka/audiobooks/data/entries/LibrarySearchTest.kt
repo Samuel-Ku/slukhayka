@@ -34,6 +34,32 @@ class LibrarySearchTest {
     )
 
     @Test
+    fun parenthesizedOwnedTitleRetainsCorrectedAndTransliteratedWordsOnBothSurfaces() {
+        val target = book("parenthetical", "Мандрівка (Додаток 27)", "Орися Лугова")
+        val rows = listOf(book("noise", "Зимова долина", "Данило Степовий"), target)
+        val libraryRows = rows.map { LibraryBook(it, null, 0L, 0L, false) }
+        val queries = listOf(
+            "Мандрівка (Додаток 27)",
+            "Мандрівка Додаток 27",
+            "Мандрівка (Додток 27)",
+            "mandrivka (dodatok 27)",
+            "mandrivka dodatok 27",
+            "Додаток 27"
+        )
+        for (query in queries) {
+            assertEquals("owned: $query", listOf(target.id), rows.matchingLibraryQuery(query).map { it.id })
+            assertEquals("library: $query", listOf(target.id),
+                filterAndSortLibrary(libraryRows, LibraryFilter.ALL, LibrarySort.TITLE, query).map { it.book.id })
+        }
+        for (query in listOf("Мандрівка (Додаток 28)", "mandrivka (dodatok 270)",
+            "Мандрівка (Подарунок 27)")) {
+            assertTrue("owned must verify every word and exact number: $query", rows.matchingLibraryQuery(query).isEmpty())
+            assertTrue("library must verify every word and exact number: $query",
+                filterAndSortLibrary(libraryRows, LibraryFilter.ALL, LibrarySort.TITLE, query).isEmpty())
+        }
+    }
+
+    @Test
     fun `corrected title precedes corrected series regardless of library order`() {
         val books = listOf(
             book("series", "Північ", "Автор").apply { seriesTitle = "Мандрівка" },

@@ -268,7 +268,7 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
         // The merged catalog's source surface (feed sourceCount, book page) —
         // landed even for a metadata-only publication, where it IS the honest
         // «Джерело недоступне» claim: the source exists, playback does not.
-        dao.safeUpsertWorkSource(
+        dao.upsertSubmissionWorkSource(
             WorkSourceEntity(
                 id = "$workId|$sourceType|${Integer.toHexString(normalizedUrl.hashCode())}",
                 workId = workId,
@@ -297,19 +297,15 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
         if (!isPlayableMode || publication.chapters.isEmpty()) return
 
         val sourceId = "youtube-$editionId-${Integer.toHexString(normalizedUrl.hashCode())}"
-        dao.insertSources(
-            listOf(
-                SourceEntity(
-                    id = sourceId,
-                    bookId = workId,
-                    editionId = editionId,
-                    type = "youtube",
-                    url = normalizedUrl,
-                    addedAt = publication.submittedAt
-                )
-            )
-        )
-        dao.insertTracks(
+        dao.insertSourceWithTracksIfAbsent(
+            SourceEntity(
+                id = sourceId,
+                bookId = workId,
+                editionId = editionId,
+                type = "youtube",
+                url = normalizedUrl,
+                addedAt = publication.submittedAt
+            ),
             publication.chapters.mapIndexed { index, chapter ->
                 SourceTrackEntity(
                     id = MetadataAssertions.trackId(sourceId, index),

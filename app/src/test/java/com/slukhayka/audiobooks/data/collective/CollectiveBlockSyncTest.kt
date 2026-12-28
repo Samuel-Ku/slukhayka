@@ -50,6 +50,92 @@ class CollectiveBlockSyncTest {
     }
 
     @Test
+    fun `middle block activation exception preserves cursor and retry completes the page`() = runBlocking {
+        val before = CollectiveBlockCursor(1L, "before")
+        val after = CollectiveBlockCursor(4L, "after")
+        val page = CollectiveBlockPage(listOf(block(10L, "A"), block(20L, "B"), block(30L, "C")), after)
+        val cursors = InMemoryCollectiveBlockSyncCursorStore(before)
+        val reads = mutableListOf<CollectiveBlockCursor?>()
+        val remote = object : CollectiveBlockStore {
+            override suspend fun getBlocksPage(after: CollectiveBlockCursor?, limit: Int): CollectiveBlockPage {
+                reads += after
+                return page
+            }
+        }
+        val backing = InMemoryCollectiveFeedBlockStore()
+        val activated = linkedSetOf<String>()
+        var fail = true
+        val local = object : CollectiveFeedBlockStore by backing {
+            override suspend fun activate(block: CollectiveFeedBlock): Boolean {
+                val title = block.cards.single().title
+                if (title == "B" && fail) throw IllegalStateException("controlled Room failure")
+                val accepted = backing.activate(block)
+                if (accepted) activated += title
+                return accepted
+            }
+        }
+        assertEquals(1, CollectiveBlockSync(remote, local, cursors, maxPages = 1).syncOnce(pageSize = 3))
+        assertEquals(setOf("A"), activated)
+        assertEquals("A", backing.active(key)!!.cards.single().title)
+        assertEquals(before, cursors.load())
+        fail = false
+        assertEquals(2, CollectiveBlockSync(remote, local, cursors, maxPages = 1).syncOnce(pageSize = 3))
+        assertEquals(listOf(before, before), reads)
+        assertEquals(setOf("A", "B", "C"), activated)
+        assertEquals("C", backing.active(key)!!.cards.single().title)
+        assertEquals(after, cursors.load())
+    }
+
+    @Test
+    fun `deliberately rejected middle block does not prevent consuming the page`() = runBlocking {
+        val after = CollectiveBlockCursor(4L, "after")
+        val cursors = InMemoryCollectiveBlockSyncCursorStore()
+        val backing = InMemoryCollectiveFeedBlockStore()
+        val visited = mutableListOf<String>()
+        val local = object : CollectiveFeedBlockStore by backing {
+            override suspend fun activate(block: CollectiveFeedBlock): Boolean {
+                val title = block.cards.single().title
+                visited += title
+                return if (title == "B") false else backing.activate(block)
+            }
+        }
+        val remote = FakeStore(listOf(CollectiveBlockPage(
+            listOf(block(10L, "A"), block(20L, "B"), block(30L, "C")), after)))
+        assertEquals(2, CollectiveBlockSync(remote, local, cursors, maxPages = 1).syncOnce(pageSize = 3))
+        assertEquals(listOf("A", "B", "C"), visited)
+        assertEquals("C", backing.active(key)!!.cards.single().title)
+        assertEquals(after, cursors.load())
+    }
+
+    @Test
+    fun `block transport and middle activation cancellation propagate without cursor advancement`() = runBlocking {
+        for (phase in listOf("fetch", "activate")) {
+            val before = CollectiveBlockCursor(1L, "before")
+            val cursors = InMemoryCollectiveBlockSyncCursorStore(before)
+            val backing = InMemoryCollectiveFeedBlockStore()
+            val local = object : CollectiveFeedBlockStore by backing {
+                override suspend fun activate(block: CollectiveFeedBlock): Boolean {
+                    if (block.cards.single().title == "B") throw kotlinx.coroutines.CancellationException("controlled activation cancellation")
+                    return backing.activate(block)
+                }
+            }
+            val remote = object : CollectiveBlockStore {
+                override suspend fun getBlocksPage(after: CollectiveBlockCursor?, limit: Int): CollectiveBlockPage {
+                    if (phase == "fetch") throw kotlinx.coroutines.CancellationException("controlled fetch cancellation")
+                    return CollectiveBlockPage(listOf(block(10L, "A"), block(20L, "B"), block(30L, "C")), CollectiveBlockCursor(4L, "after"))
+                }
+            }
+            var propagated = false
+            try {
+                CollectiveBlockSync(remote, local, cursors).syncOnce(pageSize = 3)
+            } catch (_: kotlinx.coroutines.CancellationException) { propagated = true }
+            org.junit.Assert.assertTrue(phase, propagated)
+            assertEquals(before, cursors.load())
+            assertEquals(if (phase == "fetch") null else "A", backing.active(key)?.cards?.single()?.title)
+        }
+    }
+
+    @Test
     fun `a newer remote observation is mirrored locally`() = runBlocking {
         val local = InMemoryCollectiveFeedBlockStore()
         val cursor = CollectiveBlockCursor(10L, "doc-1")

@@ -708,21 +708,28 @@ class FakeAudiobookDao(
         sourcesState.update { current -> current.filterNot { it.id == sourceId } }
     }
 
-    override suspend fun deleteWorkSourcesForWork(workId: String) {
+    override suspend fun deleteWorkSourcesForWorkRaw(workId: String) {
         workSourcesState.update { current -> current.filterNot { it.workId == workId } }
     }
 
-    override suspend fun deleteWorkSourceClaim(id: String) {
+    override suspend fun deleteWorkSourceClaimRaw(id: String) {
         workSourcesState.update { rows -> rows.filterNot { it.id == id } }
     }
 
-    override suspend fun deleteWorkSourceForUrl(workId: String, sourceUrl: String) {
+    override suspend fun deleteWorkSourceForUrlRaw(workId: String, sourceUrl: String) {
         workSourcesState.update { current -> current.filterNot { it.workId == workId && it.sourceUrl == sourceUrl } }
     }
 
-    override suspend fun deleteWorkSourcesBySourceIds(types: List<String>) {
-        workSourcesState.update { current -> current.filterNot { it.sourceId in types } }
+    override suspend fun deleteWorkSourceTypesForWorksRaw(types: List<String>, workIds: List<String>) {
+        workSourcesState.update { current -> current.filterNot { it.sourceId in types && it.workId in workIds } }
     }
+
+    override suspend fun workIdForSourceClaim(id: String): String? =
+        workSourcesState.value.firstOrNull { it.id == id }?.workId
+
+    override suspend fun workIdsForSourceTypesPage(types: List<String>, afterWorkId: String, limit: Int): List<String> =
+        workSourcesState.value.asSequence().filter { it.sourceId in types && it.workId > afterWorkId }
+            .map { it.workId }.distinct().sorted().take(limit).toList()
 
     override suspend fun getBookIdBySourceId(sourceId: String): String? =
         sourcesState.value.firstOrNull { it.id == sourceId }?.bookId
@@ -1178,11 +1185,6 @@ class FakeAudiobookDao(
 
     override suspend fun firstFacetNarrator(workId: String): String? =
         editionFacetsState.value.firstOrNull { it.workId == workId && !it.narratorId.isNullOrBlank() }?.narratorId
-
-    override suspend fun editionLanguagesForWork(workId: String): List<String> =
-        (editionFacetsState.value.filter { it.workId == workId }.mapNotNull { it.language?.takeIf { code -> code.isNotBlank() } } +
-            editionsState.value.filter { it.workId == workId }.map { it.language }.filter { it.isNotBlank() })
-            .distinct()
 
     // --- Spec-25 (#171): the universe resolution cache ---------------------
 

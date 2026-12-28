@@ -718,10 +718,9 @@ class SourceCatalog(
                 durationSeconds = (claims.mapNotNull { it.durationSeconds } + editionsByWork[work.id].orEmpty().mapNotNull { it.durationSeconds }).filter { it > 0 }.minOrNull(),
                 sources = claims.map { claim -> com.slukhayka.audiobooks.data.source.GlobalSearchSource(
                     claim.sourceId, sourceDisplayName(claim.sourceId), claim.sourceUrl,
-                    language = editionsByWork[work.id].orEmpty().mapNotNull { it.language?.takeIf(String::isNotBlank) }.distinct().let { known ->
-                        if (known.isEmpty()) SourceRegistry.contentLanguage(claim.sourceId) else known.singleOrNull().orEmpty()
-                    }
-                ) }
+                    language = SourceRegistry.contentLanguage(claim.sourceId)
+                ) },
+                editionLanguages = editionsByWork[work.id]?.map { it.language.orEmpty() }?.toSet()
             )
         }
         val corpus = cardsByWork.toMap()
@@ -1244,7 +1243,19 @@ class SourceCatalog(
 
         val localSelection = contentLanguageSelection.value
         val localSearch = searchLocalBooks(cleanQuery, localSelection)
-        val localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
+        val localBooks = localSearch.books
+        fun withLiveClaims(liveBooks: List<SourceBook>): List<SourceBook> {
+            fun key(book: SourceBook) = Triple(
+                MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle), book.sourceId, book.url
+            )
+            val liveByLocator = liveBooks.groupBy(::key)
+            // Preserve local-first order and distinct locators. A matching live
+            // claim owns its language; preserve the adapter's first-claim order.
+            return localBooks.map { local ->
+                val live = liveByLocator[key(local)]?.firstOrNull()
+                if (live == null) local else local.copy(language = live.language)
+            } + liveBooks
+        }
         val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
             .visibleInContentLanguages(localSelection)
         currentCoroutineContext().ensureActive()
@@ -1288,7 +1299,7 @@ class SourceCatalog(
                     currentCoroutineContext().ensureActive()
                     received += outcome
                     val preview = orderSearchResults(
-                        mergeGlobalSearchResults(localBooks + received.flatMap { it.books }), cleanQuery, localSearch.narratorsByUrl
+                        mergeGlobalSearchResults(withLiveClaims(received.flatMap { it.books })), cleanQuery, localSearch.narratorsByUrl
                     ).visibleInContentLanguages(contentLanguageSelection.value)
                     onUpdate(GlobalSearchUpdate(preview, isSearchingSources = true,
                         hasSourceFailures = received.any { it.failed }))
@@ -1307,7 +1318,8 @@ class SourceCatalog(
         } catch (failure: Exception) {
             Log.w("SourceCatalog", "search gap-fill skipped", failure)
         }
-        val matched = localBooks + live
+        // An adapter claim owns its Source language; an unbound local rendition must not replace it.
+        val matched = withLiveClaims(live)
         // ADR-0040 — search cards carrying a claimed genre land a
         // SEARCH-rank genre document through the one facet door (fill-gap;
         // an enumeration document always supersedes it by provenance rank,
@@ -1375,9 +1387,9 @@ class SourceCatalog(
      *
      * Ranking is exact folded title → title/author prefix → MATCH order
      * (stable); a Work without a source row never surfaces (the mirror rule
-     * that an unclaimed Work is not discoverable). The card language is the
-     * one language every rendition agrees on, else unknown — the same
-     * unknown-never-hides rule the merge applies to disagreeing sources.
+     * that an unclaimed Work is not discoverable). Local card
+     * visibility is based on every persisted rendition, including unknown.
+     * Rendition languages never become unproven Source-language claims.
      */
     private data class LocalNarratorClaim(val workId: String, val names: List<String>, val hit: SearchMatch.Result)
     private data class LocalSearchBooks(val books: List<SourceBook>, val narratorsByUrl: Map<String, LocalNarratorClaim>)
@@ -1389,11 +1401,12 @@ class SourceCatalog(
         val alternateTokens = alternate?.let(SearchMatch::tokens)
         val expressions = listOfNotNull(match, alternate?.let { SearchIndexNormalize.matchQuery(it) }).distinct()
         val firstPages = expressions.associateWith { dao.matchWorkSearch(it, localSearchLimit) }
-        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.titleField(query), localSearchLimit)
+        val exactIds = dao.exactWorkSearch(SearchIndexNormalize.searchableTitleField(query), localSearchLimit)
         val directIds = (exactIds + firstPages.values.flatten()).distinct()
         val ranked = linkedMapOf<String, Int>()
         val retainedHits = mutableMapOf<String, SearchMatch.Result>()
         val retainedSources = mutableMapOf<String, List<WorkSourceEntity>>()
+        val languagesByWork = mutableMapOf<String, Set<String>>()
         suspend fun consider(rows: List<com.slukhayka.audiobooks.data.db.WorkSearchFtsEntity>) {
             val matches = rows.mapNotNull { row ->
                 val hit = SearchMatch.matchIndexed(queryTokens, row.title, row.author, row.series, row.narrator)
@@ -1406,14 +1419,24 @@ class SourceCatalog(
                 .flatMap { dao.getWorkSourcesForWorksSync(it) }
                 .filter { it.sourceUrl.isNotBlank() && !SourceRegistry.isScam(it.sourceId) && isIndexUsableNow(it.sourceId) }
                 .groupBy { it.workId }
+            val missingLanguages = matches.map { it.first }.distinct().filterNot(languagesByWork::containsKey)
+            for (page in missingLanguages.chunked(400)) {
+                val metadata = dao.catalogEditionMetadataForKeys(page).groupBy { it.workId }
+                page.forEach { id ->
+                    languagesByWork[id] = metadata[id].orEmpty().map { it.language.orEmpty() }.toSet()
+                }
+            }
             for ((workId, hit) in matches) {
                 val rank = hit.rank
                 if ((ranked[workId] ?: Int.MAX_VALUE) <= rank) continue
                 if (workId !in ranked && ranked.size >= localSearchLimit && rank >= ranked.values.max()) continue
                 val eligible = sources[workId].orEmpty()
                 if (eligible.isEmpty() || dao.isBookTombstoned(workId)) continue
-                val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
-                if (!contentLanguageVisible(language, languageSelection)) continue
+                val languages = languagesByWork[workId].orEmpty()
+                if (languages.isNotEmpty() && languages.none { contentLanguageVisible(it, languageSelection) }) continue
+                if (languages.isEmpty() && eligible.none {
+                        contentLanguageVisible(SourceRegistry.contentLanguage(it.sourceId), languageSelection)
+                    }) continue
                 ranked[workId] = rank
                 retainedHits[workId] = hit
                 retainedSources[workId] = eligible
@@ -1423,6 +1446,7 @@ class SourceCatalog(
             ranked.putAll(best)
             retainedSources.keys.retainAll(ranked.keys)
             retainedHits.keys.retainAll(ranked.keys)
+            languagesByWork.keys.retainAll(ranked.keys)
         }
         fun completeTitleWindow(): Boolean = ranked.size == localSearchLimit && ranked.values.all { it <= 1 } &&
             (exactIds.size < localSearchLimit || ranked.values.all { it == 0 })
@@ -1506,7 +1530,10 @@ class SourceCatalog(
             narratorClaims[workId] = LocalNarratorClaim(workId, dao.workSearchNarrators(workId), retainedHits.getValue(workId))
             sources.forEach { expectedOwners.getOrPut(it.sourceUrl) { mutableSetOf() }.add(workId) }
             val narrator = dao.firstEditionNarrator(workId) ?: dao.firstFacetNarrator(workId).orEmpty()
-            val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
+            // Only unanimous renditions can supply a local card language.
+            // A blank rendition alongside a known one is not agreement.
+            val languages = languagesByWork[workId].orEmpty()
+            val language = languages.singleOrNull().orEmpty()
             // Local preview must respect the listener's cover decision too,
             // including pinned absence, without consulting any shared store.
             val cover = CoverOverride.over(
@@ -1524,9 +1551,10 @@ class SourceCatalog(
                     seriesTitle = work.seriesTitle,
                     seriesIndex = work.seriesIndex,
                     sourceId = source.sourceId,
-                    language = language
+                    language = if (languages.isEmpty())
+                        SourceRegistry.contentLanguage(source.sourceId) else language
                 )
-            }
+            }.filter { contentLanguageVisible(it.language, languageSelection) }
             val rank = ranked[workId] ?: 11
             LocalHit(order, rank, books)
         }
@@ -1812,7 +1840,10 @@ class SourceCatalog(
         /** Source identity used for Referer/cookie policy at playback time. */
         val sourceId: String? = null,
         val sourceUrl: String? = null
-    )
+    ) {
+        // Selection context is not part of the chapter/track value's equality.
+        internal var contentAssessmentIdentity: Pair<String, String>? = null
+    }
 
     private fun confirmedMismatch(sourceId: String, editionId: String?): Boolean {
         if (sourceId == "local" || editionId == null) return false
@@ -1820,13 +1851,23 @@ class SourceCatalog(
         return assessment.sourceId == sourceId && assessment.editionId == editionId && assessment.confirmedMismatch
     }
 
-    private fun confirmedMismatch(source: SourceEntity, editionId: String?): Boolean {
-        if (source.type == "local" || editionId == null) return false
-        // ADR-0007 gives the primary source a deterministic id. Additional copies
-        // (e.g. distinct YouTube uploads) have separate physical source ids.
+    private fun contentAssessmentIdentity(source: SourceEntity, editionId: String?): Pair<String, String>? {
+        if (source.type == "local" || editionId == null) return null
+        // Primary Sources use the type key; additional physical copies stay separate.
         val key = if (source.id == "${source.type}-$editionId") source.type else source.id
-        return confirmedMismatch(key, editionId)
+        return key to editionId
     }
+
+    private fun confirmedMismatch(source: SourceEntity, editionId: String?): Boolean =
+        contentAssessmentIdentity(source, editionId)?.let { (key, edition) ->
+            confirmedMismatch(key, edition)
+        } ?: false
+
+    /** Recheck the selected Source × Edition without another snapshot or request. */
+    fun isDownloadContentAllowed(playable: PlayableChapter): Boolean =
+        playable.contentAssessmentIdentity?.let { (key, edition) ->
+            !confirmedMismatch(key, edition)
+        } ?: true
 
     /** Local alternatives already bound to this Edition; no probing or re-import. */
     suspend fun storedEditionSources(bookId: String): List<List<PlayableChapter>> {
@@ -1839,7 +1880,9 @@ class SourceCatalog(
             .map { source ->
                 val tracks = audioTracks(snapshot.tracks.filter { it.sourceId == source.id }).associateBy { it.trackIndex }
                 chapters.map { chapter ->
-                    PlayableChapter(chapter, tracks[chapter.chapterIndex], source.type, source.url)
+                    PlayableChapter(chapter, tracks[chapter.chapterIndex], source.type, source.url).also {
+                        it.contentAssessmentIdentity = contentAssessmentIdentity(source, edition.id)
+                    }
                 }
             }
     }
@@ -2166,7 +2209,12 @@ class SourceCatalog(
                 track = track,
                 sourceId = owner?.type ?: selectedSource?.type,
                 sourceUrl = owner?.url ?: selectedSource?.url
-            )
+            ).also { playable ->
+                (owner ?: selectedSource)?.let { source ->
+                    playable.contentAssessmentIdentity =
+                        contentAssessmentIdentity(source, editionId ?: source.editionId)
+                }
+            }
         }
     }
 

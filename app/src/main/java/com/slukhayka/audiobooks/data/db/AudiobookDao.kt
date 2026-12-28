@@ -211,6 +211,25 @@ interface AudiobookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSources(sources: List<SourceEntity>)
 
+    /** A deduplicated Source is visible only with its complete initial track set. */
+    @Transaction
+    suspend fun insertSourceWithTracksIfAbsent(source: SourceEntity, tracks: List<SourceTrackEntity>): Boolean {
+        require(tracks.all { it.sourceId == source.id })
+        if (getSourceByUrl(source.url) != null) return false
+        var allocatedId = source.id
+        var suffix = 0
+        while (getSourceById(allocatedId) != null) {
+            suffix++
+            allocatedId = "${source.id}-$suffix"
+        }
+        insertSources(listOf(if (allocatedId == source.id) source else source.copy(id = allocatedId)))
+        insertTracks(if (allocatedId == source.id) tracks else tracks.map { track ->
+            track.copy(sourceId = allocatedId,
+                id = com.slukhayka.audiobooks.data.metadata.MetadataAssertions.trackId(allocatedId, track.trackIndex))
+        })
+        return true
+    }
+
     /** The book a source belongs to — the dedupe lookup of an existing track's owner. */
     @Query("SELECT bookId FROM sources WHERE id = :sourceId LIMIT 1")
     suspend fun getBookIdBySourceId(sourceId: String): String?
@@ -786,6 +805,22 @@ interface AudiobookDao {
             android.util.Log.w("AudiobookDao", "safeUpsertWorkSource failed for ${workSource.id}: ${e.message}")
             false
         }
+    }
+
+    /** Publishes a catalogue claim without replacing an unrelated URL on an ID collision. */
+    @Transaction
+    suspend fun upsertSubmissionWorkSource(source: WorkSourceEntity): Boolean {
+        val existing = getWorkSourcesForWorkSync(source.workId)
+        val sameUrl = existing.firstOrNull { it.sourceId == source.sourceId && it.sourceUrl == source.sourceUrl }
+        if (sameUrl != null) return safeUpsertWorkSource(source.copy(id = sameUrl.id))
+        val usedIds = existing.mapTo(hashSetOf()) { it.id }
+        var id = source.id
+        var suffix = 0
+        while (id in usedIds) {
+            suffix++
+            id = "${source.id}-$suffix"
+        }
+        return safeUpsertWorkSource(source.copy(id = id))
     }
 
     // --- Пошуковий індекс: FTS4 projection of the mirror (#822, #823) ------

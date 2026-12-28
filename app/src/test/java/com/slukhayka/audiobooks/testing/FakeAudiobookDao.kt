@@ -1186,11 +1186,6 @@ class FakeAudiobookDao(
     override suspend fun firstFacetNarrator(workId: String): String? =
         editionFacetsState.value.firstOrNull { it.workId == workId && !it.narratorId.isNullOrBlank() }?.narratorId
 
-    override suspend fun editionLanguagesForWork(workId: String): List<String> =
-        (editionFacetsState.value.filter { it.workId == workId }.mapNotNull { it.language?.takeIf { code -> code.isNotBlank() } } +
-            editionsState.value.filter { it.workId == workId }.map { it.language }.filter { it.isNotBlank() })
-            .distinct()
-
     // --- Spec-25 (#171): the universe resolution cache ---------------------
 
     override suspend fun upsertUniverse(universe: UniverseEntity) {

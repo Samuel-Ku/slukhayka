@@ -13,6 +13,7 @@ import com.slukhayka.audiobooks.data.merge.MergeKey
 import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
+import com.slukhayka.audiobooks.data.source.visibleInContentLanguages
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
@@ -564,7 +565,9 @@ class LocalSearchRoomTest {
     }
 
     private suspend fun assertPreviewCover(pinnedCover: String?) {
-        val repository = catalog(LiveAdapter("t1", emptyList()))
+        val live = book("Кобзар", "Тарас Шевченко", "https://t1.example/kobzar")
+            .copy(coverImageUrl = "https://source.example/live-cover.jpg")
+        val repository = catalog(LiveAdapter("t1", listOf(live)))
         val written = repository.writeWorkEdition(
             sourceId = "t1", title = "Кобзар", author = "Тарас Шевченко", narrator = "",
             sourceUrl = "https://t1.example/kobzar",
@@ -572,10 +575,14 @@ class LocalSearchRoomTest {
         )
         CoverOverrideStore(dao).pin(written.work.id, written.work.mergeKey, pinnedCover)
         val updates = mutableListOf<GlobalSearchUpdate>()
-        repository.searchAllSources("кобзар") { updates += it }
+        val settled = repository.searchAllSources("кобзар") { updates += it }
 
         assertTrue(updates.first().isSearchingSources)
-        assertEquals(pinnedCover, updates.first().results.single().coverImageUrl)
+        assertTrue("a matching live claim must have been merged", updates.size >= 3)
+        updates.forEach { update ->
+            assertEquals(pinnedCover, update.results.single().coverImageUrl)
+        }
+        assertEquals(pinnedCover, settled.single().coverImageUrl)
     }
 
     @Test
@@ -1103,6 +1110,137 @@ class LocalSearchRoomTest {
             assertEquals(1, targetIds.size)
             assertEquals("the direct FTS document is hydrated once despite two token fallback hits",
                 1, loadedIds.count { it == targetIds.single() })
+        }
+    }
+
+
+    private class LanguageSearchCache : SearchCache {
+        val documents = mutableMapOf<String, Map<String, Any>>()
+        var writes = 0
+        override suspend fun readDocument(documentId: String): Map<String, Any>? = documents[documentId]
+        override suspend fun writeDocument(documentId: String, document: Map<String, Any>) {
+            documents[documentId] = document
+            writes++
+        }
+    }
+
+    private fun seedMixedSearchLanguages(title: String, url: String, otherLanguage: String) = runBlocking {
+        val written = write("t1", title, "Автор обсерваторії", url, language = "en")
+        dao.insertEdition(com.slukhayka.audiobooks.data.db.EditionEntity(
+            id = "${written.work.id}-second-rendition", workId = written.work.id,
+            language = otherLanguage
+        ))
+        written.work
+    }
+
+    @Test
+    fun `local search distinguishes two excluded languages from a real unknown rendition through repeated queries`() = runBlocking {
+        val unknown = seedMixedSearchLanguages("Обсерваторія тиші", "https://t1.example/unknown-edition", "")
+        val excluded = seedMixedSearchLanguages("Обсерваторія вітру", "https://t1.example/known-editions", "pl")
+        val cache = LanguageSearchCache()
+        for ((selection, expected) in listOf(
+            setOf("uk") to setOf(unknown.mergeKey),
+            setOf("en") to setOf(unknown.mergeKey, excluded.mergeKey),
+            setOf("pl") to setOf(unknown.mergeKey, excluded.mergeKey),
+            emptySet<String>() to setOf(unknown.mergeKey, excluded.mergeKey)
+        )) {
+            val repository = catalog(selection = selection, searchCache = cache)
+            repeat(2) {
+                val updates = mutableListOf<GlobalSearchUpdate>()
+                val cards = repository.searchAllSources("обсерваторія", onUpdate = { updates += it })
+                assertEquals(expected, updates.first().results.map { it.mergeKey }.toSet())
+                assertEquals(expected, cards.map { it.mergeKey }.toSet())
+                assertEquals(cards.size, cards.map { it.key }.distinct().size)
+                val cached = cache.getResults("обсерваторія")!!
+                assertEquals(cards.flatMap { it.sources }.map { it.url }.toSet(),
+                    cached.flatMap { it.sources }.map { it.url }.toSet())
+                assertTrue("unbound Edition languages cannot become Source claims in the cache",
+                    cached.flatMap { it.sources }.all { it.language.isBlank() })
+            }
+        }
+        assertEquals("the existing cache write path remains available", 8, cache.writes)
+    }
+
+    @Test
+    fun `a current Ukrainian source claim survives an excluded mirror and repeated cache serialization`() = runBlocking {
+        val title = "Меридіан обсерваторії"
+        val url = "https://t1.example/current-uk-proof"
+        val work = seedMixedSearchLanguages(title, url, "pl")
+        val cache = LanguageSearchCache()
+        var calls = 0
+        val adapter = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> {
+                calls++
+                return listOf(book(title, "Автор обсерваторії", url))
+            }
+        }
+        val repository = catalog(adapter, selection = setOf("uk"), searchCache = cache)
+        repeat(2) { iteration ->
+            val updates = mutableListOf<GlobalSearchUpdate>()
+            val cards = repository.searchAllSources("меридіан", onUpdate = { updates += it })
+            if (iteration == 0) assertTrue("excluded local Editions cannot populate the first preview", updates.first().results.isEmpty())
+            assertEquals(listOf(title), cards.map { it.title })
+            assertEquals(setOf("uk"), cards.single().sources.map { it.language }.toSet())
+            assertEquals(listOf(url), cards.single().sources.map { it.url })
+            val cached = cache.getResults("меридіан")!!
+            assertEquals(listOf(title), cached.map { it.title })
+            assertEquals(setOf("uk"), cached.single().sources.map { it.language }.toSet())
+            assertEquals(listOf(title), cached.visibleInContentLanguages(setOf("uk")).map { it.title })
+            assertTrue(cached.visibleInContentLanguages(setOf("pl")).isEmpty())
+            assertEquals(work.id, dao.getWorkById(work.id)?.id)
+        }
+        assertEquals("every repeated search still consults the live source", 2, calls)
+        assertEquals(2, cache.writes)
+    }
+
+
+    @Test
+    fun `current English proof is not overwritten by an unknown local member of the same source`() = runBlocking {
+        val title = "Секстант обсерваторії"
+        val url = "https://t1.example/current-en-proof"
+        seedMixedSearchLanguages(title, url, "")
+        val cache = LanguageSearchCache()
+        var calls = 0
+        val adapter = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> {
+                calls++
+                return listOf(book(title, "Автор обсерваторії", url).copy(language = "en"))
+            }
+        }
+        val repository = catalog(adapter, selection = setOf("uk"), searchCache = cache)
+        repeat(2) {
+            val updates = mutableListOf<GlobalSearchUpdate>()
+            val cards = repository.searchAllSources("секстант", onUpdate = { updates += it })
+            assertEquals(listOf(title), updates.first().results.map { it.title })
+            assertTrue("actual excluded Source claim must beat the unbound local unknown", cards.isEmpty())
+            val cached = cache.getResults("секстант")!!
+            assertEquals(listOf(title), cached.map { it.title })
+            assertEquals(setOf("en"), cached.single().sources.map { it.language }.toSet())
+            assertTrue(cached.visibleInContentLanguages(setOf("uk")).isEmpty())
+        }
+        assertEquals(2, calls)
+        assertEquals(2, cache.writes)
+    }
+
+    @Test
+    fun `missing Edition evidence uses declared source language while a real blank rendition stays unknown`() = runBlocking {
+        val declared = write("soundbooks", "Призма джерела", "Автор А", "https://sound-books.net/no-edition", language = "").work
+        val multilingual = write("librivox", "Призма каталогу", "Автор Б", "https://librivox.org/no-edition", language = "").work
+        val unknown = write("soundbooks", "Призма тиші", "Автор В", "https://sound-books.net/blank-edition", language = "").work
+        dao.insertEdition(com.slukhayka.audiobooks.data.db.EditionEntity(
+            "explicitly-unknown-rendition", unknown.id, language = ""
+        ))
+        assertTrue(dao.catalogEditionMetadataForKeys(listOf(declared.id)).isEmpty())
+        val expectedEnglish = setOf(multilingual.mergeKey, unknown.mergeKey)
+        for ((selection, expected) in listOf(
+            setOf("en") to expectedEnglish,
+            setOf("uk") to setOf(declared.mergeKey, multilingual.mergeKey, unknown.mergeKey),
+            emptySet<String>() to setOf(declared.mergeKey, multilingual.mergeKey, unknown.mergeKey)
+        )) {
+            val updates = mutableListOf<GlobalSearchUpdate>()
+            val cards = catalog(selection = selection).searchAllSources("призма", onUpdate = { updates += it })
+            assertEquals(expected, updates.first().results.map { it.mergeKey }.toSet())
+            assertEquals(expected, cards.map { it.mergeKey }.toSet())
         }
     }
 

@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.ui.library
 
 import android.app.Application
+import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.AppLocale
@@ -107,7 +108,7 @@ class ListenShelvesModuleTest {
         assertShelves(travelFirst, setOf(travel), short)
         shelves.unhideBlock(travel)
         assertShelves(travelFirst, emptySet(), travel)
-        shelves.moveBlockUp(short)
+        shelves.swapAdjacent(travel, short)
         assertShelves(shortFirst, emptySet(), short)
         shelves.hideBlock(short)
         assertShelves(shortFirst, setOf(short), travel)
@@ -129,7 +130,7 @@ class ListenShelvesModuleTest {
         books.emit(buildLibraryBooks(listOf(book), listOf(progress), emptyMap()))
         val shelves = listen()
 
-        repeat(4) { shelves.moveBlockDown(BlockId.HERO) }
+        shelves.swapAdjacent(BlockId.HERO, BlockId.TRAVEL)
         drain()
         val reordered = shelves.state.value
         assertEquals(listOf(BlockId.TRAVEL, BlockId.HERO, BlockId.SHORT), reordered.managementBlocks.map { it.id })
@@ -141,6 +142,68 @@ class ListenShelvesModuleTest {
         assertEquals(book.id, hidden.heroBook?.id)
         assertEquals(listOf(BlockId.TRAVEL), hidden.displayBlocks.map { it.id })
         assertEquals(book.id, hidden.displayBlocks.single().books.single().book.id)
+    }
+
+    @Test
+    fun `a hidden row swaps across gaps and absent shelves keep their slots on return`() = runTest {
+        // #1856: preferences saved before FINISHED shipped omit its id.
+        val legacy = ListenComposer.DEFAULT_ORDER - BlockId.FINISHED
+        app.getSharedPreferences("listen_prefs", Context.MODE_PRIVATE).edit()
+            .putString("block_order", legacy.joinToString(",") { it.name }).commit()
+        val longBook = book(duration = 4 * 3600L)
+        books.emit(buildLibraryBooks(listOf(longBook), emptyList(), emptyMap()))
+        finished.value = setOf(longBook.id)
+        val shelves = listen()
+        shelves.hideBlock(BlockId.FINISHED)
+        drain()
+        fun rows() = shelves.state.value.managementBlocks.map { it.id }
+        assertEquals(listOf(BlockId.TRAVEL, BlockId.FINISHED), rows())
+
+        shelves.swapAdjacent(BlockId.TRAVEL, BlockId.FINISHED)
+        // The same old callback arriving twice must not undo the first tap.
+        shelves.swapAdjacent(BlockId.TRAVEL, BlockId.FINISHED)
+        drain()
+        assertEquals(listOf(BlockId.FINISHED, BlockId.TRAVEL), rows())
+        assertEquals(setOf(BlockId.FINISHED), shelves.state.value.hiddenBlockIds)
+        val saved = ListenPrefsStore(app).order
+        assertEquals(
+            listOf(
+                BlockId.HERO, BlockId.ALMOST_DONE, BlockId.RETURN, BlockId.NEXT_IN_SERIES,
+                BlockId.FINISHED, BlockId.SHORT, BlockId.FAVORITE_AUTHORS, BlockId.RECENTLY_ADDED, BlockId.TRAVEL,
+            ),
+            saved,
+        )
+
+        books.emit(buildLibraryBooks(listOf(book()), emptyList(), emptyMap()))
+        drain()
+        assertEquals(listOf(BlockId.FINISHED, BlockId.SHORT, BlockId.TRAVEL), rows())
+        // SHORT has appeared between the rows since the sheet captured this tap.
+        shelves.swapAdjacent(BlockId.FINISHED, BlockId.TRAVEL)
+        assertEquals(saved, ListenPrefsStore(app).order)
+
+        books.emit(buildLibraryBooks(listOf(longBook), emptyList(), emptyMap()))
+        drain()
+        shelves.swapAdjacent(BlockId.FINISHED, BlockId.TRAVEL)
+        drain()
+        assertEquals(listOf(BlockId.TRAVEL, BlockId.FINISHED), rows())
+        assertEquals(ListenComposer.DEFAULT_ORDER, ListenPrefsStore(app).order)
+    }
+
+    @Test
+    fun `a stale arrow cannot move a different neighbor after its target disappears`() = runTest {
+        val shortBook = book()
+        books.emit(buildLibraryBooks(listOf(shortBook), emptyList(), emptyMap()))
+        finished.value = setOf(shortBook.id)
+        val shelves = listen()
+        assertEquals(
+            listOf(BlockId.TRAVEL, BlockId.SHORT, BlockId.FINISHED),
+            shelves.state.value.managementBlocks.map { it.id },
+        )
+        books.emit(buildLibraryBooks(listOf(book(duration = 4 * 3600L)), emptyList(), emptyMap()))
+        drain()
+        assertEquals(listOf(BlockId.TRAVEL, BlockId.FINISHED), shelves.state.value.managementBlocks.map { it.id })
+        shelves.swapAdjacent(BlockId.TRAVEL, BlockId.SHORT)
+        assertTrue(ListenPrefsStore(app).order.isEmpty())
     }
 
     @Test

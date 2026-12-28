@@ -409,8 +409,7 @@ class ListenScreenBlocksSnapshotTest {
                     ListenShelvesSheetContent(
                         blocks = blocks,
                         hiddenIds = setOf(ListenComposer.BlockId.RETURN),
-                        onMoveUp = {},
-                        onMoveDown = {},
+                        onSwap = { _, _ -> },
                         onHide = {},
                         onUnhide = {},
                         onRestoreAll = {},

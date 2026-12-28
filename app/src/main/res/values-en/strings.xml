@@ -296,7 +296,7 @@
     <string name="collection_by_pseudonym">a listener collection by %1$s</string>
     <string name="collection_no_ratings">No ratings yet</string>
     <string name="collection_your_rating">Your rating</string>
-    <string name="collection_vote_error">Couldn\'t save your rating. Try again.</string>
+    <string name="collection_vote_error">Could not save your rating for “%1$s”. Try again.</string>
     <string name="collection_report">Report</string>
     <string name="collection_reported">The collection is hidden for you</string>
     <string name="collection_report_undo">Show again</string>

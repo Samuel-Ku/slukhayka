@@ -759,6 +759,11 @@ fun AudiobookApp(
     // resolves in the background (spec-40), so this is null for the first
     // frames; an empty feed renders the same empty state either way.
     val listenerProfile by viewModel.listenerIdentity.collectAsState()
+    com.slukhayka.audiobooks.ui.screens.collections.CollectionVoteFeedback(
+        viewModel.collectionVotes, listenerProfile?.uid, rootSnackbar,
+        hostVisible = !fullPlayerModalActive && !fullPlayerContentPresent && !firstChoiceVisible &&
+            !crashReportingState.shouldShowPrompt && narrationSwitchPrompt == null && showcasePreview == null,
+    )
     // #916 — the real, locally stored social state (accepted friends, both
     // block directions). It is EMPTY until a friendship or a block is actually
     // recorded; the screen then shows its honest empty state rather than an

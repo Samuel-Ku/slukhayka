@@ -39,8 +39,11 @@ def run_gate(*args, env=None):
 def passing_report(expected_ids, commit=COMMIT, apk_sha256="b" * 64):
     report = {
         "schemaVersion": 2,
-        "upgradeFrom": "1.4.1 APK sha256 " + "c" * 64,
-        "controlSet": "docs/qa/baseline-control-books.json",
+        "upgradeFrom": {"versionName": "1.4.1", "apkSha256": "c" * 64},
+        "controlSet": {"versionName": "1.4.1", "books": "Захар Беркут",
+                       "expected": "Продовження з 00:45", "observed": "Початок з 00:00",
+                       "evidence": "https://example.org/run/41"},
+        "upgradeTestedAt": "2026-12-13T16:30:00+01:00",
         "versionName": "1.4.2",
         "commit": commit,
         "apkSha256": apk_sha256,
@@ -48,13 +51,13 @@ def passing_report(expected_ids, commit=COMMIT, apk_sha256="b" * 64):
         "testedAt": "2026-12-13T15:00:00+01:00",
         "results": [
             {"id": item_id, "verdict": "pass", "evidence": EVIDENCE,
-             **({"searchEvidence": "живий пошук цього джерела: запит, контрольна книжка і відповідь записані"}
+             **({"searchEvidence": {"query": "Захар Беркут", "source": item_id[5:]}}
                 if item_id.startswith("play-") else {})}
             for item_id in expected_ids
         ],
     }
 
-    report["upgradeResults"] = [dict(row) for row in report["results"]]
+    report["upgradeResults"] = [dict(row, evidence="Після оновлення. " + EVIDENCE) for row in report["results"]]
     return report
 
 
@@ -102,7 +105,7 @@ class ValidatorTest(unittest.TestCase):
         for item in report["results"]:
             item["verdict"] = "pass"
             if item["id"].startswith("play-"):
-                item["searchEvidence"] = "живий пошук джерела: контрольний твір та відповідь зафіксовано"
+                item["searchEvidence"] = {"query": "Захар Беркут", "source": item["id"][5:]}
         failures = gate.validate_report(report, self.expected, COMMIT, report["apkSha256"])
         self.assertEqual(len(self.expected), len(failures))
 
@@ -178,7 +181,8 @@ class ValidatorTest(unittest.TestCase):
     def test_both_runs_require_real_search_evidence_for_every_play_source(self):
         for run in ("results", "upgradeResults"):
             for source in (key for key in self.expected if key.startswith("play-")):
-                for invalid in (None, "", "   ", "TODO", "не перевірено", 123):
+                for invalid in (None, "", "   ", "TODO", "не перевірено", 123, "x",
+                                {"query": "Книга"}, {"source": "site"}, {"query": "TODO", "source": "site"}):
                     with self.subTest(run=run, source=source, invalid=invalid):
                         report = passing_report(self.expected)
                         row = next(r for r in report[run] if r["id"] == source)
@@ -187,6 +191,18 @@ class ValidatorTest(unittest.TestCase):
                         else:
                             row["searchEvidence"] = invalid
                         self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
+
+    def test_upgrade_cannot_reuse_clean_observations_or_the_candidate_as_baseline(self):
+        for field in ("upgradeResults", "upgradeTestedAt", "upgradeFrom", "controlSet"):
+            with self.subTest(field=field):
+                report = passing_report(self.expected)
+                report[field] = {
+                    "upgradeResults": list(reversed(report["results"])),
+                    "upgradeTestedAt": report["testedAt"],
+                    "upgradeFrom": {"versionName": "1.4.1", "apkSha256": report["apkSha256"]},
+                    "controlSet": "missing.json",
+                }[field]
+                self.assertTrue(gate.validate_report(report, self.expected, COMMIT))
 
     def test_old_schema_and_missing_upgrade_baseline_never_pass(self):
         report = passing_report(self.expected)

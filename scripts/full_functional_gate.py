@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -105,8 +106,6 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
     for field in ("serial", "model", "android"):
         if not isinstance(device.get(field), str) or not device[field].strip():
             failures.append(f"device.{field} is missing")
-    if not isinstance(report.get("testedAt"), str) or not report["testedAt"].strip():
-        failures.append("testedAt is missing")
     apk = report.get("apkSha256")
     if apk is None:
         failures.append("apkSha256 is null — record the tested APK digest")
@@ -114,12 +113,38 @@ def validate_report(report, expected_ids, commit, apk_sha256=None) -> list:
         failures.append("apkSha256 must be a 64-hex SHA-256")
     elif apk_sha256 is not None and apk != apk_sha256:
         failures.append("report apkSha256 does not match the APK being released")
-    for field in ("upgradeFrom", "controlSet"):
-        if not isinstance(report.get(field), str) or not report[field].strip():
-            failures.append(f"{field} is missing")
+    previous = report.get("upgradeFrom")
+    if not isinstance(previous, dict) or not filled(previous.get("versionName")):
+        failures.append("upgradeFrom.versionName is missing")
+    if not isinstance(previous, dict) or not isinstance(previous.get("apkSha256"), str) or not (
+            SHA256.fullmatch(previous["apkSha256"]) and previous["apkSha256"] != apk):
+        failures.append("upgradeFrom.apkSha256 must identify a different APK")
+    baseline = report.get("controlSet")
+    for field in ("versionName", "books", "expected", "observed", "evidence"):
+        if not isinstance(baseline, dict) or not filled(baseline.get(field)):
+            failures.append(f"controlSet.{field} is missing")
+    try:
+        clean = datetime.fromisoformat(report["testedAt"])
+        upgrade = datetime.fromisoformat(report["upgradeTestedAt"])
+        if clean.tzinfo is None or upgrade.tzinfo is None:
+            failures.append("both timestamps require a timezone")
+        elif clean == upgrade:
+            failures.append("clean and upgrade runs must have separate timestamps")
+    except (KeyError, TypeError, ValueError):
+        failures.append("testedAt and upgradeTestedAt must be ISO dates with times")
     for field in ("results", "upgradeResults"):
         failures.extend(f"{field}: {problem}" for problem in validate_results(report.get(field), expected_ids))
+    if not failures:
+        def observations(rows):
+            return {row["id"]: row["evidence"].strip() for row in rows}
+        if observations(report["results"]) == observations(report["upgradeResults"]):
+            failures.append("upgradeResults copies every clean-install observation")
     return failures
+
+
+def filled(text):
+    return isinstance(text, str) and bool(text.strip()) and not text.strip().casefold().startswith(
+        (UNTESTED, "не перевірено", "todo"))
 
 
 def validate_results(results, expected_ids) -> list:
@@ -157,9 +182,8 @@ def validate_results(results, expected_ids) -> list:
             continue
         if verdict == "pass" and item_id.startswith("play-"):
             search = entry.get("searchEvidence")
-            if not isinstance(search, str) or not search.strip() or search.strip().casefold().startswith(
-                    (UNTESTED, "не перевірено", "todo")):
-                failures.append(f"{item_id}: searchEvidence is missing — record the query and source of the result")
+            if not isinstance(search, dict) or not all(filled(search.get(k)) for k in ("query", "source")):
+                failures.append(f"{item_id}: searchEvidence requires query and source")
         if verdict != "pass":
             failures.append(f"{item_id}: {verdict} — {evidence.strip()[:160]}")
     for item_id in by_id:
@@ -207,7 +231,7 @@ def scaffold(checklist, expected_ids, commit) -> dict:
         for item_id in expected_ids:
             row = {"id": item_id, "verdict": "blocked", "evidence": f"{UNTESTED}: {titles.get(item_id, item_id)}"}
             if item_id.startswith("play-"):
-                row["searchEvidence"] = ""
+                row["searchEvidence"] = {"query": "", "source": ""}
             rows.append(row)
         return rows
 
@@ -218,8 +242,9 @@ def scaffold(checklist, expected_ids, commit) -> dict:
         "apkSha256": None,
         "device": {"serial": "", "model": "", "android": ""},
         "testedAt": "",
-        "controlSet": "",
-        "upgradeFrom": "",
+        "upgradeTestedAt": "",
+        "controlSet": {"versionName": "", "books": "", "expected": "", "observed": "", "evidence": ""},
+        "upgradeFrom": {"versionName": "", "apkSha256": ""},
         "results": blocked_items(),
         "upgradeResults": blocked_items(),
     }

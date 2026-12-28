@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import oneplus_cold_resume as cold
 sys.path.pop(0)
 
-TOKEN = '0123456789abcdef'
+FIXTURE_ID = format(42, '016x')
 
 
 class Future:
@@ -52,8 +52,8 @@ class Device:
         if args[:4] == ('shell', 'pm', 'list', 'packages'):
             return f'package:{cold.APP} uid:12345'
         if args[:2] == ('logcat', '-d'):
-            return (f'armed id={TOKEN} positionMs=14000 pid=100 elapsedMs=20000\n'
-                    f'verified id={TOKEN} savedMs=10000 resumedMs=10020 pid=101\n')
+            return (f'armed id={FIXTURE_ID} positionMs=14000 pid=100 elapsedMs=20000\n'
+                    f'verified id={FIXTURE_ID} savedMs=10000 resumedMs=10020 pid=101\n')
         if args[:3] == ('shell', 'am', 'instrument'):
             if 'verify' in args:
                 if not self.verification:
@@ -77,13 +77,13 @@ class Device:
 class ColdResumeHostTest(unittest.TestCase):
     def measure(self, device):
         with patch.object(cold, 'ThreadPoolExecutor', Pool):
-            return cold.measure(device, TOKEN)
+            return cold.measure(device, FIXTURE_ID)
 
     def assert_cleanup(self, device):
         self.assertEqual(('shell', 'am', 'force-stop', cold.APP), device.calls[-2])
         removal = device.calls[-1]
         self.assertEqual(('shell', 'run-as', cold.APP, 'rm', '-f'), removal[:5])
-        self.assertEqual({f'files/cold-resume-{TOKEN}.wav', f'files/cold-resume-{TOKEN}.pid',
+        self.assertEqual({f'files/cold-resume-{FIXTURE_ID}.wav', f'files/cold-resume-{FIXTURE_ID}.pid',
                           *('databases/read4_audiobook_database_test_resume' + suffix
                             for suffix in ('', '-wal', '-shm', '-journal'))}, set(removal[5:]))
         self.assertNotIn('read4_audiobook_database', removal)
@@ -99,7 +99,7 @@ class ColdResumeHostTest(unittest.TestCase):
         for call in device.calls:
             if 'instrument' in call:
                 self.assertIn(cold.METHOD, call)
-                self.assertIn(TOKEN, call)
+                self.assertIn(FIXTURE_ID, call)
         self.assert_cleanup(device)
 
     def test_failed_verify_still_force_stops_and_cleans(self):

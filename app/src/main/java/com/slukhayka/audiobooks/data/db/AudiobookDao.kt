@@ -940,19 +940,6 @@ interface AudiobookDao {
     suspend fun firstFacetNarrator(workId: String): String?
 
     /**
-     * #824 — every rendition language the mirror holds for one Work, for the
-     * local search card. Both carriers: catalogue/domain editions anchor the
-     * Work id, library editions anchor the library row — the facets (always
-     * domain-anchored) cover the latter.
-     */
-    @Query(
-        "SELECT DISTINCT language FROM edition_facets WHERE workId = :workId AND language IS NOT NULL AND language != '' " +
-            "UNION " +
-            "SELECT DISTINCT language FROM editions WHERE workId = :workId AND language != ''"
-    )
-    suspend fun editionLanguagesForWork(workId: String): List<String>
-
-    /**
      * Rewrites one Work's index row from the owning rows. Idempotent:
      * re-writing an unchanged Work yields the same row. Works without an
      * identity (blank mergeKey) are never indexed — a leftover row is

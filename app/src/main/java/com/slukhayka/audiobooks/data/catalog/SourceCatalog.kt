@@ -1243,7 +1243,16 @@ class SourceCatalog(
 
         val localSelection = contentLanguageSelection.value
         val localSearch = searchLocalBooks(cleanQuery, localSelection)
-        val localBooks = localSearch.books.filter { contentLanguageVisible(it.language, localSelection) }
+        val localBooks = localSearch.books
+        fun withLiveClaims(liveBooks: List<SourceBook>): List<SourceBook> {
+            fun key(book: SourceBook) = Triple(
+                MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle), book.sourceId, book.url
+            )
+            val liveByLocator = liveBooks.groupBy(::key)
+            // Preserve local-first order and distinct locators. A matching live
+            // claim owns its language; preserve the adapter's first-claim order.
+            return localBooks.map { liveByLocator[key(it)]?.firstOrNull() ?: it } + liveBooks
+        }
         val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
             .visibleInContentLanguages(localSelection)
         currentCoroutineContext().ensureActive()
@@ -1287,7 +1296,7 @@ class SourceCatalog(
                     currentCoroutineContext().ensureActive()
                     received += outcome
                     val preview = orderSearchResults(
-                        mergeGlobalSearchResults(localBooks + received.flatMap { it.books }), cleanQuery, localSearch.narratorsByUrl
+                        mergeGlobalSearchResults(withLiveClaims(received.flatMap { it.books })), cleanQuery, localSearch.narratorsByUrl
                     ).visibleInContentLanguages(contentLanguageSelection.value)
                     onUpdate(GlobalSearchUpdate(preview, isSearchingSources = true,
                         hasSourceFailures = received.any { it.failed }))
@@ -1306,7 +1315,8 @@ class SourceCatalog(
         } catch (failure: Exception) {
             Log.w("SourceCatalog", "search gap-fill skipped", failure)
         }
-        val matched = localBooks + live
+        // An adapter claim owns its Source language; an unbound local rendition must not replace it.
+        val matched = withLiveClaims(live)
         // ADR-0040 — search cards carrying a claimed genre land a
         // SEARCH-rank genre document through the one facet door (fill-gap;
         // an enumeration document always supersedes it by provenance rank,
@@ -1374,9 +1384,9 @@ class SourceCatalog(
      *
      * Ranking is exact folded title → title/author prefix → MATCH order
      * (stable); a Work without a source row never surfaces (the mirror rule
-     * that an unclaimed Work is not discoverable). The card language is the
-     * one language every rendition agrees on, else unknown — the same
-     * unknown-never-hides rule the merge applies to disagreeing sources.
+     * that an unclaimed Work is not discoverable). Local card
+     * visibility is based on every persisted rendition, including unknown.
+     * Rendition languages never become unproven Source-language claims.
      */
     private data class LocalNarratorClaim(val workId: String, val names: List<String>, val hit: SearchMatch.Result)
     private data class LocalSearchBooks(val books: List<SourceBook>, val narratorsByUrl: Map<String, LocalNarratorClaim>)
@@ -1393,6 +1403,7 @@ class SourceCatalog(
         val ranked = linkedMapOf<String, Int>()
         val retainedHits = mutableMapOf<String, SearchMatch.Result>()
         val retainedSources = mutableMapOf<String, List<WorkSourceEntity>>()
+        val languagesByWork = mutableMapOf<String, Set<String>>()
         suspend fun consider(rows: List<com.slukhayka.audiobooks.data.db.WorkSearchFtsEntity>) {
             val matches = rows.mapNotNull { row ->
                 val hit = SearchMatch.matchIndexed(queryTokens, row.title, row.author, row.series, row.narrator)
@@ -1405,14 +1416,24 @@ class SourceCatalog(
                 .flatMap { dao.getWorkSourcesForWorksSync(it) }
                 .filter { it.sourceUrl.isNotBlank() && !SourceRegistry.isScam(it.sourceId) && isIndexUsableNow(it.sourceId) }
                 .groupBy { it.workId }
+            val missingLanguages = matches.map { it.first }.distinct().filterNot(languagesByWork::containsKey)
+            for (page in missingLanguages.chunked(400)) {
+                val metadata = dao.catalogEditionMetadataForKeys(page).groupBy { it.workId }
+                page.forEach { id ->
+                    languagesByWork[id] = metadata[id].orEmpty().map { it.language.orEmpty() }.toSet()
+                }
+            }
             for ((workId, hit) in matches) {
                 val rank = hit.rank
                 if ((ranked[workId] ?: Int.MAX_VALUE) <= rank) continue
                 if (workId !in ranked && ranked.size >= localSearchLimit && rank >= ranked.values.max()) continue
                 val eligible = sources[workId].orEmpty()
                 if (eligible.isEmpty() || dao.isBookTombstoned(workId)) continue
-                val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
-                if (!contentLanguageVisible(language, languageSelection)) continue
+                val languages = languagesByWork[workId].orEmpty()
+                if (languages.isNotEmpty() && languages.none { contentLanguageVisible(it, languageSelection) }) continue
+                if (languages.isEmpty() && eligible.none {
+                        contentLanguageVisible(SourceRegistry.contentLanguage(it.sourceId), languageSelection)
+                    }) continue
                 ranked[workId] = rank
                 retainedHits[workId] = hit
                 retainedSources[workId] = eligible
@@ -1422,6 +1443,7 @@ class SourceCatalog(
             ranked.putAll(best)
             retainedSources.keys.retainAll(ranked.keys)
             retainedHits.keys.retainAll(ranked.keys)
+            languagesByWork.keys.retainAll(ranked.keys)
         }
         fun completeTitleWindow(): Boolean = ranked.size == localSearchLimit && ranked.values.all { it <= 1 } &&
             (exactIds.size < localSearchLimit || ranked.values.all { it == 0 })
@@ -1505,7 +1527,10 @@ class SourceCatalog(
             narratorClaims[workId] = LocalNarratorClaim(workId, dao.workSearchNarrators(workId), retainedHits.getValue(workId))
             sources.forEach { expectedOwners.getOrPut(it.sourceUrl) { mutableSetOf() }.add(workId) }
             val narrator = dao.firstEditionNarrator(workId) ?: dao.firstFacetNarrator(workId).orEmpty()
-            val language = dao.editionLanguagesForWork(workId).singleOrNull().orEmpty()
+            // Only unanimous renditions can supply a local card language.
+            // A blank rendition alongside a known one is not agreement.
+            val languages = languagesByWork[workId].orEmpty()
+            val language = languages.singleOrNull().orEmpty()
             // Local preview must respect the listener's cover decision too,
             // including pinned absence, without consulting any shared store.
             val cover = CoverOverride.over(
@@ -1523,9 +1548,10 @@ class SourceCatalog(
                     seriesTitle = work.seriesTitle,
                     seriesIndex = work.seriesIndex,
                     sourceId = source.sourceId,
-                    language = language
+                    language = if (languages.isEmpty())
+                        SourceRegistry.contentLanguage(source.sourceId) else language
                 )
-            }
+            }.filter { contentLanguageVisible(it.language, languageSelection) }
             val rank = ranked[workId] ?: 11
             LocalHit(order, rank, books)
         }

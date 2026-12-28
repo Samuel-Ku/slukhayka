@@ -129,6 +129,11 @@ class NarrationRatingRowTest {
         val changes = mutableListOf<Int>()
         setContent(null, 0, 3, true, onRate = { changes.add(it) })
         val scale = composeTestRule.onNodeWithTag("narration_rating_own_stars")
+        scale.performTouchInput { click(center) }
+        composeTestRule.runOnIdle { assertEquals(emptyList<Int>(), changes) }
+        val choices = scale.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        composeTestRule.runOnIdle { choices[2].action() }
+        composeTestRule.runOnIdle { assertEquals(emptyList<Int>(), changes) }
         scale.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
         scale.performSemanticsAction(SemanticsActions.SetProgress) { it(5f) }
         assertEquals(5, scale.fetchSemanticsNode().config[SemanticsActions.CustomActions].size)

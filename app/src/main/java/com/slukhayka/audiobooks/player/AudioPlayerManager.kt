@@ -1592,6 +1592,7 @@ class AudioPlayerManager(
         cookieHeader: String? = null,
         resumePausedAtEpochMs: Long? = null
     ) {
+        checkpointBeforeBookSwitch(book.id)
         resetActualCastReceiverEvidence()
         val request = ++loadRequestSequence
         if (expectedChapterStructureVersion != null &&
@@ -3062,12 +3063,34 @@ class AudioPlayerManager(
         }
     }
 
+    private fun checkpointBeforeBookSwitch(nextBookId: String) {
+        val state = _playerState.value
+        val outgoing = state.currentBook ?: return
+        if (outgoing.id == nextBookId || state.isBuffering) return
+        if (isCasting) {
+            val position = actualCastPosition?.takeIf {
+                actualCastPlaying && it.bookId == outgoing.id && it.loadRequest == loadRequestSequence
+            } ?: return
+            saveCurrentProgressToDb(confirmedCastPosition = position)
+        } else {
+            val chapter = state.chapters.getOrNull(state.currentChapterIndex) ?: return
+            if (!state.isPlaying || currentChapter?.id != chapter.id || chapter.bookId != outgoing.id) return
+            // A pending rewind is only a seek target until we observe playback.
+            if (pendingRewind?.let { it.bookId == outgoing.id && it.load == loadRequestSequence } == true) return
+            val position = runCatching { mediaPlayer?.takeIf { it.isPlaying }?.currentPosition }
+                .getOrNull()?.takeIf { it >= 0L } ?: return
+            saveCurrentProgressToDb(localPositionMs = position)
+        }
+        persistPausedAt(now())
+    }
+
     private fun saveCurrentProgressToDb(immediateSync: Boolean = false, expectedPrepareRequestId: Long? = null,
-        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false, confirmedLocal: Boolean = false) {
+        confirmedCastPosition: CastPositionEvidence? = null, periodic: Boolean = false, confirmedLocal: Boolean = false,
+        localPositionMs: Long? = null) {
         val book = _playerState.value.currentBook ?: return
         val currentChapter = confirmedCastPosition?.chapterIndex ?: _playerState.value.currentChapterIndex
         val chapterId = _playerState.value.chapters.getOrNull(currentChapter)?.id ?: return
-        val posSec = (confirmedCastPosition?.positionMs ?: _playerState.value.currentPositionMs) / 1000L
+        val posSec = (confirmedCastPosition?.positionMs ?: localPositionMs ?: _playerState.value.currentPositionMs) / 1000L
         val rewind = pendingRewind?.takeIf { it.bookId == book.id && it.load == loadRequestSequence }
         if (rewind != null && !confirmedLocal && confirmedCastPosition == null) return
         // The queued write can still be waiting for IO when pause arrives.

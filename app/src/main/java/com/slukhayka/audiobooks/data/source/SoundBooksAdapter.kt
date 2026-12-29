@@ -73,6 +73,7 @@ class SoundBooksAdapter(
     override val contentLanguage = "uk"
 
     override val sourceId: String = "soundbooks"
+    override val searchesTagsOnly: Boolean = true
 
     override suspend fun search(query: String): List<SourceBook> {
         val clean = query.trim().lowercase()

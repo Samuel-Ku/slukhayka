@@ -5,6 +5,8 @@ import com.slukhayka.audiobooks.data.search.GlobalSearchUpdate
 import com.slukhayka.audiobooks.data.source.SourceRequestClass
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertThrows
+import com.slukhayka.audiobooks.data.source.AudiobookCoUaAdapter
+import com.slukhayka.audiobooks.data.source.SoundBooksAdapter
 import com.slukhayka.audiobooks.data.source.SluhayuaAdapter
 import com.slukhayka.audiobooks.testing.FakeFetcher
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -190,6 +192,28 @@ class GlobalSearchRepositoryTest {
         deferred = false
         assertEquals(2, repository.refreshUnifiedCatalog().size)
         assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+    }
+
+    @Test
+    fun `tag-only sources search their taxonomy before matching a title in recent books`() = runBlocking {
+        val tags = "<urlset></urlset>"
+        val audioTags = "https://audiobook.co.ua/post_tag-sitemap.xml"
+        val audioFeed = "https://audiobook.co.ua/novinki-ozvuchivaniya/"
+        val audio = FakeFetcher(mapOf(audioTags to tags, audioFeed to
+            """<div class="item item-123"><div class="element title"><a href="https://audiobook.co.ua/kobzar/">Кобзар - Тарас Шевченко</a></div></div>"""))
+        val soundTags = "https://sound-books.net/tags_pages.xml"
+        val soundFeed = "https://sound-books.net/"
+        val sound = FakeFetcher(mapOf(soundTags to tags, soundFeed to
+            """<a class="short-title" href="https://sound-books.net/ukrainska-literatura/2851-kobzar.html">Кобзар - Тарас Шевченко</a>"""))
+        val adapters = listOf(AudiobookCoUaAdapter(audio), SoundBooksAdapter(sound))
+        val catalog = repo(*adapters.toTypedArray())
+        for (adapter in adapters) {
+            val hit = catalog.searchSource(adapter, "кобзар").single()
+            assertEquals("Кобзар", hit.title)
+            assertEquals(adapter.sourceId, hit.sourceId)
+        }
+        assertEquals(listOf(audioTags, audioFeed), audio.requestedUrls)
+        assertEquals(listOf(soundTags, soundFeed), sound.requestedUrls)
     }
 
     @Test

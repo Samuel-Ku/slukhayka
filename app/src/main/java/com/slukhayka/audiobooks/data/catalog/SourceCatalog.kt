@@ -1168,7 +1168,7 @@ class SourceCatalog(
     /**
      * Spec-49 follow-up (#721) — one adapter's search with the
      * no-endpoint fallback the aggregated search always had: a source
-     * without a usable search endpoint answers from its recent-arrivals
+     * without a query endpoint or with a clean tag-only miss uses its recent-arrivals
      * feed filtered by the query, enriched once when a feed entry has no
      * author. Public so the replacement resolver's volley consumes the SAME
      * semantics per direct source — an auto-map must never be weaker than
@@ -1211,7 +1211,7 @@ class SourceCatalog(
         val clean = query.trim()
         if (clean.isBlank()) return SourceSearchOutcome(emptyList(), failed = false)
         var failed = false
-        val books = if (adapter.supportsSearch) {
+        val direct = if (adapter.supportsSearch) {
             val directObservation = com.slukhayka.audiobooks.data.source.SourceRequestStatus.observe {
                 try {
                     adapter.search(clean)
@@ -1224,7 +1224,11 @@ class SourceCatalog(
                 }
             }
             failed = failed || directObservation.incomplete
-            directObservation.value.map { it.effectiveFor(adapter) }
+            directObservation.value
+        } else emptyList()
+        val useFeed = !adapter.supportsSearch || (adapter.searchesTagsOnly && !failed && direct.isEmpty())
+        val books = if (!useFeed) {
+            direct.map { it.effectiveFor(adapter) }
         } else {
             newFeedFor(adapter, onFailure = { failed = true })
                 .map { it.effectiveFor(adapter) }
@@ -1237,7 +1241,7 @@ class SourceCatalog(
                 }
         }
         currentCoroutineContext().ensureActive()
-        Log.d("SourceCatalog", "search source=${adapter.sourceId} path=${if (adapter.supportsSearch) "endpoint" else "feed"} matches=${books.size} failed=$failed")
+        Log.d("SourceCatalog", "search source=${adapter.sourceId} path=${if (useFeed) "feed" else "endpoint"} matches=${books.size} failed=$failed")
         return SourceSearchOutcome(books, failed)
     }
 

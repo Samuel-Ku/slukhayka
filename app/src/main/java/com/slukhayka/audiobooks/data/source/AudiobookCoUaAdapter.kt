@@ -62,6 +62,7 @@ class AudiobookCoUaAdapter(
     private var tagIndexCache: Pair<Long, List<Tag>>? = null
 
     override val sourceId: String = "audiobookcoua"
+    override val searchesTagsOnly: Boolean = true
 
     /** Spec-47 — the catalogue speaks Ukrainian (site chrome is Russian; irrelevant). */
     override val contentLanguage = "uk"

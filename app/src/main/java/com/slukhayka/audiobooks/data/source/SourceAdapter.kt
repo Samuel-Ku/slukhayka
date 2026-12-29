@@ -159,12 +159,11 @@ interface SourceAdapter {
             SourceRequestProfile(SourceRequestClass.COVER, 0L)
     }
 
-    /**
-     * Whether this adapter has a usable query endpoint. Feed-only adapters
-     * declare false; an empty answer from a supported endpoint is an honest
-     * miss, never a request to try a second endpoint.
-     */
+    /** Feed-only sources skip the query entirely. */
     val supportsSearch: Boolean get() = true
+
+    /** Tag indexes cannot rule out title matches in the recent feed on a clean miss. */
+    val searchesTagsOnly: Boolean get() = false
 
     /**
      * Best-effort site search. Failures propagate to the caller's partial

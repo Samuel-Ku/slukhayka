@@ -20,6 +20,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as library from "./Library";
+import * as catalog from "./Catalog";
 import { App } from "../App";
 import { api } from "../api/client";
 import { AudioEngine } from "../player/audioEngine";
@@ -162,6 +164,63 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.history.replaceState(null, "", window.location.href);
   setViewportWidth(1024);
+});
+
+describe("playback updates in the shell", () => {
+  it("moves the clock without rendering the Library again", async () => {
+    setViewportWidth(1200);
+    localStorage.setItem("slukhayka.selected_tab", "library");
+    const renders = vi.spyOn(library, "Library");
+    const attach = vi.spyOn(AudioEngine.prototype, "attachAudio");
+    render(<App profile={null} />);
+    await waitFor(() => expect(renders).toHaveBeenCalled());
+    expect(document.querySelector(".mini-player")).toBeNull();
+    const engine = attach.mock.contexts[0] as AudioEngine;
+    await act(async () => {
+      await engine.loadBook(detail);
+    });
+    expect(document.querySelector(".mini-player-rail")).not.toBeNull();
+    for (const width of [1200, 393]) {
+      setViewportWidth(width, true);
+      renders.mockClear();
+      act(() => engine.seek(12));
+      act(() => engine.seek(27));
+      expect(
+        document.querySelector(".mini-player-expand")?.textContent
+      ).toContain("00:27");
+      expect(renders).not.toHaveBeenCalled();
+    }
+    expect(document.querySelector(".mini-player-compact")).not.toBeNull();
+    engine.dispose();
+  });
+
+  it("labels the current Work even when switching without opening the sheet", async () => {
+    const renders = vi.spyOn(catalog, "Catalog");
+    render(<App profile={profile} />);
+    await waitFor(() => expect(renders).toHaveBeenCalled());
+    const play = renders.mock.calls[0]![0].onPlay;
+    const load = vi.mocked(AudioEngine.prototype.loadBookAndAwaitPlaying);
+    load.mockImplementation(async function (this: AudioEngine, book) {
+      await this.loadBook(book);
+      return false;
+    });
+    for (const title of ["Перша", "Друга"]) {
+      await act(async () => {
+        await play({ ...detail, title }, 0);
+      });
+      expect(
+        document.querySelector(".mini-transport")?.getAttribute("aria-label")
+      ).toContain(title);
+    }
+    await act(async () => {
+      await play({ ...detail, title: "Порожня", chapters: [] }, 0);
+    });
+    setViewportWidth(1200, true);
+    expect(
+      document.querySelector(".mini-transport")?.getAttribute("aria-label")
+    ).toContain("Друга");
+    (load.mock.contexts[0] as AudioEngine).dispose();
+  });
 });
 
 describe("pane close history (#1697)", () => {

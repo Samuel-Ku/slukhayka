@@ -280,6 +280,41 @@ class OfflineDownloadsControlsTest {
     // REGRESSION: removeOfflineDownload resets state and keeps the book
     // =====================================================================
 
+    @Test
+    fun `removeOfflineDownload deletes scratch only for exact chapter IDs`() = runBlocking {
+        val h = setupHarness(numChapters = 0)
+        dao.insertAudiobooks(listOf(AudiobookEntity(
+            id = "other", title = "Other", author = "", narrator = "", description = "",
+            coverDrawableRes = 0, genre = "", sourceUrl = "https://fixtures.invalid/other"
+        )))
+        dao.upsertWork(WorkEntity(id = "other-work", mergeKey = "other", title = "Other", author = ""))
+        dao.insertEdition(EditionEntity(id = "other-edition", workId = "other-work"))
+        val target = ChapterEntity(id = "book.1", bookId = h.bookId, chapterIndex = 0,
+            title = "Chapter", durationSeconds = 120L, editionId = "test-edition-ctrl")
+        val other = target.copy(id = "book.1.extra", bookId = "other", editionId = "other-edition")
+        val embedded = target.copy(id = "book.1.mp3.part", chapterIndex = 1)
+        val neighbour = other.copy(id = "book.1.mp3.part.extra", chapterIndex = 2)
+        dao.insertChapters(listOf(target, embedded, other, other.copy(id = "book.10", chapterIndex = 1), neighbour))
+
+        fun scratch(id: String): List<String> {
+            val partial = DownloadResumePolicy.resumeTempName(id, "track")
+            return listOf(partial, "$partial.etag", DownloadResumePolicy.resumeTempName(id, "orphan") + ".etag",
+                "$id.mp3.tmp", "$id.mp3.100.tmp", "$id.mp3.previous-session.7.tmp")
+        }
+        val removed = scratch(target.id) + scratch(embedded.id)
+        val retained = scratch(other.id) + scratch(neighbour.id) + scratch("book.10") + listOf(
+            "book.1.mp3", "book.1.notes.tmp", "book.1.mp3.notes.tmp",
+            "book.1.bad.mp3.resume", "book.1.bad.mp3.resume.etag"
+        )
+        (removed + retained).forEach { File(h.audioDir, it).writeText(it) }
+
+        h.downloads.removeOfflineDownload(h.bookId)
+
+        assertEquals(emptyList<String>(), removed.filter { File(h.audioDir, it).exists() })
+        assertEquals(retained.sorted(), h.audioDir.list()!!.sorted())
+        retained.forEach { assertEquals(it, File(h.audioDir, it).readText()) }
+    }
+
     /**
      * #394 regression — after a completed download, calling removeOfflineDownload
      * must delete files, reset downloadState to IDLE, and keep the book in the library.

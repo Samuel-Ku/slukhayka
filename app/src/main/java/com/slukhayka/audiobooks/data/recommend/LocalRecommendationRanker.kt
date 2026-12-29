@@ -211,7 +211,10 @@ class LocalRecommendationRanker(private val metadataOnly: Boolean = false) {
         // first name must not make two unrelated books a lexical match.
         val corpus = candidates.associate {
             checkActive()
-            it.id to tokens(BookRecommendationText.build(it.title, "", genres = it.genre, effectiveDescription = it.description))
+            it.id to tokens(BookRecommendationText.build(
+                it.title, author = "", genres = it.genre, effectiveDescription = it.description,
+                recordingAuthor = it.author
+            ))
         }
         val counts = mutableMapOf<String, Int>()
         corpus.values.forEach { words ->

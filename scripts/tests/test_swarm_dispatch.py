@@ -50,6 +50,20 @@ class SwarmPromptContractTest(unittest.TestCase):
         self.assertIn("origin/main d5e8a9b2bc31", prompt)
         self.assertIn("worker-a", prompt)
 
+    def test_worker_guidance_uses_issue_scope(self):
+        for title, body, expected in [
+            ("Відступи", "Тільки CSS", (1, 0, 0)),
+            ("Decode JSON", "Validate missing fields", (1, 1, 0)),
+            ("Профіль", "Записати налаштування", (1, 0, 1)),
+            ("Sync cache", "Allow false and zero", (1, 1, 1)),
+        ]:
+            with self.subTest(title=title):
+                result = build(["--issue", "4242", "--worker", "worker-a", "--slug", "probe", "--base", BASE],
+                               dict(ISSUE, title=title, body=body))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                hints = ("Reuse Ladder", "відсутнє значення", "відмови запису")
+                self.assertEqual(tuple(result.stdout.count(h) for h in hints), expected)
+
     def test_prompt_names_the_lane_command_and_the_only_branch_to_push(self):
         result = build(
             ["--issue", "4242", "--worker", "worker-a", "--slug", "probe", "--base", BASE],

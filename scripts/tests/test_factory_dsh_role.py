@@ -13,7 +13,8 @@ from unittest.mock import patch
 SCRIPT = Path(__file__).resolve().parents[1] / "factory" / "dsh-role.py"
 SPEC = importlib.util.spec_from_file_location("factory_dsh_role", SCRIPT)
 launcher = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(launcher)
+with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+    SPEC.loader.exec_module(launcher)
 BRIEF = {"task_id": "t1", "action_id": "a1", "cycle": 0, "objective": "Перевірити"}
 HEAD = "a" * 40
 QA_BRIEF = dict(BRIEF, head_sha=HEAD, criteria=[{"id": "AC-1", "text": "Play audio"}])
@@ -86,6 +87,24 @@ class FactoryDshRoleTest(unittest.TestCase):
                 self.assertTrue(output.startswith(title + "\n"))
                 self.assertEqual(json.loads(output.split("Бриф (JSON):\n", 1)[1]), brief)
                 self.assertEqual(calls, [])
+
+    def test_guidance_reaches_agent_stdin_once_for_the_relevant_work(self):
+        for role, objective, criteria, expected in [
+            ("swe", "Вирівняти кнопки", [], (1, 0, 0)),
+            ("swe", "Парсер позиції", [], (1, 1, 0)),
+            ("tinkabot", "Persist settings", [], (1, 0, 1)),
+            ("swe", "Модель запису", [{"text": "Зберегти нуль у кеші"}], (1, 1, 1)),
+            ("researchy", "Парсер і кеш", [], (0, 0, 0)),
+        ]:
+            with self.subTest(role=role, objective=objective):
+                brief = dict(BRIEF, objective=objective, criteria=criteria)
+                report = {"status": "complete", "summary": "ok", "findings": []}
+                code, _, error, calls = self.invoke(["run", role], brief, report)
+                self.assertEqual(code, 0, error)
+                prompt = calls[0]["stdin"]
+                hints = ("Reuse Ladder", "відсутнє значення", "відмови запису")
+                self.assertEqual(tuple(prompt.count(h) for h in hints), expected)
+                self.assertEqual(json.loads(prompt.split("Бриф (JSON):\n")[1]), brief)
 
     def test_passes_brief_by_stdin_and_returns_validated_receipt(self):
         report = {"status": "complete", "summary": "Джерела звірено", "findings": []}

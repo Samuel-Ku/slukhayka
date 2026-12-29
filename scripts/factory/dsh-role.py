@@ -10,6 +10,8 @@ import signal
 import subprocess
 import sys
 
+from coding_guidance import guidance
+
 
 ROLE_DIR = Path(__file__).with_name("roles")
 WRITE_ROLES = {"swe", "tinkabot"}
@@ -221,6 +223,8 @@ def main():
             if head != brief["head_sha"]:
                 raise ValueError("workspace HEAD differs from the assigned head_sha")
         playbook = (ROLE_DIR / f"{args.role}.md").read_text(encoding="utf-8")
+        if args.role in WRITE_ROLES:
+            playbook += "\n" + guidance("implement", brief["objective"], brief.get("criteria"))
         minutes = budget_minutes(brief)
         prompt = render_prompt(playbook, brief, permission, minutes)
         if args.command == "render":

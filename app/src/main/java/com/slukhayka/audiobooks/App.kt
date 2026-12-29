@@ -1921,6 +1921,7 @@ open class App : Application() {
         // Simulated processes can share a JVM. A delayed catalog import must
         // not run against an Application that has already been torn down.
         startupScope.cancel()
+        achievementScope.cancel()
         super.onTerminate()
     }
 

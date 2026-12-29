@@ -1,6 +1,12 @@
 package com.slukhayka.audiobooks.data.repository
 
 import android.content.Context
+import com.slukhayka.audiobooks.data.search.GlobalSearchUpdate
+import com.slukhayka.audiobooks.data.source.SourceRequestClass
+import kotlinx.coroutines.CancellationException
+import org.junit.Assert.assertThrows
+import com.slukhayka.audiobooks.data.source.SluhayuaAdapter
+import com.slukhayka.audiobooks.testing.FakeFetcher
 import okhttp3.ResponseBody.Companion.toResponseBody
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -69,7 +75,8 @@ class GlobalSearchRepositoryTest {
         override val sourceId: String,
         private val searchBooks: List<SourceBook> = emptyList(),
         private val feedBooks: List<SourceBook> = emptyList(),
-        private val detail: SourceBookDetail? = null
+        private val detail: SourceBookDetail? = null,
+        override val supportsSearch: Boolean = true
     ) : SourceAdapter {
         override suspend fun search(query: String): List<SourceBook> =
             searchBooks.filter { it.title.contains(query, ignoreCase = true) || it.author.contains(query, ignoreCase = true) }
@@ -183,6 +190,54 @@ class GlobalSearchRepositoryTest {
         deferred = false
         assertEquals(2, repository.refreshUnifiedCatalog().size)
         assertFalse(repository.unifiedCatalogHasSourceFailures.value)
+    }
+
+    @Test
+    fun `a successful empty SluhayUA search settles without a second feed request`() = runBlocking {
+        val endpoint = "https://sluhay.com.ua/find/allcards?search=%D0%BA%D0%BE%D0%B1%D0%B7%D0%B0%D1%80&page=1"
+        val fetcher = FakeFetcher(mapOf(endpoint to """{"cards":[],"pageCount":1}"""))
+        val updates = mutableListOf<GlobalSearchUpdate>()
+
+        val results = repo(SluhayuaAdapter(fetcher)).searchAllSources("кобзар", onUpdate = { updates += it })
+
+        assertTrue(results.isEmpty())
+        assertEquals(listOf(endpoint), fetcher.requestedUrls)
+        assertEquals(listOf(true, true, false), updates.map { it.isSearchingSources })
+        assertEquals(false, updates.last().hasSourceFailures)
+    }
+
+    @Test
+    fun `an unavailable SluhayUA search settles as partial without hiding another source`() = runBlocking {
+        val fetcher = FakeFetcher()
+        val updates = mutableListOf<GlobalSearchUpdate>()
+        val catalog = repo(SluhayuaAdapter(fetcher), FakeAdapter("knigionline",
+            searchBooks = listOf(book("Кобзар", "Тарас Шевченко", "knigionline"))))
+
+        val result = catalog.searchAllSources("кобзар", onUpdate = { updates += it })
+
+        assertEquals(listOf("Кобзар"), result.map { it.title })
+        assertEquals(1, fetcher.requestedUrls.size)
+        assertEquals(listOf(true, true, true, false), updates.map { it.isSearchingSources })
+        assertTrue(updates.last().hasSourceFailures)
+    }
+
+    @Test
+    fun `cancelling SluhayUA search never fetches a feed or publishes a settled answer`() {
+        var requests = 0
+        val fetcher = object : FakeFetcher() {
+            override fun getText(url: String, extraHeaders: Map<String, String>,
+                requestClass: SourceRequestClass,
+                cacheTtlMillis: Long): String {
+                requests++
+                throw CancellationException("listener cancelled")
+            }
+        }
+        val updates = mutableListOf<GlobalSearchUpdate>()
+        assertThrows(CancellationException::class.java) {
+            runBlocking { repo(SluhayuaAdapter(fetcher)).searchAllSources("кобзар", onUpdate = { updates += it }) }
+        }
+        assertEquals(1, requests)
+        assertEquals(listOf(true), updates.map { it.isSearchingSources })
     }
 
     @Test
@@ -321,7 +376,7 @@ class GlobalSearchRepositoryTest {
     fun `global search queries all sources and merges deduped into one Work card`() = runBlocking {
         val repository = repo(
             FakeAdapter("sluhayua", searchBooks = listOf(book("Кобзар", "Тарас Шевченко", "sluhayua"))),
-            FakeAdapter("soundbooks", feedBooks = listOf(book("КОБЗАР", "Тарас Шевченко", "soundbooks")))
+            FakeAdapter("soundbooks", feedBooks = listOf(book("КОБЗАР", "Тарас Шевченко", "soundbooks")), supportsSearch = false)
         )
 
         val results = repository.searchAllSources("кобзар")
@@ -336,7 +391,7 @@ class GlobalSearchRepositoryTest {
     fun `feed-only sources are discovered by the query`() = runBlocking {
         val repository = repo(
             FakeAdapter("sluhayua"), // no search hits
-            FakeAdapter("lihtar", feedBooks = listOf(book("Лісова пісня", "", "lihtar")))
+            FakeAdapter("lihtar", feedBooks = listOf(book("Лісова пісня", "", "lihtar")), supportsSearch = false)
         )
 
         assertEquals(1, repository.searchAllSources("лісова").size)
@@ -358,7 +413,7 @@ class GlobalSearchRepositoryTest {
         )
         val repository = repo(
             FakeAdapter("sluhayua", searchBooks = listOf(book("Кобзар", "Тарас Шевченко", "sluhayua"))),
-            FakeAdapter("audiobookmp3", feedBooks = listOf(book("Кобзар", "", "audiobookmp3")), detail = detail)
+            FakeAdapter("audiobookmp3", feedBooks = listOf(book("Кобзар", "", "audiobookmp3")), detail = detail, supportsSearch = false)
         )
 
         val results = repository.searchAllSources("кобзар")
@@ -437,7 +492,8 @@ class GlobalSearchRepositoryTest {
     private class CountingAdapter(
         override val sourceId: String,
         private val searchBooks: List<SourceBook> = emptyList(),
-        private val feedBooks: List<SourceBook> = emptyList()
+        private val feedBooks: List<SourceBook> = emptyList(),
+        override val supportsSearch: Boolean = true
     ) : SourceAdapter {
         var searchCalls = 0
         var feedCalls = 0
@@ -603,7 +659,8 @@ class GlobalSearchRepositoryTest {
         // always did; the replacement volley consumes the same seam.
         val adapter = CountingAdapter(
             "soundbooks",
-            feedBooks = listOf(book("Кобзар", "Тарас Шевченко", "soundbooks"))
+            feedBooks = listOf(book("Кобзар", "Тарас Шевченко", "soundbooks")),
+            supportsSearch = false
         )
         val repository = repo(adapter)
 
@@ -611,6 +668,7 @@ class GlobalSearchRepositoryTest {
 
         assertEquals(1, found.size)
         assertEquals("soundbooks", found.single().sourceId)
+        assertEquals(0, adapter.searchCalls)
         assertEquals(1, adapter.feedCalls)
     }
 

@@ -1211,21 +1211,20 @@ class SourceCatalog(
         val clean = query.trim()
         if (clean.isBlank()) return SourceSearchOutcome(emptyList(), failed = false)
         var failed = false
-        val directObservation = com.slukhayka.audiobooks.data.source.SourceRequestStatus.observe {
-            try {
-                adapter.search(clean)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                failed = true
-                Log.w("SourceCatalog", "search source=${adapter.sourceId} endpoint failed=${failure.javaClass.simpleName}")
-                emptyList()
+        val books = if (adapter.supportsSearch) {
+            val directObservation = com.slukhayka.audiobooks.data.source.SourceRequestStatus.observe {
+                try {
+                    adapter.search(clean)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    failed = true
+                    Log.w("SourceCatalog", "search source=${adapter.sourceId} endpoint failed=${failure.javaClass.simpleName}")
+                    emptyList()
+                }
             }
-        }
-        failed = failed || directObservation.incomplete
-        val direct = directObservation.value
-        val books = if (direct.isNotEmpty()) {
-            direct.map { it.effectiveFor(adapter) }
+            failed = failed || directObservation.incomplete
+            directObservation.value.map { it.effectiveFor(adapter) }
         } else {
             newFeedFor(adapter, onFailure = { failed = true })
                 .map { it.effectiveFor(adapter) }
@@ -1238,7 +1237,7 @@ class SourceCatalog(
                 }
         }
         currentCoroutineContext().ensureActive()
-        Log.d("SourceCatalog", "search source=${adapter.sourceId} path=${if (direct.isEmpty()) "feed" else "endpoint"} matches=${books.size} failed=$failed")
+        Log.d("SourceCatalog", "search source=${adapter.sourceId} path=${if (adapter.supportsSearch) "endpoint" else "feed"} matches=${books.size} failed=$failed")
         return SourceSearchOutcome(books, failed)
     }
 

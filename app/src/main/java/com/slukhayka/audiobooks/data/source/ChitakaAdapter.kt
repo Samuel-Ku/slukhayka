@@ -36,6 +36,7 @@ class ChitakaAdapter(
 
     /** The catalogue speaks Ukrainian. */
     override val contentLanguage = LanguageCode.UKRAINIAN
+    override val supportsSearch: Boolean = false
 
     /**
      * No server-side search through query strings (robots `Disallow: *?*`)

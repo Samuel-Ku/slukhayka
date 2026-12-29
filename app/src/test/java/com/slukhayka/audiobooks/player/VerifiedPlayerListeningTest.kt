@@ -124,8 +124,9 @@ class VerifiedPlayerListeningTest {
             onListeningObservation = { if (it is ListeningObservation.Played) durations += it.millis },
             onActualPlaybackStarted = starts::add, onBookCompleted = completed::add)
         val receiver = object : CastEngineHook {
-            override val isActive = true
+            override var isActive = true
             override fun play() = Unit
+            override fun stopAndClear() { isActive = false }
             override fun pause() = Unit
             override fun seekTo(positionMs: Long) = Unit
             override fun setPlaybackSpeed(speed: Float) = Unit
@@ -371,8 +372,9 @@ class VerifiedPlayerListeningTest {
             injectedPlayerFactory = factory, ioDispatcher = dispatcher,
             widgetSyncEnabled = false, onBookCompleted = completed::add)
         val receiver = object : CastEngineHook {
-            override val isActive = true
+            override var isActive = true
             override fun play() = Unit
+            override fun stopAndClear() { isActive = false }
             override fun pause() = Unit
             override fun seekTo(positionMs: Long) = Unit
             override fun setPlaybackSpeed(speed: Float) = Unit
@@ -575,8 +577,9 @@ class VerifiedPlayerListeningTest {
             injectedPlayerFactory = factory, ioDispatcher = dispatcher, widgetSyncEnabled = false,
             monotonicNow = { now })
         val receiver = object : CastEngineHook {
-            override val isActive = true
+            override var isActive = true
             override fun play() = Unit
+            override fun stopAndClear() { isActive = false }
             override fun pause() = Unit
             override fun seekTo(positionMs: Long) = Unit
             override fun setPlaybackSpeed(speed: Float) = Unit

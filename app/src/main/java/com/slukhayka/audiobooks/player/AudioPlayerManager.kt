@@ -173,6 +173,8 @@ internal interface CastEngineHook {
 
     fun pause()
 
+    fun stopAndClear()
+
     fun seekTo(positionMs: Long)
 
     fun prepareChapter(chapterIndex: Int, startPositionMs: Long, autoPlay: Boolean)
@@ -595,6 +597,9 @@ class AudioPlayerManager(
      * only source of truth for play state and position.
      */
     internal fun activateCastTakeover() {
+        // A pending local resolution or recovery may complete after the receiver takes over.
+        prepareRequestId++
+        prepareTimeoutJob?.cancel()
         releaseAudioEffects()
         shouldAutoPlay = false
         stopActualListening()
@@ -1224,6 +1229,7 @@ class AudioPlayerManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (isCasting) return
             prepareTimeoutJob?.cancel()
             Log.w("AudioPlayer", "Stream playback error (${error.errorCodeName}) for URL: ${currentTrack?.url}")
             val responseCode = StreamHealPolicy.responseCodeOf(error)
@@ -2098,7 +2104,7 @@ class AudioPlayerManager(
             // resolution is a network extraction, so it runs off the player
             // thread; isBuffering (set above) stays honest and the prepare
             // timeout armed above still bounds the wait.
-            if (YouTubeTracks.isYouTubeWatchUrl(persistedUrl)) {
+            if (!hasLocal && YouTubeTracks.isYouTubeWatchUrl(persistedUrl)) {
                 mp.pause()
                 mp.stop()
                 // Launch on the player's main scope; only the resolution
@@ -2514,24 +2520,25 @@ class AudioPlayerManager(
             _playerState.value = _playerState.value.copy(currentPositionMs = targetMs)
         }
 
+        // A buffering receiver can seek now. Only its status can confirm the new checkpoint.
+        castEngineHook?.takeIf { it.isActive }?.let { hook ->
+            if (_playerState.value.isBuffering) {
+                pendingManualProgressCheckpoint = ManualProgressCheckpoint(prepareRequestId, chapterIdx)
+            } else {
+                saveCurrentProgressToDb()
+            }
+            hook.seekTo(targetMs)
+            return
+        }
+
         // Seek requested while the engine is still preparing/buffering: the
         // player cannot honour it now, so arm the one-shot READY seek instead.
         // Zero also replaces any pending nonzero resume or rebuffer position.
         if (_playerState.value.isBuffering) {
             pendingResumeSeekMs = targetMs
-            if (!isCasting && pendingRewind != null) {
+            if (pendingRewind != null) {
                 pendingManualProgressCheckpoint = ManualProgressCheckpoint(prepareRequestId, chapterIdx)
             }
-            return
-        }
-
-        // Cast keeps its existing receiver protocol; local confirmation follows accepted seek.
-        if (isCasting) saveCurrentProgressToDb()
-
-        // ADR-0024 (#362): a remote seek rides the same history bookkeeping
-        // above; only the engine command routes to the receiver.
-        castEngineHook?.takeIf { it.isActive }?.let { hook ->
-            hook.seekTo(targetMs)
             return
         }
 
@@ -3228,6 +3235,7 @@ class AudioPlayerManager(
         structureReloadSequence++
         loadRequestSequence++
         prepareRequestId++
+        castEngineHook?.takeIf { it.isActive }?.stopAndClear()
         // The session is gone: forget the timer state too, not just the ticker.
         sleepTimerModule.reset()
         prepareTimeoutJob?.cancel()

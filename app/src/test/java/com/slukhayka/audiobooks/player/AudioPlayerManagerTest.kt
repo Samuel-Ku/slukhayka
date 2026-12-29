@@ -61,7 +61,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class AudioPlayerManagerTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -2148,6 +2148,29 @@ class AudioPlayerManagerTest {
 
         // Assert -- no fabricated RESUME event for a book that never played.
         assertEventCountStays(1)
+    }
+
+    @Test
+    fun `downloaded youtube chapter plays offline without resolving the watch URL`() {
+        var resolutions = 0
+        playerTest(resolver = { resolutions++; null }) { manager, factory ->
+            val file = java.io.File.createTempFile("youtube", ".mp3", context.cacheDir)
+            try {
+                file.writeBytes(ByteArray(1024))
+                val track = playable[0].track!!.copy(
+                    url = YOUTUBE_WATCH_URL, localFilePath = file.absolutePath, isDownloaded = true
+                )
+                manager.loadAndPlayBook(
+                    book, chapters, playable = listOf(playable[0].copy(track = track)), autoPlay = true
+                )
+                runCurrent()
+                assertEquals(0, resolutions)
+                assertEquals(1, factory.current.prepareCount)
+                assertEquals(android.net.Uri.fromFile(file).toString(), factory.current.lastMediaItemUri)
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     @Test

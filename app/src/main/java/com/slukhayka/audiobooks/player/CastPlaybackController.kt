@@ -243,8 +243,8 @@ class CastPlaybackController(
      * (#1751). The hand-back method writes it AFTER its `prepareChapter`,
      * because that prepare clears `lastErrorMsg`.
      */
-    private fun endCasting(outcome: CastSessionOutcome? = null) {
-        val resume = castPlayer?.let { player ->
+    private fun endCasting(outcome: CastSessionOutcome? = null, handBack: Boolean = true) {
+        val resume = castPlayer?.takeIf { handBack }?.let { player ->
             manager.captureCastResumePosition(
                 runCatching { player.currentMediaItemIndex }.getOrDefault(0),
                 runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L))
@@ -263,7 +263,12 @@ class CastPlaybackController(
         castPlayer = null
         onActiveChanged(false)
 
-        val (chapterIndex, positionMs) = resume ?: (0 to 0L)
+        if (!handBack) {
+            runCatching { player.stop() }
+            runCatching { player.clearMediaItems() }
+            chapterUrls = emptyList()
+            bookId = null
+        }
         val speed = runCatching { player.playbackParameters.speed }.getOrDefault(
             manager.castSnapshot().playbackSpeed
         )
@@ -273,6 +278,7 @@ class CastPlaybackController(
 
         sessionPlayerSwapper?.invoke(null)
 
+        val (chapterIndex, positionMs) = resume ?: return
         manager.finishCastHandback(outcome, chapterIndex, positionMs, speed)
         Log.i(TAG, "Cast ended (${outcome ?: "aborted"}) → local paused at ch$chapterIndex @$positionMs")
     }
@@ -369,6 +375,7 @@ class CastPlaybackController(
         "http://$host:${started.port}${started.pathPrefix}/ch$index"
 
     private fun mirrorFrom(player: Player) {
+        if (player !== castPlayer) return
         val playing = runCatching { player.isPlaying }.getOrDefault(false)
         val buffering = runCatching { player.playbackState == Player.STATE_BUFFERING }.getOrDefault(false)
         val position = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
@@ -393,6 +400,13 @@ class CastPlaybackController(
 
     override fun pause() {
         castPlayer?.pause()
+    }
+
+    override fun stopAndClear() {
+        if (!isActive) return
+        // The book is being removed. A normal handback would prepare it again on the phone.
+        endCasting(handBack = false)
+        runCatching { castContextOrNull()?.sessionManager?.endCurrentSession(true) }
     }
 
     override fun seekTo(positionMs: Long) {

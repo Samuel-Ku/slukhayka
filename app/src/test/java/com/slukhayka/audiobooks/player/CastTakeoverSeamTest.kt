@@ -106,6 +106,53 @@ class CastTakeoverSeamTest {
                     manager.playerState.value.currentChapterIndex
                 )
                 assertEquals("the receiver received no local advance", 0, receiver.prepareCalls)
+
+                manager.mirrorCastState { it.copy(isPlaying = true, isBuffering = false) }
+                val remoteState = manager.playerState.value
+                engine.simulateNetworkError()
+                runCurrent()
+                assertEquals("a late local failure cannot interrupt Cast", remoteState, manager.playerState.value)
+            } finally {
+                manager.release()
+            }
+        }
+
+    @Test
+    fun `a buffering receiver gets the seek and stops when the book is removed`() =
+        runTest(dispatcher) {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val book = TestDataFactory.dataBooks().first()
+            val chapters = TestDataFactory.dataChapters().filter { it.bookId == book.id }
+            val playable = playable(book, chapters)
+            val factory = RecordingPlayerFactory()
+            val manager = AudioPlayerManager(
+                context,
+                ListeningStateStore(
+                    FakeAudiobookDao(TestDataFactory.dataBooks(), TestDataFactory.dataChapters()),
+                    dispatcher
+                ),
+                { playable },
+                injectedPlayerFactory = factory,
+                ioDispatcher = dispatcher,
+                widgetSyncEnabled = false
+            )
+            try {
+                manager.loadAndPlayBook(book, chapters, playable, autoPlay = false)
+                runCurrent()
+                val receiver = FakeCastHook()
+                manager.attachCastHook(receiver)
+                manager.activateCastTakeover()
+                manager.mirrorCastState { it.copy(isBuffering = true, durationMs = 60_000L) }
+                val prepares = factory.current.prepareCount
+
+                manager.seekTo(24_000L)
+                assertEquals(listOf(24_000L), receiver.seeks)
+
+                manager.stopAndClear()
+                runCurrent()
+                assertFalse(manager.isCasting)
+                assertNull(manager.playerState.value.currentBook)
+                assertEquals("no local handback after removal", prepares, factory.current.prepareCount)
             } finally {
                 manager.release()
             }
@@ -406,7 +453,9 @@ class CastTakeoverSeamTest {
 
         override fun play() = Unit
         override fun pause() = Unit
-        override fun seekTo(positionMs: Long) = Unit
+        val seeks = mutableListOf<Long>()
+        override fun seekTo(positionMs: Long) { seeks += positionMs }
+        override fun stopAndClear() { isActive = false }
         override fun prepareChapter(chapterIndex: Int, startPositionMs: Long, autoPlay: Boolean) {
             prepareCalls++
         }

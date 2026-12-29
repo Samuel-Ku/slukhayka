@@ -497,10 +497,9 @@ def delete_branch(name, sha):
     `--force-with-lease` пінить ref на доведений sha: якщо гілка рушила після
     збору фактів, видалення відмовляє, а не зносить нову роботу.
 
-    Спершу пробуємо `origin` (у CI це HTTPS із токеном, і він працює). Якщо не
-    вдався — та сама дія по HTTPS із токеном `gh`: SSH цієї машини зламаний
-    (власник `/etc/ssh/ssh_config.d/20-omarchy-keepalive.conf`), і без цього
-    документована ручна команда не могла б видалити нічого.
+    Під час ручного видалення спершу пробуємо `origin`. Якщо push не вдався,
+    повторюємо його через HTTPS із тим самим lease та обліковими даними `gh`.
+    Нічний звіт не викликає цю функцію.
     """
     lease = f"--force-with-lease=refs/heads/{name}:{sha}"
     result = git("push", lease, "origin", "--delete", name, check=False)

@@ -16,8 +16,12 @@ class CheckoutScopeTest(unittest.TestCase):
                 # Step guards alone still allocate a runner per matrix entry.
                 header = steps.split("    steps:", 1)[0]
                 release_dependency = job in ("jvm-partitions", "accessibility-api35")
-                prefix = "github.event_name != 'pull_request' || " if release_dependency else ""
-                self.assertIn(f"    if: {prefix}needs.classify.outputs.{scope} == 'true'", header.splitlines())
+                condition = f"    if: needs.classify.outputs.{scope} == 'true'"
+                if release_dependency:
+                    # Signing waits for these jobs even on a docs-only release.
+                    condition += (" || github.event_name == 'workflow_dispatch'"
+                                  " || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))")
+                self.assertIn(condition, header.splitlines())
                 checkout = steps.split("      - name: Checkout\n", 1)[1].split("      - name:", 1)[0]
                 self.assertIn(f"if: needs.classify.outputs.{scope} == 'true'", checkout)
                 self.assertIn("uses: actions/checkout@", checkout)

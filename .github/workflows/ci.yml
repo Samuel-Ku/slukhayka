@@ -542,7 +542,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [classify]
-    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'
+    if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     strategy:
       fail-fast: false
       matrix:
@@ -1110,7 +1110,7 @@ jobs:
   accessibility-api35:
     name: Accessibility journey (API 35)
     needs: [release-lineage, classify]
-    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'
+    if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # A signed candidate must pass the real listener accessibility journey.

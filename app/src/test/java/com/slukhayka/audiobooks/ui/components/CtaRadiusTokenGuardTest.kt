@@ -43,6 +43,19 @@ import java.io.File
  */
 class CtaRadiusTokenGuardTest {
 
+    @Test
+    fun onlyARealFeedSortTagExemptsAPillButton() {
+        val fixture = """
+            Button(shape = CircleShape, /* Modifier.testTag("feed_sort") */ onClick = {})
+            Button(shape = CircleShape, label = "feed_sort", modifier = Modifier.testTag("something"))
+            OutlinedButton(shape = CircleShape, modifier = Modifier.testTag("feed_sort"))
+        """.trimIndent()
+
+        val violations = CtaRadiusGuard.buttonViolations("fixture.kt", fixture)
+        assertEquals(listOf("Button call", "Button call"), violations.map { it.where })
+    }
+
+
     private val sourceRoot: File by lazy {
         // Gradle runs unit tests with cwd = app/.
         val candidates = listOf(

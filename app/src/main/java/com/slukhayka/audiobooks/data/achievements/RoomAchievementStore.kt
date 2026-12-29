@@ -48,22 +48,9 @@ class RoomAchievementStore(private val dao: AchievementDao, private val now: () 
 
     override fun observeShowcase() = dao.observePinned().map { rows -> rows.map { it.external() } }
 
-    /**
-     * Rewrites the whole showcase from the rule's answer, oldest first.
-     *
-     * The timestamps step forward by one so the ORDER survives the round trip:
-     * marking every kept id with the same `now()` would make «newest first»
-     * meaningless, and the fourth pin would evict an arbitrary award instead of
-     * the oldest one.
-     */
-    private suspend fun rewriteShowcase(keep: List<String>) {
-        dao.clearPinned()
-        val base = now()
-        keep.forEachIndexed { index, id -> dao.markPinned(listOf(id), base + index) }
-    }
+    override suspend fun pin(id: String) = dao.updateShowcase(id, true, now())
 
-    override suspend fun pin(id: String) = rewriteShowcase(AchievementShowcase.afterPin(dao.pinnedIds(), id))
+    override suspend fun unpin(id: String) = dao.updateShowcase(id, false, now())
 
-    override suspend fun unpin(id: String) = rewriteShowcase(AchievementShowcase.afterUnpin(dao.pinnedIds(), id))
     private fun AchievementEntity.external() = EarnedAchievement(id, earnedAt, seenAt)
 }

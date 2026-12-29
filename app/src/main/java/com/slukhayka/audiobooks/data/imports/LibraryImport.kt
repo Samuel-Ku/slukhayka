@@ -560,11 +560,8 @@ class LibraryImport(
             val adapter = sourceAdapters.firstOrNull { it.sourceId == sourceId }
                 ?: return@withContext null
             val store = profileStore
-            // Read-skip: the shared key is the Edition id, which derives from
-            // title|author|narrator — so only a caller that knows the Work
-            // identity can ask the shared base at all. The entry is fetched
-            // ONCE and serves both the fresh check and the stale fail-open.
-            val editionId = known?.let { editionIdOf(sourceId, it) }
+            val language = com.slukhayka.audiobooks.data.LanguageCode.normalize(adapter.contentLanguage).orEmpty()
+            val editionId = known?.let { editionIdOf(sourceId, it, language) }
             val entry = when {
                 sourceId == "4read" && known != null && verifiedProfileReader != null -> when (
                     val verified = verifiedProfileReader.read(sourceId, editionId!!)
@@ -576,8 +573,14 @@ class LibraryImport(
                     VerifiedProfileReadOutcome.BrowserRequired,
                     VerifiedProfileReadOutcome.Missing -> return@withContext null
                 }
-                known != null && store != null ->
-                    runCatching { store.getProfileEntry(sourceId, editionId!!) }.getOrNull()
+                known != null && store != null -> try {
+                    store.getProfileEntry(sourceId, editionId!!)
+                        ?: if (language.isNotBlank()) store.getProfileEntry(sourceId, editionIdOf(sourceId, known, "")) else null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 else -> null
             }
             if (entry != null && ProfileFreshness.isFresh(entry.resolvedAt, System.currentTimeMillis()) &&
@@ -586,36 +589,32 @@ class LibraryImport(
                 // A cache hit is imported WITHOUT the page — and never
                 // re-written back (no resolution happened; a re-write would
                 // roll the freshness forward and burn the write quota).
-                val imported = runCatching {
-                    importBookFromSource(sourceId, detailFromProfile(known!!, entry.profile, url), writeBackProfile = false, origin = origin, onNewBookImported = onNewBookImported)
-                }.getOrNull()
-                if (imported != null) return@withContext imported
+                return@withContext importBookFromSource(sourceId, detailFromProfile(known!!, entry.profile, url),
+                    writeBackProfile = false, origin = origin, onNewBookImported = onNewBookImported)
             }
-            try {
-                val detail = adapter.fetchBookPage(url)
-                if (detail.chapters.isEmpty()) return@withContext null
-                // The card's cover survives a page that carries none (see
-                // KnownBookIdentity.coverImageUrl).
-                val withCover = if (detail.coverImageUrl == null && known?.coverImageUrl != null) {
-                    detail.copy(coverImageUrl = known.coverImageUrl)
-                } else detail
-                val withSeries = known?.takeIf { identity ->
-                    withCover.series == null && !identity.seriesTitle.isNullOrBlank() &&
-                        MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(withCover.title, withCover.author)) ==
-                            MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(identity.title, identity.author)) &&
-                        MergeKey.normalizePerson(withCover.author) == MergeKey.normalizePerson(identity.author)
-                }?.let { identity -> withCover.copy(series = SeriesRef(identity.seriesTitle!!)) } ?: withCover
-                importBookFromSource(sourceId, withSeries, origin = origin, onNewBookImported = onNewBookImported)
-            } catch (e: Exception) {
-                // Fail-open: the re-fetch failed (source down / Cloudflare) —
-                // serve the STALE profile when one exists, never nothing, and
-                // never re-write it (the page was not resolved).
-                if (entry != null && entry.profile.chapters.isNotEmpty()) {
-                    runCatching {
-                        importBookFromSource(sourceId, detailFromProfile(known!!, entry.profile, url), writeBackProfile = false, origin = origin, onNewBookImported = onNewBookImported)
-                    }.getOrNull()
-                } else null
+            val detail = try {
+                adapter.fetchBookPage(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Only a failed page fetch can fall back. Import may already have committed.
+                if (entry == null || entry.profile.chapters.isEmpty()) return@withContext null
+                return@withContext importBookFromSource(sourceId, detailFromProfile(known!!, entry.profile, url),
+                    writeBackProfile = false, origin = origin, onNewBookImported = onNewBookImported)
             }
+            if (detail.chapters.isEmpty()) return@withContext null
+            // The card's cover survives a page that carries none (see
+            // KnownBookIdentity.coverImageUrl).
+            val withCover = if (detail.coverImageUrl == null && known?.coverImageUrl != null) {
+                detail.copy(coverImageUrl = known.coverImageUrl)
+            } else detail
+            val withSeries = known?.takeIf { identity ->
+                withCover.series == null && !identity.seriesTitle.isNullOrBlank() &&
+                    MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(withCover.title, withCover.author)) ==
+                        MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(identity.title, identity.author)) &&
+                    MergeKey.normalizePerson(withCover.author) == MergeKey.normalizePerson(identity.author)
+            }?.let { identity -> withCover.copy(series = SeriesRef(identity.seriesTitle!!)) } ?: withCover
+            importBookFromSource(sourceId, withSeries, origin = origin, onNewBookImported = onNewBookImported)
         }
 
     /**
@@ -715,17 +714,21 @@ class LibraryImport(
         siblingBookId: String,
         claimedNarrator: String
     ): AudiobookEntity? = withContext(Dispatchers.IO) {
-        val siblingMergeKey = dao.getAudiobookById(siblingBookId)?.mergeKey
+        var removedKey: String? = null
         val merged = localWriteMutex.withLock {
             var result: AudiobookEntity? = null
             // The sibling mapping and physical tracks must describe one snapshot.
             // Room serializes this batch with reorder, attachment and recovery writes.
-            writeBatchRunner { result = claimSameNarrationRows(currentBookId, siblingBookId, claimedNarrator) }
+            writeBatchRunner {
+                val key = dao.getAudiobookById(siblingBookId)?.mergeKey
+                result = claimSameNarrationRows(currentBookId, siblingBookId, claimedNarrator)
+                if (result != null && !key.isNullOrBlank() && key != result?.mergeKey &&
+                    dao.getPersonalAudiobooksOnce().none { it.mergeKey == key }
+                ) removedKey = key
+            }
             result
         }
-        if (merged != null) runCatching {
-            siblingMergeKey?.takeIf { it.isNotBlank() }?.let { workRelationshipsSync?.pushTombstone(it) }
-        }
+        removedKey?.let { key -> runCatching { workRelationshipsSync?.pushTombstone(key) } }
         merged
     }
 
@@ -831,16 +834,14 @@ class LibraryImport(
             dao.reparentWorkSourceEditions(it.id, targetEditionId)
         }
         val siblingSources = dao.getSourcesForBookSync(siblingBookId)
-        val reAnchored = siblingSources.map { source ->
-            source.copy(id = "${source.type}-$targetEditionId", bookId = currentBookId, editionId = targetEditionId)
-        }
-        val reAnchoredIdsOldToNew = siblingSources.map { it.id } zip reAnchored.map { it.id }
+        // A provider can supply several URLs. Keep their globally unique Source ids.
+        val reAnchored = siblingSources.map { it.copy(bookId = currentBookId, editionId = targetEditionId) }
         val tracks = dao.getTracksForBookSync(siblingBookId).map { track ->
-            val sourceId = track.sourceId
-            val newSourceId = reAnchoredIdsOldToNew.firstOrNull { it.first == sourceId }?.second ?: sourceId
             val providerIndex = siblingProviderIndices[track.trackIndex] ?: track.trackIndex
-            track.copy(id = MetadataAssertions.trackId(newSourceId, providerIndex), sourceId = newSourceId, trackIndex = providerIndex)
+            track.copy(id = MetadataAssertions.trackId(track.sourceId, providerIndex), trackIndex = providerIndex)
         }
+        // Discard the old ordering before insertTracks projects onto the current card.
+        dao.deleteTracksForBook(siblingBookId)
         dao.insertSources(reAnchored)
         dao.insertTracks(tracks)
 
@@ -851,7 +852,6 @@ class LibraryImport(
         // same page re-anchor onto the surviving card instead of spawning a
         // duplicate narration).
         LocalFolderMemory(dao).reparent(siblingBookId, currentBookId)
-        dao.deleteTracksForBook(siblingBookId)
         dao.deleteSourcesForBook(siblingBookId)
         dao.deleteChaptersForBook(siblingBookId)
         dao.deleteBookmarksForBook(siblingBookId)
@@ -876,9 +876,9 @@ class LibraryImport(
      * (blank → the per-source placeholder), so the read key always matches
      * the key a resolution wrote back under.
      */
-    private fun editionIdOf(sourceId: String, identity: KnownBookIdentity): String {
+    private fun editionIdOf(sourceId: String, identity: KnownBookIdentity, language: String): String {
         val narrator = MetadataAssertions.normalizeClaimedText(identity.narrator) ?: "$sourceId narrator"
-        return EditionId.forBook(MergeKey.catalogKeyFor(identity.title, identity.author, identity.seriesTitle), "", narrator, "")
+        return EditionId.forBook(MergeKey.catalogKeyFor(identity.title, identity.author, identity.seriesTitle), "", narrator, language)
     }
 
     /** Materialises a cached profile back into the import seam's detail shape. */
@@ -1452,12 +1452,15 @@ class LibraryImport(
                 // narration, different variant) we add a SECOND Source to the SAME
                 // Edition and re-parent the source rows to the existing library copy.
                 val existingEdition = dao.getEditionById(editionId)
-                val editionBookId: String = if (existingEdition != null) {
-                    dao.findByMergeKey(mergeKey)?.id ?: bookId
-                } else {
-                    bookId
+                // Older submissions store the bibliographic Work in edition.workId.
+                // Their Sources and chapters still identify the exact rendition card.
+                val owner = existingEdition?.let {
+                    dao.getSourcesForEditionSync(editionId).firstOrNull()?.bookId
+                        ?: dao.getChaptersListForEdition(editionId).firstOrNull()?.bookId
+                        ?: dao.findBookByEditionId(editionId)?.id
                 }
-                if (existingEdition == null) {
+                val editionBookId = owner ?: bookId
+                if (owner == null) {
                     dao.insertEdition(
                         EditionEntity(
                             id = editionId,
@@ -1511,7 +1514,7 @@ class LibraryImport(
                 // Logical chapters: extend to the observed list (chapter → track is
                 // 1:1 by index today, ADR-0007 — per-source topology is future work),
                 // so a variant with more chapters never loses an anchor.
-                val existingChapters = existingEdition?.totalChapters ?: 0
+                val existingChapters = if (owner == null) 0 else existingEdition?.totalChapters ?: 0
                 if (plan.chapters.size > existingChapters) {
                     dao.insertChapters(
                         plan.chapters.drop(existingChapters).mapIndexed { offset, chapter ->
@@ -1560,8 +1563,7 @@ class LibraryImport(
                     }
                 )
                 dao.linkWorkSourceEdition(workId.ifBlank { editionBookId }, "youtube", url, editionId)
-                // An explicit add is a user action: a tombstone of the Work is cleared.
-                dao.deleteTombstone(workId.ifBlank { editionBookId })
+                dao.deleteTombstone(editionBookId)
                 if (!explicitOrder.isNullOrEmpty()) {
                     val snapshot = dao.getChapterPlaybackSnapshot(editionBookId)
                     val originalIds = snapshot.originalChapterIds
@@ -2526,7 +2528,7 @@ class LibraryImport(
                         entry.sizeBytes,
                         entry.lastModifiedMs
                     ) ?: try {
-                        contentHashOf(entry.openStream())
+                        entry.openStream().use(::contentHashOf)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -2884,7 +2886,7 @@ class LibraryImport(
             var skipped = 0
             val picked = entries.mapNotNull { entry ->
                 val hash = try {
-                    contentHashOf(entry.openStream())
+                    entry.openStream().use(::contentHashOf)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

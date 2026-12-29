@@ -18,7 +18,7 @@ class ResumeStartTest {
     private data class ResumeCase(
         val name: String,
         val requestedChapter: Int?,
-        val savedChapter: Int,
+        val savedChapter: Int?,
         val savedPosition: Long,
         val pausedAtEpochMs: Long?,
         val nowEpochMs: Long,
@@ -44,7 +44,7 @@ class ResumeStartTest {
             // --- first ever play: no progress, no request -------------------
             ResumeCase(
                 "no progress and no request starts at chapter zero position zero",
-                requestedChapter = null, savedChapter = 0, savedPosition = 0L,
+                requestedChapter = null, savedChapter = null, savedPosition = 0L,
                 pausedAtEpochMs = null, nowEpochMs = 1_000L,
                 expected = ResumeStart(0, 0L)
             ),
@@ -103,7 +103,7 @@ class ResumeStartTest {
             ),
             ResumeCase(
                 "explicit chapter with no progress starts that chapter at zero",
-                requestedChapter = 7, savedChapter = 0, savedPosition = 0L,
+                requestedChapter = 7, savedChapter = null, savedPosition = 0L,
                 pausedAtEpochMs = null, nowEpochMs = 1_000L,
                 expected = ResumeStart(7, 0L)
             ),
@@ -116,7 +116,7 @@ class ResumeStartTest {
         )
 
         cases.forEach { c ->
-            val progress = PlaybackProgressEntity(
+            val progress = if (c.savedChapter == null) null else PlaybackProgressEntity(
                 editionId = "edition-1",
                 bookId = "book-1",
                 currentChapterIndex = c.savedChapter,

@@ -203,7 +203,7 @@ class AbandonedBooks(
      * (ADR-0014).
      */
     private fun markIsLive(bookId: String): Flow<Boolean> = combine(
-        dao.getPlaybackProgress(bookId),
+        listeningState.observeProgress(bookId),
         dao.getChaptersForBook(bookId),
         dao.observeAudiobookById(bookId)
     ) { progress, chapters, book ->

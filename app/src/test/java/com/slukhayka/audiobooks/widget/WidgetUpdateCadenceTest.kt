@@ -43,7 +43,7 @@ class WidgetUpdateCadenceTest {
         )
         assertEquals(
             WidgetUpdateKind.DISCRETE,
-            cadence.decide(state(bookId = "book-2", chapter = "Розділ 1", position = 0), 2_000L)
+            cadence.decide(state(bookId = "book-2", chapter = "Розділ 2", position = 0), 2_000L)
         )
     }
 

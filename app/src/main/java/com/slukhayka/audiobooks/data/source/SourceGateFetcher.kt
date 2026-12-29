@@ -28,7 +28,7 @@ class SourceGateFetcher(
     override suspend fun getText(url: String, endpoint: SourceEndpoint): String {
         val profile = profileFor(endpoint)
         return when (val outcome = SourceRequestStatus.record(gate.run(url, profile.requestClass, profile.cacheTtlMillis) {
-            transport.getText(url)
+            transport.getTextResult(url).takeIf { it.first == 200 }?.second?.ifEmpty { null }
         })) {
             is GateOutcome.Fresh -> outcome.value
             is GateOutcome.Fetched -> outcome.value

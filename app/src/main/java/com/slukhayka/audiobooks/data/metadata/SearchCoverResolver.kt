@@ -9,7 +9,7 @@ import com.slukhayka.audiobooks.data.source.GlobalSearchResult
  * the precedence «locally known cover → shared cache (fill the gap only) →
  * the source's own claim» applied to a page of [GlobalSearchResult]s, with
  * Firestore hits mirrored into the local database through the existing cover
- * write path ([AudiobookDao.updateCoverImageUrl]).
+ * write path ([AudiobookDao.fillMissingCover]).
  *
  * For each card the resolver asks the local database for the Work's row (by
  * merge key). A **locally known cover** — a mirrored canonical URL or an
@@ -78,21 +78,22 @@ class SearchCoverResolver(
             }.getOrDefault(emptyMap())
         }
 
-        // Mirror: a shared hit lands in a matching blank-cover row through
-        // the existing write path, so the canonical URL works offline.
-        for ((result, local) in gaps) {
-            val hit = hits[result.mergeKey] ?: continue
-            val row = local?.row ?: continue
-            if (row.coverImageUrl.isNullOrBlank()) {
-                runCatching { dao.updateCoverImageUrl(row.id, hit) }
-            }
-        }
-
-        return localRows.map { (result, local) ->
+        return localRows.map { (result, before) ->
+            val hit = hits[result.mergeKey]
+            // A pin or import can win while the batch is in flight. If the
+            // conditional write loses, render the winner on this card too.
+            val local = if (before != null && before.pinned == null &&
+                before.row?.coverImageUrl.isNullOrBlank() && result.mergeKey.isNotBlank()
+            ) {
+                val filled = if (hit != null && before.row != null) {
+                    runCatching { dao.fillMissingCover(before.row.id, result.mergeKey, hit) }.getOrDefault(0)
+                } else 0
+                if (filled > 0) before else runCatching { localOf(result) }.getOrNull()
+            } else before
             val cover = CoverOverride.over(
                 pinned = local?.pinned,
                 local = local?.row?.coverImageUrl,
-                claimed = hits[result.mergeKey] ?: result.coverImageUrl
+                claimed = hit ?: result.coverImageUrl
             )
             if (cover != result.coverImageUrl) result.copy(coverImageUrl = cover) else result
         }

@@ -124,7 +124,12 @@ data class PlaybackStarted(
     val bookId: String,
     val chapterIndex: Int,
     val mediaUrl: String,
-    val chapterId: String? = null
+    val chapterId: String? = null,
+    val sourceId: String = "",
+    val providerId: String = "",
+    val sourceUrl: String? = null,
+    val load: Long = 0L,
+    val catalogInstall: Any? = null
 )
 
 /**
@@ -1151,7 +1156,12 @@ class AudioPlayerManager(
                     bookId = bookId,
                     chapterIndex = _playerState.value.currentChapterIndex,
                     mediaUrl = mediaUrl,
-                    chapterId = _playerState.value.chapters.getOrNull(_playerState.value.currentChapterIndex)?.id
+                    chapterId = _playerState.value.chapters.getOrNull(_playerState.value.currentChapterIndex)?.id,
+                    sourceId = currentTrack?.sourceId.orEmpty(),
+                    providerId = _playerState.value.currentSourceId,
+                    sourceUrl = playableChapters.getOrNull(_playerState.value.currentChapterIndex)?.sourceUrl,
+                    load = loadRequestSequence,
+                    catalogInstall = currentCatalogInstall
                 )
             )
         }
@@ -1617,7 +1627,8 @@ class AudioPlayerManager(
         // #1722 — the 4read session cookie resolved on IO by the caller. The
         // immediate prepare consumes it; null keeps the cached value.
         cookieHeader: String? = null,
-        resumePausedAtEpochMs: Long? = null
+        resumePausedAtEpochMs: Long? = null,
+        catalogInstall: Any? = null
     ) {
         val request = ++structureReloadSequence
         if (expectedChapterStructureVersion != null &&
@@ -1628,6 +1639,7 @@ class AudioPlayerManager(
         checkpointBeforeBookSwitch(book.id)
         resetActualCastReceiverEvidence()
         loadRequestSequence++
+        currentCatalogInstall = catalogInstall
         val requestedChapterId = initialChapterId ?: chapters.getOrNull(initialChapterIndex)?.id
         val loadPlayable = applyCommittedChapterOrder(book.id, playable.ifEmpty {
             chapters.map { SourceCatalog.PlayableChapter(chapter = it, track = null) }
@@ -1843,6 +1855,16 @@ class AudioPlayerManager(
     // A speculative reload can fail while the current engine continues playing.
     private var structureReloadSequence = 0L
     private var loadRequestSequence = 0L
+    private var currentCatalogInstall: Any? = null
+    internal fun captureRetryOwnership(): () -> Boolean {
+        val load = loadRequestSequence
+        val prepare = prepareRequestId
+        return { load == loadRequestSequence && prepare == prepareRequestId }
+    }
+
+    internal fun ownsPlayback(event: PlaybackStarted): Boolean =
+        event.load == loadRequestSequence && event.bookId == _playerState.value.currentBook?.id &&
+            event.sourceId == currentTrack?.sourceId.orEmpty()
 
     private fun reloadAfterStructureChange(book: AudiobookEntity, request: Long) {
         scope.launch(ioDispatcher) {
@@ -2972,14 +2994,25 @@ class AudioPlayerManager(
         }
     }
 
+    internal fun onCastAutoTransition() {
+        if (isCasting) sleepTimerModule.onChapterCompleted()
+    }
+
     private fun onChapterCompleted(confirmedPositionMs: Long? = null) {
         stopActualListening()
         val nextIdx = _playerState.value.currentChapterIndex + 1
         val chapters = _playerState.value.chapters
+        val state = _playerState.value
+        val finalPosition = confirmedPositionMs?.coerceAtLeast(0L)
+            ?: state.durationMs.takeIf { it > 0L } ?: state.currentPositionMs
+        if (state.isSleepTimerEndOfChapter) {
+            _playerState.value = state.copy(currentPositionMs = finalPosition)
+            sleepTimerModule.onChapterCompleted()
+            if (nextIdx in chapters.indices) return
+        }
         if (nextIdx in chapters.indices) {
             prepareChapter(nextIdx, startPositionMs = 0L, autoPlay = true)
         } else {
-            val finalPosition = confirmedPositionMs?.coerceAtLeast(0L) ?: _playerState.value.durationMs
             _playerState.value = _playerState.value.copy(isPlaying = false, currentPositionMs = finalPosition)
             // Spec-16 T2: reaching the end of the book is a completion — one
             // discrete event per listening cycle (the listener and the progress
@@ -3048,10 +3081,11 @@ class AudioPlayerManager(
                     }
 
                     // Cast ends only on an owned raw receiver FINISHED; UI/site duration is not evidence.
-                    if (!remote && state.durationMs > 0L && newPos >= state.durationMs) {
+                    if (!remote && !state.isSleepTimerEndOfChapter && state.durationMs > 0L && newPos >= state.durationMs) {
                         onChapterCompleted()
                     } else {
                         _playerState.value = state.copy(currentPositionMs = newPos)
+                        sleepTimerModule.onChapterProgress(state.durationMs, newPos)
                         // A fast player can skip every fifth second between samples.
                         // Leave room for the next tick and the DB's whole-second precision.
                         // An unconfirmed rewind sample is not a scheduled persistence checkpoint.

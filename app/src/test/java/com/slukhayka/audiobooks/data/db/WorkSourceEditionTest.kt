@@ -45,6 +45,59 @@ class WorkSourceEditionTest {
     ).work.id
 
     @Test
+    fun `duration repair follows source ownership after collisions and rekeys`() = runBlocking {
+        val sources = listOf(
+            SourceEntity("site-ed-2", "b", "ed", "site", "https://example.test/1"),
+            SourceEntity("retained-id", "b", "ed", "site", "https://example.test/2"),
+            SourceEntity("other-ed", "other", "different", "other", "https://example.test/3")
+        )
+        dao.insertSources(sources)
+        dao.insertTracks(sources.map { SourceTrackEntity("track-" + it.id, it.id, 0, it.url) })
+        assertEquals(2, dao.countDistinctTracksForEdition("ed"))
+        assertEquals(1, dao.countDistinctTracksForEdition("different"))
+    }
+
+    @Test
+    fun `entry and catalog writes preserve listener choices on pre upsert SQLite`() = runBlocking {
+        suspend fun insert(id: String, title: String) = dao.insertCatalogBookIfNotTombstoned(
+            id, title, "Writer", "", "", 0, null, "", "https://example.test/$id", false, 0L, 0, 0f, null
+        )
+        dao.insertTombstone(TombstoneEntity("deleted"))
+        insert("deleted", "Deleted")
+        assertFalse(dao.hasAudiobookRow("deleted"))
+        insert("b", "Saved")
+        insert("b", "Replacement")
+        dao.upsertLibraryEntry("b", "w", true, 9L, 0.1f, "DOWNLOADING", origin = "EXPLICIT_IMPORT")
+        dao.upsertEntryDownloadProgress("b", 0.7f)
+        dao.upsertLibraryEntry("b", "w2", false, 10L, 0f, preserveExistingDownloads = true, origin = "CATALOG_SYNC")
+        assertEquals("Saved", dao.getAudiobookById("b")!!.title)
+        assertEquals(LibraryEntryEntity("b", "w2", "EXPLICIT_IMPORT", true, 9L, 0.7f, "DOWNLOADING"),
+            dao.libraryEntryById("b"))
+        dao.upsertEntryDownloadProgress("new", 0.2f)
+        assertEquals(LibraryEntryEntity("new", "new", createdAt = 0L, downloadProgress = 0.2f),
+            dao.libraryEntryById("new"))
+        assertFalse(statements.any { it.contains("ON CONFLICT(", ignoreCase = true) })
+    }
+
+    @Test
+    fun `facet writes keep separate metadata and availability clocks on pre upsert SQLite`() = runBlocking {
+        dao.mergeWorkFacet("w", null, 20L)
+        dao.mergeWorkFacet("w", "a", 10L)
+        dao.mergeWorkFacet("w", "other", 15L)
+        dao.mergeAuthorFacet("a", "Alice", "alice", 30L)
+        dao.mergeAuthorFacet("a", "Wrong", "wrong", 20L)
+        assertEquals("Alice", dao.authorForWork("w")!!.displayName)
+        dao.mergeEditionFacet("e", "w", "n", null, 90L, null, 1, false, true, 20L, 60L, 30L)
+        dao.mergeEditionFacet("e", "w", null, "uk", null, null, null, null, false, 10L, 0L, 40L)
+        assertEquals(EditionFacetEntity("e", "w", "n", "uk", 90L, null, 1, false, true, 20L, 60L, 40L),
+            dao.getEditionFacet("e"))
+        dao.mergeEditionFacet("e", "w", null, null, null, null, null, null, false, 25L, 45L, 5L)
+        assertEquals(EditionFacetEntity("e", "w", "n", "uk", 90L, null, 1, false, false, 25L, 45L, 40L),
+            dao.getEditionFacet("e"))
+        assertFalse(statements.any { it.contains("ON CONFLICT(", ignoreCase = true) })
+    }
+
+    @Test
     fun `two carriers retain their own voice and language while an unproved carrier stays null`() = runBlocking {
         val workId = write("first", "Голос один", "uk")
         write("second", "Voice two", "en")

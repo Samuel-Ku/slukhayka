@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.PersonBookmarkEntity
 import com.slukhayka.audiobooks.data.db.PersonRole
+import com.slukhayka.audiobooks.data.db.PersonBookmarkKey
 import com.slukhayka.audiobooks.data.identity.FakeListenerIdentity
 import com.slukhayka.audiobooks.data.identity.ListenerIdentity
 import com.slukhayka.audiobooks.data.identity.ListenerProfile
@@ -33,7 +34,11 @@ class PersonBookmarksSyncControllerTest {
         val writes = mutableListOf<Pair<String, Map<String, Any>>>()
         val deletes = mutableListOf<String>()
 
-        override suspend fun fetch(uid: String) = remote.values.filter { it["uid"] == uid }
+        var offline = false
+        override suspend fun fetch(uid: String): List<Map<String, Any>> {
+            check(!offline) { "offline" }
+            return remote.values.filter { it["uid"] == uid }
+        }
 
         override suspend fun write(documentId: String, fields: Map<String, Any>): Boolean {
             writes += documentId to fields
@@ -82,7 +87,7 @@ class PersonBookmarksSyncControllerTest {
         val store = FakeStore()
         val person = bookmarks.identity(PersonRole.AUTHOR, "Леся Українка")
         bookmarks.toggle(person, nowMs = 100L)
-        bookmarks.upsertRemote(bookmarks.allBookmarks().first().single().copy(
+        database.audiobookDao().upsertPersonBookmark(bookmarks.allBookmarks().first().single().copy(
             lastSeenAt = 150L, lastNotifiedAt = 140L, lastNotifiedCount = 3
         ))
         val uid = identity.ensure().uid
@@ -170,6 +175,39 @@ class PersonBookmarksSyncControllerTest {
         override suspend fun ensure() = profile
         override suspend fun current() = profile
         fun switchAccount() { profile = ListenerProfile("account-b", "B") }
+    }
+
+    @Test
+    fun `a failed fetch must not upload over an unread cloud version`() = runBlocking {
+        val remote = FakeStore().apply { offline = true }
+        bookmarks.toggleAuthor("Леся Українка", nowMs = 100L)
+        PersonBookmarksSyncController(bookmarks, SwitchingIdentity(), remote).sync()
+        assertTrue(remote.writes.isEmpty())
+    }
+
+    @Test
+    fun `a pull cannot reverse concurrent removals or notification edits`() = runBlocking {
+        val pending = PendingDeletes()
+        val removed = bookmarks.identity(PersonRole.AUTHOR, "Леся Українка")
+        val changed = bookmarks.identity(PersonRole.AUTHOR, "Іван Франко")
+        val queued = bookmarks.identity(PersonRole.AUTHOR, "Ольга Кобилянська")
+        bookmarks.toggle(removed, 100L)
+        bookmarks.toggle(changed, 100L)
+        val remote = object : PersonBookmarksSyncStore by FakeStore() {
+            override suspend fun pull(uid: String): List<RemotePersonBookmark> {
+                bookmarks.toggle(removed, 120L)
+                bookmarks.setNotifyEnabled(PersonBookmarkKey(changed.role, changed.id), false, 120L)
+                pending.add(uid, queued.role.storageValue, queued.id)
+                return listOf(removed, changed, queued).map {
+                    RemotePersonBookmark(it.role.storageValue, it.id, it.displayName, true, 200L)
+                }
+            }
+        }
+        PersonBookmarksSyncController(bookmarks, SwitchingIdentity(), remote, pending).sync()
+        val remaining = bookmarks.allBookmarks().first().single()
+        assertEquals(changed.id, remaining.id)
+        assertFalse(remaining.notifyEnabled)
+        assertEquals(120L, remaining.updatedAt)
     }
 
     @Test

@@ -358,17 +358,31 @@ class RoomTombstoneProjectionWriterTest {
         assertTrue(dao.getChaptersListForBook(mergeKey).isEmpty())
     }
 
-    // --- no-ops ------------------------------------------------------------
+    @Test
+    fun `a work tombstone arriving before its submission prevents materialization`() = runBlocking {
+        writer.apply(listOf(workTombstone()))
+        submissionWriter.apply(listOf(publication("https://www.youtube.com/playlist?list=PLking1")))
+        assertTrue(dao.isBookTombstoned(mergeKey))
+        assertNull(dao.findWorkByMergeKey(mergeKey))
+    }
 
     @Test
-    fun `tombstone for an unknown work or url is a no-op`() = runBlocking {
-        writer.apply(
-            listOf(
-                workTombstone().copy(mergeKey = "невідомий твір|автор"),
-                sourceTombstone("https://www.youtube.com/watch?v=never-submitted")
-            )
-        )
+    fun `an unknown source URL has no work to mark`() = runBlocking {
+        writer.apply(listOf(sourceTombstone("https://www.youtube.com/watch?v=never-submitted")))
         assertTrue(dao.getTombstoneBookIds().isEmpty())
+    }
+
+    @Test
+    fun `a source tombstone removes a metadata-only claim and blocks later replay`() = runBlocking {
+        val url = "https://t.me/preview/101"
+        val claim = publication(url).copy(accessMode = SubmissionAccessMode.TG_PREVIEW, chapters = emptyList())
+        submissionWriter.apply(listOf(claim))
+        assertNull(dao.getSourceByUrl(url))
+        assertEquals(1, dao.getWorkSourcesForWorkSync(mergeKey).size)
+        writer.apply(listOf(sourceTombstone(url)))
+        submissionWriter.apply(listOf(claim))
+        assertTrue(dao.isBookTombstoned(mergeKey))
+        assertTrue(dao.getWorkSourcesForWorkSync(mergeKey).isEmpty())
     }
 
     @Test

@@ -101,30 +101,24 @@ class AudiobookMp3Adapter(
 
         val playlistJson = fetcher.getText(playlistUrl, emptyMap(), SourceRequestClass.LISTENER_ACTION, 0L)
         val chapters = mutableListOf<SourceChapter>()
-        // The playerjs playlist is a small JSON array of {title, file} objects;
-        // a regex parse (same approach as the 4read playlist expansion) keeps
-        // the adapter pure JVM and free of org.json stubs in unit tests.
-        if (playlistJson.trim().startsWith("[{")) {
-            val fileRegex = Regex(""""file"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
-            val titleRegex = Regex(""""title"\s*:\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
-            val files = fileRegex.findAll(playlistJson).map { it.groupValues[1] }.toList()
-            val titles = titleRegex.findAll(playlistJson).map { it.groupValues[1] }.toList()
-            files.forEachIndexed { index, file ->
-                chapters.add(
-                    SourceChapter(
-                        // The playerjs titles are file names («Роберт І. Говард 1 -
-                        // Черепи серед Зірок.mp3») — strip the extension like the
-                        // sluhay parser, so the UI shows the real chapter name, never
-                        // a raw .mp3 (spec-35 #237 player-layer inventory).
-                        title = titles.getOrNull(index)
-                            ?.substringBeforeLast('.')
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() }
-                            ?: "Глава ${index + 1}",
-                        streamUrl = file
-                    )
-                )
-            }
+        val entries = try {
+            playlistAdapter.fromJson(playlistJson) as? List<*>
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: com.squareup.moshi.JsonDataException) {
+            null
+        }
+        for (entry in entries.orEmpty()) {
+            if (entry !is Map<*, *>) continue
+            fun field(name: String) = entry.entries.firstOrNull {
+                (it.key as? String).equals(name, ignoreCase = true)
+            }?.value as? String
+            val file = field("file")?.takeIf { it.isNotBlank() } ?: continue
+            val title = field("title")?.substringBeforeLast('.')?.trim()
+            chapters += SourceChapter(
+                title = title?.takeIf { it.isNotEmpty() } ?: "Глава ${chapters.size + 1}",
+                streamUrl = file
+            )
         }
 
         return SourceBookDetail(
@@ -323,6 +317,7 @@ class AudiobookMp3Adapter(
     }
 
     private companion object {
+        private val playlistAdapter = com.squareup.moshi.Moshi.Builder().build().adapter(Any::class.java)
         /**
          * #527 — the transport's Referer is the REGISTRY's scoped rule
          * (ADR-0038), so the site Referer reaches the source and its media CDN

@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -56,8 +57,7 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
         firestore.collection(SubmissionCandidateCodec.COLLECTION)
             .document(candidate.documentId)
             .set(SubmissionCandidateCodec.encode(candidate))
-            .awaitOrNull()
-        true
+            .awaitCandidateWrite()
     }.getOrDefault(false)
 
     override suspend fun getRejectedSubmission(canonicalUrl: String): RejectedSubmission? {
@@ -403,10 +403,10 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
             firestore.runTransaction { transaction ->
                 val voteRef = firestore.collection(REFUSAL_VOTE_COLLECTION).document(voteId)
                 if (transaction.get(voteRef).exists()) return@runTransaction true
-                transaction.set(voteRef, vote)
                 val aggregateRef = firestore.collection(REFUSAL_COLLECTION).document(sourceId)
                 val aggregateSnapshot = transaction.get(aggregateRef)
                 val next = (aggregateSnapshot.data?.let(SourceRefusalCountCodec::fromMap) ?: 0L) + 1
+                transaction.set(voteRef, vote)
                 transaction.set(aggregateRef, SourceRefusalCountCodec.toMap(next))
                 true
             }.awaitOrNull() ?: false
@@ -489,3 +489,11 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
         }
     }
 }
+
+/** Void success has a null payload, just like a failed awaitOrNull. */
+internal suspend fun Task<*>.awaitCandidateWrite(): Boolean =
+    suspendCancellableCoroutine { continuation ->
+        addOnCompleteListener(Executor { it.run() }) { task ->
+            continuation.resume(task.isSuccessful)
+        }
+    }

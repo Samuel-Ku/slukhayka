@@ -15,20 +15,19 @@ class LocalOnlyIdentity(
     private val random: Random = Random.Default
 ) : ListenerIdentity {
 
+    private val offlineUid by lazy { LOCAL_UID_PREFIX + randomHex() }
+    private val offlineNickname by lazy { Nicknames.generate(random) }
+
     override suspend fun ensure(): ListenerProfile {
         val stored = local.load()
-        val record = if (stored != null && stored.uid.startsWith(LOCAL_UID_PREFIX)) {
-            stored
-        } else {
-            // First run (or upgrading away from a stale foreign record):
-            // mint a stable local uid, keep any already-chosen nickname.
-            StoredCredentials(
-                uid = LOCAL_UID_PREFIX + randomHex(),
-                email = null,
-                password = null,
-                nickname = stored?.nickname
-            ).also { local.save(it) }
+        if (stored != null && !stored.uid.startsWith(LOCAL_UID_PREFIX)) {
+            // The account may become usable on the next launch. Do not overwrite
+            // its credentials with the temporary offline profile.
+            return ListenerProfile(offlineUid, stored.nickname ?: offlineNickname)
         }
+        val record = stored ?: StoredCredentials(
+            uid = offlineUid, email = null, password = null, nickname = null
+        )
         val nickname = record.nickname ?: Nicknames.generate(random).also {
             local.save(record.copy(nickname = it))
         }
@@ -37,6 +36,7 @@ class LocalOnlyIdentity(
 
     override suspend fun current(): ListenerProfile? {
         val stored = local.load() ?: return null
+        if (!stored.uid.startsWith(LOCAL_UID_PREFIX)) return ListenerProfile(offlineUid, stored.nickname ?: offlineNickname)
         return ListenerProfile(stored.uid, stored.nickname ?: return null)
     }
 

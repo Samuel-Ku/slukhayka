@@ -75,6 +75,8 @@ class MiniPlayerHostTest {
         val progressBeforeTick = compose.onNodeWithTag("mini_player_play_pause")
             .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
 
+        assertEquals(0f, progressBeforeTick, 0.001f)
+
         compose.runOnIdle { playerState.value = state(positionMs = 300_000L) }
         compose.waitForIdle()
 

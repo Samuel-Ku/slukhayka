@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.ReadthroughMapping
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +60,18 @@ class ReadingProgressRoomTest {
         )!!
         with(ReadthroughMapping) { dao.upsertReadthrough(pass.toEntity()) }
         return pass
+    }
+
+    @Test
+    fun `concurrent edits retain every journal entry`() = runBlocking {
+        val pass = seedPaper()
+        val progress = ReadingProgressRecorder(dao, database = db)
+        val edits = (1..4).map { value ->
+            async { progress.record(pass.id, at + value, value) }
+        }.awaitAll()
+        assertTrue(edits.all { it is ReadingProgressRecorder.Result.Recorded })
+        val journal = progress.passesOfWork(pass.workId).single().journal
+        assertEquals(listOf(1, 2, 3, 4), journal.map { it.units.value }.sorted())
     }
 
     @Test

@@ -129,7 +129,12 @@ class FacetMigrationTest {
         }
 
         // The deterministic backfill can be replayed safely.
+        sqlite.execSQL("UPDATE genre_assertion_states SET documentUpdatedAt=123 WHERE workId='w1' AND sourceId='legacy:audiobooks'")
         AudiobookDatabase.backfillFacetProjections(sqlite)
+        sqlite.query("SELECT documentUpdatedAt FROM genre_assertion_states WHERE workId='w1' AND sourceId='legacy:audiobooks'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(123L, it.getLong(0))
+        }
         sqlite.query("SELECT COUNT(*) FROM work_genres WHERE workId='w1'").use { cursor ->
             cursor.moveToFirst()
             assertEquals(2, cursor.getInt(0))

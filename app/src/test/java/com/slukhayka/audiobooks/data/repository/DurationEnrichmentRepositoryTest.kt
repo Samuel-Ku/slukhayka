@@ -77,6 +77,7 @@ class DurationEnrichmentRepositoryTest {
         private val cancellationFor: Set<String> = emptySet()
     ) : SourceAdapter {
         val fetchedUrls = mutableListOf<String>()
+        val returnedPages = mutableListOf<SourceBookDetail>()
         override val sessionBound: Boolean get() = false
 
         override suspend fun search(query: String): List<SourceBook> = emptyList()
@@ -86,14 +87,15 @@ class DurationEnrichmentRepositoryTest {
         override suspend fun fetchBookPage(url: String): SourceBookDetail {
             fetchedUrls += url
             if (url in cancellationFor) throw CancellationException("fetch cancelled")
-            val duration = durationFor[url] ?: throw IOException("network down")
+            if (url !in durationFor) throw IOException("network down")
+            val duration = durationFor.getValue(url)
             return SourceBookDetail(
                 title = "",
                 author = "",
                 url = url,
                 chapters = emptyList(),
                 totalDurationSeconds = duration
-            )
+            ).also { returnedPages += it }
         }
     }
 
@@ -287,6 +289,7 @@ class DurationEnrichmentRepositoryTest {
         val repo = repo(adapter)
 
         assertEquals(0, runEnrich(repo))
+        assertEquals("https://sound-books.net/noduration.html", adapter.returnedPages.single().url)
         assertEquals(0L, durationOf("noduration"))
     }
 

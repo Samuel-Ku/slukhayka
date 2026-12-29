@@ -14,6 +14,19 @@ class BookPageProbeTest {
     private val pageUrl = "https://unknown-site.example/book"
 
     @Test
+    fun `json ld audio evidence belongs only to its own object`() {
+        val html = """
+            <script type="application/ld+json">
+            {"@graph":[{"@type":"ImageObject","contentUrl":"https://cdn.example/a.jpg"},
+             {"@type":"AudioObject","contentUrl":"/stream/42","image":{"contentUrl":"/cover"}},
+             {"@type":"VideoObject","contentUrl":"/movie.mp4"},
+             {"encodingFormat":"audio/mpeg","contentUrl":"/stream/43"}]}
+            </script>
+        """.trimIndent()
+        assertEquals(listOf("42", "43"), BookPageProbe.parse(html, pageUrl)!!.audios.map { it.url.substringAfterLast('/') })
+    }
+
+    @Test
     fun `og meta and media elements are read in page order`() {
         val html = """
             <html><head>

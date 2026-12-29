@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.slukhayka.audiobooks.data.achievements.AchievementShowcase
 import com.slukhayka.audiobooks.data.entries.PERSONAL_ORIGIN_SQL_LIST
 import kotlinx.coroutines.flow.Flow
 
@@ -120,15 +121,12 @@ interface AchievementDao {
     /**
      * #703 (T5) — «Перерва»: books the listener came BACK to after six months.
      *
-     * A gap is a property of two consecutive sessions, so this asks whether any
-     * LATER session exists that is more than 180 days after an earlier one —
-     * MIN/MAX span would not do, since many sessions close together can span
-     * months without a single long break.
+     * Only the next resume of this book can end a break.
      */
     @Query(
-        "SELECT COUNT(DISTINCT a.bookId) FROM playback_events a WHERE a.kind='RESUME' AND EXISTS (" +
-            "SELECT 1 FROM playback_events b WHERE b.bookId = a.bookId AND b.kind='RESUME' " +
-            "AND b.timestamp > a.timestamp AND (b.timestamp - a.timestamp) > 15552000000)"
+        "SELECT COUNT(DISTINCT a.bookId) FROM playback_events a WHERE a.kind='RESUME' AND (" +
+            "SELECT MIN(b.timestamp) FROM playback_events b WHERE b.bookId = a.bookId AND b.kind='RESUME' " +
+            "AND b.timestamp > a.timestamp) - a.timestamp > 15552000000"
     )
     fun observeReturnsAfterBreak(): Flow<Long>
 
@@ -163,6 +161,15 @@ interface AchievementDao {
     /** #704 (T6) — the showcase for display, newest first. */
     @Query("SELECT * FROM achievements WHERE pinnedAt IS NOT NULL ORDER BY pinnedAt DESC")
     fun observePinned(): Flow<List<com.slukhayka.audiobooks.data.db.AchievementEntity>>
+
+    @Transaction
+    suspend fun updateShowcase(id: String, pin: Boolean, base: Long) {
+        val current = pinnedIds()
+        val keep = if (pin) AchievementShowcase.afterPin(current, id) else AchievementShowcase.afterUnpin(current, id)
+        clearPinned()
+        // Distinct timestamps preserve oldest-first eviction even on a fixed clock.
+        keep.forEachIndexed { index, kept -> markPinned(listOf(kept), base + index) }
+    }
 
     @Query("UPDATE achievements SET pinnedAt = NULL")
     suspend fun clearPinned()

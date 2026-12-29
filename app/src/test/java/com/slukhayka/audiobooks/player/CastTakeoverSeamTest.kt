@@ -199,6 +199,15 @@ class CastTakeoverSeamTest {
         }
 
     @Test
+    fun `receiver automatic transition consumes chapter timer`() =
+        withActiveCast { manager, _, _ ->
+            manager.setSleepTimer(-1)
+            manager.onCastAutoTransition()
+            assertFalse(manager.playerState.value.isSleepTimerEndOfChapter)
+            assertFalse(manager.playerState.value.isPlaying)
+        }
+
+    @Test
     fun `progress tracker ignores the local engine while the receiver is active`() =
         switchCastBook(freshSeek = false)
 

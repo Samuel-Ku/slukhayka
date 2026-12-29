@@ -672,4 +672,20 @@ class SourceReplacementMappingTest {
         assertEquals("https://audiobook.co.ua/ok", match?.url)
         assertEquals("the unusable browser candidate costs no request", listOf("https://audiobook.co.ua/ok"), verified)
     }
+
+    @Test
+    fun `local only skips candidates requiring a page check`() = runTest {
+        var requests = 0
+        val match = candidate("audiobookcoua", "https://audiobook.co.ua/1")
+        val resolver = SourceReplacementMapping(
+            directSearches = CountingSearches().searches,
+            union = { emptyList() },
+            cache = FakeCache(),
+            workIndex = { _, _, _ -> match },
+            workIndexCandidates = { _, _, _ -> listOf(match) },
+            verifyCandidate = { requests++; true }
+        )
+        assertNull(resolver.resolveLocalOnly("Книга", "Автор", MergeKey.keyFor("Книга", "Автор")))
+        assertEquals(0, requests)
+    }
 }

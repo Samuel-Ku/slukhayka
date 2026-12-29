@@ -530,7 +530,6 @@ class ListenerReviewLifecycle(
                 failedDelete = it.failedDelete - documentId
             )
         }
-        _deleteResults.emit(submission.deleteEvent(ReviewDeleteResult.QUEUED))
 
         val receipt = try {
             seam.enqueueDelete(documentId)
@@ -542,7 +541,12 @@ class ListenerReviewLifecycle(
 
         val succeeded = when (receipt) {
             ReviewDeleteReceipt.Rejected -> false
-            is ReviewDeleteReceipt.Queued -> receipt.awaitRemote()
+            is ReviewDeleteReceipt.Queued -> {
+                if (inScope(workId, epochAtStart) && submissions.isLatest(submission)) {
+                    _deleteResults.emit(submission.deleteEvent(ReviewDeleteResult.QUEUED))
+                }
+                receipt.awaitRemote()
+            }
         }
         if (inScope(workId, epochAtStart) && submissions.isLatest(submission)) {
             _state.update { current ->

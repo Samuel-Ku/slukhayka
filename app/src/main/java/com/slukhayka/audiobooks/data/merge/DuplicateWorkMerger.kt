@@ -4,6 +4,8 @@ import com.slukhayka.audiobooks.data.LanguageCode
 import com.slukhayka.audiobooks.data.db.DownloadState
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.BookRow
+import com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin
+import com.slukhayka.audiobooks.data.entries.LibraryEntryOriginPolicy
 import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
 import kotlinx.coroutines.flow.first
 
@@ -250,7 +252,18 @@ class DuplicateWorkMerger(
         // The loser's playback-event history is dropped with the row.
         dao.deletePlaybackEventsForBook(loser.id)
 
-        // Leftovers.
+        // Title quality decides the card, but either entry can carry listener intent.
+        val losingEntry = dao.libraryEntryById(loser.id)
+        val keptEntry = dao.libraryEntryById(survivor.id)
+        if (losingEntry != null && keptEntry != null) {
+            fun personal(origin: String) = LibraryEntryOrigin.entries.any {
+                it.name == origin && LibraryEntryOriginPolicy.isPersonal(it)
+            }
+            if (personal(losingEntry.origin) && !personal(keptEntry.origin)) {
+                dao.updateLibraryEntryOrigin(survivor.id, losingEntry.origin)
+            }
+            if (losingEntry.isFavorite && !keptEntry.isFavorite) dao.setFavorite(survivor.id, true)
+        }
         dao.deleteLibraryEntry(loser.id)
         if (distinctEditions) dao.deleteEditionsForWork(loser.id)
         dao.deleteAudiobook(loser.id)

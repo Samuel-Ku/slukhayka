@@ -275,11 +275,9 @@ class RoomSubmissionProjectionWriter(private val dao: AudiobookDao) : Submission
                     )
                 }
             )
-            dao.replaceEdition(
-                (existingEdition ?: EditionEntity(
-                    id = editionId, workId = workId, narrator = narrator
-                )).copy(totalChapters = publication.chapters.size)
-            )
+            if (existingEdition != null) {
+                dao.replaceEdition(existingEdition.copy(totalChapters = publication.chapters.size))
+            }
         }
 
         // The merged catalog's source surface (feed sourceCount, book page) —

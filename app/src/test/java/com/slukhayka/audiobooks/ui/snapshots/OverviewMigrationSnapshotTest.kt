@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.height
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogSection
@@ -306,10 +309,8 @@ class OverviewMigrationSnapshotTest {
      * test reads the rendered pixels of the field itself and measures WCAG
      * contrast between the background and the most contrasting glyph pixel.
      *
-     * The captures are also the committed typed-state goldens
-     * (`home_search_typed_light.png` / `_dark.png`); in record mode the file
-     * is written before it is read, so a bad re-record fails HERE instead of
-     * being laundered into the baseline.
+     * Keep the typed-state goldens, but measure a fresh render even when
+     * golden recording is disabled.
      */
     @Test
     fun typed_query_text_is_readable_in_paper_theme() {
@@ -321,17 +322,21 @@ class OverviewMigrationSnapshotTest {
         assertTypedQueryContrast(dark = true, golden = "home_search_typed_dark.png")
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     private fun assertTypedQueryContrast(dark: Boolean, golden: String) {
         renderOverview(dark = dark, searchQuery = typedQuery)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(typedQuery).assertExists()
 
-        val file = File("src/test/snapshots/$golden")
-        composeTestRule.onNodeWithTag("home_search_input")
-            .captureRoboImage(filePath = file.path)
-        val image = requireNotNull(ImageIO.read(file)) {
-            "the typed-query golden $golden was neither recorded nor committed"
-        }
+        val input = composeTestRule.onNodeWithTag("home_search_input")
+        input.captureRoboImage(filePath = "src/test/snapshots/$golden")
+        val directory = File("build/test-ui-witness").apply { mkdirs() }
+        val file = File.createTempFile("typed-query-", ".png", directory).apply { deleteOnExit() }
+        input.captureRoboImage(
+            filePath = file.path,
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
+        )
+        val image = requireNotNull(ImageIO.read(file))
 
         val occurrences = HashMap<Int, Int>()
         var darkest = 1.0

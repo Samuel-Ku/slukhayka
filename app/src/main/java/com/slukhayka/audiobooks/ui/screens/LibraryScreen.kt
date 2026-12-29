@@ -3744,7 +3744,7 @@ fun LibraryReadingYearSection(
             val projection = state.projection
             // A successful read with nothing to show keeps the original empty
             // words — this is a real empty library, not a failed read.
-            if (projection.year.totalFinished == 0 && projection.active.isEmpty()) {
+            if (!state.refreshFailed && projection.year.totalFinished == 0 && projection.active.isEmpty()) {
                 EmptyState(
                     icon = Icons.Outlined.CalendarMonth,
                     title = stringResource(R.string.lib_year_empty_title),

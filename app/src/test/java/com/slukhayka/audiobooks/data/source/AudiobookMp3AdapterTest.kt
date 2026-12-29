@@ -16,6 +16,21 @@ import org.junit.Test
 class AudiobookMp3AdapterTest {
 
     @Test
+    fun `pretty printed playlist keeps titles paired with their own files`() = runBlocking {
+        val page = "https://audiobook-mp3.com/uk-audio-6163"
+        val playlist = "https://9giiu0g54k8c.redirectto.cc/s05/2/6/7/2/0/26720.pl.txt"
+        val json = """[
+            {"file":"https://cdn/1.mp3"},
+            {"title":"Ignored"},
+            {"file":"https://cdn/2.mp3","title":"Другий.mp3"}
+        ]"""
+        val adapter = AudiobookMp3Adapter(FakeFetcher(mapOf(page to bookPage, playlist to json)))
+        val chapters = adapter.fetchBookPage(page).chapters
+        assertEquals(listOf("Глава 1", "Другий"), chapters.map { it.title })
+        assertEquals(listOf("https://cdn/1.mp3", "https://cdn/2.mp3"), chapters.map { it.streamUrl })
+    }
+
+    @Test
     fun `recent comments are not coverless feed cards and cannot win deduplication`() = runBlocking {
         val comments = """<aside><div id="last_comment">
             <a href="/uk-audio-6217-brajan-lamli-mij-divnij-pjatnicja">"Мій дивний П'ятниця"</a>

@@ -99,7 +99,13 @@ internal class BookFeedbackController(
         if (current.loading || current.saving || current.accepted) return
         val bounded = draft.copy(body = draft.body.take(ListenerReviewLimits.MAX_BODY_LEN))
         local.saveDraft(current.bookId, bounded)
-        _state.value = current.copy(draft = bounded, failed = false)
+        _state.value = current.copy(
+            draft = bounded,
+            failed = false,
+            reviewAccepted = current.reviewAccepted && bounded.bookRating == current.draft.bookRating &&
+                bounded.body.trim() == current.draft.body.trim(),
+            narrationAccepted = current.narrationAccepted && bounded.narrationRating == current.draft.narrationRating
+        )
     }
 
     fun dismiss() {
@@ -123,13 +129,22 @@ internal class BookFeedbackController(
         scope.launch {
             var reviewAccepted = current.reviewAccepted
             var narrationAccepted = current.narrationAccepted
+            var reviewCreatedAt = current.reviewCreatedAt
+            var narrationCreatedAt = current.narrationCreatedAt
             try {
                 withTimeoutOrNull(15_000) {
                     withContext(Dispatchers.IO) {
                         val profile = identity() ?: return@withContext
                         val now = System.currentTimeMillis()
                         reviewAccepted = sendReviewIfDue(current, draft, profile, now, reviewAccepted)
+                        if (reviewAccepted && draft.bookRating in 1..5 && reviewCreatedAt == null) {
+                            reviewCreatedAt = reviewLifecycle?.state?.value?.visible
+                                ?.firstOrNull { it.uid == profile.uid && it.workId == current.workId }?.createdAt
+                        }
                         narrationAccepted = sendNarrationIfDue(current, draft, profile, now, narrationAccepted)
+                        if (narrationAccepted && draft.narrationRating in 1..5 && narrationCreatedAt == null) {
+                            narrationCreatedAt = now
+                        }
                     }
                 }
             } catch (e: CancellationException) { throw e
@@ -144,7 +159,18 @@ internal class BookFeedbackController(
                     failed = !accepted,
                     accepted = accepted,
                     reviewAccepted = reviewAccepted,
-                    narrationAccepted = narrationAccepted
+                    narrationAccepted = narrationAccepted,
+                    reviewCreatedAt = reviewCreatedAt,
+                    narrationCreatedAt = narrationCreatedAt,
+                    // A retry can even revert to the pre-save value. Compare
+                    // against the last accepted payload of each part.
+                    stored = current.stored.copy(
+                        bookRating = if (reviewAccepted && draft.bookRating in 1..5) draft.bookRating else current.stored.bookRating,
+                        body = if (reviewAccepted && draft.bookRating in 1..5) draft.body else current.stored.body,
+                        narrationRating = if (narrationAccepted && draft.narrationRating in 1..5) {
+                            draft.narrationRating
+                        } else current.stored.narrationRating
+                    )
                 )
                 if (accepted) {
                     local.clearDraft(current.bookId)

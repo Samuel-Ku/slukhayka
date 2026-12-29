@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.personbookmarks
 
 import com.slukhayka.audiobooks.data.db.PersonBookmarkEntity
 import com.slukhayka.audiobooks.data.db.PersonRole
+import kotlinx.coroutines.CancellationException
 
 /** #404 wire contract. Unknown remote fields and absent server stamps are misses. */
 data class RemotePersonBookmark(
@@ -17,8 +18,19 @@ interface PersonBookmarksSyncStore {
     suspend fun write(documentId: String, fields: Map<String, Any>): Boolean
     suspend fun delete(documentId: String): Boolean
 
-    suspend fun pull(uid: String): List<RemotePersonBookmark> = runCatching { fetch(uid) }
-        .getOrDefault(emptyList()).mapNotNull(PersonBookmarksSyncCodec::fromDocument)
+    /** Null aborts reconciliation. Only a complete read can establish that a key is absent. */
+    suspend fun pull(uid: String): List<RemotePersonBookmark>? {
+        return try {
+            fetch(uid).map { document ->
+                if (document["uid"] != uid) return null
+                PersonBookmarksSyncCodec.fromDocument(document) ?: return null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     suspend fun push(uid: String, bookmark: PersonBookmarkEntity): Boolean = runCatching {
         write(PersonBookmarksSyncCodec.documentId(uid, bookmark.kind, bookmark.id),

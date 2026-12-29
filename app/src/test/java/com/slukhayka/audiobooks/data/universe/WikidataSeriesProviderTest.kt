@@ -103,6 +103,35 @@ class WikidataSeriesProviderTest {
     private fun entityUrl(ids: String): String =
         "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=$ids&props=claims|labels"
 
+    @Test
+    fun `residual report requires a placeable series even for title-only edition hits`() = runBlocking {
+        val title = "A Little Hatred"
+        val author = "Блейк Крауч"
+        val responses = fixtureResponses().toMutableMap()
+        responses[authorSearchUrl("uk", author)] = searchJson("Q10")
+        responses[cirrusUrl("Q10", title)] = cirrusJson("Q9") // a different work without P50
+        suspend fun outcome() = RunUniverseResidualEval.classify(title, author) { url ->
+            WikidataResponse(200, responses[url].orEmpty())
+        }
+
+        assertEquals("title_only_recovers", outcome())
+        responses[entityUrl("Q1")] = responses.getValue(entityUrl("Q1")).replace("P179", "P629")
+        assertEquals("no_series_claim", outcome())
+        responses[entityUrl("Q100")] = entityJson(
+            mapOf("Q100" to """{"claims":{${claimJson("P179" to listOf("Q200"))}}}""")
+        )
+        assertEquals("chain_unplaceable", outcome())
+        responses[entityUrl("Q200")] = entityJson(
+            mapOf("Q200" to """{"labels":{${labelsJson("uk" to "Серія")}}}""")
+        )
+        assertEquals("title_only_recovers", outcome())
+        responses[cirrusUrl("Q10", title)] = cirrusJson("Q1")
+        assertEquals("resolved", outcome())
+        responses.remove(entityUrl("Q200"))
+        responses.remove(searchUrl("uk", title))
+        assertEquals("chain_unplaceable", outcome())
+    }
+
     // ---------------------------------------------------------------------
     // The acceptance path: book → series → precedes/follows chain
     // ---------------------------------------------------------------------

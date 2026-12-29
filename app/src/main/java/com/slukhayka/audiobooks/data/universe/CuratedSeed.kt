@@ -38,7 +38,7 @@ object CuratedSeed {
                 // seed either (AC5) — one bad document cannot abort the rest.
                 runCatching {
                     shared.putResolution(
-                        "seed:$key",
+                        "seed:" + key.replace("%", "%25").replace("/", "%2F"),
                         UniverseResolution(
                             universe = universe,
                             matchedSeries = series,

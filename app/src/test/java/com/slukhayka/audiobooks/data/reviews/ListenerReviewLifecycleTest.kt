@@ -628,4 +628,23 @@ class ListenerReviewLifecycleTest {
         assertEquals(ReviewDeleteResult.FAILED, lifecycle.delete("w1", "u1"))
         assertTrue(lifecycle.state.value.confirmed.isEmpty())
     }
+
+    @Test
+    fun `a rejected delete never announces local acceptance`() = runTest {
+        val store = FakeStore().apply {
+            seed(review("u1", createdAt = 10L))
+            failDeletes = true
+        }
+        val lifecycle = ListenerReviewLifecycle(store, now = { 100L })
+        lifecycle.open("w1", "u1")
+        lifecycle.refresh("w1")
+        val seen = mutableListOf<ReviewDeleteResult>()
+        val collecting = launch { lifecycle.deleteResults.collect { seen += it.result } }
+        runCurrent()
+        assertEquals(ReviewDeleteResult.FAILED, lifecycle.delete("w1", "u1"))
+        runCurrent()
+        collecting.cancel()
+        assertEquals(listOf(ReviewDeleteResult.FAILED), seen)
+        assertEquals("u1", lifecycle.state.value.visible.single().uid)
+    }
 }

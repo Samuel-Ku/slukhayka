@@ -42,6 +42,65 @@ class SourceRequestGateTest {
 
     private val url = "https://a.example/book"
 
+    @Test
+    fun `expired URLs are reclaimed before live entries and the byte limit evicts old bodies`() = runTest {
+        val h = Harness(SourceGateParams(bucketCapacity = 10, cacheMaxBytes = 400, jitterMinMs = 0, jitterMaxMs = 0))
+        suspend fun read(path: String, ttl: Long = 1000) =
+            h.gate.run("$url/$path", SourceRequestClass.TTL_REFRESH, ttl) { "body" }
+        read("a")
+        read("b", 1)
+        h.now++
+        read("c")
+        assertTrue(read("a") is GateOutcome.Fresh)
+        read("d")
+        assertTrue(read("c") is GateOutcome.Fetched)
+        assertTrue(h.gate.run(url, SourceRequestClass.TTL_REFRESH, 1000) { "x".repeat(300) } is GateOutcome.Fetched)
+        assertTrue(h.gate.run(url, SourceRequestClass.TTL_REFRESH, 1000) { "body" } is GateOutcome.Fetched)
+    }
+
+    @Test
+    fun `cancel during direct jitter leaves the host available`() = runTest {
+        val h = Harness(SourceGateParams(jitterMinMs = 200, jitterMaxMs = 200))
+        h.gate.run(url, SourceRequestClass.TTL_REFRESH) { "first" }
+        val sleeping = launch {
+            h.gate.run<String>("$url/2", SourceRequestClass.TTL_REFRESH) { error("cancelled") }
+        }
+        runCurrent()
+        sleeping.cancel()
+        sleeping.join()
+        assertTrue(h.gate.run("$url/3", SourceRequestClass.TTL_REFRESH) { "third" } is GateOutcome.Fetched)
+    }
+
+    @Test
+    fun `cancelled waiter is skipped and each queued transfer observes the gap`() = runTest {
+        val h = Harness(SourceGateParams(jitterMinMs = 200, jitterMaxMs = 200))
+        val release = CompletableDeferred<Unit>()
+        val starts = mutableListOf<Long>()
+        val first = launch {
+            h.gate.run(url, SourceRequestClass.TTL_REFRESH) {
+                starts += h.now
+                release.await()
+                "first"
+            }
+        }
+        runCurrent()
+        fun enqueue(id: Int) = launch {
+            h.gate.run("$url/$id", SourceRequestClass.TTL_REFRESH) {
+                starts += h.now
+                "next"
+            }
+        }
+        val cancelled = enqueue(2)
+        val third = enqueue(3)
+        val fourth = enqueue(4)
+        runCurrent()
+        cancelled.cancel()
+        cancelled.join()
+        release.complete(Unit)
+        joinAll(first, third, fourth)
+        assertEquals(listOf(0L, 200L, 400L), starts.map { it - starts.first() })
+    }
+
     // --- fresh cache ---
 
     @Test

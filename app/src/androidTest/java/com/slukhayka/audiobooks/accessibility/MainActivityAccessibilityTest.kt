@@ -283,23 +283,20 @@ class MainActivityAccessibilityTest {
         // the target). The same run is green on the CI emulator, where that
         // window is absent.
         //
-        // ADR-0044 deliberately set the app's touch-target floor to 24 dp, so
-        // this is not a floor problem either. Suppress results the app does
-        // not own: no backing View, or a View outside the activity's own
-        // decor subtree. Everything inside the app is still checked.
-        val appDecor = composeTestRule.activity.window.decorView
-        val outsideTheApp = object : BaseMatcher<Any>() {
+        // Dialogs and ModalBottomSheets have their own decor. Keep those
+        // roots and results of unknown ownership in the audit.
+        val systemUi = object : BaseMatcher<Any>() {
             override fun matches(item: Any?): Boolean {
                 val view = (item as? AccessibilityViewCheckResult)?.view
-                return view == null || !view.isAttachedToWindow || view.rootView !== appDecor
+                return view?.rootView?.context?.packageName == "com.android.systemui"
             }
 
             override fun describeTo(description: Description) {
-                description.appendText("a result outside the app's own window")
+                description.appendText("a window owned by Android System UI")
             }
         }
         composeTestRule.enableAccessibilityChecks(
-            AccessibilityValidator().setSuppressingResultMatcher(outsideTheApp)
+            AccessibilityValidator().setSuppressingResultMatcher(systemUi)
         )
         // #766 B — attach the tree to the failure: the report is the ONE
         // channel the harness already retrieves.

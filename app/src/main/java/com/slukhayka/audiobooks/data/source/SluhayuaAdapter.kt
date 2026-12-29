@@ -170,7 +170,12 @@ class SluhayuaAdapter(
                 cacheTtlMillis = 0L,
                 extraHeaders = XHR
             ).trim()
-            if (stream.isEmpty() || stream == "0" || stream == "404" || !stream.startsWith("http")) break
+            if (stream == "0" || stream == "404") break
+            if (!stream.startsWith("https://") && !stream.startsWith("http://")) {
+                SourceRequestStatus.record(GateOutcome.Unavailable)
+                chapters.clear()
+                break
+            }
             chapters += SourceChapter(title = "Глава ${chapters.size + 1}", streamUrl = stream)
         }
 

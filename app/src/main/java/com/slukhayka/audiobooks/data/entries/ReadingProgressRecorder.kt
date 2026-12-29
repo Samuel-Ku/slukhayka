@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.data.entries
 
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.ReadthroughMapping
 import java.time.LocalDate
@@ -8,6 +10,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+// DAO-only callers share the same exclusion across manual adds and progress edits.
+private val readingWrites = Mutex()
+
+internal suspend fun <T> RoomDatabase?.withReadingWrite(block: suspend () -> T): T =
+    if (this != null) withTransaction { block() } else readingWrites.withLock { block() }
 
 /**
  * ADR-0046 §§5–6 / spec-54 T16 (#876) / #1286 — the ONE reading-progress module.
@@ -33,7 +43,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class ReadingProgressRecorder(
     private val dao: AudiobookDao,
     private val now: () -> Long = System::currentTimeMillis,
-    private val currentYear: () -> Int = { LocalDate.now().year }
+    private val currentYear: () -> Int = { LocalDate.now().year },
+    private val database: RoomDatabase? = null
 ) {
 
     sealed interface Result {
@@ -93,31 +104,24 @@ class ReadingProgressRecorder(
         readthroughId: String,
         apply: (Readthrough) -> Readthrough?
     ): Result {
-        val pass = try {
-            load(readthroughId)
+        val result = try {
+            database.withReadingWrite {
+                val pass = load(readthroughId) ?: return@withReadingWrite Result.Refused(REASON_UNKNOWN_PASS)
+                val next = apply(pass) ?: return@withReadingWrite Result.Refused(REASON_NOT_OPEN)
+                persist(next)
+                if (next.state == ReadingState.FINISHED) Result.Finished(next) else Result.Recorded(next)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (storage: Exception) {
             return Result.Failed(REASON_STORAGE)
         }
-        if (pass == null) return Result.Refused(REASON_UNKNOWN_PASS)
-        val next = apply(pass) ?: return Result.Refused(REASON_NOT_OPEN)
-        try {
-            persist(next)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (storage: Exception) {
-            return Result.Failed(REASON_STORAGE)
-        }
+        if (result is Result.Refused) return result
         // The save is DONE — only now is a newer snapshot allowed to win, and
         // only now do the projections follow it.
         revision.incrementAndGet()
         reload()
-        return if (next.state == ReadingState.FINISHED) {
-            Result.Finished(next)
-        } else {
-            Result.Recorded(next)
-        }
+        return result
     }
 
     private suspend fun reload() {

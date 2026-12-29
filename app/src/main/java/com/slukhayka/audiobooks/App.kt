@@ -306,7 +306,7 @@ open class App : Application() {
      * cannot write either.
      */
     val manualBookAdder: com.slukhayka.audiobooks.data.entries.ManualBookAdder
-        by lazy { com.slukhayka.audiobooks.data.entries.ManualBookAdder(audiobookDao) }
+        by lazy { com.slukhayka.audiobooks.data.entries.ManualBookAdder(audiobookDao, database = database) }
 
     /**
      * ADR-0053 / #854 — the tracked Work: a manual Work whose audio no source
@@ -348,7 +348,7 @@ open class App : Application() {
      * «Мій рік») from the same snapshot.
      */
     val readingProgressRecorder: com.slukhayka.audiobooks.data.entries.ReadingProgressRecorder
-        by lazy { com.slukhayka.audiobooks.data.entries.ReadingProgressRecorder(audiobookDao) }
+        by lazy { com.slukhayka.audiobooks.data.entries.ReadingProgressRecorder(audiobookDao, database = database) }
 
     /**
      * spec-52 US28 / #1174 — «покинути книгу»: the durable mark of a book the
@@ -1262,7 +1262,7 @@ open class App : Application() {
      * The provider reads from the WebView's jar; JVM fixture tests wire a
      * fake via the same interface so no WebView is needed there.
      */
-    private val sourceAdapters: List<SourceAdapter> by lazy {
+    internal val sourceAdapters: List<SourceAdapter> by lazy {
         // Spec-42 #427 — single shared host-aware cookie provider (no per-adapter lambdas).
         val sharedCookies = com.slukhayka.audiobooks.data.source.AndroidSourceCookieProvider
         listOf(
@@ -1651,6 +1651,7 @@ open class App : Application() {
             // #1723 — empty here: the startup batch loads the JSON on IO and
             // the provider below reads the actual lists at resolve time.
             emptyList(),
+            writeBatchRunner = { block -> database.withTransaction { block() } },
             curatedProvider = {
                 runCatching { startupValues.await().universeLists }.getOrDefault(emptyList())
             },

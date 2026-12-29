@@ -263,4 +263,29 @@ class CollectiveSharedRefreshTest {
         assertEquals(listOf("Явна"), local.active(key)!!.cards.map { it.title })
         assertNull(shared.published(key))
     }
+
+    @Test
+    fun `the follower deadline includes a suspended publication read`() = runBlocking {
+        val shared = InMemoryCollectiveSharedLeaseStore()
+        val holder = CollectiveSharedLease(shared, ownerToken = "device-a", clock = { now })
+        assertTrue(holder.acquire(key) is CollectiveLeaseAttempt.Granted)
+        var reads = 0
+        val stalled = object : CollectiveSharedLeaseStore by shared {
+            override suspend fun published(blockKey: String): CollectiveFeedBlock? {
+                reads++
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val refresh = CollectiveFeedRefresh(
+            store = staleLocal(),
+            lease = InMemoryCollectiveRefreshLease(),
+            fetch = { error("follower must not fetch") },
+            clock = { now },
+            sharedLease = CollectiveSharedLease(stalled, ownerToken = "device-b", clock = { now }),
+            sharedWaitTimeoutMs = 50L
+        )
+        val result = withTimeout(2_000L) { refresh.read(key) }
+        assertEquals(listOf("Стара"), result!!.cards.map { it.title })
+        assertEquals(1, reads)
+    }
 }

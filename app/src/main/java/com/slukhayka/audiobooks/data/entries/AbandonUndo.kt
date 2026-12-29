@@ -58,7 +58,8 @@ class SharedPreferencesAbandonUndo(context: Context) : AbandonUndo {
         val value = prefs.getString(key(bookId), null) ?: return null
         val parts = value.split(SEPARATOR, limit = 2)
         if (parts.size != 2) return null
-        if (parts[0] != "1") return AbandonUndo.BeforeMark(existed = false, state = null)
+        if (value == "0|") return AbandonUndo.BeforeMark(existed = false, state = null)
+        if (parts[0] != "1") return null
         // An unreadable state is a note the app cannot trust: no note at all is
         // better than a guessed restore (ADR-0014).
         val state = ReadingState.entries.firstOrNull { it.name == parts[1] } ?: return null

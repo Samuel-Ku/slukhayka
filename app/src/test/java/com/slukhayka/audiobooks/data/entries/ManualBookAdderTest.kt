@@ -30,6 +30,30 @@ class ManualBookAdderTest {
     )
 
     @Test
+    fun `adding again preserves work metadata listener state and the journal`() = runBlocking {
+        val request = request(wantsToRead = true)
+        val added = adder.add(request) as ManualBookAdder.Result.Added
+        val work = checkNotNull(dao.getWorkById(added.workId)).copy(
+            coverImageUrl = "cover", seriesTitle = "series", addedAt = 123L
+        )
+        dao.upsertWork(work)
+        val entry = checkNotNull(dao.libraryEntryById(added.libraryEntryId)).copy(
+            isFavorite = true, downloadProgress = 0.75f
+        )
+        dao.seedLibraryEntry(entry)
+        val id = checkNotNull(added.readthroughId)
+        val progress = ReadingProgressRecorder(dao)
+        progress.record(id, request.now + 1, 23)
+        val pass = progress.passesOfWork(added.workId).single()
+        assertEquals(1, pass.journal.size)
+
+        assertEquals(added, adder.add(request.copy(now = request.now + 2)))
+        assertEquals(work, dao.getWorkById(added.workId))
+        assertEquals(entry, dao.libraryEntryById(added.libraryEntryId))
+        assertEquals(pass, progress.passesOfWork(added.workId).single())
+    }
+
+    @Test
     fun `a paper add writes the link with its EXPLICIT origin and no invented pass`() = runBlocking {
         val result = adder.add(request()) as ManualBookAdder.Result.Added
 

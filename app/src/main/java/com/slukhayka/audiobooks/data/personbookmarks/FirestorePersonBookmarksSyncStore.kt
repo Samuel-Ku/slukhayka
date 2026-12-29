@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.util.concurrent.Executor
@@ -15,11 +16,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class FirestorePersonBookmarksSyncStore(private val firestore: FirebaseFirestore) : PersonBookmarksSyncStore {
     override suspend fun fetch(uid: String): List<Map<String, Any>> =
         firestore.collection(PersonBookmarksSyncCodec.COLLECTION).whereEqualTo("uid", uid)
-            .get().await()?.documents?.mapNotNull { document ->
-                document.data?.mapValues { (_, value) ->
+            .get(Source.SERVER).await().documents.map { document ->
+                checkNotNull(document.data).mapValues { (_, value) ->
                     (value as? Timestamp)?.toDate()?.time ?: value
                 }
-            } ?: emptyList()
+            }
 
     override suspend fun write(documentId: String, fields: Map<String, Any>): Boolean =
         firestore.collection(PersonBookmarksSyncCodec.COLLECTION).document(documentId)

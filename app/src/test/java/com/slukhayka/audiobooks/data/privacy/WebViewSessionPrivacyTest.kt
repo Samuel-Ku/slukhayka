@@ -134,6 +134,7 @@ class WebViewSessionPrivacyTest {
     @Test
     fun `the lockdown script denies orientation motion and every generic sensor global`() {
         val script = WebViewSessionPrivacy.lockdownScript()
+        assertTrue("try statements cannot be comma separated", "catch(e){},try" !in script)
         for (name in listOf(
             "DeviceOrientationEvent",
             "DeviceMotionEvent",

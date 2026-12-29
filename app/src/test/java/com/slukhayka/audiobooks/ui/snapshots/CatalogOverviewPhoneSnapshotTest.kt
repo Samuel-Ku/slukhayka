@@ -129,10 +129,14 @@ class CatalogOverviewPhoneSnapshotTest {
         content(true, extraBooks = 30)
         val searchBefore = compose.onNodeWithTag("home_search_surface").fetchSemanticsNode().boundsInRoot
         val modeBefore = compose.onNodeWithTag("overview_mode_catalog").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Книжка 20"))
-        compose.onNodeWithTag("home_screen").performTouchInput { swipeUp() }
-        val scroll = compose.onNodeWithTag("home_screen").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        org.junit.Assert.assertTrue("The ordinary list gesture must scroll books", scroll.value() > 0f)
+        val list = compose.onNodeWithTag("home_screen")
+        list.performScrollToNode(hasText("Книжка 20"))
+        fun scrollRange() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val range = scrollRange()
+        val beforeSwipe = range.value()
+        org.junit.Assert.assertTrue("The list must have room to scroll", beforeSwipe < range.maxValue())
+        list.performTouchInput { swipeUp() }
+        org.junit.Assert.assertTrue("The ordinary list gesture must scroll books", scrollRange().value() > beforeSwipe)
         compose.onNodeWithTag("home_search_surface").assertIsDisplayed().assertHeightIsEqualTo(52.dp)
         org.junit.Assert.assertEquals(searchBefore, compose.onNodeWithTag("home_search_surface").fetchSemanticsNode().boundsInRoot)
         org.junit.Assert.assertEquals(modeBefore, compose.onNodeWithTag("overview_mode_catalog").fetchSemanticsNode().boundsInRoot)

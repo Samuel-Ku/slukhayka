@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Spec #361 («Проксі відтворення») — end-to-end JVM tests of the local HTTP
@@ -45,11 +46,14 @@ class PlaybackProxyTest {
         private val failAll: Boolean = false
     ) : PlaybackProxy.Upstream {
 
+        val opens = AtomicInteger()
+
         /** The last Range header the proxy forwarded, for verbatim assertions. */
         var lastRangeHeaderSeen: String? = null
             private set
 
         override fun open(subPath: String?, rangeHeader: String?): PlaybackProxy.UpstreamResponse? {
+            opens.incrementAndGet()
             lastRangeHeaderSeen = rangeHeader
             if (failAll) return null
             val slice = sliceFor(rangeHeader)
@@ -96,6 +100,7 @@ class PlaybackProxyTest {
 
         assertEquals(200, response.code)
         assertArrayEquals(payload, response.body)
+        assertEquals(1, fakeUpstream.opens.get())
         assertEquals("10", response.header("Content-Length"))
         assertEquals("audio/mpeg", response.header("Content-Type"))
     }
@@ -132,7 +137,7 @@ class PlaybackProxyTest {
 
         assertEquals(403, response.code)
         assertEquals(0, response.body.size)
-        assertNull("no byte may leave through a wrong token", fakeUpstream.lastRangeHeaderSeen)
+        assertEquals("wrong token must not open upstream", 0, fakeUpstream.opens.get())
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.slukhayka.audiobooks.data.catalog.CatalogAvailabilityPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -64,12 +65,13 @@ class BoundedEditionPlaybackRace(
                 val verdict = try {
                     withTimeoutOrNull(preparationBudgetMs(source)) { prepare(source) }
                         ?: SourceAttemptVerdict.TIMEOUT
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
+                } catch (_: CancellationException) {
+                    this@coroutineScope.ensureActive()
+                    SourceAttemptVerdict.TEMPORARY_FAILURE
                 } catch (_: Exception) {
                     SourceAttemptVerdict.TEMPORARY_FAILURE
                 }
-                prepared.send(source to verdict)
+                prepared.trySend(source to verdict)
             }
         }
 
@@ -124,11 +126,12 @@ class BoundedEditionPlaybackRace(
                     try {
                         val verdict = withTimeoutOrNull(perSourceBudgetMs) { attempt(source) }
                             ?: SourceAttemptVerdict.TIMEOUT
-                        results.send(source to verdict)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
+                        results.trySend(source to verdict)
+                    } catch (_: CancellationException) {
+                        this@coroutineScope.ensureActive()
+                        results.trySend(source to SourceAttemptVerdict.TEMPORARY_FAILURE)
                     } catch (_: Exception) {
-                        results.send(source to SourceAttemptVerdict.TEMPORARY_FAILURE)
+                        results.trySend(source to SourceAttemptVerdict.TEMPORARY_FAILURE)
                     }
                 }
             }

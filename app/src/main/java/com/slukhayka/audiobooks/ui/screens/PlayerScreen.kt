@@ -389,7 +389,12 @@ internal fun rememberLiveDurationPlayerState(
         liveBook,
         liveChapters
     ) {
-        rawPlayerState.withLiveDurationFacts(liveBook, liveChapters)
+        // The two collectors can emit independently after switching books.
+        val bookId = rawPlayerState.currentBook?.id
+        rawPlayerState.withLiveDurationFacts(
+            liveBook?.takeIf { it.id == bookId },
+            liveChapters.filter { it.bookId == bookId }
+        )
     }
     return if (
         facts.currentBook === rawPlayerState.currentBook &&
@@ -1325,6 +1330,160 @@ private fun PlayerScreenContentBody(
                         chaptersFocusRequester = chaptersFocusRequester
                     )
                 }
+                val playbackStatus: @Composable () -> Unit = {
+                    if (playerState.isBuffering) {
+                        // Issue #381 (a11y/UX-аудит v1.3.6): під час резолюції
+                        // YouTube-стріму TalkBack промовляв застаріле «Призупинено»
+                        // — polite liveRegion оголошує «Завантаження» поки стрім
+                        // готується і немає помилки (зразок HomeFeedContent).
+                        val loadingLabel = stringResource(R.string.a11y_player_state_loading)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_loading_status")
+                                .semantics(mergeDescendants = true) {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(AppDimens.TouchTarget / 2))
+                            Spacer(Modifier.width(AppDimens.SpaceXs))
+                            Text(
+                                text = loadingLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // #1752 — the cast hand-back is information, not a
+                    // playback failure: it gets its own banner instead of
+                    // the retry/find-source recovery card.
+                    playerState.castSessionOutcome?.let { outcome ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(AppDimens.RadiusCard),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_cast_notice")
+                                .semantics(mergeDescendants = true) {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (outcome) {
+                                        CastSessionOutcome.LOST -> R.string.player_cast_lost
+                                        CastSessionOutcome.ENDED -> R.string.player_cast_ended
+                                        CastSessionOutcome.ERROR -> R.string.player_cast_failed
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    if (!playerState.isBuffering && playerState.lastErrorMsg.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(AppDimens.RadiusCard),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_recovery_failed")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.player_recovery_failed),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    TextButton(onClick = onRetryPlayback, modifier = Modifier.heightIn(min = 48.dp).testTag("player_retry")) {
+                                        Text(stringResource(R.string.player_retry))
+                                    }
+                                    TextButton(onClick = onFindAnotherSource, modifier = Modifier.heightIn(min = 48.dp).testTag("player_find_another_source")) {
+                                        Text(stringResource(R.string.player_find_another_source))
+                                    }
+                                    // #597 — a secondary diagnostic action; it never
+                                    // crowds the primary retry/source buttons.
+                                    TextButton(onClick = { showProblemReport = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("player_problem_report")) {
+                                        Text(stringResource(R.string.player_problem_report_view))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // #530 — the ordered alternatives, shown before anything
+                    // switches; a different narration carries «Перемкнути».
+                    if (fallbackCandidates.isNotEmpty()) {
+                        Spacer(Modifier.height(AppDimens.SpaceSm))
+                        FallbackCandidatesCard(
+                            candidates = fallbackCandidates,
+                            onSelect = onSelectFallback
+                        )
+                    }
+
+                    if (showProblemReport) {
+                        // #597 — allowlisted fields only; the listener reviews the
+                        // whole text and shares it explicitly (never automatic).
+                        val report = com.slukhayka.audiobooks.data.diagnostics.PlaybackProblemReport.build(
+                            category = playerState.errorKind.name,
+                            stage = "PLAYBACK",
+                            appVersion = com.slukhayka.audiobooks.BuildConfig.VERSION_NAME,
+                            appVariant = if (com.slukhayka.audiobooks.BuildConfig.DEBUG) "debug" else "release",
+                            androidRelease = android.os.Build.VERSION.RELEASE ?: "unknown",
+                            androidSdk = android.os.Build.VERSION.SDK_INT,
+                            webViewVersion = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                                runCatching { android.webkit.WebView.getCurrentWebViewPackage()?.versionName }.getOrNull()
+                            } else {
+                                null
+                            }
+                        )
+                        AlertDialog(
+                            onDismissRequest = { showProblemReport = false },
+                            title = { Text(stringResource(R.string.player_problem_report_title)) },
+                            text = {
+                                Column {
+                                    Text(report.toPlainText())
+                                    Spacer(Modifier.height(AppDimens.SpaceSm))
+                                    Text(
+                                        text = stringResource(R.string.player_problem_report_body_note),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showProblemReport = false
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(android.content.Intent.EXTRA_TEXT, report.toPlainText())
+                                    }
+                                    runCatching {
+                                        reportContext.startActivity(android.content.Intent.createChooser(send, null))
+                                    }
+                                }) {
+                                    Text(stringResource(R.string.player_problem_report_share))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showProblemReport = false }) {
+                                    Text(stringResource(R.string.player_problem_report_close))
+                                }
+                            }
+                        )
+                    }
+                }
                 Column(modifier = Modifier.fillMaxSize()) {
                     if (twoColumns) {
                         Row(
@@ -1347,7 +1506,8 @@ private fun PlayerScreenContentBody(
                             Column(
                                 modifier = Modifier
                                     .weight(1.15f)
-                                    .fillMaxHeight(),
+                                    .fillMaxHeight()
+                                    .verticalScroll(contentScrollState),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
@@ -1355,6 +1515,7 @@ private fun PlayerScreenContentBody(
                                     identity()
                                     Spacer(Modifier.height(AppDimens.SpaceLg))
                                 }
+                                playbackStatus()
                                 primaryControls()
                                 playerTools()
                             }
@@ -1384,158 +1545,7 @@ private fun PlayerScreenContentBody(
                                 PlayerArtworkPane(book, artworkAspect, onArtworkLoaded, scrolls = scrolls)
                                 identity()
                             }
-                        if (playerState.isBuffering) {
-                            // Issue #381 (a11y/UX-аудит v1.3.6): під час резолюції
-                            // YouTube-стріму TalkBack промовляв застаріле «Призупинено»
-                            // — polite liveRegion оголошує «Завантаження» поки стрім
-                            // готується і немає помилки (зразок HomeFeedContent).
-                            val loadingLabel = stringResource(R.string.a11y_player_state_loading)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("player_loading_status")
-                                    .semantics(mergeDescendants = true) {
-                                        liveRegion = LiveRegionMode.Polite
-                                    },
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(AppDimens.TouchTarget / 2))
-                                Spacer(Modifier.width(AppDimens.SpaceXs))
-                                Text(
-                                    text = loadingLabel,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        // #1752 — the cast hand-back is information, not a
-                        // playback failure: it gets its own banner instead of
-                        // the retry/find-source recovery card.
-                        playerState.castSessionOutcome?.let { outcome ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(AppDimens.RadiusCard),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("player_cast_notice")
-                                    .semantics(mergeDescendants = true) {
-                                        liveRegion = LiveRegionMode.Polite
-                                    }
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        when (outcome) {
-                                            CastSessionOutcome.LOST -> R.string.player_cast_lost
-                                            CastSessionOutcome.ENDED -> R.string.player_cast_ended
-                                            CastSessionOutcome.ERROR -> R.string.player_cast_failed
-                                        }
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-
-                        if (!playerState.isBuffering && playerState.lastErrorMsg.isNotBlank()) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(AppDimens.RadiusCard),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("player_recovery_failed")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.player_recovery_failed),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                                    ) {
-                                        TextButton(onClick = onRetryPlayback, modifier = Modifier.heightIn(min = 48.dp).testTag("player_retry")) {
-                                            Text(stringResource(R.string.player_retry))
-                                        }
-                                        TextButton(onClick = onFindAnotherSource, modifier = Modifier.heightIn(min = 48.dp).testTag("player_find_another_source")) {
-                                            Text(stringResource(R.string.player_find_another_source))
-                                        }
-                                        // #597 — a secondary diagnostic action; it never
-                                        // crowds the primary retry/source buttons.
-                                        TextButton(onClick = { showProblemReport = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("player_problem_report")) {
-                                            Text(stringResource(R.string.player_problem_report_view))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // #530 — the ordered alternatives, shown before anything
-                        // switches; a different narration carries «Перемкнути».
-                        if (fallbackCandidates.isNotEmpty()) {
-                            Spacer(Modifier.height(AppDimens.SpaceSm))
-                            FallbackCandidatesCard(
-                                candidates = fallbackCandidates,
-                                onSelect = onSelectFallback
-                            )
-                        }
-
-                        if (showProblemReport) {
-                            // #597 — allowlisted fields only; the listener reviews the
-                            // whole text and shares it explicitly (never automatic).
-                            val report = com.slukhayka.audiobooks.data.diagnostics.PlaybackProblemReport.build(
-                                category = playerState.errorKind.name,
-                                stage = "PLAYBACK",
-                                appVersion = com.slukhayka.audiobooks.BuildConfig.VERSION_NAME,
-                                appVariant = if (com.slukhayka.audiobooks.BuildConfig.DEBUG) "debug" else "release",
-                                androidRelease = android.os.Build.VERSION.RELEASE ?: "unknown",
-                                androidSdk = android.os.Build.VERSION.SDK_INT,
-                                webViewVersion = if (android.os.Build.VERSION.SDK_INT >= 26) {
-                                    runCatching { android.webkit.WebView.getCurrentWebViewPackage()?.versionName }.getOrNull()
-                                } else {
-                                    null
-                                }
-                            )
-                            AlertDialog(
-                                onDismissRequest = { showProblemReport = false },
-                                title = { Text(stringResource(R.string.player_problem_report_title)) },
-                                text = {
-                                    Column {
-                                        Text(report.toPlainText())
-                                        Spacer(Modifier.height(AppDimens.SpaceSm))
-                                        Text(
-                                            text = stringResource(R.string.player_problem_report_body_note),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        showProblemReport = false
-                                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(android.content.Intent.EXTRA_TEXT, report.toPlainText())
-                                        }
-                                        runCatching {
-                                            reportContext.startActivity(android.content.Intent.createChooser(send, null))
-                                        }
-                                    }) {
-                                        Text(stringResource(R.string.player_problem_report_share))
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showProblemReport = false }) {
-                                        Text(stringResource(R.string.player_problem_report_close))
-                                    }
-                                }
-                            )
-                        }
+                            playbackStatus()
                         if (!compactPane) {
                             Spacer(Modifier.height(AppDimens.SpaceLg))
                             primaryControls()

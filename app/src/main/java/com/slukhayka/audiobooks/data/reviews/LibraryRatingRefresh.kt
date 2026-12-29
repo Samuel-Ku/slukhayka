@@ -39,14 +39,23 @@ class LibraryRatingRefresh(
             .filter { PopularityAssertionPolicy.isFresh(it.observedAt, now, TTL_MS) }
             .mapTo(mutableSetOf()) { it.mergeKey }
 
-        val due = dao.getAllAudiobooksOnce()
+        val candidates = dao.getAllAudiobooksOnce()
             .map { it.toAudiobookEntity() }
             .groupBy { rankingKeyOf(it) }
             .filterKeys { it !in freshKeys }
             .mapValues { (_, members) -> members.first() }
             .entries
-            .take(batchLimit.coerceAtLeast(1))
-        if (due.isEmpty()) return@withContext 0
+            .sortedBy { it.key }
+        if (candidates.isEmpty()) return@withContext 0
+
+        // Continue after the last attempted Work even when every read missed.
+        // A key cursor survives removal of newly fresh Works from the next pass.
+        val due = synchronized(this@LibraryRatingRefresh) {
+            val cursor = lastAttempted
+            val start = candidates.indexOfFirst { cursor == null || it.key > cursor }.coerceAtLeast(0)
+            List(batchLimit.coerceIn(1, candidates.size)) { candidates[(start + it) % candidates.size] }
+                .also { lastAttempted = it.last().key }
+        }
 
         // The review store is keyed by the Work id the book page uses.
         val reviewKeys = due.associate { (key, book) ->
@@ -78,6 +87,8 @@ class LibraryRatingRefresh(
         runCatching { dao.upsertPopularityAssertions(rows) }.onFailure { return@withContext 0 }
         updated
     }
+
+    private var lastAttempted: String? = null
 
     private fun rankingKeyOf(book: com.slukhayka.audiobooks.data.db.AudiobookEntity): String =
         book.mergeKey.ifBlank { book.workId.orEmpty().ifBlank { book.id } }

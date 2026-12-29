@@ -156,8 +156,8 @@ fun ManualBookAddSheet(
                         OutlinedButton(
                             onClick = {
                                 title = candidate.title
-                                candidate.authors.firstOrNull()?.let { author = it }
-                                candidate.coverImageUrl?.let { coverUrl = it }
+                                author = candidate.authors.firstOrNull().orEmpty()
+                                coverUrl = candidate.coverImageUrl.orEmpty()
                                 tracked = true
                             },
                             modifier = Modifier

@@ -201,9 +201,10 @@ class ContentLanguageSurfacesTest {
         // The cross-source «Новинки» rail shows the same filtered world.
         assertEquals(listOf("Кобзар"), catalog.newArrivals.value.map { it.title })
 
-        // Both on: the rail returns to one card per source.
+        // Both on: the rail and feed rows return without fetching again.
         selection.value = emptySet()
-        catalog.refreshSourceFeeds()
+        catalog.reprojectContentLanguageSurfaces()
+        assertEquals(setOf("librivox", "soundbooks"), catalog.sourceFeeds.value.map { it.sourceId }.toSet())
         assertEquals(setOf("Emma", "Кобзар"), catalog.newArrivals.value.map { it.title }.toSet())
     }
 

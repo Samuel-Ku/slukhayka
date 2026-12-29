@@ -527,7 +527,12 @@ open class HttpFetcher(
             }
         }
 
-    private fun ResponseBody?.stringOrEmpty(): String = this?.string() ?: ""
+    private fun ResponseBody?.stringOrEmpty(): String = try {
+        this?.string() ?: ""
+    } catch (_: java.io.IOException) {
+        SourceRequestStatus.record(GateOutcome.Unavailable)
+        ""
+    }
 
     private fun ResponseBody?.requireStream(): InputStream =
         this?.byteStream() ?: throw IllegalStateException("empty body")

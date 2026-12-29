@@ -94,8 +94,9 @@ class PlaybackFallbackResolver(
             }
             .takeIf { it.isNotEmpty() } ?: return null
         // #465 order: soundbooks → sluhayua → audiobookmp3 → lihtar, then rest.
-        val ordered = SourceAccessPolicy.order(candidates.map { (_, sourceId) -> SourceAccessCandidate(sourceId) })
-            .mapNotNull { candidate -> candidates.firstOrNull { (_, sourceId) -> sourceId == candidate.sourceId } }
+        val bySource = candidates.groupBy { it.second }
+        val ordered = SourceAccessPolicy.order(bySource.keys.map { SourceAccessCandidate(it) })
+            .flatMap { bySource.getValue(it.sourceId) }
         var resolutions = 0
         for ((row, sourceId) in ordered) {
             // Persisted count already contradicts — skip without a request.

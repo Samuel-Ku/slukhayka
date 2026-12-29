@@ -113,9 +113,12 @@ class UpdateCheckerTest {
     fun `garbage responses stay silent and do not anchor the window`() = runBlocking {
         for (body in listOf("", "not json", "{}", releaseBody(null), releaseBody("release-9"), """{"tag_name": 42}""")) {
             val store = MemoryStore(lastCheckAtMillis = 555L)
-            val checker = checker(CountingFetcher(body), store = store)
+            val fetcher = CountingFetcher(body)
+            val checker = checker(fetcher, store = store, now = { 556L + UpdateChecker.CHECK_INTERVAL_MILLIS })
 
             checker.checkNow()
+
+            assertEquals("fetch malformed body: $body", 1, fetcher.calls)
 
             assertNull("body must stay silent", checker.available.value)
             assertEquals("body must not anchor", 555L, store.lastCheckAtMillis)

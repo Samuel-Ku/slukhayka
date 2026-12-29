@@ -305,4 +305,15 @@ class PlaybackFallbackResolverTest {
         assertNull(f.resolver().resolve(book(), chapterCount = 3, chapterIndex = 0, failedSourceId = "4read"))
         assertTrue(f.resolutions == 0)
     }
+
+    @Test
+    fun `a mismatched sibling cannot hide the next edition on the same source`() = runTest {
+        val fixture = Fixture(
+            books = listOf(row("wrong", "sound-books.net", totalChapters = 10), row("right", "sound-books.net")),
+            playable = mapOf("right" to chapters("right", "soundbooks", 3, "sound-books.net"))
+        )
+        val match = fixture.resolver(maxResolutions = 1).resolve(book(), 3, 1, "4read")
+        assertEquals("soundbooks", match?.sourceId)
+        assertEquals(1, fixture.resolutions)
+    }
 }

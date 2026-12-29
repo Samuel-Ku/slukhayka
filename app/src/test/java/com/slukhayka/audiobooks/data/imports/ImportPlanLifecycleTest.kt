@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.imports
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -160,20 +161,22 @@ class ImportPlanLifecycleTest {
     @Test
     fun `a late apply result does not clear a newer preview`() = runTest {
         val gate = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
         val lifecycle = ImportPlanLifecycle { _, _ ->
+            entered.complete(Unit)
             gate.await()
             result(books = 3)
         }
         lifecycle.begin(plan("content://old"), "content://old")
         val request = lifecycle.beginApply()!!
 
+        val applying = async { lifecycle.apply(request) }
+        entered.await()
         // The listener moved on to a newer scan while the old write was running.
         val newer = lifecycle.beginScan()
         assertTrue(lifecycle.completeScan(newer, plan("content://new"), "content://new"))
-        val applying = launch { lifecycle.apply(request) }
-        runCurrent()
         gate.complete(Unit)
-        applying.join()
+        assertEquals(result(books = 3), applying.await())
 
         val editing = lifecycle.state.value as ImportPlanLifecycle.State.Editing
         assertEquals("the newer preview survives the late result", "content://new", editing.treeUri)
@@ -182,18 +185,27 @@ class ImportPlanLifecycleTest {
 
     @Test
     fun `a late apply failure does not turn the newer preview into a retry`() = runTest {
-        val lifecycle = ImportPlanLifecycle { _, _ -> throw IllegalStateException("disk full") }
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var failed = false
+        val lifecycle = ImportPlanLifecycle { _, _ ->
+            entered.complete(Unit)
+            gate.await()
+            failed = true
+            throw IllegalStateException("disk full")
+        }
         lifecycle.begin(plan("content://old"), "content://old")
         val request = lifecycle.beginApply()!!
+        val applying = async { lifecycle.apply(request) }
+        entered.await()
         val newer = lifecycle.beginScan()
         assertTrue(lifecycle.completeScan(newer, plan("content://new"), "content://new"))
 
-        assertNull(lifecycle.apply(request))
-
-        assertTrue(
-            "the newer preview is not replaced by the old failure",
-            lifecycle.state.value is ImportPlanLifecycle.State.Editing
-        )
+        val preview = lifecycle.state.value
+        gate.complete(Unit)
+        assertNull(applying.await())
+        assertTrue("the old writer reached its disk failure", failed)
+        assertSame("the newer preview survives the old failure", preview, lifecycle.state.value)
     }
 
     @Test

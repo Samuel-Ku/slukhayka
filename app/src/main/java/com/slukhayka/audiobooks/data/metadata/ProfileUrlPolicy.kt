@@ -43,7 +43,7 @@ object ProfileUrlPolicy {
         if (SIGNED_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }) return false
         val query = uri.rawQuery ?: return true
         return query.split('&').none { pair ->
-            val key = pair.substringBefore('=').lowercase()
+            val key = java.net.URLDecoder.decode(pair.substringBefore('='), "UTF-8").lowercase()
             key in SIGNATURE_QUERY_KEYS || key.startsWith("x-amz-")
         }
     }

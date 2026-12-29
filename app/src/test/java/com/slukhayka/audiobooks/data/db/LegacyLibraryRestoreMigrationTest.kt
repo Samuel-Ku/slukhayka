@@ -108,7 +108,7 @@ class LegacyLibraryRestoreMigrationTest {
         AudiobookDatabase.MIGRATION_52_53,
         AudiobookDatabase.MIGRATION_53_54,
         AudiobookDatabase.MIGRATION_54_55,
-        AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58,
+        AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58, AudiobookDatabase.MIGRATION_58_59,
     )
 
     private fun restore(

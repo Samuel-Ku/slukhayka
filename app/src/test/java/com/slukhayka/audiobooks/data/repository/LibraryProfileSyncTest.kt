@@ -102,7 +102,9 @@ class LibraryProfileSyncTest {
 
     private class FakeAdapter(
         private val detail: SourceBookDetail?,
-        var throwOnFetch: Boolean = false
+        var throwOnFetch: Boolean = false,
+        override val contentLanguage: String = "",
+        val cancelFetch: Boolean = false
     ) : SourceAdapter {
         override val sourceId: String = "soundbooks"
         var fetchCalls = 0
@@ -110,6 +112,7 @@ class LibraryProfileSyncTest {
         override suspend fun search(query: String): List<SourceBook> = emptyList()
         override suspend fun fetchBookPage(url: String): SourceBookDetail {
             fetchCalls++
+            if (cancelFetch) throw kotlinx.coroutines.CancellationException("cancelled fetch")
             if (throwOnFetch) throw IllegalStateException("site down")
             return detail ?: throw IllegalStateException("no detail configured")
         }
@@ -292,4 +295,51 @@ class LibraryProfileSyncTest {
         assertEquals(listOf(first.id),accepted)
     }
 
+
+    @Test
+    fun `language key takes priority over a legacy profile`() = runBlocking {
+        val store = FakeProfileStore()
+        val adapter = FakeAdapter(null, contentLanguage = "en-US")
+        val key = EditionId.forBook(MergeKey.keyFor(identity.title, identity.author), "", "soundbooks narrator", "en")
+        store.entries[editionKey] = SharedProfileEntry(profileOf(1), System.currentTimeMillis())
+        store.entries["soundbooks|$key"] = SharedProfileEntry(profileOf(2), System.currentTimeMillis())
+        val book = imports(store, listOf(adapter)).importFromSourceUrl("soundbooks", "https://sound-books.net/k", identity)
+        assertEquals(2, book?.totalChapters)
+        assertEquals(0, adapter.fetchCalls)
+    }
+
+    @Test
+    fun `a language source can still read a pre-language profile`() = runBlocking {
+        val store = FakeProfileStore()
+        val adapter = FakeAdapter(null, contentLanguage = "uk")
+        store.entries[editionKey] = SharedProfileEntry(profileOf(), System.currentTimeMillis())
+        assertNotNull(imports(store, listOf(adapter)).importFromSourceUrl("soundbooks", "https://sound-books.net/k", identity))
+        assertEquals(0, adapter.fetchCalls)
+    }
+
+    @Test
+    fun `callback failure after persistence never retries a stale import`() = runBlocking {
+        val store = FakeProfileStore()
+        store.entries[editionKey] = SharedProfileEntry(profileOf(), 1L)
+        val adapter = FakeAdapter(detailOf("Кобзар"))
+        val failure = runCatching {
+            imports(store, listOf(adapter)).importFromSourceUrl("soundbooks", "https://sound-books.net/k", identity) {
+                error("callback failed")
+            }
+        }.exceptionOrNull()
+        assertEquals("callback failed", failure?.message)
+        assertEquals(1, dao.getAllAudiobooksOnce().size)
+    }
+
+    @Test
+    fun `cancelled fetch never imports stale audio`() = runBlocking {
+        val store = FakeProfileStore()
+        store.entries[editionKey] = SharedProfileEntry(profileOf(), 1L)
+        val adapter = FakeAdapter(null, cancelFetch = true)
+        val failure = runCatching {
+            imports(store, listOf(adapter)).importFromSourceUrl("soundbooks", "https://sound-books.net/k", identity)
+        }.exceptionOrNull()
+        assertTrue(failure is kotlinx.coroutines.CancellationException)
+        assertTrue(dao.getAllAudiobooksOnce().isEmpty())
+    }
 }

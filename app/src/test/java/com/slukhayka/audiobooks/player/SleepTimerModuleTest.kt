@@ -144,7 +144,7 @@ class SleepTimerModuleTest {
         module.startEndOfChapter(remainingMs = 300_000L)
 
         assertEquals(SleepTimerSnapshot(minutes = -1, remainingSeconds = 300, isEndOfChapter = true), module.snapshot)
-        assertEquals(300_000L, ticker.totalMs)
+        assertFalse(ticker.running)
         assertEquals(1, effects.arms)
     }
 
@@ -250,6 +250,20 @@ class SleepTimerModuleTest {
         assertTrue(effects.notices.contains(SleepTimerNotice.Extended(1_200)))
     }
 
+    @Test
+    fun `chapter fade follows playback even at double speed and waits for completion`() {
+        module.startEndOfChapter(32_000L)
+        module.onChapterProgress(32_000L, 4_000L)
+        assertEquals(28, module.snapshot.remainingSeconds)
+        assertEquals(28 / 30f, effects.volumes.last())
+        module.onChapterProgress(32_000L, 32_000L)
+        assertEquals(0, effects.pauses)
+        module.onChapterCompleted()
+        module.onChapterCompleted()
+        assertEquals(1, effects.pauses)
+        assertEquals(SleepTimerSnapshot(), module.snapshot)
+    }
+
     // --- end-of-chapter re-arm ---------------------------------------------
 
     @Test
@@ -259,7 +273,7 @@ class SleepTimerModuleTest {
         module.onChapterSwitch(chapterDurationSeconds = 600L, startPositionMs = 0L)
 
         assertEquals(SleepTimerSnapshot(minutes = -1, remainingSeconds = 600, isEndOfChapter = true), module.snapshot)
-        assertEquals(600_000L, ticker.totalMs)
+        assertFalse(ticker.running)
         assertEquals("a re-arm is not a second request for the mode", 1, effects.arms)
     }
 

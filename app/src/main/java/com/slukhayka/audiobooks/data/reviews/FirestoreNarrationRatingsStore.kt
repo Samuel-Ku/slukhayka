@@ -43,8 +43,7 @@ class FirestoreNarrationRatingsStore(private val firestore: FirebaseFirestore) :
 
     override suspend fun setDocument(documentId: String, document: Map<String, Any>): Boolean =
         runCatching {
-            firestore.collection(COLLECTION).document(documentId).set(document).awaitUnit()
-            true
+            firestore.collection(COLLECTION).document(documentId).set(document).acceptedForNarration()
         }.getOrDefault(false)
 
     override suspend fun removeDocument(documentId: String): Boolean = runCatching {
@@ -88,3 +87,6 @@ class FirestoreNarrationRatingsStore(private val firestore: FirebaseFirestore) :
         }
     }
 }
+
+/** Pending writes are queued offline. Only an already known failure rejects the enqueue. */
+internal fun Task<*>.acceptedForNarration(): Boolean = !isComplete || isSuccessful

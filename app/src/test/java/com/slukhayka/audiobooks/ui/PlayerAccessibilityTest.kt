@@ -105,6 +105,14 @@ class PlayerAccessibilityTest {
     )
 
     @Test
+    @Config(qualifiers = "w1024dp-h900dp", sdk = [35])
+    fun widePlayerKeepsRecoveryActionsReachable() {
+        setPlayerContent(playerState = state.copy(lastErrorMsg = "failure"))
+        composeTestRule.onNodeWithTag("player_retry").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("player_find_another_source").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun noMarkersBelowTheBookCaptionWithoutBookmarks() {
         setPlayerContent(progressUi = progress.copy(bookmarkMarkers = emptyList()))
         composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true).assertIsDisplayed()

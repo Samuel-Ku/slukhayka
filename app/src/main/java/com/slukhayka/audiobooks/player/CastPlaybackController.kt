@@ -201,6 +201,12 @@ class CastPlaybackController(
         // smart-rewind marker for a stop the listener did not ask for.
         val player = CastPlayer(castContext)
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (player === castPlayer && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    manager.onCastAutoTransition()
+                }
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 mirrorFrom(player)
             }

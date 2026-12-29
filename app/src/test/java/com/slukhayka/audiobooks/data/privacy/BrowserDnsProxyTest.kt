@@ -7,6 +7,7 @@ import java.net.URI
 import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -54,13 +55,15 @@ class BrowserDnsProxyTest {
 
     @Test
     fun `explicit non-direct route refuses before DNS or connection`() {
-        BrowserDnsProxy(resolve = { error("must not resolve outside the chosen route") }, directAllowed = { false }).use { proxy ->
+        val calls = AtomicInteger()
+        BrowserDnsProxy(resolve = { calls.incrementAndGet(); emptyList() }, directAllowed = { false }).use { proxy ->
             Socket(loopback, URI(proxy.proxyRule).port).use { client ->
                 client.soTimeout = 3_000
                 client.getOutputStream().write("CONNECT audio.invalid:443 HTTP/1.1\r\n\r\n".toByteArray())
                 assertTrue(readHeader(client).startsWith("HTTP/1.1 502"))
             }
         }
+        assertEquals("the chosen route forbids DNS", 0, calls.get())
     }
 
     @Test

@@ -15,6 +15,14 @@ import org.junit.Test
 class ProfileUrlPolicyTest {
 
     @Test
+    fun `signature names are decoded after splitting query pairs`() {
+        val base = "https://cdn.example/book.mp3?chapter=1&"
+        assertFalse(ProfileUrlPolicy.isStableChapterUrl(base + "%73ignature=secret"))
+        assertFalse(ProfileUrlPolicy.isStableChapterUrl(base + "X%2dAmz-Signature=secret"))
+        assertTrue(ProfileUrlPolicy.isStableChapterUrl(base + "label=a%26token%3Db"))
+    }
+
+    @Test
     fun `stable direct source urls pass`() {
         assertTrue(ProfileUrlPolicy.isStableChapterUrl("https://s1.reasd.org/book.mp3"))
         assertTrue(ProfileUrlPolicy.isStableChapterUrl("https://arch.sound-books.net/kobzar/1.mp3"))

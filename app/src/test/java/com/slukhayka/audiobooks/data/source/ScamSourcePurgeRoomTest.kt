@@ -144,6 +144,17 @@ class ScamSourcePurgeRoomTest {
     }
 
     @Test
+    fun `mirror claims are purged even without imported renditions`() = runBlocking {
+        dao.upsertWork(WorkEntity(id = "w1", mergeKey = "book|author", title = "Book", author = "Author"))
+        dao.upsertWorkSource(
+            WorkSourceEntity(id = "ws1", workId = "w1", sourceId = "4read", sourceUrl = "https://4read.org/book.html")
+        )
+        assertNotNull(dao.getWorkSourceById("ws1"))
+        assertEquals(0, ScamSourcePurge(dao).purgeOnce())
+        assertNull(dao.getWorkSourceById("ws1"))
+    }
+
+    @Test
     fun `a scam-only rendition is purged whole and the card stays honest`() = runBlocking {
         val deletedFiles = mutableListOf<String>()
         seedScamRendition("b1", "e1", "4read-e1", "/tmp/scam-1.mp3")

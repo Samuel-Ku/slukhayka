@@ -2,8 +2,8 @@ package com.slukhayka.audiobooks.data.source
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.random.Random
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -59,7 +59,8 @@ data class SourceGateParams(
      * A failed fetch (null) is remembered this long when the call opted into
      * caching; an untouched value keeps probing every time.
      */
-    val negativeTtlMs: Long = 15 * 60 * 1000
+    val negativeTtlMs: Long = 15 * 60 * 1000,
+    val cacheMaxBytes: Long = 4L * 1024 * 1024
 )
 
 /** A domain's persisted budget: whole tokens plus the last refill anchor. */
@@ -106,18 +107,16 @@ class SourceRequestGate(
     private val random: Random = Random.Default
 ) {
 
-    private data class CacheEntry(val value: Any?, val storedAtMs: Long, val ttlMs: Long)
+    private data class CacheEntry(val value: Any?, val storedAtMs: Long, val ttlMs: Long, val bytes: Long)
 
     private class Waiter(
         val requestClass: SourceRequestClass,
-        val canWait: Boolean,
         val granted: CompletableDeferred<Unit>,
         val seq: Long
     )
 
     /** One source host's queue: one request in flight, priority waiters, jitter gap. */
     private class HostMouth {
-        val mutex = Mutex()
         val waiters = mutableListOf<Waiter>()
         var busy = false
         var lastFinishedAtMs: Long? = null
@@ -129,7 +128,8 @@ class SourceRequestGate(
         data class Deferred(val retryAfterMs: Long) : Admission
     }
 
-    private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val cache = LinkedHashMap<String, CacheEntry>(16, 0.75f, true)
+    private var cacheBytes = 0L
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<GateOutcome<Any?>>>()
     private val mouths = ConcurrentHashMap<String, HostMouth>()
 
@@ -232,13 +232,13 @@ class SourceRequestGate(
         val value = fetch()
         if (value == null) {
             if (cacheTtlMillis > 0L && params.negativeTtlMs > 0L) {
-                cache[url] = CacheEntry(null, clock(), params.negativeTtlMs)
+                remember(url, null, params.negativeTtlMs)
             }
             countOutcome("unavailable")
             return GateOutcome.Unavailable
         }
         if (cacheTtlMillis > 0L) {
-            cache[url] = CacheEntry(value, clock(), cacheTtlMillis)
+            remember(url, value, cacheTtlMillis)
         }
         countOutcome("fetched")
         return GateOutcome.Fetched(value)
@@ -283,14 +283,42 @@ class SourceRequestGate(
         return (needed - 1).toLong() * params.refillIntervalMs + untilNext
     }
 
-    private fun cached(url: String): CacheEntry? {
+    private fun cached(url: String): CacheEntry? = synchronized(cache) {
         val entry = cache[url] ?: return null
-        val age = clock() - entry.storedAtMs
-        if (age < 0L || age >= entry.ttlMs) {
-            cache.remove(url, entry)
+        if (clock() - entry.storedAtMs !in 0L until entry.ttlMs) {
+            cache.remove(url)
+            cacheBytes -= entry.bytes
             return null
         }
-        return entry
+        entry
+    }
+
+    private fun remember(url: String, value: Any?, ttlMs: Long) = synchronized(cache) {
+        // Charge UTF-16 storage plus an allowance for each entry, including failures.
+        val bytes = 128L + 2L * url.length + when (value) {
+            is String -> 2L * value.length
+            is ByteArray -> value.size.toLong()
+            else -> 0L
+        }
+        val now = clock()
+        cache.remove(url)?.let { cacheBytes -= it.bytes }
+        val entries = cache.values.iterator()
+        while (entries.hasNext()) {
+            val entry = entries.next()
+            if (now - entry.storedAtMs !in 0L until entry.ttlMs) {
+                entries.remove()
+                cacheBytes -= entry.bytes
+            }
+        }
+        if (bytes <= params.cacheMaxBytes) {
+            val oldest = cache.values.iterator()
+            while (cacheBytes + bytes > params.cacheMaxBytes) {
+                cacheBytes -= oldest.next().bytes
+                oldest.remove()
+            }
+            cache[url] = CacheEntry(value, now, ttlMs, bytes)
+            cacheBytes += bytes
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -311,52 +339,36 @@ class SourceRequestGate(
         block: suspend () -> T
     ): T {
         val mouth = mouths.computeIfAbsent(host) { HostMouth() }
-        acquireThroat(mouth, requestClass, canWait)
+        val waiter = synchronized(mouth) {
+            if (mouth.busy) {
+                Waiter(requestClass, CompletableDeferred(), ++mouth.seq).also { mouth.waiters.add(it) }
+            } else {
+                mouth.busy = true
+                null
+            }
+        }
         try {
+            waiter?.granted?.await()
+            if (canWait) pauseJitterGap(mouth)
+            currentCoroutineContext().ensureActive()
             return block()
         } finally {
-            releaseThroat(mouth)
-        }
-    }
-
-    private suspend fun acquireThroat(mouth: HostMouth, requestClass: SourceRequestClass, canWait: Boolean) {
-        val granted = CompletableDeferred<Unit>()
-        var direct = false
-        mouth.mutex.withLock {
-            if (!mouth.busy) {
-                mouth.busy = true
-                direct = true
-            } else {
-                mouth.waiters.add(Waiter(requestClass, canWait, granted, ++mouth.seq))
+            // Removal and transfer share one lock. If cancellation races a grant,
+            // the selected waiter already owns the slot and must pass it on.
+            val next = synchronized(mouth) {
+                if (waiter != null && mouth.waiters.remove(waiter)) {
+                    null
+                } else {
+                    mouth.lastFinishedAtMs = clock()
+                    val chosen = mouth.waiters.minWithOrNull(
+                        compareBy({ priorityOf(it.requestClass) }, { it.seq })
+                    )
+                    if (chosen == null) mouth.busy = false else mouth.waiters.remove(chosen)
+                    chosen
+                }
             }
+            next?.granted?.complete(Unit)
         }
-        if (direct) {
-            if (canWait) pauseJitterGap(mouth)
-        } else {
-            granted.await()
-        }
-    }
-
-    private suspend fun releaseThroat(mouth: HostMouth) {
-        val next = mouth.mutex.withLock {
-            if (mouth.waiters.isEmpty()) {
-                mouth.busy = false
-                null
-            } else {
-                val index = mouth.waiters.indices.minWithOrNull(
-                    compareBy({ priorityOf(mouth.waiters[it].requestClass) }, { mouth.waiters[it].seq })
-                ) ?: 0
-                mouth.waiters.removeAt(index)
-            }
-        }
-        if (next == null) {
-            mouth.lastFinishedAtMs = clock()
-            return
-        }
-        if (next.canWait) {
-            pauseJitterGap(mouth)
-        }
-        next.granted.complete(Unit)
     }
 
     private suspend fun pauseJitterGap(mouth: HostMouth) {

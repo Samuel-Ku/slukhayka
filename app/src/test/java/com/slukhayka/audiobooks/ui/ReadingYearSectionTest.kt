@@ -78,6 +78,14 @@ class ReadingYearSectionTest {
     }
 
     @Test
+    fun `failed refresh of an empty year still offers retry`() {
+        val empty = ReadingProgressProjection(emptyList(), YearlyReadingGoal(2026, emptyMap()))
+        section(ready(empty, refreshFailed = true))
+        composeTestRule.onNodeWithTag("reading_year_stale").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reading_year_retry").assertIsDisplayed()
+    }
+
+    @Test
     fun `the year and the active pass come from the same snapshot`() {
         section(ready())
 

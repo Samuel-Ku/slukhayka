@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
@@ -49,6 +50,22 @@ class PersonWorksChromeTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    @Test
+    fun returnToAnotherNarrationScrollsToAndFocusesItsWork() {
+        val works = List(40) { fixtureWorks.last().copy(workId = "other-$it") } + fixtureWorks.first()
+        val restored = mutableListOf<String>()
+        composeTestRule.setContent {
+            PersonWorksSurface {
+                PersonWorksContent(
+                    works, isLoading = false, loadFailed = false, onBookClick = {},
+                    restoreFocusBookId = "card-2", onBookFocusRestored = { restored += it }
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("person_work_work-a").assertIsFocused()
+        composeTestRule.runOnIdle { assertEquals(listOf("card-2"), restored) }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS", sdk = [36])

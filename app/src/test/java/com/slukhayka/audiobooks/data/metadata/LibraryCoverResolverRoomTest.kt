@@ -238,4 +238,20 @@ class LibraryCoverResolverRoomTest {
         assertEquals("", dao.getAudiobookById("b1")!!.coverImageUrl)
         assertEquals("https://shared.example/kobzar.jpg", dao.getAudiobookById("b2")!!.coverImageUrl)
     }
+
+    @Test
+    fun `a pin and an import during the shared read both prevent a fill`() = runBlocking {
+        seedLibraryRow(bookId = "b1", workId = "w1", mergeKey = "a|x")
+        seedLibraryRow(bookId = "b2", workId = "w2", mergeKey = "b|x")
+        val store = object : SharedBookMetaStore by FakeStore(emptyMap()) {
+            override suspend fun getCovers(mergeKeys: List<String>): Map<String, String> {
+                CoverOverrideStore(dao).pin("b1", "a|x", null)
+                dao.updateCoverImageUrl("b2", "https://local.example/import.jpg")
+                return mergeKeys.associateWith { "https://shared.example/cover.jpg" }
+            }
+        }
+        assertEquals(0, LibraryCoverResolver(dao, store).resolve())
+        assertEquals("", dao.getAudiobookById("b1")!!.coverImageUrl)
+        assertEquals("https://local.example/import.jpg", dao.getAudiobookById("b2")!!.coverImageUrl)
+    }
 }

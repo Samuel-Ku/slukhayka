@@ -528,6 +528,7 @@ class AudioPlayerManagerTest {
     @Test
     fun `playbackStarted waits for the factual engine callback and identifies the media`() =
         playerTest { manager, factory ->
+            val install = Any()
             val started = async(start = CoroutineStart.UNDISPATCHED) {
                 manager.playbackStarted.first()
             }
@@ -536,6 +537,7 @@ class AudioPlayerManagerTest {
                 chapters,
                 playable = playable,
                 initialChapterIndex = 0,
+                catalogInstall = install,
                 autoPlay = true
             )
             val engine = factory.current
@@ -547,7 +549,15 @@ class AudioPlayerManagerTest {
             val event = started.await()
             assertEquals(book.id, event.bookId)
             assertEquals(0, event.chapterIndex)
+            assertEquals(playable[0].track!!.sourceId, event.sourceId)
+            assertTrue(event.catalogInstall === install)
+            assertTrue(manager.ownsPlayback(event))
+            val ownsRetry = manager.captureRetryOwnership()
+            assertTrue(ownsRetry())
             assertEquals(playable[0].track!!.url, event.mediaUrl)
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+            assertFalse(manager.ownsPlayback(event))
+            assertFalse(ownsRetry())
         }
 
     @Test
@@ -670,6 +680,21 @@ class AudioPlayerManagerTest {
         assertFalse(state.isBuffering)
         assertEquals("", state.lastErrorMsg)
         assertEquals(PlaybackErrorKind.NONE, state.errorKind)
+    }
+
+    @Test
+    fun `chapter timer consumes engine completion before automatic advance`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        manager.setSleepTimer(-1)
+        engine.simulateEnded()
+        val state = manager.playerState.value
+        assertFalse(state.isPlaying)
+        assertFalse(state.isSleepTimerEndOfChapter)
+        assertEquals(0, state.currentChapterIndex)
+        assertEquals(state.durationMs, state.currentPositionMs)
+        assertEquals(1, engine.prepareCount)
     }
 
     @Test
@@ -1763,7 +1788,8 @@ class AudioPlayerManagerTest {
                 book, chapters, playable = playable,
                 initialChapterIndex = chapters.lastIndex,
                 initialPositionSeconds = resumePosition,
-                autoPlay = true
+                autoPlay = true,
+                forceRelisten = false
             )
             factory.current.simulateReady(chapters.last().durationSeconds * MILLIS_PER_SECOND)
             awaitEvents(1)
@@ -1802,11 +1828,11 @@ class AudioPlayerManagerTest {
             // the book total (last chapter, in-chapter seconds) — the
             // position-based rule would RESUME here, but «Почати спочатку»
             // must deterministically restart.
-            val totalSeconds = chapters.sumOf { it.durationSeconds }
+            val resumePosition = chapters.last().durationSeconds - 60L
             manager.loadAndPlayBook(
                 book, chapters, playable = playable,
                 initialChapterIndex = chapters.lastIndex,
-                initialPositionSeconds = totalSeconds - 60L,
+                initialPositionSeconds = resumePosition,
                 autoPlay = true,
                 forceRelisten = true
             )

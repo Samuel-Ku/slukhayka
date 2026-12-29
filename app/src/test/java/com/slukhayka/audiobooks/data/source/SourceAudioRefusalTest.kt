@@ -108,7 +108,6 @@ class SourceAudioRefusalTest {
     @Test
     fun `publish consent defaults to off`() = runBlocking {
         val prefs = SourceAudioRefusal(context())
-        prefs.setPublishRefusals(false)
         assertFalse(prefs.publishRefusals.first())
     }
 

@@ -43,6 +43,7 @@ class ManualBookAddSheetSearchTest {
     )
 
     private fun sheet(
+        results: List<BibliographyCandidate> = listOf(kobzar),
         onTracked: (String, String, String?) -> Unit = { _, _, _ -> }
     ) {
         compose.setContent {
@@ -51,10 +52,25 @@ class ManualBookAddSheetSearchTest {
                     onAdd = {},
                     onDismiss = {},
                     onAddTracked = { t, a, c -> onTracked(t, a, c) },
-                    onSearchBibliography = { listOf(kobzar) }
+                    onSearchBibliography = { results }
                 )
             }
         }
+    }
+
+    @Test
+    fun `a second candidate clears missing author and cover`() {
+        sheet(listOf(kobzar, BibliographyCandidate(title = "Other", workKey = "other")))
+        compose.onNodeWithTag("manual_add_search_query").performTextInput("Kobzar")
+        compose.onNodeWithTag("manual_add_search_go").performClick()
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithTag("manual_add_candidate_other").assertIsDisplayed() }.isSuccess
+        }
+        compose.onNodeWithTag("manual_add_candidate_/works/OL717725W").performClick()
+        compose.onNodeWithTag("manual_add_candidate_other").performClick()
+        compose.onNodeWithTag("manual_add_name").assertTextContains("Other")
+        compose.onNodeWithTag("manual_add_author").assertTextContains("")
+        compose.onNodeWithTag("manual_add_cover").assertTextContains("")
     }
 
     @Test

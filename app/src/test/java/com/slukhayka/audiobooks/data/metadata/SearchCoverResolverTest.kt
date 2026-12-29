@@ -253,4 +253,19 @@ class SearchCoverResolverTest {
         assertEquals("https://source.example/claim.jpg", resolved[0].coverImageUrl)
         assertNull(dao.getAudiobookById("b1")!!.coverImageUrl)
     }
+
+    @Test
+    fun `a pin during the batch wins on both the card and the row`() = runBlocking {
+        val key = "книга|автор"
+        val dao = FakeAudiobookDao(books = listOf(book("b1", mergeKey = key)))
+        val shared = object : SharedBookMetaStore by RecordingStore() {
+            override suspend fun getCovers(mergeKeys: List<String>): Map<String, String> {
+                CoverOverrideStore(dao).pin("b1", key, "https://mine.example/pin.jpg")
+                return mapOf(key to "https://shared.example/cover.jpg")
+            }
+        }
+        val resolved = SearchCoverResolver(dao, shared).resolve(listOf(card()))
+        assertEquals("https://mine.example/pin.jpg", resolved.single().coverImageUrl)
+        assertEquals("https://mine.example/pin.jpg", dao.getAudiobookById("b1")!!.coverImageUrl)
+    }
 }

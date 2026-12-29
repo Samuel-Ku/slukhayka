@@ -48,7 +48,7 @@ class WorksForNarratorTest {
         dao.seedNarratedWork(work("w1", "Кобзар"), "Іван")
         dao.seedNarratedWork(work("w2", "Гайдамаки"), "Іван")
         dao.seedLibraryEntry(
-            LibraryEntryEntity(id = "entry-1", workId = "w1", createdAt = 1L)
+            LibraryEntryEntity(id = "w1", workId = "w1", origin = "EXPLICIT_SAVE", createdAt = 1L)
         )
 
         assertEquals(

@@ -82,13 +82,13 @@ class PlaybackMeasurementsMigrationTest {
             db.query("PRAGMA user_version").use {
                 check(it.moveToFirst())
                 // Повний ланцюг включає 57→58 з доказом начитки джерела.
-                assertEquals("ланцюг міграцій дійшов до останньої версії", 58, it.getInt(0))
+                assertEquals("ланцюг міграцій дійшов до останньої версії", 59, it.getInt(0))
             }
         } finally {
             migrated.close()
         }
 
-        // Reopen: the full migration chain has reached version 58, so the
+        // Reopen: the full migration chain has reached version 59, so the
         // second open is a no-op and every number must be exactly as it was.
         // DDL replay is not idempotent by nature — this is the honest form of
         // "running it again changes nothing" for a schema migration.
@@ -169,7 +169,7 @@ class PlaybackMeasurementsMigrationTest {
     private fun openCurrent(context: Context, name: String) = Room.databaseBuilder(
         context, AudiobookDatabase::class.java, name
     )
-        .addMigrations(AudiobookDatabase.MIGRATION_53_54, AudiobookDatabase.MIGRATION_54_55, AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58)
+        .addMigrations(AudiobookDatabase.MIGRATION_53_54, AudiobookDatabase.MIGRATION_54_55, AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58, AudiobookDatabase.MIGRATION_58_59)
         .allowMainThreadQueries()
         .build()
 }

@@ -2,6 +2,8 @@ package com.slukhayka.audiobooks.data.ingest
 
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
 import com.slukhayka.audiobooks.data.source.SourceChapter
+import com.squareup.moshi.JsonReader
+import okio.Buffer
 import java.net.URI
 
 /**
@@ -85,10 +87,6 @@ object BookPageProbe {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
     private val SOURCE_TAG = Regex("<source\\b[^>]*>", RegexOption.IGNORE_CASE)
-    private val JSON_CONTENT_URL = Regex(
-        "\"contentUrl\"\\s*:\\s*\"([^\"]+)\"",
-        RegexOption.IGNORE_CASE
-    )
     private val JSON_AUTHOR_OBJECT = Regex(
         "\"author\"\\s*:\\s*\\{[^{}]*?\"name\"\\s*:\\s*\"([^\"]+)\"",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
@@ -130,7 +128,7 @@ object BookPageProbe {
             coverImageUrl = firstMeta(metas, COVER_KEYS)
                 ?.let { resolveUrl(pageUrl, it) },
             description = firstMeta(metas, DESCRIPTION_KEYS)?.takeIf { it.isNotBlank() },
-            audios = audioUrls(html, jsonLd, pageUrl)
+            audios = audioUrls(html, pageUrl)
         )
     }
 
@@ -160,7 +158,7 @@ object BookPageProbe {
 
     // --- audio ---------------------------------------------------------------
 
-    private fun audioUrls(html: String, jsonLd: String, pageUrl: String): List<ProbedAudio> {
+    private fun audioUrls(html: String, pageUrl: String): List<ProbedAudio> {
         val seen = linkedMapOf<String, ProbedAudio>()
         fun add(raw: String, title: String?) {
             val resolved = resolveUrl(pageUrl, raw) ?: return
@@ -185,8 +183,29 @@ object BookPageProbe {
             attrs["src"]?.let { add(it, attrs["title"] ?: attrs["data-title"] ?: attrs["aria-label"]) }
         }
         // 2. schema.org contentUrl (JSON-LD) — the playlist form.
-        for (match in JSON_CONTENT_URL.findAll(jsonLd)) {
-            add(match.groupValues[1], null)
+        fun collectAudio(value: Any?) {
+            when (value) {
+                is List<*> -> value.forEach(::collectAudio)
+                is Map<*, *> -> {
+                    val url = value["contentUrl"] as? String
+                    val type = value["@type"]
+                    val types = if (type is List<*>) type else listOf(type)
+                    val audio = types.any {
+                        (it as? String)?.substringAfterLast('/')?.lowercase() in setOf("audioobject", "audiobook")
+                    }
+                    val format = value["encodingFormat"] as? String
+                    if (url != null && (audio || format?.startsWith("audio/", true) == true || isDirectMediaUrl(url))) {
+                        add(url, null)
+                    }
+                    value.values.forEach(::collectAudio)
+                }
+            }
+        }
+        for (script in SCRIPT_TAG.findAll(html)) {
+            val root = runCatching {
+                JsonReader.of(Buffer().writeUtf8(script.groupValues[1])).readJsonValue()
+            }.getOrNull()
+            collectAudio(root)
         }
         // 3. Bare media URLs in the markup (anchors, inline configs).
         for (match in ABSOLUTE_MEDIA_URL.findAll(html)) {

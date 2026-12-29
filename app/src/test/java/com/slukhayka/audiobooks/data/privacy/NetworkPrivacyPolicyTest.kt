@@ -128,6 +128,7 @@ class NetworkPrivacyPolicyTest {
     fun `garbage text rejects`() {
         assertNull(NetworkPrivacy.parseAddress("не адреса"))
         assertNull(NetworkPrivacy.parseAddress("http://"))
+        assertNull(NetworkPrivacy.parseAddress("https://proxy.lan:3128"))
     }
 
     @Test

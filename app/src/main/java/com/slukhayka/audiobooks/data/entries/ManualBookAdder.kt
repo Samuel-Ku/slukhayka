@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.entries
 
+import androidx.room.RoomDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.LibraryEntryEntity
 import com.slukhayka.audiobooks.data.db.ReadthroughMapping
@@ -14,7 +15,10 @@ import com.slukhayka.audiobooks.data.db.WorkEntity
  * only when the listener asked — the Readthrough. A paper or e-book add never
  * touches the Edition or Source tables.
  */
-class ManualBookAdder(private val dao: AudiobookDao) {
+class ManualBookAdder(
+    private val dao: AudiobookDao,
+    private val database: RoomDatabase? = null
+) {
 
     sealed interface Result {
         data class Added(
@@ -35,26 +39,29 @@ class ManualBookAdder(private val dao: AudiobookDao) {
         val workKey = ManualBookAddPolicy.workKey(request)
         val entryId = ManualBookAddPolicy.libraryEntryId(request)
 
-        // The Work is upserted, never duplicated: a manual add joins the Work
-        // the app already merges on.
-        dao.upsertWork(
-            WorkEntity(
-                id = workKey,
-                mergeKey = workKey,
-                title = request.title.trim(),
-                author = request.author.trim()
-            )
-        )
-        dao.insertLibraryEntryWithOrigin(
-            id = entryId,
-            workId = workKey,
-            origin = plan.origin.name,
-            createdAt = request.now
-        )
-
         val pass = plan.readthrough
-        if (pass != null) {
-            with(ReadthroughMapping) { dao.upsertReadthrough(pass.copy(libraryEntryId = entryId).toEntity()) }
+        database.withReadingWrite {
+            if (dao.getWorkById(workKey) == null) {
+                dao.upsertWork(
+                    WorkEntity(
+                        id = workKey,
+                        mergeKey = workKey,
+                        title = request.title.trim(),
+                        author = request.author.trim()
+                    )
+                )
+            }
+            if (dao.libraryEntryById(entryId) == null) {
+                dao.insertLibraryEntryWithOrigin(
+                    id = entryId,
+                    workId = workKey,
+                    origin = plan.origin.name,
+                    createdAt = request.now
+                )
+            }
+            if (pass != null && dao.readthroughById(pass.id) == null) {
+                with(ReadthroughMapping) { dao.upsertReadthrough(pass.toEntity()) }
+            }
         }
 
         return Result.Added(

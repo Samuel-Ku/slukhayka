@@ -63,7 +63,7 @@ import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
         FriendshipStateEntity::class,
         BlockEntity::class,
     ],
-    version = 58,
+    version = 59,
     exportSchema = true
 )
 abstract class AudiobookDatabase : RoomDatabase() {
@@ -112,7 +112,7 @@ abstract class AudiobookDatabase : RoomDatabase() {
                     // upgrades, so a schema change fails loudly at runtime
                     // instead of silently dropping the database.
                     .addMigrations(
-                        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51, MIGRATION_51_52, MIGRATION_52_53, MIGRATION_53_54, MIGRATION_54_55, MIGRATION_55_56, MIGRATION_56_57, MIGRATION_57_58,)
+                        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42, MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51, MIGRATION_51_52, MIGRATION_52_53, MIGRATION_53_54, MIGRATION_54_55, MIGRATION_55_56, MIGRATION_56_57, MIGRATION_57_58, MIGRATION_58_59,)
                     .build()
                 INSTANCE = instance
                 instance
@@ -226,6 +226,43 @@ abstract class AudiobookDatabase : RoomDatabase() {
                        )
                     """.trimIndent()
                 )
+            }
+        }
+
+        // editions.workId is the legacy audiobook id. Match the DAO's latest
+        // progress per book, or link a sole unplayed rendition without guessing.
+        private const val AUDIO_EVIDENCE =
+            "FROM library_entries e LEFT JOIN editions ed ON ed.id = (" +
+                "SELECT candidate.id FROM editions candidate " +
+                "LEFT JOIN playback_progress played ON played.editionId = candidate.id AND played.bookId = candidate.workId " +
+                "WHERE candidate.workId = e.id AND (played.editionId IS NOT NULL OR " +
+                "NOT EXISTS (SELECT 1 FROM editions other WHERE other.workId = candidate.workId AND other.id <> candidate.id)) " +
+                "ORDER BY played.lastListenedAt DESC, candidate.id LIMIT 1) " +
+                "LEFT JOIN playback_progress p ON p.editionId = ed.id AND p.bookId = e.id"
+
+        internal val MIGRATION_58_59 = object : Migration(58, 59) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Only the old deterministic backfill wrote the entry id as
+                // the edition. Preserve later decisions and journal entries.
+                db.query("SELECT e.id, ed.id, p.isCompleted, p.lastListenedAt " + AUDIO_EVIDENCE).use { rows ->
+                    while (rows.moveToNext()) {
+                        val entry = rows.getString(0)
+                        val completed = !rows.isNull(2) && rows.getInt(2) == 1
+                        val evidence = when {
+                            completed -> "FINISHED"
+                            !rows.isNull(2) -> "IN_PROGRESS"
+                            else -> "PLANNED"
+                        }
+                        db.execSQL(
+                            "UPDATE readthroughs SET editionId = ?, " +
+                                "state = CASE WHEN state = 'PLANNED' AND journalJson = '[]' THEN ? ELSE state END, " +
+                                "finishedAt = CASE WHEN state = 'PLANNED' AND journalJson = '[]' THEN ? ELSE finishedAt END " +
+                                "WHERE id = ? AND libraryEntryId = ? AND editionId = ? AND format = 'AUDIO'",
+                            arrayOf(rows.getString(1), evidence, if (completed) rows.getLong(3) else null,
+                                "rt-audio-$entry", entry, entry)
+                        )
+                    }
+                }
             }
         }
 
@@ -837,12 +874,8 @@ abstract class AudiobookDatabase : RoomDatabase() {
                         val mergeKey = cursor.getString(1) ?: ""
                         if (mergeKey.isBlank()) continue
                         db.execSQL(
-                            "INSERT INTO works (id, mergeKey, title, author, narrator, seriesTitle, seriesUrl, seriesIndex, coverImageUrl, addedAt) " +
-                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                                "ON CONFLICT(id) DO UPDATE SET " +
-                                "  seriesUrl = COALESCE(excluded.seriesUrl, works.seriesUrl), " +
-                                "  seriesTitle = COALESCE(excluded.seriesTitle, works.seriesTitle), " +
-                                "  seriesIndex = COALESCE(excluded.seriesIndex, works.seriesIndex)",
+                            "INSERT OR IGNORE INTO works (id, mergeKey, title, author, narrator, seriesTitle, seriesUrl, seriesIndex, coverImageUrl, addedAt) " +
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             arrayOf(
                                 mergeKey, mergeKey,
                                 cursor.getString(2) ?: "", cursor.getString(3) ?: "", cursor.getString(4) ?: "",
@@ -851,6 +884,12 @@ abstract class AudiobookDatabase : RoomDatabase() {
                                 cursor.getString(8),
                                 cursor.getLong(9)
                             )
+                        )
+                        db.execSQL(
+                            "UPDATE works SET seriesUrl = COALESCE(?, seriesUrl), " +
+                                "seriesTitle = COALESCE(?, seriesTitle), seriesIndex = COALESCE(?, seriesIndex) " +
+                                "WHERE id = ?",
+                            arrayOf(cursor.getString(6), cursor.getString(5), cursor.getInt(7).takeIf { !cursor.isNull(7) }, mergeKey)
                         )
                     }
                 }
@@ -1417,8 +1456,12 @@ abstract class AudiobookDatabase : RoomDatabase() {
                         )
                     }
                     db.execSQL(
-                        "INSERT INTO genre_assertion_states (workId, sourceId, documentUpdatedAt) VALUES (?, 'legacy:audiobooks', 0) " +
-                            "ON CONFLICT(workId, sourceId) DO UPDATE SET documentUpdatedAt=MAX(documentUpdatedAt, excluded.documentUpdatedAt)",
+                        "INSERT OR IGNORE INTO genre_assertion_states (workId, sourceId, documentUpdatedAt) VALUES (?, 'legacy:audiobooks', 0)",
+                        arrayOf(workId)
+                    )
+                    db.execSQL(
+                        "UPDATE genre_assertion_states SET documentUpdatedAt=0 " +
+                            "WHERE workId=? AND sourceId='legacy:audiobooks' AND documentUpdatedAt<0",
                         arrayOf(workId)
                     )
                 }
@@ -1669,14 +1712,13 @@ abstract class AudiobookDatabase : RoomDatabase() {
                          "ELSE 'PLANNED' END, " +
                          "e.`createdAt`, " +
                          "CASE WHEN p.`isCompleted` = 1 THEN p.`lastListenedAt` ELSE NULL END, " +
-                         "e.`id`, 'SECONDS', " +
+                         "ed.id, 'SECONDS', " +
                          // ADR-0046 §3 — the live position stays in Listening
                          // State: the pass stores NO second copy of it, so its
                          // unit value starts at zero and the player remains the
                          // one truth about where the listener is.
                          "0, '[]' " +
-                         "FROM `library_entries` e " +
-                         "LEFT JOIN `playback_progress` p ON p.`editionId` = e.`id`"
+                         AUDIO_EVIDENCE
                  )
              }
          }

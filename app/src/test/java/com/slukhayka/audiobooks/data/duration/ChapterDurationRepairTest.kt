@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.duration
 
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.ChapterEntity
+import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
 import kotlinx.coroutines.test.runTest
@@ -46,6 +47,7 @@ class ChapterDurationRepairTest {
     @Test
     fun `resets the poisoned book once and then does nothing`() = runTest {
         val dao = FakeAudiobookDao(chapters = chapters())
+        dao.insertSources(listOf(SourceEntity("soundbooks-$editionId", "book-1", editionId, "soundbooks", "https://a")))
         dao.insertTracks(tracks())
         val repair = ChapterDurationRepair(dao)
 
@@ -90,6 +92,7 @@ class ChapterDurationRepairTest {
                 ChapterEntity("c1", "book-2", 1, "Розділ 2", 1200L, editionId)
             )
         )
+        dao.insertSources(listOf(SourceEntity("soundbooks-$editionId", "book-2", editionId, "soundbooks", "https://a")))
         dao.insertTracks(
             listOf(
                 SourceTrackEntity("soundbooks-${editionId}_tr_1", "soundbooks-$editionId", 0, "https://a/1.mp3"),

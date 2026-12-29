@@ -105,8 +105,7 @@ class SocialStore(
     suspend fun block(pseudonym: String): Boolean {
         if (pseudonym.isBlank()) return false
         return withContext(ioDispatcher) {
-            dao.insertBlock(BlockEntity(pseudonym, BlockDirection.BY_ME.name, clock()))
-            dao.deleteFriendshipState(pseudonym)
+            dao.blockAndUnfriend(BlockEntity(pseudonym, BlockDirection.BY_ME.name, clock()))
             true
         }
     }

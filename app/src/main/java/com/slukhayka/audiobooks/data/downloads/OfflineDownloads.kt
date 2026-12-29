@@ -353,7 +353,30 @@ class OfflineDownloads(
     suspend fun downloadSelectedChapters(bookId: String, chapterIds: Set<String>): OfflineDownloadResult =
         downloadAudiobookOffline(bookId, requestedChapterIds = chapterIds)
 
+    // A bounded cancel can unregister a socket read before it actually exits.
+    // Count the writers themselves, including any superseded generation.
+    private val writers = mutableMapOf<String, Int>()
+    private val removing = mutableSetOf<String>()
+
     private suspend fun downloadAudiobookOffline(
+        bookId: String,
+        requestedChapterIds: Set<String>?
+    ): OfflineDownloadResult {
+        synchronized(writers) {
+            if (bookId in removing) return OfflineDownloadResult(0, 0)
+            writers[bookId] = (writers[bookId] ?: 0) + 1
+        }
+        try {
+            return writeOfflineDownload(bookId, requestedChapterIds)
+        } finally {
+            synchronized(writers) {
+                val left = writers.getValue(bookId) - 1
+                if (left == 0) writers.remove(bookId) else writers[bookId] = left
+            }
+        }
+    }
+
+    private suspend fun writeOfflineDownload(
         bookId: String,
         requestedChapterIds: Set<String>?
     ): OfflineDownloadResult {
@@ -1304,6 +1327,22 @@ class OfflineDownloads(
     }
 
     suspend fun removeOfflineDownload(bookId: String) {
+        tryRemoveOfflineDownload(bookId)
+    }
+
+    internal suspend fun tryRemoveOfflineDownload(bookId: String): Boolean {
+        synchronized(writers) {
+            if (bookId in writers || isDownloading(bookId) || !removing.add(bookId)) return false
+        }
+        try {
+            deleteOfflineFiles(bookId)
+            return true
+        } finally {
+            synchronized(writers) { removing.remove(bookId) }
+        }
+    }
+
+    private suspend fun deleteOfflineFiles(bookId: String) {
         // ADR-0007: the physical copies live on the TRACK rows.
         val tracks = dao.getTracksForBookSync(bookId)
         tracks.forEach { track ->

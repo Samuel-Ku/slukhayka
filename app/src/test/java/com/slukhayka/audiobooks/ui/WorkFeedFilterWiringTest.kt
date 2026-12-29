@@ -6,7 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.ui.screens.bookDetailPresentation
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailCanonicalSummary
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import org.junit.Assert.assertEquals
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,6 +77,8 @@ class WorkFeedFilterWiringTest {
     private lateinit var db: AudiobookDatabase
     private lateinit var dao: AudiobookDao
     private lateinit var catalog: SourceCatalog
+    private val pagingJob = SupervisorJob()
+    private val scope = CoroutineScope(pagingJob + Dispatchers.IO)
 
     @Before
     fun setUp() {
@@ -95,6 +97,7 @@ class WorkFeedFilterWiringTest {
 
     @After
     fun tearDown() {
+        runBlocking { pagingJob.cancelAndJoin() }
         db.close()
     }
 
@@ -128,66 +131,52 @@ class WorkFeedFilterWiringTest {
         }
         catalog.writeWorkEdition("4read", "Без жанру", "Автор", "", "https://4read.example/unknown")
         val filters = MutableStateFlow<Set<String>>(emptySet())
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val index = mutableIntStateOf(0)
         lateinit var feed: LazyPagingItems<WorkFeedRow>
-        try {
-            compose.setContent {
-                val (presentation, facets) = facts[index.intValue]
-                feed = remember { feedChain(filters, MutableStateFlow(false), scope) }.collectAsLazyPagingItems()
-                AudiobookTheme(darkTheme = true) {
-                    androidx.compose.foundation.layout.Column {
-                        BookDetailCanonicalSummary(
-                            presentation = presentation, genreFacets = facets, requestInitialFocus = false,
-                            onGenreClick = { filters.value = setOf(it) }
-                        )
-                        LazyColumn {
-                            items(feed.itemCount) { row ->
-                                feed[row]?.let { androidx.compose.material3.Text(it.title) }
-                            }
+        compose.setContent {
+            val (presentation, facets) = facts[index.intValue]
+            feed = remember { feedChain(filters, MutableStateFlow(false), scope) }.collectAsLazyPagingItems()
+            AudiobookTheme(darkTheme = true) {
+                androidx.compose.foundation.layout.Column {
+                    BookDetailCanonicalSummary(
+                        presentation = presentation, genreFacets = facets, requestInitialFocus = false,
+                        onGenreClick = { filters.value = setOf(it) }
+                    )
+                    LazyColumn {
+                        items(feed.itemCount) { row ->
+                            feed[row]?.let { androidx.compose.material3.Text(it.title) }
                         }
                     }
                 }
             }
-            fun awaitTitles(expected: Set<String>) {
-                try {
-                    compose.waitUntil(20_000) {
-                        val rendered = expected.all { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
-                        rendered && feed.itemCount == expected.size
-                    }
-                } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-                    throw AssertionError("Filter ${filters.value}, wanted $expected, got " +
-                        "${feed.itemSnapshotList.items.map { it.title }}, refresh=${feed.loadState.refresh}", e)
+        }
+        fun awaitTitles(expected: Set<String>) {
+            try {
+                compose.waitUntil(20_000) {
+                    val rendered = expected.all { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+                    rendered && feed.itemCount == expected.size
                 }
-                assertEquals(expected, feed.itemSnapshotList.items.map { it.title }.toSet())
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                throw AssertionError("Filter ${filters.value}, wanted $expected, got " +
+                    "${feed.itemSnapshotList.items.map { it.title }}, refresh=${feed.loadState.refresh}", e)
             }
-            val all = labels.indices.map { "Твір $it" }.toSet() + "Без жанру"
+            assertEquals(expected, feed.itemSnapshotList.items.map { it.title }.toSet())
+        }
+        val all = labels.indices.map { "Твір $it" }.toSet() + "Без жанру"
+        awaitTitles(all)
+        for (i in labels.indices) {
+            compose.runOnIdle { index.intValue = i }
+            val id = if (i == 1) "science-fiction" else "fantasy"
+            val expected = if (i == 1) setOf("Твір 1") else setOf("Твір 0", "Твір 2", "Твір 3")
+            compose.onNodeWithText(labels[i]).assertIsDisplayed().performClick()
+            assertEquals(setOf(id), filters.value)
+            assertEquals(labels[i], expected.size, catalog.filteredWorkCount(WorkFacetFilter(genreIds = filters.value)).first())
+            awaitTitles(expected)
+            filters.value = emptySet()
             awaitTitles(all)
-            for (i in labels.indices) {
-                compose.runOnIdle { index.intValue = i }
-                val id = if (i == 1) "science-fiction" else "fantasy"
-                val expected = if (i == 1) setOf("Твір 1") else setOf("Твір 0", "Твір 2", "Твір 3")
-                compose.onNodeWithText(labels[i]).assertIsDisplayed().performClick()
-                assertEquals(setOf(id), filters.value)
-                assertEquals(labels[i], expected.size, catalog.filteredWorkCount(WorkFacetFilter(genreIds = filters.value)).first())
-                awaitTitles(expected)
-                filters.value = emptySet()
-                awaitTitles(all)
-            }
-        } finally {
-            scope.cancel()
         }
     }
 
-    // #915 secondary hypothesis — RECORDED, not proven, and deliberately NOT
-    // "fixed" here. Every test builds `CoroutineScope(SupervisorJob() +
-    // Dispatchers.IO)` and passes it to `cachedIn` above, then never cancels
-    // it; `@After` closes the database while those scopes are still alive, and
-    // five tests share one JVM (one fork per class). A leaked scope can
-    // therefore keep a Pager generation running against a closed DB. It is not
-    // the root of the `:517` hang — the captured state below is what decides —
-    // but if the artifact ever shows a generation that never completes while
-    // the previous test ended mid-refresh, this is the next thing to check.
     @Test
     fun tapping_a_genre_chip_keeps_matching_books_visible() = runBlocking {
         repeat(6) { i ->
@@ -205,7 +194,6 @@ class WorkFeedFilterWiringTest {
 
         val genreFilters = MutableStateFlow<Set<String>>(emptySet())
         val sortByTitle = MutableStateFlow(false)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         lateinit var feed: LazyPagingItems<WorkFeedRow>
 
         compose.setContent {
@@ -311,7 +299,6 @@ class WorkFeedFilterWiringTest {
 
         val genreFilters = MutableStateFlow<Set<String>>(emptySet())
         val sortByTitle = MutableStateFlow(false)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         lateinit var feed: LazyPagingItems<WorkFeedRow>
 
         // #1054 — this used to be a background Thread that wrote batches
@@ -433,7 +420,6 @@ class WorkFeedFilterWiringTest {
         )
         val genreFilters = MutableStateFlow(setOf("science-fiction"))
         val sortByTitle = MutableStateFlow(false)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         lateinit var feed: LazyPagingItems<WorkFeedRow>
 
         compose.setContent {
@@ -541,7 +527,6 @@ class WorkFeedFilterWiringTest {
         val sortByTitle = MutableStateFlow(false)
         // «Усі» is the empty selection (spec-51): both books show at first.
         val languages = MutableStateFlow(emptySet<String>())
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         lateinit var feed: LazyPagingItems<WorkFeedRow>
 
         compose.setContent {

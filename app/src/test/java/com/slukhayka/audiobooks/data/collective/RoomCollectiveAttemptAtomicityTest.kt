@@ -95,8 +95,8 @@ class RoomCollectiveAttemptAtomicityTest {
                 val rowB = row(b)
                 assertTrue(peerStore.activate(a))
                 assertEquals(a, ownerStore.active(a.blockKey))
-                assertEquals(58, ownerDb.openHelper.writableDatabase.version)
-                assertEquals(58, peerDb.openHelper.writableDatabase.version)
+                assertEquals(59, ownerDb.openHelper.writableDatabase.version)
+                assertEquals(59, peerDb.openHelper.writableDatabase.version)
                 assertEquals(context.getDatabasePath(name).canonicalFile, java.io.File(ownerDb.openHelper.writableDatabase.path).canonicalFile)
                 assertEquals(context.getDatabasePath(name).canonicalFile, java.io.File(peerDb.openHelper.writableDatabase.path).canonicalFile)
 

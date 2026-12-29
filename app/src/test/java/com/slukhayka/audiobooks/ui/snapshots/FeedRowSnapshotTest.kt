@@ -6,6 +6,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -230,7 +235,12 @@ class FeedRowSnapshotTest {
         setContent(row("Пасажир", "Жан-Крістоф Гранже", editionCount = 1))
 
         // No duration known — no time line at all (never a fabricated «0:00»).
-        composeTestRule.onNodeWithText("16:41:01").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Пасажир").assertIsDisplayed()
+        val duration = Regex("""[0-9]+:[0-9]{2}""")
+        val hasDuration = SemanticsMatcher("duration text") { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { duration.containsMatchIn(it.text) } == true
+        }
+        composeTestRule.onAllNodes(hasDuration, useUnmergedTree = true).assertCountEquals(0)
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/work_feed_no_duration.png"
         )

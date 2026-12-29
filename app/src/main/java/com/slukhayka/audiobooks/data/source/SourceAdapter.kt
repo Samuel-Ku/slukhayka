@@ -159,10 +159,16 @@ interface SourceAdapter {
             SourceRequestProfile(SourceRequestClass.COVER, 0L)
     }
 
+    /** Feed-only sources skip the query entirely. */
+    val supportsSearch: Boolean get() = true
+
+    /** Tag indexes cannot rule out title matches in the recent feed on a clean miss. */
+    val searchesTagsOnly: Boolean get() = false
+
     /**
-     * Best-effort site search. Sources without a usable search endpoint (or
-     * whose search is robots-discouraged) return an empty list; discovery then
-     * happens through [fetchNew] and category enumeration.
+     * Best-effort site search. Failures propagate to the caller's partial
+     * result status. Adapters without a query endpoint declare
+     * [supportsSearch] false and discovery uses [fetchNew] instead.
      */
     suspend fun search(query: String): List<SourceBook>
 

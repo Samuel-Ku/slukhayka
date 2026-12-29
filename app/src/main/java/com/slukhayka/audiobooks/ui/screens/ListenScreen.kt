@@ -472,8 +472,8 @@ fun ListenShelvesSheetContent(
         }
         Spacer(modifier = Modifier.height(8.dp))
         blocks.forEachIndexed { index, block ->
-            val previous = blocks.getOrNull(index - 1)?.id
-            val next = blocks.getOrNull(index + 1)?.id
+            val previous = blocks.getOrNull(index - 1)?.id?.takeUnless { it == ListenComposer.BlockId.HERO }
+            val next = blocks.getOrNull(index + 1)?.id?.takeUnless { block.id == ListenComposer.BlockId.HERO }
             ListenShelfRow(
                 block = block,
                 hidden = block.id in hiddenIds,

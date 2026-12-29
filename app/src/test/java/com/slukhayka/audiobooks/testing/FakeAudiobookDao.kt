@@ -27,6 +27,7 @@ import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.db.EmbeddingVectorEntity
 import com.slukhayka.audiobooks.data.db.BookDownloadCount
+import com.slukhayka.audiobooks.data.db.TrackPath
 import com.slukhayka.audiobooks.data.db.DescriptionRow
 import com.slukhayka.audiobooks.data.db.PersonNameRow
 import com.slukhayka.audiobooks.data.db.TitleRow
@@ -484,6 +485,15 @@ class FakeAudiobookDao(
             sourcesState.value.any { it.id == track.sourceId && it.bookId == bookId }
         }
     }
+
+    override suspend fun bookIdsWithLocalPaths(): List<String> {
+        val withPaths = tracksState.value.filter { it.localFilePath != null }.map { it.sourceId }.toSet()
+        val books = booksState.value.map { it.id }.toSet()
+        return sourcesState.value.filter { it.id in withPaths && it.bookId in books }.map { it.bookId }.distinct()
+    }
+
+    override suspend fun trackPathsForBook(bookId: String): List<TrackPath> =
+        getTracksForBookSync(bookId).map { TrackPath(it.sourceId, it.localFilePath) }
 
     override suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity> {
         val sourceIds = sourcesState.value.filter { it.bookId == bookId }.map { it.id }.toSet()

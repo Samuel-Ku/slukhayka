@@ -5258,7 +5258,7 @@ class MainViewModel @JvmOverloads constructor(
             // completion editor must not clobber the book page's open Work.
             com.slukhayka.audiobooks.data.reviews.ListenerReviewLifecycle(
                 listenerReviews, scope = viewModelScope,
-                onAccepted = { App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.REVIEW_ACCEPTED) }
+                onAccepted = { App.instance.recordAcceptedReview(it) }
             ),
             narrationRatingsStore,
             onAccepted = { workId -> loadReviews(workId); loadNarrationRatings(workId) })
@@ -5356,7 +5356,7 @@ class MainViewModel @JvmOverloads constructor(
     // feeds the screens.
     private val listenerReviewLifecycle =
         com.slukhayka.audiobooks.data.reviews.ListenerReviewLifecycle(listenerReviews,
-            onAccepted = { App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.REVIEW_ACCEPTED) })
+            onAccepted = { App.instance.recordAcceptedReview(it) })
 
     /** Optimistically submitted reviews not yet confirmed online (#280). */
     val pendingReviewKeys: StateFlow<Set<String>> = listenerReviewLifecycle.state

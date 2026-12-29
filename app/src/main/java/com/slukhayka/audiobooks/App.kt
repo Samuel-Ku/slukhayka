@@ -1073,8 +1073,11 @@ open class App : Application() {
      */
     val narrationRatings: com.slukhayka.audiobooks.data.reviews.NarrationRatingsStore? by lazy {
         FirestoreNarrationRatingsStore.create(this)?.let { delegate ->
-            com.slukhayka.audiobooks.data.reviews.AcceptedNarrationRatingsStore(delegate) {
-                recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.REVIEW_ACCEPTED)
+            com.slukhayka.audiobooks.data.reviews.AcceptedNarrationRatingsStore(delegate) { rating ->
+                val id = com.slukhayka.audiobooks.data.reviews.NarrationRatingCodec.documentId(
+                    rating.workId, rating.uid, rating.editionId
+                )
+                achievementRecorder.captureAcceptedReview("edition_ratings/$id")
             }
         }
     }
@@ -1146,6 +1149,11 @@ open class App : Application() {
                 }), achievementStore,
             onFailure = { android.util.Log.w("Achievements", "local evaluation will retry", it) })
     }
+    fun recordAcceptedReview(review: com.slukhayka.audiobooks.data.reviews.ListenerReview) {
+        val id = com.slukhayka.audiobooks.data.reviews.ListenerReviewCodec.documentId(review.workId, review.uid)
+        achievementRecorder.captureAcceptedReview("book_reviews/$id")
+    }
+
     /** Enqueue a real acceptance without tying its persistence to the screen coroutine. */
     fun recordAchievementFact(fact: com.slukhayka.audiobooks.data.achievements.AchievementFact) {
         achievementRecorder.captureFact(fact)

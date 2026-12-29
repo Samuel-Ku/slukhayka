@@ -196,6 +196,8 @@ internal class MemoryAchievementStore : AchievementStore {
         fresh
     }
     override suspend fun recordFact(fact: AchievementFact) { facts.value += fact }
+    val acceptedReviews = mutableSetOf<String>()
+    override suspend fun recordAcceptedReview(documentPath: String) { acceptedReviews += documentPath }
     val counters = mutableMapOf<String, Long>()
     override suspend fun incrementCounter(key: String) { counters[key] = (counters[key] ?: 0L) + 1L }
     override suspend fun silencePending(ids: Set<String>, seenAt: Long) {

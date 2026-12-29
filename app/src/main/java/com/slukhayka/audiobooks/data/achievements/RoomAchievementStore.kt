@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.data.achievements
 import com.slukhayka.audiobooks.data.db.AchievementDao
 import com.slukhayka.audiobooks.data.db.AchievementEntity
 import com.slukhayka.audiobooks.data.db.AchievementFactEntity
+import com.slukhayka.audiobooks.data.sha256Hex
 import kotlinx.coroutines.flow.map
 
 class RoomAchievementStore(private val dao: AchievementDao, private val now: () -> Long = System::currentTimeMillis) : AchievementStore, AchievementShowcaseStore {
@@ -18,6 +19,12 @@ class RoomAchievementStore(private val dao: AchievementDao, private val now: () 
         return rows.zip(inserted).filter { (_, rowId) -> rowId != -1L }.map { (row, _) -> row.external() }
     }
     override suspend fun recordFact(fact: AchievementFact) { dao.insertFact(AchievementFactEntity(fact.name, now())) }
+
+    override suspend fun recordAcceptedReview(documentPath: String) {
+        // Edits replace the same document. Keep only a local digest, never the work name or listener id.
+        val key = "${AchievementFact.REVIEW_ACCEPTED.name}:${sha256Hex(documentPath.toByteArray())}"
+        dao.insertFact(AchievementFactEntity(key, now()))
+    }
 
     /** #1173 (T9) — one durable step per observed action (see [AchievementCounter]). */
     override suspend fun incrementCounter(key: String) { dao.incrementCounter(key) }

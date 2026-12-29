@@ -11,6 +11,7 @@ interface AchievementStore {
     suspend fun earned(): List<EarnedAchievement>
     suspend fun award(definitions: List<AchievementDefinition>, earnedAt: Long): List<EarnedAchievement>
     suspend fun recordFact(fact: AchievementFact)
+    suspend fun recordAcceptedReview(documentPath: String)
 
     /**
      * #1173 (T9) — adds exactly one to a durable counter. Repeating the

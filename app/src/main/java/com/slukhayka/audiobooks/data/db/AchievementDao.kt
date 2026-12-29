@@ -475,7 +475,9 @@ interface AchievementDao {
     suspend fun earned(): List<AchievementEntity>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAwards(rows: List<AchievementEntity>): List<Long>
-    @Query("SELECT * FROM achievement_facts")
+    @Query("SELECT COUNT(*) FROM achievement_facts WHERE `key` GLOB 'REVIEW_ACCEPTED:*'")
+    fun observeAcceptedReviewCount(): Flow<Long>
+    @Query("SELECT * FROM achievement_facts WHERE `key` NOT GLOB 'REVIEW_ACCEPTED:*'")
     fun observeFacts(): Flow<List<AchievementFactEntity>>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFact(row: AchievementFactEntity): Long

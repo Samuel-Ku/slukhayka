@@ -121,10 +121,9 @@
 #   0 — копію створено, база названа;
 #   2 — перевірити не вдалося: немає гілки на origin, немає `origin/main`,
 #       немає merge-base, немає мережі (origin недосяжний), репо лишилося
-#       shallow, тека копії вже зайнята, немає `git`, невідомий аргумент. Кожен
-#       випадок названий окремо, і копії по собі не лишається жоден із них.
-#       Коду 1 тут немає: прибирати скрипту нічого, тож «є що втрачати» не
-#       виникає.
+#       shallow, тека копії вже зайнята, немає `git`, невідомий аргумент.
+#       Якщо створення чи розблокування дало збій, перевір повідомлення:
+#       копія може залишитися для ручної перевірки.
 #
 # Змінні (ті самі, що в тестах):
 #   REVIEW_CLONE_REPO — робоча копія (типово — корінь поточного репозиторію).
@@ -355,23 +354,60 @@ done
 # потрібен: факти друкуються нижче, а шум у кроці, який кличуть щодня, — це те,
 # через що гейти обходять. На помилці він, навпаки, показується повністю.
 set +e
-WORKTREE_OUT="$("$GIT" -C "$REPO" worktree add --detach "$DIR" "$TIP_SHA" 2>&1)"
+# Лише цей прогін може відкотити свою реєстрацію, навіть за одночасного старту.
+owner="review-clone-$$-$RANDOM-$RANDOM"
+WORKTREE_OUT="$("$GIT" -C "$REPO" worktree add --lock --reason "$owner" --detach "$DIR" "$TIP_SHA" 2>&1)"
 WORKTREE_CODE=$?
 set -e
+
+# На macOS /var і /private/var можуть бути тим самим каталогом.
+# -z зберігає кирилицю й пробіли без Git-екранування.
+registered=false
+if [ -d "$DIR" ] && [ ! -L "$DIR" ] && physical=$(cd "$DIR" && pwd -P); then
+  path_matches=false
+  while IFS= read -r -d '' field; do
+    case "$field" in
+      "worktree $physical") path_matches=true ;;
+      "worktree "*) path_matches=false ;;
+      "locked $owner") registered=$path_matches ;;
+    esac
+  done < <("$GIT" -C "$REPO" worktree list --porcelain -z)
+fi
+
+removal_verified() {
+  [ ! -e "$physical" ] && [ ! -L "$physical" ] &&
+  "$GIT" -C "$REPO" worktree list --porcelain -z | (
+    while IFS= read -r -d '' field; do
+      if [ "$field" = "worktree $physical" ]; then exit 1; fi
+    done
+    exit 0
+  )
+}
+
 if [ "$WORKTREE_CODE" -ne 0 ]; then
   # Відкат — рівно те, що створив ЦЕЙ прогін, і рівно якщо це ЗАРЕЄСТРОВАНИЙ
   # worktree: невдалий `worktree add` лишає по собі напівкопію, на яку наступний
   # виклик упав би «тека вже існує». Теки, якої git не зареєстрував, скрипт не
   # чіпає: якщо шлях з'явився між перевіркою й `add`, це чужа тека, і `rm -rf`
   # по ній був би знищенням не свого — тому такий стан названо, а не прибрано.
-  if "$GIT" -C "$REPO" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $DIR"; then
-    if "$GIT" -C "$REPO" worktree remove --force "$DIR" 2>/dev/null; then
+  if [ "$registered" = true ]; then
+    if [ "$("$GIT" -C "$physical" rev-parse --abbrev-ref HEAD)" = HEAD ] &&
+       [ "$("$GIT" -C "$physical" rev-parse HEAD)" = "$TIP_SHA" ] &&
+       state=$("$GIT" -C "$physical" status --porcelain --ignored --untracked-files=all) &&
+       [ -z "$state" ] &&
+       "$GIT" -C "$REPO" worktree unlock "$physical" &&
+       "$GIT" -C "$REPO" worktree remove "$physical" 2>/dev/null &&
+       removal_verified; then
       fail "git worktree add не вдався ($(printf '%s' "$WORKTREE_OUT" | tail -n 2 | tr '\n' ' ')) — напівкопію прибрано, копії немає"
     fi
-    fail "git worktree add не вдався, і напівкопію $DIR прибрати не вдалося — прибери її руками (git worktree remove --force '$DIR')"
+    fail "git worktree add не вдався, і напівкопію $DIR прибрати не вдалося — перевір файли й стан копії вручну"
   fi
-  fail "git worktree add не вдався ($(printf '%s' "$WORKTREE_OUT" | tail -n 2 | tr '\n' ' ')) — копії не створено; зареєстрованого worktree немає, і чужого шляху скрипт не чіпає"
+  fail "git worktree add не вдався ($(printf '%s' "$WORKTREE_OUT" | tail -n 2 | tr '\n' ' ')) — реєстрацію цього прогону не підтверджено, шлях залишено без змін"
 fi
+
+[ "$registered" = true ] || fail "блокування цього прогону для $DIR не підтверджено, копію залишено без змін"
+"$GIT" -C "$REPO" worktree unlock "$physical" ||
+  fail "копію $DIR створено, але не вдалося зняти блокування $owner"
 
 # --------------------------------------------------------------------------
 # Факти: їх вставляють, а не згадують
@@ -391,4 +427,5 @@ fi
 # у копії немає, — і «копія», «база» та вердикт перестануть бути про одну
 # ревізію. Назва гілки лишається в рядку «копія», тож читається, що це за гілка.
 printf 'диф: git diff %s...%s\n' "$MERGE_BASE" "$TIP_SHA"
-printf 'прибрати: git worktree remove %s\n' "$DIR"
+# Git екранує пробіли й апострофи, не псуючи кирилицю у Bash 3.2.
+printf 'прибрати: git worktree remove%s\n' "$("$GIT" rev-parse --sq-quote "$DIR")"

@@ -150,6 +150,13 @@ freshness, CI, conflicts and verdict renewal read
 `docs/agents/work-coordination.md`; for a recurring PR queue or DSH handoff
 read `docs/agents/pr-loop.md`.
 
+## Dependent commands
+
+For a known set of commands with prerequisites, use
+`python3 scripts/work_queue.py PLAN.json` instead of polling for each result.
+See [the queue example](docs/agents/swarm.md#черга-команд). Keep shared build
+slots and issue reservations in force.
+
 ## Remote worker
 
 Механічну роботу, якій не потрібен цей екран, виконуй на воркері, а не

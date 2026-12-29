@@ -70,6 +70,13 @@ if [[ ! "$ACCEPTANCE" =~ [^[:space:]] ]]; then
   ACCEPTANCE="Якщо тікет не містить критеріїв, назви перевірні умови з його опису в першому коментарі. Не додавай нових вимог."
 fi
 
+# Standalone copies can still render the original prompt without optional hints.
+GUIDANCE=""
+helper="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().parent.parent / "factory/coding_guidance.py")' "$0")"
+if [[ -f "$helper" ]]; then
+  GUIDANCE="$(printf '%s' "$JSON" | python3 "$helper")"
+fi
+
 cat <<EOF
 /goal $TITLE — тікет #$ISSUE, база origin/main ${BASE:0:12}, гілка t$ISSUE-$SLUG
 
@@ -105,6 +112,8 @@ $ACCEPTANCE
 --- тіло тікета ---
 $BODY
 --- кінець тіла ---
+
+$GUIDANCE
 
 ПОРЯДОК РОБОТИ
 1. cd \$REPO_DIR (типовий шлях ~/swarm/slukhayka), потім

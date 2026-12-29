@@ -70,8 +70,8 @@ export async function audioCacheSize(cacheStorage: ManagementCacheStorage | null
     let total = 0
     for (const response of responses) {
       try {
-        const body = await response.clone().arrayBuffer()
-        total += body.byteLength
+        // Chromium can report the cached Blob size without copying audio into a JS buffer.
+        total += (await response.clone().blob()).size
       } catch {
         const header = Number(response.headers.get('Content-Length'))
         total += Number.isFinite(header) && header > 0 ? header : 0

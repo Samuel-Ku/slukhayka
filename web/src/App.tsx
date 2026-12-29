@@ -8,7 +8,11 @@ import { Listen } from "./ui/Listen";
 import { Library } from "./ui/Library";
 import { Settings } from "./ui/Settings";
 import { BookPage } from "./ui/BookPage";
-import { AudioEngine, type PlayIntent } from "./player/audioEngine";
+import {
+  AudioEngine,
+  canLoadBook,
+  type PlayIntent,
+} from "./player/audioEngine";
 import { MiniPlayer } from "./ui/MiniPlayer";
 import { PlayerSheet } from "./ui/PlayerSheet";
 import {
@@ -202,7 +206,6 @@ export function App({
   const playerPaneRef = useRef(false);
   // #1688 — a marker popped on the overlay→pane transition is NOT a close.
   const playerMarkerStaleRef = useRef(false);
-  const [, forceUpdate] = useState(0);
   // #1236 — each of these is read by an event listener that must see the
   // CURRENT value: a popstate handler registered once at mount, and the
   // focus-return contract after a detail closes.
@@ -410,9 +413,37 @@ export function App({
 
   useEffect(() => {
     document.title = translate(locale, "docTitle");
-    const unsub = engine.subscribe(() => forceUpdate((n) => n + 1));
-    return unsub;
-  }, [engine, locale]);
+  }, [locale]);
+
+  // MiniPlayer and PlayerSheet own the clock. The shell only places the
+  // strip and supplies the loaded Work for its label and the finish prompt.
+  const [playerActive, setPlayerActive] = useState(false);
+  type PlayedWork = Pick<
+    BookDetail,
+    "title" | "author" | "narrator" | "language" | "url"
+  >;
+  const [lastPlayed, setLastPlayed] = useState<PlayedWork | null>(null);
+  const pendingWork = useRef<{ editionId: string; work: PlayedWork } | null>(
+    null
+  );
+  useEffect(() => {
+    let active = engine.getState().status !== "idle";
+    setPlayerActive(active);
+    return engine.subscribe(({ status, editionId }) => {
+      const next = status !== "idle";
+      if (next !== active) {
+        active = next;
+        setPlayerActive(next);
+      }
+      // A resume can wait for sync or be superseded. Keep the old label
+      // until the engine actually loads the requested Edition.
+      const pending = pendingWork.current;
+      if (status === "loading" && pending && pending.editionId === editionId) {
+        pendingWork.current = null;
+        setLastPlayed(pending.work);
+      }
+    });
+  }, [engine]);
 
   useEffect(() => {
     if (audioRef.current) engine.attachAudio(audioRef.current);
@@ -429,7 +460,7 @@ export function App({
   const leadingMiniPlayer =
     layout === "expanded" &&
     !playerPane &&
-    showsLeadingMiniPlayer(windowWidth, engine.getState().status !== "idle");
+    showsLeadingMiniPlayer(windowWidth, playerActive);
 
   const replaceHistory = (
     nextTab: SelectedTab,
@@ -676,29 +707,14 @@ export function App({
     };
   }, [tab, bookKey, split, layout]);
 
-  // W4.1 — «Запит після завершення книги відкриває ту саму форму»: the
-  // player remembers the last played Work so the finish prompt can open the
-  // SAME review form the book page uses (the AC's single entry — no second
-  // buttons anywhere).
-  const lastPlayedRef = useRef<{
-    title: string;
-    author: string;
-    narrator?: string;
-    language?: string;
-    url: string;
-  } | null>(null);
   const handlePlay = async (
     detail: BookDetail,
     chapterIndex: number,
     intent?: PlayIntent
   ): Promise<boolean> => {
-    lastPlayedRef.current = {
-      title: detail.title,
-      author: detail.author,
-      narrator: detail.narrator,
-      language: detail.language,
-      url: detail.url,
-    };
+    const forceChapter = intent?.explicitChapter === true;
+    if (!canLoadBook(detail.chapters.length, chapterIndex, forceChapter))
+      return false;
     const mergeKey = mergeKeyFor(detail.title, detail.author);
     const editionId = editionIdFor(mergeKey, detail.url, detail.narrator ?? "");
     // #584 W1.2 — write the edition link at the moment the app knows both
@@ -724,6 +740,11 @@ export function App({
           : null),
       chapterDurations: durationsKnown ? chapterDurations : null,
     });
+    const { title, author, narrator, language, url } = detail;
+    pendingWork.current = {
+      editionId,
+      work: { title, author, narrator, language, url },
+    };
     const playing = await engine.loadBookAndAwaitPlaying(
       {
         title: detail.title,
@@ -738,7 +759,7 @@ export function App({
       undefined,
       // #611 — a Chapter row is an explicit pick that starts there from zero;
       // a card's Play (no intent) resumes this Edition's Listening State.
-      { forceChapter: intent?.explicitChapter === true }
+      { forceChapter }
     );
     if (playing) setPlayerOpen(true);
     return playing;
@@ -890,7 +911,7 @@ export function App({
     <PlayerSheet
       engine={engine}
       onClose={closePlayer}
-      lastPlayed={lastPlayedRef.current}
+      lastPlayed={lastPlayed}
       profile={profile}
       reviewsStore={reviewsStore}
       bookmarksStore={bookmarksStore}
@@ -992,7 +1013,7 @@ export function App({
                 placement="rail"
                 engine={engine}
                 onExpand={() => setPlayerOpen(true)}
-                workTitle={lastPlayedRef.current?.title}
+                workTitle={lastPlayed?.title}
               />
             )}
           </div>
@@ -1051,7 +1072,7 @@ export function App({
               placement={layout === "compact" ? "compact" : "bottom"}
               engine={engine}
               onExpand={() => setPlayerOpen(true)}
-              workTitle={lastPlayedRef.current?.title}
+              workTitle={lastPlayed?.title}
             />
           )}
         </div>

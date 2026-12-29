@@ -149,11 +149,10 @@ class SharedTombstoneDeltaSync(
  *    mergeKey-derived id every install derives) blocks FUTURE materialization:
  *    the #605 projection writer and every guarded catalog write refuse the
  *    tombstoned work, so a fresh install can never resurrect it;
- *  - the source's catalog CLAIM rows are removed ONLY where no local copy
- *    owns them (no audiobooks row for the work). On an install with a real
- *    copy (the submitter's, or any downloader's) the tombstone lands as a
- *    marker alone — the downloaded files, the Library row and the Listening
- *    State survive untouched and stay playable.
+ *  - a linked library copy keeps its sources and listening state. Without
+ *    that link, WORK cleanup removes the catalog claim but preserves rows
+ *    owned by another work or by a book with local tracks. An unfinished
+ *    save with neither a link nor local track markers can still lose rows.
  *
  * Target scopes (the curator chooses): a WORK tombstone (by mergeKey)
  * removes the whole work's claim surface; a SOURCE tombstone (by normalized
@@ -163,10 +162,15 @@ class SharedTombstoneDeltaSync(
  * also blocks the work's future submission channel (conservative: a
  * tombstoned submission is usually the whole work's junk).
  */
-class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstoneProjectionWriter {
+class RoomTombstoneProjectionWriter(
+    private val dao: AudiobookDao,
+    private val writeBatchRunner: suspend (suspend () -> Unit) -> Unit
+) : TombstoneProjectionWriter {
 
     override suspend fun apply(tombstones: List<SharedTombstone>) {
-        tombstones.forEach { applyOne(it) }
+        // Do not let a library link commit between ownership lookup and deletion.
+        // Release the writer between targets, even on a full page.
+        tombstones.forEach { target -> writeBatchRunner { applyOne(target) } }
     }
 
     private suspend fun applyOne(tombstone: SharedTombstone) {
@@ -186,14 +190,14 @@ class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstonePr
         val source = dao.getSourceByUrl(sourceUrl.trim()) ?: return
         // Catalog shape: the source's bookId IS the work id; the submitter's
         // library shape: the audiobooks row's workId anchors the work.
-        val workId = dao.getAudiobookById(source.bookId)
-            ?.workId
+        val book = dao.getAudiobookById(source.bookId)
+        val workId = book?.workId
             ?.takeIf { it.isNotBlank() }
             ?: source.bookId
         dao.insertTombstone(TombstoneEntity(bookId = workId))
         // A real local copy owns this source — keep its rows (copy + progress
         // + files survive and stay playable). Otherwise remove the claim.
-        if (dao.getAudiobookById(source.bookId) == null) {
+        if (book == null) {
             dao.deleteTracksForSource(source.id)
             dao.deleteSourceById(source.id)
             dao.deleteWorkSourceForUrl(workId, source.url)
@@ -201,10 +205,17 @@ class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstonePr
     }
 
     private suspend fun removeClaimRows(workId: String) {
+        dao.deleteWorkSourcesForWork(workId)
+        // The same id can name a book linked to a different Work. Its tracks,
+        // sources and chapters are keyed by bookId, unlike the claim above.
+        val book = dao.getAudiobookById(workId)
+        if (book != null) {
+            // A save can still be between the book insert and the library link.
+            if (book.workId != null || dao.getTracksForBookSync(workId).any { it.isDownloaded || it.localFilePath != null }) return
+        }
         // Tracks first — the track delete joins the sources table.
         dao.deleteTracksForBook(workId)
         dao.deleteSourcesForBook(workId)
-        dao.deleteWorkSourcesForWork(workId)
         dao.deleteChaptersForBook(workId)
     }
 }

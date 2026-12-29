@@ -1,0 +1,18 @@
+name: Ensure Android SDK
+description: Use the hosted SDK when all requested packages are available
+runs:
+  using: composite
+  steps:
+    - id: sdk
+      shell: bash
+      run: |
+        tools="$ANDROID_HOME/build-tools/36.0.0"
+        if [[ -s "$ANDROID_HOME/platforms/android-36.1/android.jar" &&
+              -x "$tools/aapt2" && -x "$tools/zipalign" && -x "$tools/apksigner" &&
+              -x "$ANDROID_HOME/platform-tools/adb" ]]; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.sdk.outputs.ready != 'true'
+      uses: android-actions/setup-android@v4
+      with:
+        packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'

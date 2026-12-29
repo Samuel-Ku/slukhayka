@@ -345,9 +345,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/actions/android-sdk
 
       - name: Make gradlew executable
         if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
@@ -452,9 +450,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/actions/android-sdk
 
       - name: Make gradlew executable
         if: needs.classify.outputs.android == 'true'
@@ -645,11 +641,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          # compileSdk is 36.1 — install it explicitly everywhere so AGP
-          # never pays an implicit sdkmanager download per job.
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/actions/android-sdk
 
       - name: Make gradlew executable
         if: needs.classify.outputs.android == 'true'
@@ -879,9 +871,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/actions/android-sdk
 
       - name: Download all partition coverage
         if: needs.classify.outputs.android == 'true'
@@ -993,9 +983,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/actions/android-sdk
 
       - name: Cache e5 model
         if: needs.classify.outputs.android == 'true'

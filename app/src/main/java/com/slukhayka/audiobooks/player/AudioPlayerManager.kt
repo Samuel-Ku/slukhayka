@@ -3026,7 +3026,7 @@ class AudioPlayerManager(
                     }
 
                     // Cast ends only on an owned raw receiver FINISHED; UI/site duration is not evidence.
-                    if (!remote && newPos >= state.durationMs) {
+                    if (!remote && state.durationMs > 0L && newPos >= state.durationMs) {
                         onChapterCompleted()
                     } else {
                         _playerState.value = state.copy(currentPositionMs = newPos)

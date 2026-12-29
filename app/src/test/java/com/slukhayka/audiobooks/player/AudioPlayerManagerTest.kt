@@ -125,6 +125,39 @@ class AudioPlayerManagerTest {
     }
 
     @Test
+    fun `unknown duration keeps local playback on the chapter until the engine ends it`() = playerTest { manager, factory ->
+        val untimed = chapters.map { it.copy(durationSeconds = 0L) }
+        val tracks = playable.mapIndexed { index, item -> item.copy(chapter = untimed[index]) }
+        manager.loadAndPlayBook(book, untimed, playable = tracks, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(0L)
+        engine.simulatePlayback(1_000L)
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        assertEquals(0, manager.playerState.value.currentChapterIndex)
+        assertEquals(1_000L, manager.playerState.value.currentPositionMs)
+        assertTrue(manager.playerState.value.isPlaying)
+
+        engine.simulateEnded()
+        runCurrent()
+        assertEquals(1, manager.playerState.value.currentChapterIndex)
+    }
+
+    @Test
+    fun `local progress at a known duration advances without waiting for engine ended`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(90_000L)
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        assertEquals(1, manager.playerState.value.currentChapterIndex)
+        assertEquals(0L, manager.playerState.value.currentPositionMs)
+    }
+
+    @Test
     fun `fast playback saves even when ticks skip five second boundaries`() = playerTest { manager, factory ->
         manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
         val engine = factory.current

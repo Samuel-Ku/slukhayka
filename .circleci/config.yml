@@ -2,7 +2,7 @@ version: 2.1
 jobs:
   web:
     docker:
-      - image: cimg/node:22.19
+      - image: cimg/node:22.22.1
     resource_class: medium
     steps:
       - checkout
@@ -37,5 +37,5 @@ jobs:
           command: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
           no_output_timeout: 10m
 workflows:
-  checks:
+  web-checks:
     jobs: [web, scripts]

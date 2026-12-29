@@ -176,14 +176,13 @@ fun bookProgress(
     bookTotalDurationSeconds: Long
 ): BookProgress {
     val currentChapterIndex = (progress?.currentChapterIndex ?: 0).coerceAtLeast(0)
-    val chapterDurations = effectiveChapterDurations(
+    val beforeChapter = if (currentChapterIndex == 0) 0L else effectiveChapterDurations(
         chapters = chapters,
         currentChapterIndex = currentChapterIndex,
         currentChapterDurationMs = 0L,
         bookTotalDurationSeconds = bookTotalDurationSeconds
-    )
+    ).take(currentChapterIndex).sum()
     val total = knownBookTotalSeconds(chapters, bookTotalDurationSeconds)
-    val beforeChapter = chapterDurations.take(currentChapterIndex).sum()
     return BookProgress(
         cumulativePositionSeconds = if (progress == null) 0L else beforeChapter + progress.currentPositionSeconds,
         totalDurationSeconds = total,

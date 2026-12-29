@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -50,15 +51,11 @@ internal class LibraryCompositionModule(
     val composedBooks: Flow<List<LibraryBook>> = combine(
         allBooks,
         recentProgress,
-        allChapters,
+        // Only a chapter emission changes the groups. Keep them scoped to this collection.
+        allChapters.map { rows -> rows.groupBy { it.bookId } },
         onDeviceBookIds
-    ) { books, progress, chapters, readableIds ->
-        buildLibraryBooks(
-            books,
-            progress,
-            chapters.groupBy { it.bookId },
-            readableIds
-        )
+    ) { books, progress, chaptersByBook, readableIds ->
+        buildLibraryBooks(books, progress, chaptersByBook, readableIds)
     }
 
     /** The unified Медіатека list; filtering/sorting stay pure in the screen. */

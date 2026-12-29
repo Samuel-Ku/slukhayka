@@ -583,14 +583,25 @@ class LibraryImport(
                 }
                 else -> null
             }
+            suspend fun persist(detail: SourceBookDetail, writeBack: Boolean): AudiobookEntity? {
+                var created: AudiobookEntity? = null
+                val result = try {
+                    importBookFromSource(sourceId, detail, writeBackProfile = writeBack, origin = origin,
+                        onNewBookImported = { created = it })
+                } catch (_: android.database.sqlite.SQLiteException) {
+                    // A failed write is not a fetch failure. Never retry with stale chapters.
+                    return null
+                }
+                created?.let { onNewBookImported?.invoke(it) }
+                return result
+            }
             if (entry != null && ProfileFreshness.isFresh(entry.resolvedAt, System.currentTimeMillis()) &&
                 entry.profile.chapters.isNotEmpty()
             ) {
                 // A cache hit is imported WITHOUT the page — and never
                 // re-written back (no resolution happened; a re-write would
                 // roll the freshness forward and burn the write quota).
-                return@withContext importBookFromSource(sourceId, detailFromProfile(known!!, entry.profile, url),
-                    writeBackProfile = false, origin = origin, onNewBookImported = onNewBookImported)
+                return@withContext persist(detailFromProfile(known!!, entry.profile, url), writeBack = false)
             }
             val detail = try {
                 adapter.fetchBookPage(url)
@@ -599,8 +610,7 @@ class LibraryImport(
             } catch (_: Exception) {
                 // Only a failed page fetch can fall back. Import may already have committed.
                 if (entry == null || entry.profile.chapters.isEmpty()) return@withContext null
-                return@withContext importBookFromSource(sourceId, detailFromProfile(known!!, entry.profile, url),
-                    writeBackProfile = false, origin = origin, onNewBookImported = onNewBookImported)
+                return@withContext persist(detailFromProfile(known!!, entry.profile, url), writeBack = false)
             }
             if (detail.chapters.isEmpty()) return@withContext null
             // The card's cover survives a page that carries none (see
@@ -614,7 +624,7 @@ class LibraryImport(
                         MergeKey.normalizePerson(MetadataAssertions.normalizeTitle(identity.title, identity.author)) &&
                     MergeKey.normalizePerson(withCover.author) == MergeKey.normalizePerson(identity.author)
             }?.let { identity -> withCover.copy(series = SeriesRef(identity.seriesTitle!!)) } ?: withCover
-            importBookFromSource(sourceId, withSeries, origin = origin, onNewBookImported = onNewBookImported)
+            persist(withSeries, writeBack = true)
         }
 
     /**

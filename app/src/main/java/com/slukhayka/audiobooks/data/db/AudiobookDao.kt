@@ -2697,13 +2697,12 @@ interface AudiobookDao {
 
     /** #736 — the listener's owned books of one narrator, for the person page. */
     @Query(
-        "SELECT DISTINCT a.* FROM audiobooks a " +
-            "JOIN library_entries le ON le.id = a.id " + OWNED_EDITION_JOIN +
-            "WHERE e.narrator = :narrator " +
-            "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST) " +
+        BOOK_SELECT + " WHERE a.id IN (SELECT le.id FROM library_entries le " + OWNED_EDITION_JOIN +
+            "WHERE e.narrator = :narrator COLLATE NOCASE " +
+            "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)) " +
             "ORDER BY a.title COLLATE NOCASE ASC, a.id ASC"
     )
-    suspend fun libraryBooksForNarrator(narrator: String): List<AudiobookEntity>
+    suspend fun libraryBooksForNarrator(narrator: String): List<BookRow>
 
     @Query(
         "SELECT a.id, a.displayName, a.normalizedName, COUNT(DISTINCT allWf.workId) AS workCount " +

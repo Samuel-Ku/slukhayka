@@ -1744,9 +1744,14 @@ class FakeAudiobookDao(
                 .sortedBy { it.displayName.lowercase() }
         }
 
-    override suspend fun libraryBooksForNarrator(narrator: String): List<AudiobookEntity> {
-        val ids = ownedNarrations().filter { it.second == narrator }.map { it.first.id }.toSet()
-        return booksState.value.filter { it.id in ids }.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+    override suspend fun libraryBooksForNarrator(narrator: String): List<BookRow> {
+        val entries = ownedNarrations().filter { it.second.equals(narrator, ignoreCase = true) }
+            .associate { it.first.id to it.first.workId }
+        return booksState.value.filter { it.id in entries }.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+            .map { book ->
+                val work = worksState.value.firstOrNull { it.id == entries[book.id] }
+                book.toBookRow().copy(workId = work?.id, mergeKey = work?.mergeKey)
+            }
     }
 
     override suspend fun authorForWork(workId: String): AuthorSummary? {

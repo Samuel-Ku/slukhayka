@@ -367,7 +367,7 @@ class SourceCatalog(
 
     /** #736 — the listener's owned books of one narrator. */
     suspend fun libraryBooksForNarrator(narrator: String): List<com.slukhayka.audiobooks.data.db.AudiobookEntity> =
-        dao.libraryBooksForNarrator(narrator)
+        dao.libraryBooksForNarrator(narrator).map { it.toAudiobookEntity() }
 
     suspend fun authorForWork(workId: String): AuthorSummary? = authorIndex.authorForWork(workId)
 

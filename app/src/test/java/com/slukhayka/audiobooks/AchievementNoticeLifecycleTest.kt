@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.isDisplayed
 import androidx.lifecycle.ViewModelProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
+import com.slukhayka.audiobooks.data.db.AchievementFactEntity
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
@@ -35,7 +36,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Real App startup, Room, lifecycle and Material snackbar; no global or private test override. */
+/**
+ * Real App startup, Room, lifecycle and Material snackbar; no global or private
+ * test override. The history case uses an [App] subclass that only seeds
+ * persisted facts before [App.onCreate], rather than overriding any logic.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = App::class)
 class AchievementNoticeLifecycleTest {
@@ -79,6 +84,28 @@ class AchievementNoticeLifecycleTest {
         compose.waitForIdle()
         compose.onNodeWithText(text).assertDoesNotExist()
         assertNotNull(runBlocking { app.achievementStore.earned().single { it.id == "first_not_interested" }.seenAt })
+    }
+
+    @Config(qualifiers = "w411dp-h891dp", application = PreStartupHistoryApp::class)
+    @Test fun `a fact in the startup snapshot is backfilled silently and leaves the library tab reachable`() {
+        val app = App.instance
+        val row = runBlocking { app.achievementStore.earned().single { it.id == "first_playback" } }
+        assertEquals("the startup snapshot is silent history", row.earnedAt, row.seenAt)
+        val vm = prepareNoticeJourney()
+        compose.mainClock.autoAdvance = false
+        val text = achievementNotice(app, "first_playback")
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.onNodeWithText(text).assertDoesNotExist()
+        }
+
+        waitUiFrame { physicalTargetReady("tab_library") }
+        assertPhysicalTargetReady("tab_library")
+        compose.onNodeWithTag("tab_library").performClick()
+        compose.waitForIdle()
+        assertEquals("A silent award must not intercept the library tab", SelectedTab.LIBRARY, vm.selectedTab.value)
+        compose.onNodeWithText(text).assertDoesNotExist()
     }
 
     @Config(qualifiers = "w411dp-h891dp")
@@ -239,4 +266,20 @@ class AchievementNoticeLifecycleTest {
         }
     }
 
+}
+
+/**
+ * Inserts a persisted fact before the real [App.onCreate] starts the first
+ * snapshot, so the historical case is deterministic rather than racing the
+ * startup IO batch.
+ */
+class PreStartupHistoryApp : App() {
+    override fun onCreate() {
+        runBlocking {
+            AudiobookDatabase.getDatabase(this@PreStartupHistoryApp).achievementDao().insertFact(
+                AchievementFactEntity(AchievementFact.PLAYBACK_STARTED.name, observedAt = 1L)
+            )
+        }
+        super.onCreate()
+    }
 }

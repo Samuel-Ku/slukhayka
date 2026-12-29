@@ -99,7 +99,7 @@ class SourcePlaybackContractTest {
     }
 
     @Test
-    fun `a dead transport is an honest empty - never a fabricated card`() = runBlocking {
+    fun `a dead transport never fabricates a card and SluhayUA search reports unavailable`() = runBlocking {
         for (adapter in adapters) {
             if (adapter.sourceId == SourceIds.SLUHAYUA) {
                 assertThrows(IOException::class.java) { runBlocking { adapter.search("кобзар") } }

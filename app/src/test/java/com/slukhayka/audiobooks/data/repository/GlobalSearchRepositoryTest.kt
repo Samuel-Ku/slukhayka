@@ -217,6 +217,24 @@ class GlobalSearchRepositoryTest {
     }
 
     @Test
+    fun `failed tag-only search skips the feed instead of masking the failure`() = runBlocking {
+        val adapter = CountingAdapter(
+            "soundbooks",
+            feedBooks = listOf(book("Кобзар", "Тарас Шевченко", "soundbooks")),
+            searchesTagsOnly = true,
+            searchFailure = java.io.IOException("tag index unavailable")
+        )
+        val updates = mutableListOf<GlobalSearchUpdate>()
+
+        val results = repo(adapter).searchAllSources("кобзар", onUpdate = { updates += it })
+
+        assertTrue(results.isEmpty())
+        assertEquals(1, adapter.searchCalls)
+        assertEquals("failed tag-only search must not touch the feed", 0, adapter.feedCalls)
+        assertTrue(updates.last().hasSourceFailures)
+    }
+
+    @Test
     fun `a successful empty SluhayUA search settles without a second feed request`() = runBlocking {
         val endpoint = "https://sluhay.com.ua/find/allcards?search=%D0%BA%D0%BE%D0%B1%D0%B7%D0%B0%D1%80&page=1"
         val fetcher = FakeFetcher(mapOf(endpoint to """{"cards":[],"pageCount":1}"""))
@@ -517,13 +535,16 @@ class GlobalSearchRepositoryTest {
         override val sourceId: String,
         private val searchBooks: List<SourceBook> = emptyList(),
         private val feedBooks: List<SourceBook> = emptyList(),
-        override val supportsSearch: Boolean = true
+        override val supportsSearch: Boolean = true,
+        override val searchesTagsOnly: Boolean = false,
+        private val searchFailure: Exception? = null
     ) : SourceAdapter {
         var searchCalls = 0
         var feedCalls = 0
 
         override suspend fun search(query: String): List<SourceBook> {
             searchCalls++
+            searchFailure?.let { throw it }
             return searchBooks
         }
 

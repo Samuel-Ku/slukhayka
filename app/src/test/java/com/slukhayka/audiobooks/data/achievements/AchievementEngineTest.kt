@@ -74,6 +74,23 @@ class AchievementEngineTest {
         assertNull(engine.takeNotice())
     }
 
+    @Test fun `only a review accepted after the initial snapshot announces first review once`() = runTest {
+        val reviewed = AchievementProgress(acceptedReviews = 1)
+        val historical = AchievementEngine(FakeSnapshot(reviewed), MemoryAchievementStore()) { 700L }
+        historical.refresh()
+        assertEquals(EarnedAchievement("first_review", 700L, 700L), historical.earned.first().single())
+        assertNull(historical.takeNotice())
+
+        val source = FakeSnapshot()
+        val live = AchievementEngine(source, MemoryAchievementStore()) { 800L }
+        live.refresh()
+        assertTrue(live.backfilled)
+        source.next = reviewed
+        live.refresh()
+        assertEquals(EarnedAchievement("first_review", 800L, 800L), live.takeNotice())
+        assertNull(live.takeNotice())
+    }
+
     @Test fun `a live pull after the backfill still gets its quiet notice`() = runTest {
         val store = MemoryAchievementStore()
         val source = FakeSnapshot(AchievementProgress())

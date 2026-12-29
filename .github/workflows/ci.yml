@@ -8,7 +8,7 @@ on:
     branches: [main, "release/**", "feat/**"]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: audit-${{ github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -58,6 +58,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
           # Full history so origin/<base_ref> exists for the script.
           fetch-depth: 0
           sparse-checkout-cone-mode: false
@@ -104,6 +105,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
           # The PR's OWN head commit, not the `refs/pull/N/merge` ref that
           # checkout picks by default on pull_request: that synthetic merge
           # commit already contains the base tip, so every number below would
@@ -151,6 +153,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
           # The PR's own head, not the synthetic merge ref: the guard should
           # judge the commit the reviewer read.
           ref: ${{ github.event.pull_request.head.sha }}
@@ -214,6 +217,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
           # The PR's OWN head commit (same reasoning as `base-sync` above): the
           # default `refs/pull/N/merge` ref already contains the base tip, so
           # every number main brings would read as the PR's own.
@@ -266,6 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
           fetch-depth: 0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -281,7 +286,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             base="${{ github.event.pull_request.base.sha }}"; head="${{ github.event.pull_request.head.sha }}"
           else
-            base="${{ github.event.before }}"; head="${{ github.sha }}"
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # A rename out of Android or CI must still classify its old path.
           changed=$(git -c core.quotePath=false diff --no-renames --name-only "$base".."$head" 2>/dev/null)
@@ -313,6 +318,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
           # HEAD^ is the baseline-growth comparison base on push and
           # workflow_dispatch, where there is no base_ref to fetch.
           fetch-depth: 2
@@ -435,6 +441,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -625,6 +633,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -723,7 +733,18 @@ jobs:
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
           # Chaquopy discards the configuration cache for testDebugUnitTest.
-          EXTRA_FLAGS="--no-configuration-cache"
+          cat > /tmp/force.gradle <<'EOF'
+          allprojects {
+            tasks.withType(Test).configureEach {
+              outputs.upToDateWhen { false }
+              outputs.doNotCacheIf("repeat test measurements") { true }
+              afterSuite { d, r ->
+                if (d.parent == null) logger.lifecycle("AUDIT_RESULT tests=${r.testCount} failed=${r.failedTestCount} skipped=${r.skippedTestCount} testMs=${r.endTime - r.startTime}")
+              }
+            }
+          }
+          EOF
+          EXTRA_FLAGS="--no-configuration-cache -I /tmp/force.gradle"
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             EXTRA_FLAGS+=" -Proborazzi.test.record=true"
             echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
@@ -862,6 +883,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -976,6 +999,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -1037,6 +1062,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.web == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup Node 22
         if: needs.classify.outputs.web == 'true'
@@ -1084,6 +1111,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       # ci-router-v2: exact merge, attempt and task
       - name: Check for completed scripts on the test merge
@@ -1122,6 +1151,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -1213,6 +1244,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4
 
       - name: Setup JDK 21 (Temurin)
         uses: actions/setup-java@v5

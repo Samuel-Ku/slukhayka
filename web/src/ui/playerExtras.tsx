@@ -5,11 +5,12 @@
  * create/delete/open. All three are thin views over the pure cores
  * (sleepTimer.ts, bookmarks.ts) — the ADR-0034 two-runtime rule.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AudioEngine } from '../player/audioEngine'
 import { SLEEP_TIMER_OPTIONS, sleepTimerCountdown, type SleepTimerState } from '../player/sleepTimer'
 import type { PlayerBookmark, PlayerBookmarksStore } from '../player/bookmarks'
-import { useTranslate } from '../i18n/locale'
+import { translate } from '../i18n/strings'
+import { useUiLocale, useTranslate } from '../i18n/locale'
 import type { Chapter } from '../worker/types'
 
 /**
@@ -45,35 +46,46 @@ export function ChapterList({
   /** W6.2 — the honest «у кеші» badges, derived from the real cache. */
   cachedUrls?: ReadonlySet<string>
 }) {
-  const t = useTranslate()
+  const locale = useUiLocale()
+  const renderRow = useCallback((chapter: Chapter, index: number, position?: string) => {
+    const isCurrent = position !== undefined
+    const isCached = cachedUrls?.has(chapter.streamUrl)
+    return (
+      <li key={`${index}-${chapter.title}`}>
+        <button
+          type="button"
+          className={`chapter-row${isCurrent ? ' chapter-row-current' : ''}`}
+          onClick={() => onJump(index)}
+          aria-current={isCurrent ? 'true' : undefined}
+          aria-label={`${chapter.title}${isCurrent ? ` · ${translate(locale, 'position', { time: position })}` : ''}`}
+        >
+          <span className="chapter-row-title">
+            {chapter.title}
+            {isCurrent && <span className="chapter-row-pos">{position}</span>}
+            {isCached && <span className="chapter-row-cached">{translate(locale, 'cachedBadge')}</span>}
+          </span>
+          <span className="chapter-row-dur">
+            {typeof chapter.durationSeconds === 'number' && chapter.durationSeconds > 0
+              ? formatClock(chapter.durationSeconds)
+              : translate(locale, 'durationUnknown')}
+          </span>
+        </button>
+      </li>
+    )
+  }, [locale, cachedUrls, onJump])
+
+  // Only the active clock changes on playback ticks. Keep the same keys
+  // across chapter changes so the focused button stays mounted.
+  const inactiveRows = useMemo(
+    () => chapters.map((chapter, index) => renderRow(chapter, index)),
+    [chapters, renderRow],
+  )
+  const rows = inactiveRows.slice()
+  const current = chapters[currentIndex]
+  if (current) rows[currentIndex] = renderRow(current, currentIndex, formatClock(currentPosition))
   return (
-    <ul className="chapters" aria-label={t('chaptersCount', { n: chapters.length })}>
-      {chapters.map((chapter, index) => {
-        const isCurrent = index === currentIndex
-        const isCached = cachedUrls !== undefined && cachedUrls.has(chapter.streamUrl)
-        return (
-          <li key={`${index}-${chapter.title}`}>
-            <button
-              type="button"
-              className={`chapter-row${isCurrent ? ' chapter-row-current' : ''}`}
-              onClick={() => onJump(index)}
-              aria-current={isCurrent ? 'true' : undefined}
-              aria-label={`${chapter.title}${isCurrent ? ` · ${t('position', { time: formatClock(currentPosition) })}` : ''}`}
-            >
-              <span className="chapter-row-title">
-                {chapter.title}
-                {isCurrent && <span className="chapter-row-pos">{formatClock(currentPosition)}</span>}
-                {isCached && <span className="chapter-row-cached">{t('cachedBadge')}</span>}
-              </span>
-              <span className="chapter-row-dur">
-                {typeof chapter.durationSeconds === 'number' && chapter.durationSeconds > 0
-                  ? formatClock(chapter.durationSeconds)
-                  : t('durationUnknown')}
-              </span>
-            </button>
-          </li>
-        )
-      })}
+    <ul className="chapters" aria-label={translate(locale, 'chaptersCount', { n: chapters.length })}>
+      {rows}
     </ul>
   )
 }

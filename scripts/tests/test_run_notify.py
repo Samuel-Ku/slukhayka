@@ -21,6 +21,11 @@ class RunNotifyTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        self.env = {
+            "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.defpath)),
+            "HOME": str(self.root),
+            "LC_ALL": "C",
+        }
         self.events = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.addCleanup(self.events.close)
         self.events.settimeout(8)
@@ -39,7 +44,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
     def launch(self, *command, **env):
         return subprocess.run(
             [sys.executable, CLI, "--callback", self.hook, "--", *command],
-            env={**os.environ, **env}, cwd=self.root, timeout=10,
+            env={**self.env, **env}, cwd=self.root, timeout=10,
             capture_output=True, text=True,
         )
 
@@ -81,7 +86,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
         worker = subprocess.run(
             [sys.executable, CLI, "--worker-dir", self.root, "--callback", self.hook,
              "--", sys.executable, "-c", "pass"],
-            cwd=self.root, capture_output=True, text=True, timeout=10,
+            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=10,
         )
         self.assertEqual(1, worker.returncode)
         self.assertIn("Notification failed", worker.stderr)

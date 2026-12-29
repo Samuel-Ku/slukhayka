@@ -172,7 +172,10 @@ class BookRecommendationTextTest {
     fun `work text retains the footer inside unclosed quoted prose`() {
         val footer = "For further information, including links to online text, reader information, RSS feeds, CD cover or other formats (if available), please go to the LibriVox catalog page for this recording. " +
             "For more free audio books or to become a volunteer reader, visit LibriVox.org ."
-        listOf("\"", "“", "«", "&quot;", "&#34;", "&#x22;").forEach { quote ->
+        listOf(
+            "\"", "“", "«", "&quot;", "&#34;", "&#x22;", "&ldquo;", "&#8220;",
+            "&laquo;", "&lsquo;", "&ldquo", "&#x201c", "&#8220"
+        ).forEach { quote ->
             val description = "The letter begins: ${quote}A sailor returns. $footer"
             assertEquals(
                 "The Lantern\nMira Vale\n$description",

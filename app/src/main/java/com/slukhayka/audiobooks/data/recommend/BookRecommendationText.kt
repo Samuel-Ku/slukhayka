@@ -8,7 +8,6 @@ object BookRecommendationText {
     private const val MAX_DESCRIPTION_CHARS = 1_200
     private val html = Regex("<[^>]+>")
     private val quotedHtml = Regex("<\\s*/?\\s*(?:q|blockquote)(?=[\\s/>]|$)", RegexOption.IGNORE_CASE)
-    private val quoteEntity = Regex("&(?:quot|#0*34|#x0*22);", RegexOption.IGNORE_CASE)
     private val doubleQuotes = setOf('"', '“', '”', '„', '«', '»', '‹', '›')
     private val whitespace = Regex("\\s+")
     private val sourceSuffix = Regex("\\s*[-–—|]\\s*([Аа]удіокниг(?:а|и)?|[Сс]лухати онлайн|4read).*$")
@@ -72,7 +71,9 @@ object BookRecommendationText {
             val start = description.indexOf(instruction)
             if (start < 0 || start != description.lastIndexOf(instruction) ||
                 (start > 0 && !description[start - 1].isWhitespace())) continue
-            val prefix = description.substring(0, start).trimEnd().replace(quoteEntity, "\"")
+            val prefix = description.substring(0, start).trimEnd()
+            // Preserve ambiguous prose verbatim, including encoded or unterminated quotes.
+            if (hasAmbiguousEntity(prefix)) continue
             if (prefix.lastOrNull() in listOf('"', '\'', '“', '‘', '«', '‹', '„', '‚')) continue
             if (prefix.count { it in doubleQuotes } % 2 == 1) continue
             // Cleaning must not hide quoted/markup/control characters within operation URLs.
@@ -83,7 +84,7 @@ object BookRecommendationText {
             if (rawPrefix.lastIndexOf('<') > rawPrefix.lastIndexOf('>')) continue
             val rawOperations = rawDescription.substring(rawStart + instruction.length)
             if (Regex("https?://\\S+").findAll(rawOperations).any {
-                hasUnsafeUrlCharacters(it.value) || hasAmbiguousUrlEntity(it.value, allowRawQueryAmp = true)
+                hasUnsafeUrlCharacters(it.value) || hasAmbiguousEntity(it.value, allowRawQueryAmp = true)
             }) continue
             var remaining = description.substring(start + instruction.length)
             if (!remaining.startsWith(" ")) continue
@@ -132,7 +133,7 @@ object BookRecommendationText {
             it in listOf('\\', '<', '>', '"', '\'', '“', '”', '‘', '’', '«', '»', '‹', '›', '„', '‚', '`')
     }
 
-    private fun hasAmbiguousUrlEntity(token: String, allowRawQueryAmp: Boolean = false): Boolean {
+    private fun hasAmbiguousEntity(token: String, allowRawQueryAmp: Boolean = false): Boolean {
         val quotation = Regex("&(?:quot|apos|ldquo|rdquo|lsquo|rsquo|laquo|raquo|lsaquo|rsaquo|bdquo|sbquo|prime)", RegexOption.IGNORE_CASE)
         if (quotation.containsMatchIn(token)) return true
         val entity = Regex("&#(?:[xX][0-9a-fA-F]+|[0-9]+);?|&[A-Za-z][A-Za-z0-9]*;")
@@ -152,7 +153,7 @@ object BookRecommendationText {
     }
 
     private fun isOperationUrl(token: String): Boolean {
-        if (hasUnsafeUrlCharacters(token) || hasAmbiguousUrlEntity(token)) return false
+        if (hasUnsafeUrlCharacters(token) || hasAmbiguousEntity(token)) return false
         val uri = try {
             java.net.URI(token)
         } catch (_: java.net.URISyntaxException) {

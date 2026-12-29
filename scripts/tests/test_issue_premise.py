@@ -798,10 +798,13 @@ class BareTreeMeasureTest(unittest.TestCase):
     """
 
     def test_one_recursive_read_per_measurement_without_reuse_between_calls(self):
+        base = Path(tempfile.mkdtemp(prefix="issue-premise-read-count-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        repo = build_repo(base, {"assets/drawable/img.jpg": "jpg\n"})
         with mock.patch.object(ip, "tree_entries", wraps=ip.tree_entries) as read:
             with contextlib.redirect_stdout(io.StringIO()):
                 for expected in (1, 2):
-                    self.assertEqual(ip.measure_bare_trees("HEAD"), 0)
+                    self.assertEqual(ip.measure_bare_trees("HEAD", repo=repo), 0)
                     self.assertEqual(read.call_count, expected)
 
     def test_the_documented_command_counts_the_same_class_the_verdict_makes_ambiguous(self):

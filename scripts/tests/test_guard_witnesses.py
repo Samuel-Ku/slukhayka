@@ -53,6 +53,8 @@ GUARD_TESTS = (
     "test_branch_hygiene.LocalDecideTest.test_reserved_branch_is_left_alone",
     "test_branch_hygiene.WorkflowSafetyTest"
     ".test_automatic_and_manual_runs_never_apply_branch_deletion",
+    "test_branch_hygiene.WorkflowSafetyTest"
+    ".test_dry_run_only_controls_report_publication",
     "test_ci_job_time.ClaimTest"
     ".test_a_local_figure_without_a_named_load_is_a_finding",
     "test_ci_job_time.ClaimTest"

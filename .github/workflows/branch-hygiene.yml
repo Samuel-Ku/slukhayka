@@ -46,8 +46,6 @@ jobs:
       - name: Свіжі refи origin
         run: git fetch origin --prune --force
 
-      # Спершу доводимо, що рішення взагалі правильне: зламана логіка не має
-      # шансу щось видалити.
       - name: Тести сторожа
         run: python3 -m unittest scripts.tests.test_branch_hygiene
 

@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 118 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 119 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -1046,6 +1046,19 @@ GUARDS = (
                 find='cls.workflow = WORKFLOW.read_text(encoding="utf-8")',
                 replace='cls.workflow = WORKFLOW.read_text(encoding="utf-8").replace('
                         '"args=(cleanup ", "args=(cleanup --apply ")',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_branch_hygiene.WorkflowSafetyTest"
+             ".test_dry_run_only_controls_report_publication",
+        protects="Мутація прибирає публікацію звіту через --pr у звичайному прогоні.",
+        edits=(
+            Edit(
+                file="scripts/tests/test_branch_hygiene.py",
+                find='cls.workflow = WORKFLOW.read_text(encoding="utf-8")',
+                replace='cls.workflow = WORKFLOW.read_text(encoding="utf-8").replace('
+                        '"args+=(--pr)", "args+=(--no-llm)")',
             ),
         ),
     ),

@@ -660,6 +660,9 @@ class FakeAudiobookDao(
         return booksState.value.firstOrNull { it.id == bookId }?.toBookRow()
     }
 
+    override suspend fun findBooksBySourceUrl(sourceUrl: String): List<BookRow> =
+        booksState.value.filter { it.sourceUrl == sourceUrl }.map { it.toBookRow() }
+
     // Wayfinder #42: re-scan diff queries.
     override suspend fun getAudiobooksBySourceTree(treeUri: String): List<BookRow> =
         booksState.value.filter { it.sourceTreeUri == treeUri }.map { it.toBookRow() }

@@ -260,6 +260,9 @@ interface AudiobookDao {
     @Query(BOOK_SELECT + " JOIN editions e ON e.workId = a.id WHERE e.id = :editionId LIMIT 1")
     suspend fun findBookByEditionId(editionId: String): BookRow?
 
+    @Query(BOOK_SELECT + " WHERE a.sourceUrl = :sourceUrl")
+    suspend fun findBooksBySourceUrl(sourceUrl: String): List<BookRow>
+
     /** Pairing must never mix chapters read before reorder with tracks read after it. */
     @Transaction
     suspend fun getChapterPlaybackSnapshot(bookId: String): ChapterPlaybackSnapshot {
@@ -523,6 +526,22 @@ interface AudiobookDao {
     /** Real chapter/duration counts once the book's chapters are known. */
     @Query("UPDATE audiobooks SET totalChapters = :totalChapters, totalDurationSeconds = :totalDurationSeconds WHERE id = :bookId")
     suspend fun updateBookStats(bookId: String, totalChapters: Int, totalDurationSeconds: Long)
+
+    /** Recheck after the network read. A new measurement or Edition may already own the row. */
+    @Transaction
+    suspend fun fillMissingBookDuration(
+        expected: BookRow,
+        seconds: Long,
+        measuredChapterCount: Int? = null
+    ): Boolean {
+        val current = getAudiobookById(expected.id) ?: return false
+        if (current.mergeKey != expected.mergeKey || current.narrator != expected.narrator ||
+            current.language != expected.language || current.sourceUrl != expected.sourceUrl ||
+            com.slukhayka.audiobooks.data.duration.DurationBuckets.hasKnownDuration(current.totalDurationSeconds)
+        ) return false
+        updateBookStats(current.id, measuredChapterCount ?: current.totalChapters, seconds)
+        return true
+    }
 
     /** The purge's card reset: a scam book keeps its card but loses the fake page URL. */
     @Query("UPDATE audiobooks SET sourceUrl = :url WHERE id = :bookId")

@@ -1353,25 +1353,20 @@ class SourceCatalog(
         }
         val merged = mergeGlobalSearchResults(matched)
         val ordered = orderSearchResults(merged, cleanQuery, localSearch.narratorsByUrl)
-        // Spec-30 T2 (#217): attach the resolved durations (local DB →
-        // shared cache) to the visible cards. Best-effort and silent — a
-        // resolver-less or failing path leaves the cards unchanged.
-        // Spec-30 T3 (#218): attach the canonical covers the same way —
-        // a locally known cover wins, the shared cache fills the gap and
-        // mirrors hits into the local database (the existing cover write
-        // path), and the source's own claim is the last resort.
-        val resolved = durationResolver?.let { it.resolve(ordered) }
-            ?.let { coverResolver?.resolve(it) } ?: ordered
+        // The replacement cache retains every Source in each Work. A duration
+        // belongs only to the Edition visible after the language filter.
+        val withCovers = coverResolver?.resolve(ordered) ?: ordered
         // Keep the cache useful to replacement mapping, but never let a
         // previous local-only document masquerade as an exhaustive answer.
         try {
-            searchCache?.putResults(cleanQuery, resolved)
+            searchCache?.putResults(cleanQuery, withCovers)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             Log.w("SourceCatalog", "search cache write skipped", failure)
         }
-        val visible = resolved.visibleInContentLanguages(contentLanguageSelection.value)
+        val selected = withCovers.visibleInContentLanguages(contentLanguageSelection.value)
+        val visible = durationResolver?.resolve(selected) ?: selected
         currentCoroutineContext().ensureActive()
         Log.d("SourceCatalog", "search path=settled local=${localBooks.size} live=${live.size} merged=${merged.size} visible=${visible.size} failed=$failures")
         onUpdate(GlobalSearchUpdate(visible, isSearchingSources = false, hasSourceFailures = failures > 0))

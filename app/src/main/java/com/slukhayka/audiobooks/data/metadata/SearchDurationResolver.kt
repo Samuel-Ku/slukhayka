@@ -1,94 +1,82 @@
 package com.slukhayka.audiobooks.data.metadata
 
 import com.slukhayka.audiobooks.data.EditionId
+import com.slukhayka.audiobooks.data.LanguageCode
 import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.BookRow
 import com.slukhayka.audiobooks.data.duration.DurationBuckets
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
+import com.slukhayka.audiobooks.data.source.UNKNOWN_SOURCE_ID
+import kotlinx.coroutines.CancellationException
 
 /**
- * Spec-30 T2 (#217) — the client-first duration resolution for search cards:
- * the precedence «listener-known → shared cache (fill the gap only) → source»
- * applied to a page of [GlobalSearchResult]s, with Firestore hits mirrored
- * into the local database through the existing duration write path
- * ([AudiobookDao.updateBookStats]).
- *
- * For each card the resolver asks the local database for the Work's row (by
- * merge key). A **locally known** duration always wins and the shared cache
- * is never consulted for that card — the cache never overwrites what the
- * listener already sees (a future Metadata Override lands in the same local
- * row and inherits the same protection). Only cards with NO known local value
- * are asked of the shared store, in ONE batched read ([SharedBookMetaStore.getDurations]
- * — never a request per book). A hit fills the card, and when the matching
- * local row exists with an unknown duration it is mirrored into the database
- * via [AudiobookDao.updateBookStats] so the value works offline afterwards.
- *
- * Degrade-never by construction: a missing store, a throwing store, a corrupt
- * document or a failing database write all leave the card exactly as it was —
- * the slice never fabricates a number and never breaks the search.
+ * Resolves a search card's duration when its Sources point to one Edition.
+ * The local Edition wins, and a shared hit can fill that Edition's local gap.
  */
 class SearchDurationResolver(
     private val dao: AudiobookDao,
     private val sharedStore: SharedBookMetaStore?
 ) {
+    private val durationCache = EditionDurationCache(dao, sharedStore)
 
-    /**
-     * Attaches [GlobalSearchResult.durationSeconds] to every card that has a
-     * resolvable duration. Cards without one (no local value, no shared hit)
-     * stay unchanged — the caller renders them without a duration, exactly as
-     * today.
-     */
+    private data class Rendition(val key: String, val keylessSourceUrl: String?)
+    private data class Target(val rendition: Rendition, val local: BookRow?) {
+        val knownSeconds: Long?
+            get() = local?.totalDurationSeconds?.takeIf(DurationBuckets::hasKnownDuration)
+    }
+
     suspend fun resolve(results: List<GlobalSearchResult>): List<GlobalSearchResult> {
-        val store = sharedStore ?: return results
-        if (results.isEmpty()) return results
+        if (sharedStore == null) return results
 
-        // Local tier: one row lookup per card; a known duration wins outright.
-        val localRows = results.map { result ->
-            result to runCatching { localRowOf(result) }.getOrNull()
-        }
-        val gaps = localRows.filter { (_, row) ->
-            row?.totalDurationSeconds?.let { DurationBuckets.hasKnownDuration(it) } != true
-        }
-
-        // Shared tier: ONE batched read for the gap cards only (the visible
-        // books of this search page), fill-the-gap semantics.
-        val hits = if (gaps.isEmpty()) {
-            emptyMap()
-        } else {
-            runCatching {
-                store.getDurations(gaps.map { (result, _) -> editionIdOf(result) })
-            }.getOrDefault(emptyMap())
-        }
-
-        // Mirror: a shared hit lands in a matching local row with an unknown
-        // duration through the existing write path, so it works offline.
-        for ((result, row) in gaps) {
-            val hit = hits[editionIdOf(result)] ?: continue
-            if (row != null && !DurationBuckets.hasKnownDuration(row.totalDurationSeconds)) {
-                runCatching { dao.updateBookStats(row.id, row.totalChapters, hit) }
+        val targets = results.map { result ->
+            result.rendition()?.let { rendition ->
+                Target(rendition, localEdition(rendition))
             }
         }
+        val hits = durationCache.read(targets.mapNotNull { target ->
+            target?.takeIf { it.knownSeconds == null }?.rendition?.key
+        })
 
-        return localRows.map { (result, row) ->
-            val localDuration = row?.totalDurationSeconds
-                ?.takeIf { DurationBuckets.hasKnownDuration(it) }
-            val duration = localDuration ?: hits[editionIdOf(result)]
-            if (duration != null) result.copy(durationSeconds = duration) else result
+        return results.zip(targets).map { (result, target) ->
+            if (target == null) return@map result
+            target.knownSeconds?.let { return@map result.copy(durationSeconds = it) }
+            val hit = hits[target.rendition.key] ?: return@map result
+            val local = target.local
+            val filled = local != null && durationCache.fill(local, hit)
+            val latestLocal = if (local != null && !filled) {
+                localEdition(target.rendition)?.totalDurationSeconds?.takeIf(DurationBuckets::hasKnownDuration)
+            } else null
+            result.copy(durationSeconds = latestLocal ?: hit)
         }
     }
 
-    /** The local Work row behind a card, if the book is in the library. */
-    private suspend fun localRowOf(result: GlobalSearchResult) =
-        if (result.mergeKey.isNotBlank()) dao.findByMergeKey(result.mergeKey) else null
+    private suspend fun localEdition(rendition: Rendition): BookRow? =
+        try {
+            val url = rendition.keylessSourceUrl
+            if (url == null) {
+                dao.findBookByEditionId(rendition.key)
+            } else {
+                dao.findBooksBySourceUrl(url).singleOrNull { it.durationEditionKey() == rendition.key }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
-    /**
-     * The Edition id the shared cache is keyed by: the deterministic
-     * `hash(mergeKey|narrator|language)` of the card's rendition, falling
-     * back to the first source url for blank-key cards.
-     */
-    private fun editionIdOf(result: GlobalSearchResult): String =
-        EditionId.forBook(
-            mergeKey = result.mergeKey,
-            bookId = result.sources.firstOrNull()?.url ?: result.key,
-            narrator = result.narrator
-        )
+    private fun GlobalSearchResult.rendition(): Rendition? =
+        sources.map { source ->
+            val keylessUrl = source.url.takeIf { mergeKey.isBlank() }
+            val editionNarrator = if (keylessUrl != null && narrator.isBlank() && source.sourceId != UNKNOWN_SOURCE_ID) {
+                "${source.sourceId} narrator"
+            } else narrator
+            val key = source.editionId.takeIf { it.isNotBlank() && keylessUrl == null }
+                ?: EditionId.forBook(
+                    mergeKey,
+                    source.url,
+                    editionNarrator,
+                    LanguageCode.normalize(source.language).orEmpty()
+                )
+            Rendition(key, keylessUrl)
+        }.distinct().singleOrNull()
 }

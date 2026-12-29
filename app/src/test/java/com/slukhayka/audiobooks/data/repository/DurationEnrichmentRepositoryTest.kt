@@ -7,6 +7,7 @@ import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.duration.DurationBuckets
 import com.slukhayka.audiobooks.data.duration.DurationEnrichment
@@ -355,6 +356,64 @@ class DurationEnrichmentRepositoryTest {
         assertEquals(0, runEnrich(repo))
         assertTrue(adapter.fetchedUrls.isEmpty())
         assertEquals("existing durations are never touched", 3600L, durationOf("known"))
+    }
+
+    @Test
+    fun `one batched read fills only matching Editions and fetches only the language miss`() = runBlocking {
+        val uk = book("uk", DurationBuckets.FABRICATED_LEGACY_SECONDS).copy(title = "Роман", narrator = "Читець")
+        val en = book("en", 0).copy(title = uk.title, narrator = uk.narrator)
+        val work = MergeKey.keyFor(uk.title, uk.author)
+        val ukId = EditionId.forBook(work, uk.sourceUrl, uk.narrator, "uk")
+        val enId = EditionId.forBook(work, en.sourceUrl, en.narrator, "en")
+        val untagged = EditionId.forBook(work, en.sourceUrl, en.narrator)
+        insertLibraryBooks(listOf(uk, en, book("known", 8_100), book("local", 0, url = "")))
+        dao.insertEdition(EditionEntity(ukId, uk.id, language = "uk", narrator = uk.narrator))
+        dao.insertEdition(EditionEntity(enId, en.id, language = "en-US", narrator = en.narrator))
+        val store = FakeSharedBookMetaStore(durationHits = mapOf(ukId to 3_600L, untagged to 9_000L))
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, mapOf(en.sourceUrl to 5_400L))
+
+        assertEquals(2, runEnrich(repo(adapter, store)))
+
+        assertEquals(setOf(ukId, enId), store.durationBatches.single().toSet())
+        assertTrue(store.durationSingles.isEmpty())
+        assertEquals(listOf(en.sourceUrl), adapter.fetchedUrls)
+        assertEquals(3_600L, durationOf("uk"))
+        assertEquals(5_400L, durationOf("en"))
+        assertEquals(enId, store.durationPuts.single().first)
+        assertEquals(5_400L, store.durationPuts.single().second)
+        assertEquals(8_100L, durationOf("known"))
+        assertEquals(0L, durationOf("local"))
+    }
+
+    @Test
+    fun `an untagged Edition reuses its legacy total and an invalid cached value falls through`() = runBlocking {
+        val a = book("old", 0)
+        val b = book("bad", 0)
+        insertLibraryBooks(listOf(a, b))
+        val old = EditionId.forBook(MergeKey.keyFor(a.title, a.author), a.sourceUrl)
+        val bad = EditionId.forBook(MergeKey.keyFor(b.title, b.author), b.sourceUrl)
+        val store = FakeSharedBookMetaStore(durationHits = mapOf(old to 6_000L, bad to 52L))
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, mapOf(b.sourceUrl to 7_200L))
+
+        assertEquals(2, runEnrich(repo(adapter, store)))
+
+        assertEquals(listOf(b.sourceUrl), adapter.fetchedUrls)
+        assertEquals(6_000L, durationOf(a.id))
+        assertEquals(7_200L, durationOf(b.id))
+        assertEquals(bad, store.durationPuts.single().first)
+    }
+
+    @Test
+    fun `a failed shared read still measures the Source`() = runBlocking {
+        val row = book("offline", 0)
+        insertLibraryBooks(listOf(row))
+        val store = FakeSharedBookMetaStore(throwOnDurationBatch = true)
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, mapOf(row.sourceUrl to 7_200L))
+
+        assertEquals(1, runEnrich(repo(adapter, store)))
+        assertEquals(1, store.durationBatches.size)
+        assertEquals(listOf(row.sourceUrl), adapter.fetchedUrls)
+        assertEquals(7_200L, durationOf(row.id))
     }
 
     // --- T4 (#219): derived duration writes back to the shared base --------

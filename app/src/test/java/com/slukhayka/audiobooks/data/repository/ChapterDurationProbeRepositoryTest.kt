@@ -8,6 +8,7 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
+import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.duration.ChapterDurationProbe
 import com.slukhayka.audiobooks.data.duration.LocalFileDurationReader
@@ -248,7 +249,10 @@ class ChapterDurationProbeRepositoryTest {
         )
         val prober = FakeProber(emptyMap()) // a local book must never reach the transport
 
-        assertEquals(2, run(pass(prober, tracks, localReader = reader)))
+        val store = FakeSharedBookMetaStore()
+        assertEquals(2, run(pass(prober, tracks, store = store, localReader = reader)))
+        assertTrue(store.durationBatches.isEmpty())
+        assertTrue(store.durationPuts.isEmpty())
 
         assertEquals(45L, durationOf("local-ch0"))
         assertEquals(30L, durationOf("local-ch1"))
@@ -523,6 +527,56 @@ class ChapterDurationProbeRepositoryTest {
         private const val START_EPOCH = 1_700_000_000_000L
     }
 
+    @Test
+    fun `sweep batches gaps and measures only the missing Edition`() = runBlocking {
+        val hit = book("hit")
+        val miss = book("miss")
+        seed(listOf(hit, miss), listOf(chapter(hit.id, 0, 0), chapter(miss.id, 0, 0)))
+        val hitKey = EditionId.forBook("", hit.sourceUrl, language = "uk")
+        val missKey = EditionId.forBook("", miss.sourceUrl, language = "en")
+        dao.insertEdition(EditionEntity(hitKey, hit.id, language = "uk"))
+        dao.insertEdition(EditionEntity(missKey, miss.id, language = "English"))
+        val store = FakeSharedBookMetaStore(
+            durationHits = mapOf(hitKey to 6_600L, EditionId.forBook("", miss.sourceUrl) to 8_100L)
+        )
+        val tracks = listOf(hit, miss).associate { it.id to mapOf(0 to track(it.id, 0, it.sourceUrl)) }
+        val prober = FakeProber(mapOf(miss.sourceUrl to ProbeResult(contentLength = 9_600_000L, frame = cbr128)))
+
+        assertEquals(1, run(pass(prober, tracks, store)))
+
+        assertEquals(setOf(hitKey, missKey), store.durationBatches.single().toSet())
+        assertTrue(store.durationSingles.isEmpty())
+        assertEquals(listOf(miss.sourceUrl), prober.probedUrls)
+        assertEquals(6_600L, bookDurationOf(hit.id))
+        assertEquals(0L, durationOf("hit-ch0"))
+        assertEquals(600L, bookDurationOf(miss.id))
+        assertEquals(600L, durationOf("miss-ch0"))
+        assertEquals(missKey, store.durationPuts.single().first)
+    }
+
+    @Test
+    fun `a targeted hit fills only the total and later chapter measurement preserves it`() = runBlocking {
+        val row = book("cached")
+        seed(listOf(row), listOf(chapter(row.id, 0, 0)))
+        val edition = EditionId.forBook("", row.sourceUrl)
+        val store = FakeSharedBookMetaStore(durationHits = mapOf(edition to 7_200L))
+        val tracks = mapOf(row.id to mapOf(0 to track(row.id, 0, row.sourceUrl)))
+        val prober = FakeProber(mapOf(row.sourceUrl to ProbeResult(contentLength = 9_600_000L, frame = cbr128)))
+        val probe = pass(prober, tracks, store)
+
+        assertEquals(0, probe.probeBookNow(row.id))
+        assertEquals(7_200L, bookDurationOf(row.id))
+        assertEquals(0L, durationOf("cached-ch0"))
+        assertTrue(prober.probedUrls.isEmpty())
+
+        assertEquals(1, probe.probeBookNow(row.id))
+        assertEquals(listOf(listOf(edition)), store.durationBatches)
+        assertEquals(listOf(row.sourceUrl), prober.probedUrls)
+        assertEquals(600L, durationOf("cached-ch0"))
+        assertEquals(7_200L, bookDurationOf(row.id))
+        assertTrue(store.durationPuts.isEmpty())
+    }
+
     // --- T4 (#219): a probed book total writes back to the shared store ----
 
     @Test
@@ -545,7 +599,7 @@ class ChapterDurationProbeRepositoryTest {
         assertTrue(probed > 0)
         assertEquals(1, store.durationPuts.size)
         val (editionId, total, provenance) = store.durationPuts.single()
-        assertEquals(EditionId.forBook("", "b1", ""), editionId)
+        assertEquals(EditionId.forBook("", book("b1").sourceUrl, ""), editionId)
         assertEquals("unknown", provenance.source)
         assertEquals(DurationProvenance.METHOD_TECHNICAL_PROBE, provenance.method)
         // 96_000*8/128/1000 + 48_000*8/128/1000 = 6 + 3 = 9 seconds.

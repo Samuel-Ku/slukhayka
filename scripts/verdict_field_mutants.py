@@ -658,7 +658,8 @@ def validate(mutant: str, path: Path) -> None:
     result = subprocess.run(
         ["bash", "-n"], input=mutant, capture_output=True, text=True, check=False,
     )
-    if result.returncode != 0:
+    # Bash 5.2 can report a malformed [[ expression on stderr and still exit zero.
+    if result.returncode != 0 or result.stderr.strip():
         raise FieldError("мутант %s не проходить bash -n: %s" % (path, result.stderr.strip()))
 
 

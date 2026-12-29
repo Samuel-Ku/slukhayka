@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 119 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 120 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -1059,6 +1059,21 @@ GUARDS = (
                 find='cls.workflow = WORKFLOW.read_text(encoding="utf-8")',
                 replace='cls.workflow = WORKFLOW.read_text(encoding="utf-8").replace('
                         '"args+=(--pr)", "args+=(--no-llm)")',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_ci_checkout_scope.CheckoutScopeTest.test_checkout_follows_the_same_scope_as_setup",
+        protects="На PR без Android-змін матриця JVM не займає машин навіть для пропуску кроків.",
+        edits=(
+            # Drop the job guard from the workflow input, preserving all step guards.
+            Edit(
+                file="scripts/tests/test_ci_checkout_scope.py",
+                find=' / ".github/workflows/ci.yml").read_text()',
+                replace=' / ".github/workflows/ci.yml").read_text().replace('
+                        '"    needs: [classify]\\n'
+                        "    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'\\n"
+                        '", "    needs: [classify]\\n", 1)',
             ),
         ),
     ),

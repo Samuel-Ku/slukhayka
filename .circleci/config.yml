@@ -1,0 +1,22 @@
+version: 2.1
+
+jobs:
+  web:
+    docker:
+      - image: cimg/node:22.22.1
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Install locked web dependencies
+          working_directory: web
+          command: npm ci
+      - run:
+          name: Typecheck and run Vitest
+          working_directory: web
+          command: npm run typecheck && npm test
+
+workflows:
+  web-checks:
+    jobs:
+      - web

@@ -88,6 +88,35 @@ class LibraryCompositionModuleTest {
     )
 
     @Test
+    fun `progress uses the latest unordered chapters and keeps the total at chapter zero`() = runTest {
+        val first = chapter("a", 100L)
+        val second = chapter("a", 300L).copy(id = "a-1", chapterIndex = 1)
+        val chapters = MutableStateFlow(listOf(second, first))
+        val playback = MutableStateFlow(emptyList<PlaybackProgressEntity>())
+        val subject = module(
+            backgroundScope, MutableStateFlow(listOf(book("a", totalDurationSeconds = 0L))),
+            playback, chapters
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { subject.books.collect {} }
+        fun checkCard(position: Long, total: Long) {
+            testScheduler.runCurrent()
+            val card = subject.books.value.single()
+            assertEquals(position, card.cumulativePositionSeconds)
+            assertEquals(total, card.totalDurationSeconds)
+        }
+
+        checkCard(0L, 400L)
+        playback.value = listOf(progress("a", 7L))
+        checkCard(7L, 400L)
+        playback.value = listOf(progress("a", 9L).copy(currentChapterIndex = 1))
+        checkCard(109L, 400L)
+        chapters.value = listOf(second, first.copy(durationSeconds = 200L))
+        checkCard(209L, 500L)
+        chapters.value = emptyList()
+        checkCard(9L, 0L)
+    }
+
+    @Test
     fun `the unified list combines books, progress, chapters and readable ids`() = runTest {
         // Unknown site total: the chapter is the ONLY proof of duration, so a
         // dropped/ignored chapter flow would make this zero.

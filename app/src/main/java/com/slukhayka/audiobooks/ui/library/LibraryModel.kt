@@ -215,8 +215,10 @@ fun buildLibraryBooks(
         .groupBy { it.bookId }
         .mapValues { (_, rows) -> rows.maxByOrNull { it.lastListenedAt } }
     return books.map { book ->
-        val chapters = chaptersByBook[book.id].orEmpty().sortedBy { it.chapterIndex }
         val progress = progressById[book.id]
+        val rows = chaptersByBook[book.id].orEmpty()
+        // Only the sum before the current chapter depends on chapter order.
+        val chapters = if ((progress?.currentChapterIndex ?: 0) > 0) rows.sortedBy { it.chapterIndex } else rows
         // The site-provided book total is authoritative — unknown (unplayed)
         // chapter durations are spread over the remainder so the book card
         // never shows a shrunken "37:23" for a 16:41:11 book. A local book has

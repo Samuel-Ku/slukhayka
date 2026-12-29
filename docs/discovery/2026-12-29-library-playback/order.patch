@@ -1,0 +1,11 @@
+--- a/app/src/main/java/com/slukhayka/audiobooks/ui/library/LibraryModel.kt
++++ b/app/src/main/java/com/slukhayka/audiobooks/ui/library/LibraryModel.kt
+@@ -218,7 +218,7 @@
+         val progress = progressById[book.id]
+         val rows = chaptersByBook[book.id].orEmpty()
+         // Only the sum before the current chapter depends on chapter order.
+-        val chapters = if ((progress?.currentChapterIndex ?: 0) > 0) rows.sortedBy { it.chapterIndex } else rows
++        val chapters = if ((progress?.currentChapterIndex ?: 0) > 1) rows.sortedBy { it.chapterIndex } else rows
+         // The site-provided book total is authoritative — unknown (unplayed)
+         // chapter durations are spread over the remainder so the book card
+         // never shows a shrunken "37:23" for a 16:41:11 book. A local book has

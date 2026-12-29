@@ -236,6 +236,17 @@ interface AudiobookDao {
     @Query(BOOK_SELECT)
     suspend fun getAllAudiobooksOnce(): List<BookRow>
 
+    /** BOOK_SELECT projects w.id only through both joins. Technical copies also count. */
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM audiobooks a
+            JOIN library_entries le ON le.id = a.id
+            JOIN works w ON w.id = le.workId
+            WHERE w.id = :workId
+        )
+    """)
+    suspend fun hasLibraryCopy(workId: String): Boolean
+
     @Query(
         BOOK_SELECT + " WHERE a.isDownloaded = 1 " +
             "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST) ORDER BY a.title ASC"

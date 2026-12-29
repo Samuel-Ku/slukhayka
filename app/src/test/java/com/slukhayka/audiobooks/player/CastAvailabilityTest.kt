@@ -61,9 +61,11 @@ class CastAvailabilityTest {
     }
 
     @Test
-    fun `a null chapter is not a local one - the no-stream explanation owns it`() {
-        assertNull(CastAvailability.refusal(emptyList()))
-        assertNull(CastAvailability.refusal(listOf(null, "https://example.org/a.mp3")))
+    fun `a missing stream anywhere refuses the entire queue without shifting indices`() {
+        val url = "https://example.org/a.mp3"
+        for (urls in listOf(emptyList(), listOf(null, url), listOf(url, null, url), listOf(url, " "))) {
+            assertEquals(CastPlaybackController.NO_STREAM_EXPLANATION, CastAvailability.refusal(urls))
+        }
     }
 
     @Test

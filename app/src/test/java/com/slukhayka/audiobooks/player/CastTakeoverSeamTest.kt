@@ -9,6 +9,7 @@ import com.slukhayka.audiobooks.testing.TestDataFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -40,7 +41,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class CastTakeoverSeamTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -119,6 +120,55 @@ class CastTakeoverSeamTest {
 
     @Test
     fun `a buffering receiver gets the seek and stops when the book is removed`() =
+        withActiveCast { manager, receiver, factory ->
+            manager.mirrorCastState { it.copy(isBuffering = true, durationMs = 60_000L) }
+            val prepares = factory.current.prepareCount
+            manager.seekTo(24_000L)
+            assertEquals(listOf(24_000L), receiver.seeks)
+            manager.stopAndClear()
+            runCurrent()
+            assertFalse(manager.isCasting)
+            assertNull(manager.playerState.value.currentBook)
+            assertEquals("no local handback after removal", prepares, factory.current.prepareCount)
+        }
+
+    @Test
+    fun `reordering the book leaves the receiver before preparing the same chapter locally`() =
+        withActiveCast { manager, receiver, factory ->
+            val state = manager.playerState.value
+            val book = state.currentBook!!
+            val queue = manager.playableTracksForCast()
+            val current = queue[state.currentChapterIndex]
+            val reversed = queue.map { it.chapter.id }.reversed()
+            manager.commitChapterOrder(book.id, reversed)
+            runCurrent()
+
+            assertFalse(manager.isCasting)
+            assertEquals(0, receiver.prepareCalls)
+            assertEquals(reversed.indexOf(current.chapter.id), manager.playerState.value.currentChapterIndex)
+            assertEquals(current.track!!.url, factory.current.lastMediaItemUri)
+        }
+
+    @Test
+    fun `a replaced stream invalidates the receiver playlist even with unchanged chapter ids`() =
+        withActiveCast { manager, receiver, factory ->
+            val state = manager.playerState.value
+            val queue = manager.playableTracksForCast()
+            val replacement = "https://example.org/new-stream.mp3"
+            val fresh = queue.mapIndexed { i, item ->
+                if (i == 0) item.copy(track = item.track!!.copy(url = replacement)) else item
+            }
+            manager.loadAndPlayBook(state.currentBook!!, state.chapters, fresh, autoPlay = false)
+            runCurrent()
+
+            assertFalse(manager.isCasting)
+            assertEquals(0, receiver.prepareCalls)
+            assertEquals(replacement, factory.current.lastMediaItemUri)
+        }
+
+    private fun withActiveCast(
+        check: suspend TestScope.(AudioPlayerManager, FakeCastHook, RecordingPlayerFactory) -> Unit
+    ) =
         runTest(dispatcher) {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val book = TestDataFactory.dataBooks().first()
@@ -142,17 +192,7 @@ class CastTakeoverSeamTest {
                 val receiver = FakeCastHook()
                 manager.attachCastHook(receiver)
                 manager.activateCastTakeover()
-                manager.mirrorCastState { it.copy(isBuffering = true, durationMs = 60_000L) }
-                val prepares = factory.current.prepareCount
-
-                manager.seekTo(24_000L)
-                assertEquals(listOf(24_000L), receiver.seeks)
-
-                manager.stopAndClear()
-                runCurrent()
-                assertFalse(manager.isCasting)
-                assertNull(manager.playerState.value.currentBook)
-                assertEquals("no local handback after removal", prepares, factory.current.prepareCount)
+                check(manager, receiver, factory)
             } finally {
                 manager.release()
             }
@@ -227,6 +267,7 @@ class CastTakeoverSeamTest {
             val next = book.copy(id = book.id + "-next")
             manager.loadAndPlayBook(next, chapters, playable, autoPlay = false)
             runCurrent()
+            assertFalse("a different book cannot reuse the original Cast playlist", manager.isCasting)
             assertEquals(if (freshSeek) 2L else 5L, listening.getProgressSync(book.id)?.currentPositionSeconds)
         } finally {
             manager.release()

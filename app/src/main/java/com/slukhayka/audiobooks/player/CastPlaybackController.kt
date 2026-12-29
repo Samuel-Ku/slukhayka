@@ -63,9 +63,6 @@ class CastPlaybackController(
     private var lastFinishedReceiverItem: Pair<Int, String>? = null
     private var receiverErrorHandled = false
 
-    @Volatile
-    private var chapterUrls: List<String?> = emptyList()
-
     private var bookId: String? = null
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -124,8 +121,10 @@ class CastPlaybackController(
         val book = state.currentBook
         val playable = manager.playableTracksForCast()
         val startIndex = state.currentChapterIndex
-        val startUrl = playable.getOrNull(startIndex)?.track?.url
-        if (book == null || startUrl == null || startIndex !in state.chapters.indices) {
+        if (book == null || startIndex !in state.chapters.indices ||
+            playable.size != state.chapters.size ||
+            playable.indices.any { playable[it].chapter.id != state.chapters[it].id }
+        ) {
             abortTakeover(session, NO_STREAM_EXPLANATION)
             return
         }
@@ -144,7 +143,7 @@ class CastPlaybackController(
         }
 
         bookId = book.id
-        chapterUrls = playable.map { it.track?.url }
+        val chapterUrls = chapterAddresses.requireNoNulls()
 
         // #1751 — the proxy's upstream resolves YouTube watch URLs through the
         // same per-use resolver the local engine uses, and the resolved stream
@@ -174,8 +173,8 @@ class CastPlaybackController(
             abortTakeover(session, NO_WIFI_EXPLANATION)
             return
         }
-        val items = state.chapters.mapIndexedNotNull { index, chapter ->
-            val url = chapterUrls.getOrNull(index) ?: return@mapIndexedNotNull null
+        val items = state.chapters.mapIndexed { index, chapter ->
+            val url = chapterUrls[index]
             MediaItem.Builder()
                 .setUri(castUri(started, host, index))
                 .setMediaId(index.toString())
@@ -191,11 +190,6 @@ class CastPlaybackController(
                 )
                 .build()
         }
-        if (items.isEmpty()) {
-            endCasting()
-            return
-        }
-
         val castContext = castContextOrNull()
         if (castContext == null) {
             endCasting()
@@ -217,7 +211,7 @@ class CastPlaybackController(
         lastFinishedReceiverItem = null
         receiverErrorHandled = false
         observeReceiver(session.remoteMediaClient)
-        player.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), state.currentPositionMs)
+        player.setMediaItems(items, startIndex, state.currentPositionMs)
         player.prepare()
         if (state.isPlaying) player.play()
         player.setPlaybackSpeed(state.playbackSpeed)
@@ -266,7 +260,6 @@ class CastPlaybackController(
         if (!handBack) {
             runCatching { player.stop() }
             runCatching { player.clearMediaItems() }
-            chapterUrls = emptyList()
             bookId = null
         }
         val speed = runCatching { player.playbackParameters.speed }.getOrDefault(
@@ -404,7 +397,7 @@ class CastPlaybackController(
 
     override fun stopAndClear() {
         if (!isActive) return
-        // The book is being removed. A normal handback would prepare it again on the phone.
+        // The old queue is being removed or replaced. A handback would prepare it again.
         endCasting(handBack = false)
         runCatching { castContextOrNull()?.sessionManager?.endCurrentSession(true) }
     }

@@ -770,6 +770,20 @@ class AudioPlayerManager(
     /** The current book's chapter→track pairing (ADR-0007). */
     private var playableChapters: List<SourceCatalog.PlayableChapter> = emptyList()
 
+    private fun replacePlayableQueue(bookId: String, next: List<SourceCatalog.PlayableChapter>) {
+        // CastPlayer and its proxy retain the exact playlist installed at takeover.
+        // Never send an index from a different queue to that receiver.
+        castEngineHook?.takeIf { it.isActive }?.let { hook ->
+            if (_playerState.value.currentBook?.id != bookId || next.size != playableChapters.size ||
+                next.indices.any { i ->
+                    next[i].chapter.id != playableChapters[i].chapter.id ||
+                        next[i].track?.url != playableChapters[i].track?.url
+                }
+            ) hook.stopAndClear()
+        }
+        playableChapters = next
+    }
+
     /** The physical track of the currently loaded chapter (null = no stream). */
     private var currentTrack: SourceTrackEntity? = null
 
@@ -1636,7 +1650,7 @@ class AudioPlayerManager(
         }
         // ADR-0007: keep the chapter→track pairing for prepare/build; the
         // display list stays the logical chapters.
-        playableChapters = loadPlayable
+        replacePlayableQueue(book.id, loadPlayable)
         var chapterIdx = loadChapters.indexOfFirst { it.id == requestedChapterId }
             .takeIf { it >= 0 } ?: initialChapterIndex.coerceIn(0, (loadChapters.size - 1).coerceAtLeast(0))
         var positionSeconds = initialPositionSeconds
@@ -1801,7 +1815,7 @@ class AudioPlayerManager(
         }
         currentChapter = null
         currentTrack = null
-        playableChapters = emptyList()
+        replacePlayableQueue(book.id, emptyList())
         shouldAutoPlay = false
         pendingResumeSeekMs = -1L
         // A stopped engine ends the listening cycle: the next load starts a
@@ -1922,12 +1936,13 @@ class AudioPlayerManager(
         }
         // Retain per-chapter fallback choices already installed in this session.
         val installed = playableChapters.associateBy { it.chapter.id }
-        playableChapters = playable.map { fresh ->
+        val next = playable.map { fresh ->
             val old = installed[fresh.chapter.id]
             if (old?.sourceId != null && old.sourceId != fresh.sourceId) {
                 old.copy(chapter = fresh.chapter, track = old.track?.copy(trackIndex = fresh.chapter.chapterIndex))
             } else fresh
         }
+        replacePlayableQueue(bookId, next)
         _playerState.value = state.copy(chapters = playable.map { it.chapter }, currentChapterIndex = index)
         lastPreparedChapterIndex = index
         prepareChapter(index, state.currentPositionMs, state.isPlaying, resetHealBudget = false)

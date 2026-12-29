@@ -19,16 +19,14 @@ object CastAvailability {
     const val LOCAL_BOOK_EXPLANATION =
         "Кастинг не підтримує локальні файли — ця книга грає з телефона."
 
-    /**
-     * Null means the receiver can address every chapter (or the empty/null
-     * case is owned by  [CastPlaybackController.NO_STREAM_EXPLANATION]).
-     */
-    fun refusal(chapterUrls: List<String?>): String? =
-        if (chapterUrls.any { it != null && !it.startsWith("http", ignoreCase = true) }) {
+    /** Receiver indices must stay aligned with the complete logical chapter list. */
+    fun refusal(chapterUrls: List<String?>): String? = when {
+        chapterUrls.isEmpty() || chapterUrls.any { it.isNullOrBlank() } ->
+            CastPlaybackController.NO_STREAM_EXPLANATION
+        chapterUrls.any { it != null && !it.startsWith("http", ignoreCase = true) } ->
             LOCAL_BOOK_EXPLANATION
-        } else {
-            null
-        }
+        else -> null
+    }
 
     /**
      * AC-6 — what the DISABLED cast affordance tells the listener. A local

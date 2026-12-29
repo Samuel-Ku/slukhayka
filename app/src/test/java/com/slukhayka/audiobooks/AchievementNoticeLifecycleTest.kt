@@ -28,6 +28,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +41,17 @@ import org.robolectric.annotation.Config
 class AchievementNoticeLifecycleTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Before fun awaitLiveAwards() {
+        // ADR-0063 §7: facts in the first successful snapshot are silently
+        // backfilled. Compose idleness alone does not wait for that IO work.
+        compose.waitUntil(15_000L) { App.instance.achievements.backfilled }
+    }
+
+    private fun recordLiveFact(app: App, fact: AchievementFact) {
+        assertTrue("A live fact requires a completed startup snapshot", app.achievements.backfilled)
+        app.recordAchievementFact(fact)
+    }
+
     @Test fun `inactive award waits for resume and activity recreation never reannounces it`() {
         val app = App.instance
         val database: RoomDatabase = AudiobookDatabase.getDatabase(app)
@@ -48,7 +60,7 @@ class AchievementNoticeLifecycleTest {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        app.recordAchievementFact(AchievementFact.NOT_INTERESTED_CHOSEN)
+        recordLiveFact(app, AchievementFact.NOT_INTERESTED_CHOSEN)
         compose.waitUntil(15_000L) {
             runBlocking { app.achievementStore.earned().any { it.id == "first_not_interested" } }
         }
@@ -74,7 +86,7 @@ class AchievementNoticeLifecycleTest {
         val app = App.instance
         val vm = prepareNoticeJourney()
         compose.mainClock.autoAdvance = false
-        app.recordAchievementFact(AchievementFact.REVIEW_ACCEPTED)
+        recordLiveFact(app, AchievementFact.REVIEW_ACCEPTED)
         waitForAward("first_review", seen = true)
         val text = achievementNotice(app, "first_review")
         waitUiFrame { compose.onNodeWithText(text).isDisplayed() }
@@ -122,7 +134,7 @@ class AchievementNoticeLifecycleTest {
             }
             compose.onNodeWithTag("full_player_screen").assertIsDisplayed()
             compose.mainClock.autoAdvance = false
-            app.recordAchievementFact(AchievementFact.SEARCH_IMPORTED)
+            recordLiveFact(app, AchievementFact.SEARCH_IMPORTED)
             waitForAward("first_search_import", seen = null)
 
             waitUiFrame { physicalTargetReady("speed_chip") }

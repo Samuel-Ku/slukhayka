@@ -62,8 +62,29 @@ describe('audioCacheSize', () => {
   it('sums the real cached bodies (bounded cache, honest floor)', async () => {
     const cache = new FakeCache()
     cache.put('a', new Response(new Uint8Array([1, 2, 3]), { status: 200 }))
-    cache.put('b', new Response(new Uint8Array(7), { status: 200, headers: { 'Content-Length': '7' } }))
+    cache.put('b', new Response(new Uint8Array(7), { status: 200, headers: { 'Content-Length': '700' } }))
     expect(await audioCacheSize(fakeCacheStorage(cache))).toBe(10)
+  })
+
+  it('counts bytes without converting the cloned body to an ArrayBuffer', async () => {
+    const cache = new FakeCache()
+    const response = new Response(new Uint8Array(5))
+    const clone = response.clone()
+    const readBuffer = vi.spyOn(clone, 'arrayBuffer')
+    vi.spyOn(response, 'clone').mockReturnValue(clone)
+    cache.put('a', response)
+    expect(await audioCacheSize(fakeCacheStorage(cache))).toBe(5)
+    expect(readBuffer).not.toHaveBeenCalled()
+    expect(response.bodyUsed).toBe(false)
+  })
+
+  it('skips an unreadable entry with a malformed length and keeps counting', async () => {
+    const cache = new FakeCache()
+    const broken = new Response('broken', { headers: { 'Content-Length': '12x' } })
+    await broken.text()
+    cache.put('a', broken)
+    cache.put('b', new Response('ok'))
+    expect(await audioCacheSize(fakeCacheStorage(cache))).toBe(2)
   })
 
   it('falls back to Content-Length when a body is unreadable', async () => {

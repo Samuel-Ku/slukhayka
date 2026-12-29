@@ -8,7 +8,7 @@ import unittest
 
 class AndroidSdkTest(unittest.TestCase):
     def test_fast_path_requires_installed_tools_and_platform(self):
-        action = Path(__file__).resolve().parents[2] / ".github/actions/android-sdk/action.yml"
+        action = Path(__file__).resolve().parents[2] / ".github/gradle/action.yml"
         text = action.read_text()
         probe = textwrap.dedent(text.split("run: |\n")[1].split("    - if:")[0])
         self.assertIn("if: steps.sdk.outputs.ready != 'true'", text)

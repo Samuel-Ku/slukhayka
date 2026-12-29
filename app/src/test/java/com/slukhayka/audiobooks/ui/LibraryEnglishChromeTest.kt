@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
@@ -10,12 +11,15 @@ import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.testing.EnglishChromeWalk
 import com.slukhayka.audiobooks.ui.library.LibraryFilter
 import com.slukhayka.audiobooks.ui.library.LibrarySort
+import com.slukhayka.audiobooks.ui.library.LibraryTotals
 import com.slukhayka.audiobooks.ui.library.buildLibraryBooks
 import com.slukhayka.audiobooks.ui.screens.LibraryBookCard
 import com.slukhayka.audiobooks.ui.screens.LibraryEmptyState
 import com.slukhayka.audiobooks.ui.screens.LibraryFilterSheetContent
 import com.slukhayka.audiobooks.ui.screens.LibraryImportSheetContent
 import com.slukhayka.audiobooks.ui.screens.LibraryStatusRow
+import com.slukhayka.audiobooks.ui.screens.ListeningStatsCard
+import com.slukhayka.audiobooks.ui.screens.librarySizeLabel
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import org.junit.Rule
 import org.junit.Test
@@ -98,6 +102,32 @@ class LibraryEnglishChromeTest {
         composeTestRule
             .onNodeWithText("Saga · Book 2", substring = true, useUnmergedTree = true)
             .assertExists()
+    }
+
+    @Test
+    fun headerAndStatisticsShareWorkCountAndOnlyTheHeaderShowsADurationBound() {
+        fun row(id: String, key: String, seconds: Long) = englishRow.copy(
+            book = englishRow.book.copy(id = id, narrator = id).apply { mergeKey = key },
+            progress = null,
+            totalDurationSeconds = seconds,
+            cumulativePositionSeconds = 0L
+        )
+        val unknown = row("local", "", 0L)
+        val totals = LibraryTotals(listOf(row("a", "k", 7200L), row("b", "k", 3600L), unknown))
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                Column {
+                    Text(librarySizeLabel(totals))
+                    Text(librarySizeLabel(LibraryTotals(listOf(unknown))))
+                    Text(librarySizeLabel(LibraryTotals(listOf(row("short", "s", 20L), unknown))))
+                    ListeningStatsCard(listeningStats = emptyList(), totalBooks = totals.bookCount)
+                }
+            }
+        }
+        composeTestRule.onNodeWithText("2 books · at least 2 h").assertExists()
+        composeTestRule.onNodeWithText("2 books").assertExists()
+        composeTestRule.onNodeWithText("1 book").assertExists()
+        composeTestRule.onNodeWithText("2 books · at least 20 sec").assertExists()
     }
 
     private fun assertChromeHasNoCyrillic() {

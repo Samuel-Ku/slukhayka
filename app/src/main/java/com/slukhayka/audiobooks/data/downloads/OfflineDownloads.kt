@@ -1474,20 +1474,20 @@ class OfflineDownloads(
      * claimed here.
      */
     suspend fun bookIdsOnDevice(): Set<String> = withContext(Dispatchers.IO) {
-        dao.getAllAudiobooksOnce().mapNotNull { book ->
-            val onDevice = dao.getTracksForBookSync(book.id)
+        // Bound path lifetime to one book even when the entire library is offline.
+        dao.bookIdsWithLocalPaths().filterTo(mutableSetOf()) { bookId ->
+            dao.trackPathsForBook(bookId)
                 .groupBy { it.sourceId }
                 .values
                 .any { sourceTracks ->
-                    sourceTracks.isNotEmpty() && sourceTracks.all { track ->
+                    sourceTracks.all { track ->
                         track.localFilePath?.let { path ->
                             val file = File(path)
                             file.isFile && file.length() > 0L
                         } == true
                     }
                 }
-            book.id.takeIf { onDevice }
-        }.toSet()
+        }
     }
 
     /**

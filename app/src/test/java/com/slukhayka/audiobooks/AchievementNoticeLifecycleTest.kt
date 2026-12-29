@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.isDisplayed
 import androidx.lifecycle.ViewModelProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
+import com.slukhayka.audiobooks.data.db.AchievementFactEntity
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
@@ -28,17 +29,33 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Real App startup, Room, lifecycle and Material snackbar; no global or private test override. */
+/**
+ * Real App startup, Room, lifecycle and Material snackbar; no global or private
+ * test override. The history case uses an [App] subclass that only seeds
+ * persisted facts before [App.onCreate], rather than overriding any logic.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = App::class)
 class AchievementNoticeLifecycleTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun awaitLiveAwards() {
+        // ADR-0063 §7: facts in the first successful snapshot are silently
+        // backfilled. Compose idleness alone does not wait for that IO work.
+        compose.waitUntil(15_000L) { App.instance.achievements.backfilled }
+    }
+
+    private fun recordLiveFact(app: App, fact: AchievementFact) {
+        assertTrue("A live fact requires a completed startup snapshot", app.achievements.backfilled)
+        app.recordAchievementFact(fact)
+    }
 
     @Test fun `inactive award waits for resume and activity recreation never reannounces it`() {
         val app = App.instance
@@ -48,7 +65,7 @@ class AchievementNoticeLifecycleTest {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        app.recordAchievementFact(AchievementFact.NOT_INTERESTED_CHOSEN)
+        recordLiveFact(app, AchievementFact.NOT_INTERESTED_CHOSEN)
         compose.waitUntil(15_000L) {
             runBlocking { app.achievementStore.earned().any { it.id == "first_not_interested" } }
         }
@@ -69,12 +86,34 @@ class AchievementNoticeLifecycleTest {
         assertNotNull(runBlocking { app.achievementStore.earned().single { it.id == "first_not_interested" }.seenAt })
     }
 
+    @Config(qualifiers = "w411dp-h891dp", application = PreStartupHistoryApp::class)
+    @Test fun `a fact in the startup snapshot is backfilled silently and leaves the library tab reachable`() {
+        val app = App.instance
+        val row = runBlocking { app.achievementStore.earned().single { it.id == "first_playback" } }
+        assertEquals("the startup snapshot is silent history", row.earnedAt, row.seenAt)
+        val vm = prepareNoticeJourney()
+        compose.mainClock.autoAdvance = false
+        val text = achievementNotice(app, "first_playback")
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.onNodeWithText(text).assertDoesNotExist()
+        }
+
+        waitUiFrame { physicalTargetReady("tab_library") }
+        assertPhysicalTargetReady("tab_library")
+        compose.onNodeWithTag("tab_library").performClick()
+        compose.waitForIdle()
+        assertEquals("A silent award must not intercept the library tab", SelectedTab.LIBRARY, vm.selectedTab.value)
+        compose.onNodeWithText(text).assertDoesNotExist()
+    }
+
     @Config(qualifiers = "w411dp-h891dp")
     @Test fun `visible award leaves the library tab physically reachable`() {
         val app = App.instance
         val vm = prepareNoticeJourney()
         compose.mainClock.autoAdvance = false
-        app.recordAchievementFact(AchievementFact.REVIEW_ACCEPTED)
+        recordLiveFact(app, AchievementFact.REVIEW_ACCEPTED)
         waitForAward("first_review", seen = true)
         val text = achievementNotice(app, "first_review")
         waitUiFrame { compose.onNodeWithText(text).isDisplayed() }
@@ -122,7 +161,7 @@ class AchievementNoticeLifecycleTest {
             }
             compose.onNodeWithTag("full_player_screen").assertIsDisplayed()
             compose.mainClock.autoAdvance = false
-            app.recordAchievementFact(AchievementFact.SEARCH_IMPORTED)
+            recordLiveFact(app, AchievementFact.SEARCH_IMPORTED)
             waitForAward("first_search_import", seen = null)
 
             waitUiFrame { physicalTargetReady("speed_chip") }
@@ -227,4 +266,20 @@ class AchievementNoticeLifecycleTest {
         }
     }
 
+}
+
+/**
+ * Inserts a persisted fact before the real [App.onCreate] starts the first
+ * snapshot, so the historical case is deterministic rather than racing the
+ * startup IO batch.
+ */
+class PreStartupHistoryApp : App() {
+    override fun onCreate() {
+        runBlocking {
+            AudiobookDatabase.getDatabase(this@PreStartupHistoryApp).achievementDao().insertFact(
+                AchievementFactEntity(AchievementFact.PLAYBACK_STARTED.name, observedAt = 1L)
+            )
+        }
+        super.onCreate()
+    }
 }

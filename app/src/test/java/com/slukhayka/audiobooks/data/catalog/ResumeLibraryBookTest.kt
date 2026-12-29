@@ -23,7 +23,8 @@ class ResumeLibraryBookTest {
     @Test
     fun candidatesMatchLibraryFilterAndKeepResumePriority() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java).build().use { db ->
+        val db = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java).build()
+        try {
             val dao = db.audiobookDao()
             val catalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()))
             suspend fun add(id: String, work: String, key: String) {
@@ -59,6 +60,8 @@ class ResumeLibraryBookTest {
             assertEquals("b", resume("ed-c"))
             dao.savePlaybackProgress(PlaybackProgressEntity("ed-a", "a", lastListenedAt = 10))
             assertEquals("a", resume("ed-c"))
+        } finally {
+            db.close()
         }
     }
 }

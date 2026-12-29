@@ -2045,6 +2045,16 @@ class FakeAudiobookDao(
             .filter { it.sourceId == sourceId && it.feedKey == feedKey }
             .sortedBy { it.pageCursor }
 
+    override fun observeCollectiveSourceSnapshots(sourceIds: List<String>): Flow<List<FeedSnapshotEntity>> =
+        feedSnapshotsState.map { rows -> rows.filter {
+            it.pageCursor.isEmpty() && it.sourceId in sourceIds && it.feedKey.startsWith("collective-")
+        }.sortedWith(compareBy<FeedSnapshotEntity> { it.sourceId }.thenBy { it.feedKey }) }
+
+    override suspend fun getCollectiveSourceSnapshots(sourceId: String): List<FeedSnapshotEntity> =
+        feedSnapshotsState.value.filter {
+            it.pageCursor.isEmpty() && it.sourceId == sourceId && it.feedKey.startsWith("collective-")
+        }.sortedBy { it.feedKey }
+
     override suspend fun clearFeedSnapshots(sourceId: String, feedKey: String) {
         feedSnapshotsState.update { current ->
             current.filterNot { it.sourceId == sourceId && it.feedKey == feedKey }

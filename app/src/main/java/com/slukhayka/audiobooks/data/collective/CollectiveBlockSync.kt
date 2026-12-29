@@ -131,8 +131,7 @@ class CollectiveBlockSync(
             for (block in page.blocks) {
                 currentCoroutineContext().ensureActive()
                 val mirrored = try {
-                    val existing = local.active(block.blockKey)
-                    block.cards.isNotEmpty() && block.isNewerThan(existing) && local.activate(block)
+                    local.activateIfNewer(block)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

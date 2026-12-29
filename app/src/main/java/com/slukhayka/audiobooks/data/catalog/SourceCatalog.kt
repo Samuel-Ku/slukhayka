@@ -270,7 +270,7 @@ class SourceCatalog(
         if (sharedFacetStore != null && sharedTombstoneSyncCursorStore != null) {
             SharedTombstoneDeltaSync(
                 sharedFacetStore,
-                RoomTombstoneProjectionWriter(dao),
+                RoomTombstoneProjectionWriter(dao, this.writeBatchRunner),
                 sharedTombstoneSyncCursorStore
             )
         } else {

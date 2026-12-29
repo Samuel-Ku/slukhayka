@@ -163,10 +163,15 @@ class SharedTombstoneDeltaSync(
  * also blocks the work's future submission channel (conservative: a
  * tombstoned submission is usually the whole work's junk).
  */
-class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstoneProjectionWriter {
+class RoomTombstoneProjectionWriter(
+    private val dao: AudiobookDao,
+    private val writeBatchRunner: suspend (suspend () -> Unit) -> Unit
+) : TombstoneProjectionWriter {
 
     override suspend fun apply(tombstones: List<SharedTombstone>) {
-        tombstones.forEach { applyOne(it) }
+        // Do not let a library link commit between ownership lookup and deletion.
+        // Release the writer between targets, even on a full page.
+        tombstones.forEach { target -> writeBatchRunner { applyOne(target) } }
     }
 
     private suspend fun applyOne(tombstone: SharedTombstone) {
@@ -186,14 +191,14 @@ class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstonePr
         val source = dao.getSourceByUrl(sourceUrl.trim()) ?: return
         // Catalog shape: the source's bookId IS the work id; the submitter's
         // library shape: the audiobooks row's workId anchors the work.
-        val workId = dao.getAudiobookById(source.bookId)
-            ?.workId
+        val book = dao.getAudiobookById(source.bookId)
+        val workId = book?.workId
             ?.takeIf { it.isNotBlank() }
             ?: source.bookId
         dao.insertTombstone(TombstoneEntity(bookId = workId))
         // A real local copy owns this source — keep its rows (copy + progress
         // + files survive and stay playable). Otherwise remove the claim.
-        if (dao.getAudiobookById(source.bookId) == null) {
+        if (book == null) {
             dao.deleteTracksForSource(source.id)
             dao.deleteSourceById(source.id)
             dao.deleteWorkSourceForUrl(workId, source.url)
@@ -204,10 +209,13 @@ class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstonePr
         dao.getAllAudiobooksOnce().any { it.workId == workId }
 
     private suspend fun removeClaimRows(workId: String) {
+        dao.deleteWorkSourcesForWork(workId)
+        // The same id can name a book linked to a different Work. Its tracks,
+        // sources and chapters are keyed by bookId, unlike the claim above.
+        if (dao.getAudiobookById(workId)?.workId != null) return
         // Tracks first — the track delete joins the sources table.
         dao.deleteTracksForBook(workId)
         dao.deleteSourcesForBook(workId)
-        dao.deleteWorkSourcesForWork(workId)
         dao.deleteChaptersForBook(workId)
     }
 }

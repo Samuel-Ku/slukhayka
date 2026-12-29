@@ -103,6 +103,7 @@ describe('librivox adapter — search (archive.org mirror)', () => {
   it('builds a quoted-phrase archive search url with no english gate', () => {
     const url = new URL(archiveSearchUrl('the count of monte cristo'))
     expect(url.hostname).toBe('archive.org')
+    expect(url.searchParams.getAll('fl[]')).toEqual(['identifier', 'title', 'creator', 'language'])
     const q = url.searchParams.get('q') ?? ''
     expect(q).toContain('collection:librivoxaudio')
     expect(q).not.toContain('language:eng')

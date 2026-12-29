@@ -199,10 +199,10 @@ export function archiveSearchUrl(query: string, rows = 20): string {
   const q = `collection:librivoxaudio${clean === '' ? '' : ` AND "${clean}"`}`
   const params = new URLSearchParams()
   params.set('q', q)
-  params.set('fl[]', 'identifier')
-  params.set('fl[]', 'title')
-  params.set('fl[]', 'creator')
-  params.set('fl[]', 'language')
+  params.append('fl[]', 'identifier')
+  params.append('fl[]', 'title')
+  params.append('fl[]', 'creator')
+  params.append('fl[]', 'language')
   params.set('rows', String(rows))
   params.set('output', 'json')
   return `https://archive.org/advancedsearch.php?${params.toString()}`

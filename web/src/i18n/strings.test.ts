@@ -5,6 +5,11 @@ import { describe, expect, it } from 'vitest'
 import { STRINGS, translate } from './strings'
 
 describe('strings', () => {
+  it('inserts user text literally in a single pass', () => {
+    expect(translate('uk', 'reviewEditAria', { title: '$& {rating}', rating: 4 }))
+      .toBe('Змінити ваш відгук про «$& {rating}», оцінка 4 із 5')
+  })
+
   it('keeps uk and en key sets in full parity', () => {
     const ukKeys = Object.keys(STRINGS.uk).sort()
     const enKeys = Object.keys(STRINGS.en).sort()

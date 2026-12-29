@@ -142,38 +142,23 @@ export default {
       const settled = await Promise.allSettled(
         entries.map(async ([id, entry]) => {
           const pageUrl = currentPages[id as SourceId];
-          if (!pageUrl)
-            return {
-              sourceId: id as SourceId,
-              cards: [] as CatalogCard[],
-              nextPageUrl: undefined,
-            };
+          if (!pageUrl) return null;
           const html = await guardedFetchText(entry, pageUrl, pageUrl);
-          if (html === null)
-            return {
-              sourceId: id as SourceId,
-              cards: [] as CatalogCard[],
-              nextPageUrl: undefined,
-            };
+          if (html === null) return null;
           const parsed = entry.adapter.parseCatalog(html, pageUrl);
+          if (!parsed) return null;
           return {
             sourceId: id as SourceId,
-            cards: parsed?.sections.flatMap((section) => section.cards) ?? [],
-            nextPageUrl: parsed?.nextPageUrl,
+            cards: parsed.sections.flatMap((section) => section.cards),
+            nextPageUrl: parsed.nextPageUrl,
           };
         })
       );
-      const sources = settled
-        .filter(
-          (
-            result
-          ): result is PromiseFulfilledResult<{
-            sourceId: SourceId;
-            cards: CatalogCard[];
-            nextPageUrl: string | undefined;
-          }> => result.status === "fulfilled"
-        )
-        .map((result) => result.value);
+      const sources = settled.flatMap((result) =>
+        result.status === "fulfilled" && result.value ? [result.value] : []
+      );
+      // An exhausted source cannot turn an outage into a cacheable empty page.
+      if (!sources.length) return fail("no catalog page available", 502);
       const page = mergeWorkFeed(sources, cursor?.offset ?? 0);
       if (page.nextCursor) {
         return ok({

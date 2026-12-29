@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -62,6 +63,7 @@ import {
 } from "./components";
 import {
   CollectionsIndexPanel,
+  fourreadIndexesAvailable,
   PeopleIndexPanel,
   SeriesIndexPanel,
   Top100IndexPanel,
@@ -328,7 +330,7 @@ export function Catalog({
   const loadMoreMarker = useRef<HTMLDivElement | null>(null);
   // #584 W1.3 — the listener's deliberate hides: a tombstoned Work never
   // re-enters discovery, whatever the catalog refresh brings back.
-  const [tombstoned, setTombstoned] = useState<ReadonlySet<string>>(new Set());
+  const [tombstoned, setTombstoned] = useState<ReadonlySet<string> | null>(null);
 
   // W3.3 — the facet matcher over the loaded works: durations AND languages
   // compose across dimensions; a real duration only ever comes from the
@@ -348,16 +350,16 @@ export function Catalog({
   // and search Works (a local projection); the UI-only duration and tombstone
   // filters compose on top.
   const visibleWorks = byDurations(
-    sessionState.visibleFeed.filter((work) => !tombstoned.has(work.mergeKey))
+    sessionState.visibleFeed.filter((work) => !tombstoned?.has(work.mergeKey))
   );
   const visibleGenreWorks = filterWorksByLanguage(
     byDurations(
-      (genreWorks ?? []).filter((work) => !tombstoned.has(work.mergeKey))
+      (genreWorks ?? []).filter((work) => !tombstoned?.has(work.mergeKey))
     ),
     contentLanguages
   );
   const visibleSearch = sessionState.visibleSearch.filter(
-    (work) => !tombstoned.has(work.mergeKey)
+    (work) => !tombstoned?.has(work.mergeKey)
   );
   const languageOptions = availableLanguagesOf(
     [...(works ?? []), ...(searchWorks ?? [])],
@@ -423,7 +425,7 @@ export function Catalog({
   // options. Homepage sections are catalog-grade (24 h); a failure leaves
   // both honestly absent and never breaks the refresh.
   useEffect(() => {
-    if (source !== "all" || query.trim().length >= CATALOG_SEARCH_MIN_CHARS) {
+    if (!fourreadIndexesAvailable() || source !== "all" || query.trim().length >= CATALOG_SEARCH_MIN_CHARS) {
       setCycles(null);
       setGenres(null);
       return;
@@ -486,7 +488,7 @@ export function Catalog({
   useEffect(() => {
     if (
       query.trim().length >= CATALOG_SEARCH_MIN_CHARS ||
-      genreFilter.length === 0
+      !fourreadIndexesAvailable() || genreFilter.length === 0
     ) {
       setGenreWorks(null);
       return;
@@ -701,46 +703,50 @@ export function Catalog({
                     alignItems: "center",
                   }}
                 >
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("top100", node);
-                    }}
-                    onClick={() => openIndex("top100")}
-                  >
-                    {t("navTop100")}
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("performers", node);
-                    }}
-                    onClick={() => openIndex("performers")}
-                  >
-                    {t("navPerformers")}
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("authors", node);
-                    }}
-                    onClick={() => openIndex("authors")}
-                  >
-                    {t("navAuthors")}
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("series", node);
-                    }}
-                    onClick={() => openIndex("series")}
-                  >
-                    {t("navSeries")}
-                  </button>
+                  {fourreadIndexesAvailable() && (
+                    <>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("top100", node);
+                        }}
+                        onClick={() => openIndex("top100")}
+                      >
+                        {t("navTop100")}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("performers", node);
+                        }}
+                        onClick={() => openIndex("performers")}
+                      >
+                        {t("navPerformers")}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("authors", node);
+                        }}
+                        onClick={() => openIndex("authors")}
+                      >
+                        {t("navAuthors")}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("series", node);
+                        }}
+                        onClick={() => openIndex("series")}
+                      >
+                        {t("navSeries")}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="nav-chip"
@@ -767,12 +773,13 @@ export function Catalog({
             works !== null &&
             !failed &&
             domainStore !== undefined &&
+            tombstoned !== null &&
             linkStore !== undefined &&
             listening !== undefined &&
             recommendationPrefs !== undefined &&
             participation !== undefined && (
               <ForYouGroup
-                works={works}
+                works={visibleWorks}
                 domainStore={domainStore}
                 linkStore={linkStore}
                 listening={listening}
@@ -1198,12 +1205,23 @@ export function CatalogCardRow({
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [rankedSources, setRankedSources] = useState(sources);
+  const [ranking, setRanking] = useState({ editionId, sources });
+  const rankedSources = ranking.editionId === editionId ? ranking.sources : sources;
   const [sessionSource, setSessionSource] = useState<SourceId | null>(null);
   const generation = useRef(0);
   const activeAbort = useRef<AbortController | null>(null);
   const preflightAbort = useRef<AbortController | null>(null);
   const rowRef = useRef<HTMLLIElement | null>(null);
+  useLayoutEffect(() => {
+    setState("idle");
+    setSessionSource(null);
+    return () => {
+      generation.current += 1;
+      activeAbort.current?.abort();
+      activeAbort.current = null;
+    };
+  }, [editionId]);
+
   const primarySource = rankedSources[0];
   const source = primarySource?.sourceId;
 
@@ -1220,8 +1238,9 @@ export function CatalogCardRow({
     ).then((resolved) => {
       if (!alive) return;
       const now = Date.now();
-      setRankedSources(
-        resolved
+      setRanking({
+        editionId,
+        sources: resolved
           .map((entry, index) => ({ ...entry, index }))
           .sort(
             (left, right) =>
@@ -1229,8 +1248,8 @@ export function CatalogCardRow({
                 availabilitySortRank(right.assertion, now) ||
               left.index - right.index
           )
-          .map((entry) => entry.candidate)
-      );
+          .map((entry) => entry.candidate),
+      });
     });
     return () => {
       alive = false;
@@ -1349,6 +1368,7 @@ export function CatalogCardRow({
           candidate.url,
           signal
         );
+        if (signal.aborted) return "timeout";
         if (!detail)
           return typeof navigator !== "undefined" && navigator.onLine === false
             ? "no-network"

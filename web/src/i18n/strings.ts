@@ -136,10 +136,10 @@ const uk = {
   manageTitle: "Керувати полицями",
   manageHint:
     "Порядок, сховання і повернення полиць. Схована полиця лишається обчисленою, але не показується.",
-  manageMoveUpAria: "Перемістити полицію вище: {title}",
-  manageMoveDownAria: "Перемістити полицію нижче: {title}",
-  manageHideAria: "Сховати полицію: {title}",
-  manageRestoreAria: "Повернути полицію: {title}",
+  manageMoveUpAria: "Перемістити полицю вище: {title}",
+  manageMoveDownAria: "Перемістити полицю нижче: {title}",
+  manageHideAria: "Сховати полицю: {title}",
+  manageRestoreAria: "Повернути полицю: {title}",
   manageHiddenHeading: "Сховані",
   manageDone: "Готово",
   // not interested — #586 W2.2, Android's a11y_not_interested_work + the
@@ -875,9 +875,7 @@ export function translate(
   key: StringKey,
   params: Readonly<Record<string, string | number>> = {}
 ): string {
-  let out: string = STRINGS[locale][key];
-  for (const [name, value] of Object.entries(params)) {
-    out = out.replaceAll(`{${name}}`, String(value));
-  }
-  return out;
+  return STRINGS[locale][key].replace(/\{([^{}]+)\}/g, (token, name: string) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : token
+  );
 }

@@ -120,6 +120,7 @@ interface AppHistoryState {
   tab: SelectedTab;
   book: BookSelection | null;
   settingsReturnTab: SelectedTab;
+  settingsPushed?: boolean;
 }
 
 function appHistoryState(
@@ -454,7 +455,7 @@ export function App({
   // flip on a live `resize` without a reload.
   const layout = useAppLayout();
   const windowWidth = useWindowWidth();
-  const playerPane = showsPlayerPane(windowWidth, playerOpen);
+  const playerPane = tab !== "settings" && showsPlayerPane(windowWidth, playerOpen);
   playerPaneRef.current = playerPane;
   const split = layout === "expanded" && (book !== null || playerPane);
   const leadingMiniPlayer =
@@ -479,7 +480,10 @@ export function App({
     returnTab: SelectedTab
   ): void => {
     window.history.pushState(
-      appHistoryState(nextTab, nextBook, returnTab),
+      {
+        ...appHistoryState(nextTab, nextBook, returnTab),
+        settingsPushed: nextTab === "settings",
+      },
       "",
       window.location.href
     );
@@ -537,7 +541,8 @@ export function App({
   const leaveSettings = (): void => {
     if (
       isAppHistoryState(window.history.state) &&
-      window.history.state.tab === "settings"
+      window.history.state.tab === "settings" &&
+      window.history.state.settingsPushed === true
     ) {
       window.history.back();
       return;

@@ -198,7 +198,7 @@ export function ListenerReviewFormSheet({
   const [selectedRating, setSelectedRating] = useState(editing?.rating ?? 0);
   const [bodyText, setBodyText] = useState(editing?.body ?? "");
   const [selectedTag, setSelectedTag] = useState<string | null>(
-    editing?.editionTag ?? (defaultEditionTag || null)
+    editing ? editing.editionTag ?? null : defaultEditionTag || null
   );
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
 
@@ -676,7 +676,7 @@ export function ReviewsBlock({
         title={t("reviewsTitle")}
         count={loaded ? reviews.length : undefined}
         action={
-          canWrite ? (
+          canWrite && loaded && !reviews.some((review) => review.uid === uid) ? (
             <button
               type="button"
               className="feed-chip"

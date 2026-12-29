@@ -117,7 +117,8 @@ describe('sluhayua adapter', () => {
 
   it('related books come from the card rolls excluding the book itself', () => {
     const detail = sluhayuaAdapter.parseBookPage(bookRelatedPage, MULTI_URL)
-    const related = detail?.otherNarrations ?? []
+    expect(detail?.otherNarrations).toEqual([])
+    const related = detail?.relatedBooks ?? []
     expect(related).toHaveLength(2)
     expect(related[0]).toMatchObject({
       title: 'Інша книга',
@@ -130,6 +131,7 @@ describe('sluhayua adapter', () => {
   it('pages without genre rows or rails keep them empty', () => {
     const detail = sluhayuaAdapter.parseBookPage(bookOrphanRailPage, MULTI_URL)
     expect(detail?.genres).toEqual([])
+    expect(detail?.relatedBooks).toEqual([])
     expect(detail?.otherNarrations).toEqual([])
   })
 

@@ -155,7 +155,11 @@ describe('ListeningStateMigrator', () => {
     storage.setItem('slukhayka.listening.edition-a', JSON.stringify(snapshotOf('edition-a')))
     const migrator = new ListeningStateMigrator(store, storage)
     expect(await migrator.migrate()).toBe(1)
+    const late = JSON.stringify(snapshotOf('edition-b'))
+    storage.setItem('slukhayka.listening.edition-b', late)
     expect(await migrator.migrate()).toBe(0)
+    expect(storage.getItem('slukhayka.listening.edition-b')).toBe(late)
+    expect(await store.loadSnapshot('edition-b')).toBeNull()
   })
 })
 

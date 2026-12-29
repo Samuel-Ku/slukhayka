@@ -23,6 +23,7 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   where,
   type Firestore,
@@ -33,7 +34,7 @@ import { NarrationRatingCodec, type NarrationRating } from './narrationRatingMod
 export interface ReviewsStore {
   /** Every review of one Work, newest first; a failure is empty, never an error. */
   getForWork(workId: string): Promise<ListenerReview[]>
-  /** Idempotent write under `${workId}_${uid}`; true when durably accepted. */
+  /** A draft creates a document. Only an explicit edit may replace the original. */
   putReview(review: ListenerReview): Promise<boolean>
   /** Best-effort removal of one listener's review; false on any failure. */
   deleteReview(workId: string, uid: string): Promise<boolean>
@@ -84,11 +85,14 @@ export class FirestoreReviewsStore implements ReviewsStore {
 
   async putReview(review: ListenerReview): Promise<boolean> {
     try {
-      await setDoc(
-        doc(this.firestore, REVIEWS_COLLECTION, ListenerReviewCodec.documentId(review)),
-        ListenerReviewCodec.toMap(review),
-      )
-      return true
+      const ref = doc(this.firestore, REVIEWS_COLLECTION, ListenerReviewCodec.documentId(review))
+      // A failed list read also returns []. Check the unique document before replacing it.
+      return await runTransaction(this.firestore, async (transaction) => {
+        const snapshot = await transaction.get(ref)
+        if (!canWriteReview(review, snapshot.data())) return false
+        transaction.set(ref, ListenerReviewCodec.toMap(review))
+        return true
+      })
     } catch {
       return false
     }
@@ -151,6 +155,13 @@ export class FirestoreNarrationRatingsStore implements NarrationRatingsStore {
   }
 }
 
+function canWriteReview(review: ListenerReview, stored: Record<string, unknown> | undefined): boolean {
+  if (stored === undefined) return review.editedAt === undefined
+  const original = ListenerReviewCodec.fromMap(stored)
+  return review.editedAt !== undefined && original !== null && original.uid === review.uid &&
+    original.workId === review.workId && original.createdAt === review.createdAt
+}
+
 function decodeReviews(documents: Array<Record<string, unknown>>): ListenerReview[] {
   return documents
     .map((document) => ListenerReviewCodec.fromMap(document))
@@ -177,7 +188,9 @@ export class InMemoryReviewsStore implements ReviewsStore {
   }
 
   async putReview(review: ListenerReview): Promise<boolean> {
-    this.documents.set(ListenerReviewCodec.documentId(review), ListenerReviewCodec.toMap(review))
+    const id = ListenerReviewCodec.documentId(review)
+    if (!canWriteReview(review, this.documents.get(id))) return false
+    this.documents.set(id, ListenerReviewCodec.toMap(review))
     return true
   }
 

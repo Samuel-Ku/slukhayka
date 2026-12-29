@@ -169,6 +169,28 @@ afterEach(() => {
   setViewportWidth(1024);
 });
 
+describe("settings navigation", () => {
+  it("keeps a restored settings entry inside the app on Back", async () => {
+    window.localStorage.setItem("slukhayka.selected_tab", "settings");
+    const back = vi.spyOn(window.history, "back");
+    render(<App profile={profile} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Назад/ }));
+    expect(back).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("slukhayka.selected_tab")).toBe("explore");
+  });
+
+  it("opens the player in Settings on a wide screen", async () => {
+    render(<App profile={profile} />);
+    await openPlayerFromCatalogue();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    setViewportWidth(1200, true);
+    fireEvent.click(screen.getByRole("button", { name: "Налаштування" }));
+    fireEvent.click(screen.getByRole("button", { name: "Відкрити плеєр" }));
+    expect(await screen.findByRole("dialog", { name: /Розділ 1/ })).toBeTruthy();
+  });
+});
+
 describe("playback updates in the shell", () => {
   it("moves the clock without rendering the Library again", async () => {
     setViewportWidth(1200);

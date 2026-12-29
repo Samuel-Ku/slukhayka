@@ -131,6 +131,8 @@ export async function raceEditionSources(
         controller.abort()
         finish('timeout')
       }, sourceBudgetMs)
+      if (controller.signal.aborted) return finish('timeout')
+      controller.signal.addEventListener('abort', () => finish('timeout'), { once: true })
       void attempt(candidate, controller.signal)
         .then(finish)
         .catch(() => finish(controller.signal.aborted ? 'timeout' : 'temporary-failure'))
@@ -141,6 +143,7 @@ export async function raceEditionSources(
   const failures: Array<{ candidate: EditionSourceAttempt; verdict: Exclude<AvailabilityVerdict, 'playing' | 'verified-profile'> }> = []
   while (remaining.size > 0) {
     const result = await Promise.race([...remaining].map((index) => pending[index]))
+    if (actionSignal?.aborted) return { candidate: null, verdict: 'timeout' }
     remaining.delete(result.index)
     if (result.verdict === 'playing') {
       controllers.forEach((controller, index) => {

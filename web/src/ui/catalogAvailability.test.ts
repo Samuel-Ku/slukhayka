@@ -77,6 +77,16 @@ describe('catalog availability policy', () => {
     await expect(result).resolves.toMatchObject({ verdict: 'timeout' })
   })
 
+  it('settles immediately when an aborted attempt ignores cancellation and reports playing', async () => {
+    const action = new AbortController()
+    const result = raceEditionSources('e', [
+      { editionId: 'e', sourceId: 'sound-books', url: 'https://a/1' },
+      { editionId: 'e', sourceId: 'sluhayua', url: 'https://a/2' },
+    ], async (candidate) => candidate.sourceId === 'sound-books' ? 'playing' : new Promise<never>(() => {}), 8000, action.signal)
+    action.abort()
+    await expect(result).resolves.toEqual({ candidate: null, verdict: 'timeout' })
+  })
+
   it('rejects HTML and accepts a bounded relay media response', async () => {
     const calls: string[] = []
     const fetcher: typeof fetch = vi.fn(async (input) => {

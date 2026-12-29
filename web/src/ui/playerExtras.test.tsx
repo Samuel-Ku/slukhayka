@@ -432,6 +432,22 @@ describe("BookmarksPane", () => {
     );
   });
 
+  it("offers jumps only for the current edition and refreshes the count on change", async () => {
+    const store = freshBookmarksStore();
+    for (const editionId of ["ed-1", "ed-2"]) {
+      await store.add({ workId: CONTEXT.workId, editionId, chapterIndex: 1, chapterTitle: editionId, timestampSeconds: 30, note: "" });
+    }
+    const count = vi.fn();
+    const props = { store, onJump: vi.fn(), onCountChange: count };
+    const { rerender } = render(<BookmarksPane {...props} context={CONTEXT} />);
+    await screen.findByText("ed-1");
+    expect(screen.queryByText("ed-2")).toBeNull();
+    expect(count).toHaveBeenLastCalledWith(1);
+    rerender(<BookmarksPane {...props} context={{ ...CONTEXT, editionId: "ed-2" }} />);
+    await screen.findByText("ed-2");
+    expect(screen.queryByText("ed-1")).toBeNull();
+  });
+
   it("jumps to the bookmark with its exact chapter and position", async () => {
     const user = userEvent.setup();
     const store = freshBookmarksStore();

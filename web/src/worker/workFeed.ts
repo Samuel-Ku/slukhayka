@@ -1,3 +1,4 @@
+import { mergeKeyFor } from '../sync/edition'
 import type { CatalogCard, SourceId, UnifiedEdition, UnifiedSource, UnifiedWork, UnifiedWorkPage } from './types'
 import { ALL_WEB_ORDER, sourceContentLanguage } from './sourceMetadata'
 import { normalizeLanguage } from './language'
@@ -43,6 +44,9 @@ export function rankEditionsForPlayback(editions: UnifiedEdition[]): UnifiedEdit
 
 /** The same bibliographic identity as Android's MergeKey: title + author only. */
 export function mergeKeyOf(card: Pick<CatalogCard, 'title' | 'author'>): string {
+  const key = mergeKeyFor(card.title, card.author)
+  if (key) return key
+  // Authorless collections still need distinct keys, including their subtitles.
   const normalize = (value: string): string => value.toLocaleLowerCase('uk-UA').replace(/\s+/g, ' ').trim()
   return `${normalize(card.title)}|${normalize(card.author)}`
 }

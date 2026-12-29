@@ -55,8 +55,8 @@ export const sluhayuaAdapter: SourceAdapter = {
       genres: genresFromPage(html),
       descriptionHtml: descriptionFromPage(html) || undefined,
       chapters: [],
-      otherNarrations: relatedFromPage(html, pageUrl),
-      relatedBooks: [],
+      otherNarrations: [],
+      relatedBooks: relatedFromPage(html, pageUrl),
     }
   },
   // spec-43/T4 — той самий /find/allcards JSON, що й у fetchNew (порт

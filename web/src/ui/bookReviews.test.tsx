@@ -273,7 +273,7 @@ describe("the reviews block (W4.1)", () => {
   it("writes a review through the store (document identity: one per listener per Work)", async () => {
     const { store } = await renderPage();
     await userEvent.click(
-      screen.getByRole("button", { name: "Написати відгук" })
+      await screen.findByRole("button", { name: "Написати відгук" })
     );
     const form = within(screen.getByRole("dialog"));
     await userEvent.click(form.getByRole("radio", { name: "5 із 5" }));
@@ -297,6 +297,7 @@ describe("the reviews block (W4.1)", () => {
     const store = new InMemoryReviewsStore();
     store.seed(seededReview());
     await renderPage({ reviewsStore: store });
+    expect(screen.queryByRole("button", { name: "Написати відгук" })).toBeNull();
     await userEvent.click(
       screen.getByRole("button", {
         name: "Змінити ваш відгук про «Неостанній бій», оцінка 5 із 5",
@@ -346,7 +347,7 @@ describe("the reviews block (W4.1)", () => {
   it("disables publish until a star is chosen (stars are required)", async () => {
     await renderPage();
     await userEvent.click(
-      screen.getByRole("button", { name: "Написати відгук" })
+      await screen.findByRole("button", { name: "Написати відгук" })
     );
     const form = within(screen.getByRole("dialog"));
     const publish = form.getByRole("button", { name: "Опублікувати" });
@@ -358,7 +359,7 @@ describe("the reviews block (W4.1)", () => {
   it("offers the narration tag dropdown with «Не вказувати»", async () => {
     await renderPage();
     await userEvent.click(
-      screen.getByRole("button", { name: "Написати відгук" })
+      await screen.findByRole("button", { name: "Написати відгук" })
     );
     const form = within(screen.getByRole("dialog"));
     // The trigger is prefilled with the current narrator; the menu offers

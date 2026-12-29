@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { mergeWorkFeed, rankEditionsForPlayback } from './workFeed'
 
 describe('mergeWorkFeed', () => {
+  it('uses the detail key for complete metadata and keeps authorless collections distinct', () => {
+    const page = mergeWorkFeed([{ sourceId: 'sluhay', cards: [
+      { url: 'a', title: 'Book: Subtitle', author: 'A. Writer' },
+      { url: 'b', title: 'Book', author: 'A Writer' },
+      { url: 'c', title: 'Stories: One', author: '' },
+      { url: 'd', title: 'Stories: Two', author: '' },
+    ] }])
+    expect(page.works.map(work => work.mergeKey)).toEqual(['book|a writer', 'stories: one|', 'stories: two|'])
+  })
+
   it('merges a Work while preserving narrator Editions and stable source order', () => {
     const page = mergeWorkFeed([
       { sourceId: 'fourread', cards: [{ url: 'https://4read.org/a', title: 'Книга', author: 'Автор', narrator: 'Читець А' }] },

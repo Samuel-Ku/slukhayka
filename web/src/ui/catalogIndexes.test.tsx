@@ -6,6 +6,7 @@
  * rows with real durations, people rows with their carried counts, and the
  * focus-return contract on back.
  */
+import * as indexes from './catalogIndexes'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -93,7 +94,17 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-describe('W3.2 indexes', () => {
+it('keeps local collections available without exposing unserved indexes', async () => {
+  render(<Catalog onOpenBook={vi.fn()} onPlay={vi.fn(async () => true)} />)
+  await screen.findByRole('button', { name: 'Колекції' })
+  expect(screen.queryAllByRole('button', { name: /^(ТОП 100|Виконавці|Автори|Серії)$/ })).toHaveLength(0)
+  expect(api.catalog).not.toHaveBeenCalledWith('fourread')
+})
+
+describe('W3.2 indexes when the worker serves the fixture source', () => {
+  beforeEach(() => {
+    vi.spyOn(indexes, 'fourreadIndexesAvailable').mockReturnValue(true)
+  })
   it('renders the five navigation chips in Android order', async () => {
     render(<Catalog onOpenBook={vi.fn()} onPlay={vi.fn(async () => true)} />)
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Швидкі переходи' })).toBeTruthy())

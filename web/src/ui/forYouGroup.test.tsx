@@ -11,7 +11,10 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/client'
+import { Catalog } from './Catalog'
+import { RecommendationParticipation } from '../recommend/participation'
 import { ForYouGroup, reasonTextOf } from './forYouGroup'
 import { DomainStore } from '../local/domain'
 import { EditionLinkStore } from '../local/editionLinks'
@@ -66,6 +69,25 @@ afterEach(() => {
 })
 
 describe('ForYouGroup — the «Для вас» group', () => {
+  it('excludes a tombstoned recommendation from the catalog shelf', async () => {
+    const store = domain()
+    const linkStore = links()
+    const db = idb()
+    await seedSignals(store, linkStore, db)
+    await store.tombstoneWork(works[0].mergeKey)
+    vi.spyOn(api, 'workFeed').mockResolvedValue({ works })
+    vi.spyOn(api, 'catalog').mockResolvedValue(null)
+    try {
+      render(<Catalog domainStore={store} linkStore={linkStore} listening={db} recommendationPrefs={prefsStore()}
+        participation={new RecommendationParticipation(localStorage)} onOpenBook={vi.fn()} onPlay={vi.fn()} />)
+      const group = await screen.findByRole('region', { name: 'Для вас' })
+      await waitFor(() => expect(group.textContent).toContain(works[1].title))
+      expect(group.textContent).not.toContain(works[0].title)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('renders the honest empty state when there are no personal signals', async () => {
     render(
       <ForYouGroup

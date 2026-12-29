@@ -82,7 +82,7 @@ test("catalog search: query shows the honest count and the found Work card", asy
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: envelope(workPage),
+      body: envelope({ works: workPage.works.slice(1) }),
     })
   );
   await page.route("**/api/work-search*", (route) =>
@@ -110,8 +110,8 @@ test("catalog search: query shows the honest count and the found Work card", asy
   await page.goto("/");
 
   await page.getByRole("button", { name: "Пошук" }).click();
-  // Arm the response wait before typing: the feed heading carries the
-  // same text, so only the search response proves the search mode ran.
+  await expect(page.getByRole("button", { name: "Відкрити книгу: Гайдамаки" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Відкрити книгу: Старий і море" })).toHaveCount(0);
   const searchResponse = page.waitForResponse((response) =>
     response.url().includes("/api/work-search")
   );

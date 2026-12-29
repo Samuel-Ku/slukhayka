@@ -6,6 +6,7 @@
  * genre-union feed with honest counts, duration buckets from real
  * durations, and the sheet's focus contract.
  */
+import * as indexes from './catalogIndexes'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -71,6 +72,8 @@ const fenteziPage: ParsedCatalog = {
 }
 
 beforeEach(() => {
+  // Exercise these fixture sections only in the served-source configuration.
+  vi.spyOn(indexes, 'fourreadIndexesAvailable').mockReturnValue(true)
   globalThis.indexedDB = new IDBFactory()
   setUiLocale('uk')
   vi.spyOn(api, 'workFeed').mockResolvedValue(page)

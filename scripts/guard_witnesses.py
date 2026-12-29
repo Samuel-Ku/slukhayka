@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 111 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 120 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -1037,6 +1037,47 @@ GUARDS = (
         ),
     ),
     Guard(
+        test="test_branch_hygiene.WorkflowSafetyTest"
+             ".test_automatic_and_manual_runs_never_apply_branch_deletion",
+        protects="Нічний звіт не видаляє гілок. Мутація вмикає видалення в команді cleanup.",
+        edits=(
+            Edit(
+                file="scripts/tests/test_branch_hygiene.py",
+                find='cls.workflow = WORKFLOW.read_text(encoding="utf-8")',
+                replace='cls.workflow = WORKFLOW.read_text(encoding="utf-8").replace('
+                        '"args=(cleanup ", "args=(cleanup --apply ")',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_branch_hygiene.WorkflowSafetyTest"
+             ".test_dry_run_only_controls_report_publication",
+        protects="Мутація прибирає публікацію звіту через --pr у звичайному прогоні.",
+        edits=(
+            Edit(
+                file="scripts/tests/test_branch_hygiene.py",
+                find='cls.workflow = WORKFLOW.read_text(encoding="utf-8")',
+                replace='cls.workflow = WORKFLOW.read_text(encoding="utf-8").replace('
+                        '"args+=(--pr)", "args+=(--no-llm)")',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_ci_checkout_scope.CheckoutScopeTest.test_checkout_follows_the_same_scope_as_setup",
+        protects="На PR без Android-змін матриця JVM не займає машин навіть для пропуску кроків.",
+        edits=(
+            # Drop the job guard from the workflow input, preserving all step guards.
+            Edit(
+                file="scripts/tests/test_ci_checkout_scope.py",
+                find=' / ".github/workflows/ci.yml").read_text()',
+                replace=' / ".github/workflows/ci.yml").read_text().replace('
+                        '"    needs: [classify]\\n'
+                        "    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'\\n"
+                        '", "    needs: [classify]\\n", 1)',
+            ),
+        ),
+    ),
+    Guard(
         test="test_ci_job_time.LimitTest"
              ".test_a_changed_limit_moves_the_number_without_touching_the_mechanism",
         protects="ліміт джоби, прочитаний із `ci.yml` (#1299): число, вписане в "
@@ -1933,6 +1974,72 @@ GUARDS = (
         ),
     ),
     Guard(
+        test="test_review_clone.UnknownTest.test_silent_remove_does_not_claim_success",
+        protects="підтвердження видалення на диску й у реєстрі",
+        edits=(
+            Edit(
+                file="scripts/review-clone.sh",
+                find="       removal_verified; then",
+                replace="       true; then",
+            ),
+        ),
+    ),
+    Guard(
+        test="test_review_clone.UnknownTest.test_failed_checkout_keeps_files_created_by_hook",
+        protects="збереження файлів і блокування зміненої копії",
+        edits=(
+            Edit(
+                file="scripts/review-clone.sh",
+                find='[ -z "$state" ] &&',
+                replace='true &&',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_review_clone.UnknownTest.test_successful_checkout_preserves_a_replaced_lock",
+        protects="чуже блокування після успішного checkout",
+        edits=(
+            Edit(
+                file="scripts/review-clone.sh",
+                find='[ "$registered" = true ] || fail',
+                replace='true || fail',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_review_clone.UnknownTest.test_failed_checkout_does_not_unlock_another_owners_copy",
+        protects="чуже блокування після помилки checkout",
+        edits=(
+            Edit(
+                file="scripts/review-clone.sh",
+                find='"locked $owner") registered=$path_matches',
+                replace='"locked "*) registered=$path_matches',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_review_clone.UnknownTest.test_failed_checkout_through_symlink_removes_only_the_clean_copy",
+        protects="звірка фізичного шляху через симлінк",
+        edits=(
+            Edit(
+                file="scripts/review-clone.sh",
+                find='physical=$(cd "$DIR" && pwd -P)',
+                replace='physical=$DIR',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_review_clone.NormalCaseTest.test_the_printed_cleanup_is_without_force_for_exactly_this_copy",
+        protects="команда прибирання передає шлях як один аргумент без примусу",
+        edits=(
+            Edit(
+                file="scripts/review-clone.sh",
+                find='git worktree remove%s',
+                replace='git worktree remove --force%s',
+            ),
+        ),
+    ),
+    Guard(
         test="test_review_clone.UnknownTest.test_a_failed_worktree_add_leaves_no_half_copy",
         protects="відкат напівкопії (#1326): невдалий `git worktree add` лишає "
                  "ЗАРЕЄСТРОВАНИЙ worktree з порожньою текою, і без прибирання "
@@ -1942,7 +2049,7 @@ GUARDS = (
         edits=(
             Edit(
                 file="scripts/review-clone.sh",
-                find='  if "$GIT" -C "$REPO" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $DIR"; then\n',
+                find='  if [ "$registered" = true ]; then\n',
                 replace='  if false; then  # mutated: напівкопію не прибрано\n',
             ),
         ),

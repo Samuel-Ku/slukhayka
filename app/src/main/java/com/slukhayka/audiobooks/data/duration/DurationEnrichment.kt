@@ -13,6 +13,7 @@ import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceRegistry
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -109,7 +110,7 @@ class DurationEnrichment(
                     // shared base (sanity-gated), keyed by the same Edition id
                     // the read path uses — the next user never re-fetches.
                     if (DurationSanity.isPlausible(duration)) {
-                        runCatching {
+                        try {
                             sharedStore?.putDuration(
                                 editionId = editionKey,
                                 durationSeconds = duration,
@@ -119,9 +120,15 @@ class DurationEnrichment(
                                     method = DurationProvenance.METHOD_SOURCE_METADATA
                                 )
                             )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Best-effort by contract: a failing write never breaks the pass.
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.w("DurationEnrichment", "Duration enrichment failed for ${book.id}", e)
             }

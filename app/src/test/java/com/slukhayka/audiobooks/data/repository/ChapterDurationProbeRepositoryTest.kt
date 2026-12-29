@@ -7,6 +7,7 @@ import com.slukhayka.audiobooks.data.catalog.SourceCatalog.PlayableChapter
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.BookRow
 import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
@@ -17,13 +18,16 @@ import com.slukhayka.audiobooks.data.duration.ProbeResult
 import com.slukhayka.audiobooks.data.duration.StreamProber
 import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.metadata.DurationProvenance
+import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
 import com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -181,7 +185,7 @@ class ChapterDurationProbeRepositoryTest {
     private fun pass(
         prober: StreamProber,
         tracks: Map<String, Map<Int, SourceTrackEntity>> = emptyMap(),
-        store: FakeSharedBookMetaStore? = null,
+        store: SharedBookMetaStore? = null,
         localReader: LocalFileDurationReader? = null
     ): ChapterDurationProbe {
         val provider: suspend (String) -> List<PlayableChapter> = { bookId -> pairs(bookId, tracks[bookId].orEmpty()) }
@@ -604,5 +608,101 @@ class ChapterDurationProbeRepositoryTest {
         assertEquals(DurationProvenance.METHOD_TECHNICAL_PROBE, provenance.method)
         // 96_000*8/128/1000 + 48_000*8/128/1000 = 6 + 3 = 9 seconds.
         assertEquals(9L, total)
+    }
+
+    @Test
+    fun `a cancelled chapter probe aborts the sweep`() {
+        seed(listOf(book("cancelled")), listOf(chapter("cancelled", 0, 0L)))
+        val tracks = mapOf("cancelled" to mapOf(0 to track("cancelled", 0, "https://provider.example/cancelled/1.mp3")))
+        val prober = object : StreamProber {
+            override suspend fun probe(url: String): ProbeResult? =
+                throw CancellationException("probe cancelled")
+        }
+
+        assertThrows(CancellationException::class.java) {
+            run(pass(prober, tracks))
+        }
+        assertEquals(0L, durationOf("cancelled-ch0"))
+    }
+
+    @Test
+    fun `a cancelled shared read propagates out of the targeted probe and releases the slot`() {
+        val row = book("read")
+        seed(listOf(row), listOf(chapter(row.id, 0, 0L)))
+        val edition = EditionId.forBook("", row.sourceUrl)
+        var cancelRead = true
+        val base = FakeSharedBookMetaStore(durationHits = mapOf(edition to 7_200L))
+        val store = object : SharedBookMetaStore by base {
+            override suspend fun getDurations(editionIds: List<String>): Map<String, Long> {
+                if (cancelRead) throw CancellationException("shared read cancelled")
+                return base.getDurations(editionIds)
+            }
+        }
+        val pass = pass(
+            FakeProber(emptyMap()),
+            mapOf(row.id to mapOf(0 to track(row.id, 0, row.sourceUrl))),
+            store
+        )
+
+        assertThrows(CancellationException::class.java) {
+            runBlocking { pass.probeBookNow(row.id) }
+        }
+
+        cancelRead = false
+        assertEquals(0, runBlocking { pass.probeBookNow(row.id) })
+        assertEquals(7_200L, bookDurationOf(row.id))
+    }
+
+    @Test
+    fun `a cancelled cached fill aborts the sweep`() {
+        val row = book("cached")
+        seed(listOf(row), listOf(chapter(row.id, 0, 0L)))
+        val edition = EditionId.forBook("", row.sourceUrl)
+        val store = FakeSharedBookMetaStore(durationHits = mapOf(edition to 7_200L))
+        val cancellingDao = object : AudiobookDao by dao {
+            override suspend fun fillMissingBookDuration(
+                expected: BookRow,
+                seconds: Long,
+                measuredChapterCount: Int?
+            ): Boolean = throw CancellationException("fill cancelled")
+        }
+        val passInstance = ChapterDurationProbe(
+            dao = cancellingDao,
+            playableChapters = { id -> pairs(id, emptyMap()) },
+            prober = FakeProber(emptyMap()),
+            sharedStore = store,
+            localDurations = null
+        )
+
+        assertThrows(CancellationException::class.java) {
+            run(passInstance)
+        }
+        assertEquals(0L, bookDurationOf(row.id))
+        assertEquals(0L, durationOf("cached-ch0"))
+    }
+
+    @Test
+    fun `a cancelled shared write aborts the sweep instead of swallowing`() {
+        val row = book("write")
+        seed(listOf(row), listOf(chapter(row.id, 0, 0L)))
+        val base = FakeSharedBookMetaStore()
+        val store = object : SharedBookMetaStore by base {
+            override suspend fun putDuration(
+                editionId: String,
+                durationSeconds: Long,
+                provenance: DurationProvenance
+            ) {
+                throw CancellationException("write cancelled")
+            }
+        }
+        val tracks = mapOf(row.id to mapOf(0 to track(row.id, 0, row.sourceUrl)))
+        val prober = FakeProber(
+            mapOf(row.sourceUrl to ProbeResult(contentLength = 4_410_000L, frame = cbr128))
+        )
+
+        assertThrows(CancellationException::class.java) {
+            run(pass(prober, tracks, store))
+        }
+        assertEquals(275L, durationOf("write-ch0"))
     }
 }

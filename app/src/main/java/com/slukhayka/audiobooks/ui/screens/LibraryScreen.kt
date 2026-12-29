@@ -131,8 +131,8 @@ import com.slukhayka.audiobooks.ui.library.formatRemainingTime
 import com.slukhayka.audiobooks.ui.library.LibraryReturnFocusEffect
 import com.slukhayka.audiobooks.ui.library.libraryWorkKeysAt
 import com.slukhayka.audiobooks.ui.library.projectLibraryBooks
-import com.slukhayka.audiobooks.ui.library.libraryHeaderBookCount
-import com.slukhayka.audiobooks.ui.library.libraryHeaderTotalSeconds
+import com.slukhayka.audiobooks.ui.library.LibraryTotals
+import com.slukhayka.audiobooks.ui.library.LibraryDuration
 import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.screens.collections.ListenerCollectionPage
 import com.slukhayka.audiobooks.ui.screens.collections.MyCollectionsBlock
@@ -446,6 +446,7 @@ fun LibraryScreen(
     } else {
         stringResource(filter.labelRes)
     }
+    val libraryTotals = remember(libraryBooks) { LibraryTotals(libraryBooks) }
     // #1284 — ONE projection owns the whole book area: the filter/sort order,
     // the Work grouping and each card's primary narration, the shape of the
     // entry list, and both index mappings. The screen reads it and passes the
@@ -465,11 +466,9 @@ fun LibraryScreen(
     // The dense header's total is CHROME (a composable read of the string
     // table); WHICH books it describes and WHETHER it appears are the
     // projection's rules (spec-46 T08 keeps the words out of the model).
-    val denseTrailing = if (libraryProjection.summarisesRemaining) {
-        libraryRemainingTotal(libraryProjection.shownBooks)
-    } else {
-        ""
-    }
+    val denseTrailing = libraryProjection.remainingDuration?.let {
+        stringResource(R.string.lib_remaining_total, libraryDurationLabel(it))
+    }.orEmpty()
     val gridEntries = remember(libraryProjection, denseTrailing) {
         libraryProjection.entries(denseTrailing)
     }
@@ -549,7 +548,7 @@ fun LibraryScreen(
                 // spec-54 T06 (#873) — the root's name is the ONE resource the
                 // bottom bar also uses; a hardcoded literal could drift from it.
                 title = if (activeTab == 0) stringResource(R.string.nav_library) else sectionTitle,
-                subtitle = if (activeTab == 0 && query.isBlank()) librarySizeLabel(libraryBooks) else null,
+                subtitle = if (activeTab == 0 && query.isBlank()) librarySizeLabel(libraryTotals) else null,
                 // #885 (wave 3) — wordmark on every root, per the prototype.
                 showBrandMark = activeTab == 0,
                 headingTestTag = "library_heading",
@@ -868,7 +867,7 @@ fun LibraryScreen(
                             }
                         }
                         item {
-                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryHeaderBookCount(libraryBooks))
+                            ListeningStatsCard(listeningStats = listeningStats, totalBooks = libraryTotals.bookCount)
                         }
                     }
                 }
@@ -1871,20 +1870,21 @@ internal fun LazyGridScope.libraryGridContent(
 
 /** «58 книг · 143 год 20 хв» — the honest size of the whole library. */
 @Composable
-private fun librarySizeLabel(books: List<LibraryBook>): String {
-    // ADR-0048 / #1890 — the header counts Works, not narrations. The count and
-    // the duration are facts of the model ([libraryHeaderBookCount] /
-    // [libraryHeaderTotalSeconds]); the plural and the formatted time are chrome.
-    val count = libraryHeaderBookCount(books)
-    // spec-46 T08 (#569) — the plural lives in the resource table, so the EN
-    // build says «58 books» instead of a hardcoded Ukrainian form.
-    val countLabel = pluralStringResource(R.plurals.book_count, count, count)
-    val total = libraryHeaderTotalSeconds(books)
-    return if (total > 0L) {
-        "$countLabel · ${formatRemainingTime(total, stringRemainingTimeUnits())}"
+internal fun librarySizeLabel(totals: LibraryTotals): String {
+    val count = pluralStringResource(R.plurals.book_count, totals.bookCount, totals.bookCount)
+    val duration = totals.duration ?: return count
+    return "$count · ${libraryDurationLabel(duration)}"
+}
+
+@Composable
+private fun libraryDurationLabel(duration: LibraryDuration): String {
+    // Rounding 20 seconds up to «at least 1 min» would overstate the lower bound.
+    val time = if (duration.isLowerBound && duration.seconds < 60L) {
+        stringResource(R.string.listen_elapsed_seconds, duration.seconds)
     } else {
-        countLabel
+        formatRemainingTime(duration.seconds, stringRemainingTimeUnits())
     }
+    return if (duration.isLowerBound) stringResource(R.string.lib_duration_at_least, time) else time
 }
 
 /** «Розділ 5 із 14» — a real projection of playback state, or null. */
@@ -1921,17 +1921,6 @@ private fun librarySeriesLabel(book: LibraryBook): String? {
 private fun librarySourceName(book: LibraryBook): String? {
     if (book.isLocal) return stringResource(R.string.lib_source_local)
     return book.sourceName.takeIf { it.isNotBlank() }
-}
-
-/** «разом 23 год 55 хв» — the honest listening time left in a filtered set. */
-@Composable
-private fun libraryRemainingTotal(books: List<LibraryBook>): String {
-    val seconds = books.sumOf { it.remainingSeconds }
-    if (seconds <= 0L) return ""
-    return stringResource(
-        R.string.lib_remaining_total,
-        formatRemainingTime(seconds, stringRemainingTimeUnits())
-    )
 }
 
 /** A full-width, horizontally scrolling shelf of cover tiles. */

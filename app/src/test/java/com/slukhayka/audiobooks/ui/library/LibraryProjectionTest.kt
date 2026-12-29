@@ -4,6 +4,7 @@ import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -149,8 +150,8 @@ class LibraryProjectionTest {
                 val entries = projection.entries("").filterIsInstance<LibraryGridEntry.BookEntry>()
 
                 assertEquals(listOf("a"), entries.map { it.book.book.id })
-                assertEquals(1, libraryHeaderBookCount(projection.shownBooks))
-                assertEquals(100L, libraryHeaderTotalSeconds(projection.shownBooks))
+                assertEquals(1, LibraryTotals(projection.shownBooks).bookCount)
+                assertEquals(100L, LibraryTotals(projection.shownBooks).duration?.seconds)
                 assertEquals("b", projection.continueBook?.book?.id)
                 assertEquals(20L, projection.continueBook?.cumulativePositionSeconds)
                 assertEquals(
@@ -188,6 +189,21 @@ class LibraryProjectionTest {
 
         val blank = project(rows, query = "   ")
         assertFalse("a blank query is not a search", blank.summarisesRemaining)
+    }
+
+    @Test
+    fun `remaining time describes only the visible primaries with a known duration`() {
+        val known = row("a", "k", total = 300L, position = 100L)
+        val sibling = row("b", "k", total = 900L, position = 10L)
+        val unknown = row("c", total = 0L, started = true)
+        val unstarted = row("d", total = 0L)
+        val rows = listOf(known, sibling, unknown, unstarted)
+        val listening = project(rows, filter = LibraryFilter.LISTENING)
+        assertEquals(LibraryDuration(200L, true), listening.remainingDuration)
+        val onlyKnown = project(rows - unknown, filter = LibraryFilter.LISTENING)
+        assertEquals(LibraryDuration(200L, false), onlyKnown.remainingDuration)
+        assertNull(project(rows, filter = LibraryFilter.NEW).remainingDuration)
+        assertNull(project(rows, filter = LibraryFilter.LISTENING, query = "Кобзар").remainingDuration)
     }
 
     @Test

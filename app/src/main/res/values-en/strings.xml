@@ -718,6 +718,7 @@
     <string name="lib_listen_continue_remaining">Listen on · %1$s</string>
     <string name="lib_chapter_of">Chapter %1$d of %2$d</string>
     <string name="lib_series_volume">%1$s · Book %2$d</string>
+    <string name="lib_duration_at_least">at least %1$s</string>
     <string name="lib_remaining_total">%1$s in total</string>
     <string name="lib_progress_done">done</string>
     <string name="lib_progress_new">new</string>

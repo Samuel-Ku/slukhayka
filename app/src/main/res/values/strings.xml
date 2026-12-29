@@ -789,6 +789,7 @@
     <string name="lib_listen_continue_remaining">Слухати далі · %1$s</string>
     <string name="lib_chapter_of">Розділ %1$d із %2$d</string>
     <string name="lib_series_volume">%1$s · Книга %2$d</string>
+    <string name="lib_duration_at_least">щонайменше %1$s</string>
     <string name="lib_remaining_total">разом %1$s</string>
     <string name="lib_progress_done">готово</string>
     <string name="lib_progress_new">новий</string>

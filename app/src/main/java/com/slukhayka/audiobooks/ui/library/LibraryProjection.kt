@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.ui.library
 
+import com.slukhayka.audiobooks.data.duration.DurationBuckets
+
 /**
  * #1284 — the ONE projection of the Книги tab's book area.
  *
@@ -51,6 +53,34 @@ data class LibraryBooksShape(val browsing: Boolean, val gridMode: Boolean) {
     }
 }
 
+/** A positive sum is a lower bound when another primary has no known duration. */
+data class LibraryDuration(val seconds: Long, val isLowerBound: Boolean)
+
+/** One unfiltered snapshot for both the Personal Library header and Statistics. */
+class LibraryTotals(books: List<LibraryBook>) {
+    val bookCount: Int
+    val duration: LibraryDuration?
+
+    init {
+        val cards = workBookCards(books)
+        bookCount = cards.size
+        duration = cards.sumDuration { it.totalDurationSeconds }
+    }
+}
+
+private inline fun List<WorkBookCard>.sumDuration(
+    secondsOf: (LibraryBook) -> Long
+): LibraryDuration? {
+    var seconds = 0L
+    var incomplete = false
+    for (card in this) {
+        // A finished Edition can have zero remaining even when its duration is known.
+        if (DurationBuckets.hasKnownDuration(card.primary.totalDurationSeconds)) seconds += secondsOf(card.primary)
+        else incomplete = true
+    }
+    return if (seconds > 0L) LibraryDuration(seconds, incomplete) else null
+}
+
 /**
  * One projection of the Книги tab's book area.
  *
@@ -90,6 +120,10 @@ class LibraryProjection internal constructor(
      * (ADR-0048) and cannot be counted twice in the header's total.
      */
     val shownBooks: List<LibraryBook> = cards.map { it.primary }
+
+    /** Only matching primaries contribute. A search has a count alone. */
+    val remainingDuration: LibraryDuration? =
+        if (summarisesRemaining) cards.sumDuration { it.remainingSeconds } else null
 
     /**
      * The entry list, with the dense header's remaining-time total resolved by

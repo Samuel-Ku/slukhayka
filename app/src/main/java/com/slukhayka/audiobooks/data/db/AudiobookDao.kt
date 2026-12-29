@@ -2826,16 +2826,27 @@ interface AudiobookDao {
     )
     suspend fun getFeedSnapshot(sourceId: String, feedKey: String, pageCursor: String = ""): FeedSnapshotEntity?
 
+    /** Replaces one collective row and retires a superseded legacy row atomically. */
+    @Transaction
+    suspend fun upsertCollectiveFeedSnapshot(candidate: FeedSnapshotEntity, legacyFeedKey: String? = null) {
+        upsertFeedSnapshot(candidate)
+        if (legacyFeedKey != null) clearFeedSnapshots(candidate.sourceId, legacyFeedKey)
+    }
+
     /** Compares and replaces a collective block under the same Room write transaction. */
     @Transaction
     suspend fun activateCollectiveFeedIfUnchanged(
         expected: CollectiveFeedBlock?, candidate: FeedSnapshotEntity, fallbackFeedKey: String? = null
     ): Boolean {
         val row = getFeedSnapshot(candidate.sourceId, candidate.feedKey, candidate.pageCursor)
-        val observedRow = row ?: fallbackFeedKey?.let { getFeedSnapshot(candidate.sourceId, it, candidate.pageCursor) }
+        val fallback = fallbackFeedKey?.takeIf { legacy ->
+            getCollectiveSourceSnapshots(candidate.sourceId).none { it.feedKey.startsWith("$legacy-") }
+        }
+        val observedRow = row ?: fallback?.let { getFeedSnapshot(candidate.sourceId, it, candidate.pageCursor) }
         val current = observedRow?.let { CollectiveFeedBlockCodec.decode(it.cardsJson) }
         if (current != expected) return false
         upsertFeedSnapshot(candidate)
+        if (fallbackFeedKey != null) clearFeedSnapshots(candidate.sourceId, fallbackFeedKey)
         return true
     }
 
@@ -2845,18 +2856,25 @@ interface AudiobookDao {
         val incoming = CollectiveFeedBlockCodec.decode(candidate.cardsJson) ?: return false
         if (incoming.cards.isEmpty()) return false
         val row = getFeedSnapshot(candidate.sourceId, candidate.feedKey, candidate.pageCursor)
-        val observedRow = row ?: fallbackFeedKey?.let { getFeedSnapshot(candidate.sourceId, it, candidate.pageCursor) }
+        val fallback = fallbackFeedKey?.takeIf { legacy ->
+            getCollectiveSourceSnapshots(candidate.sourceId).none { it.feedKey.startsWith("$legacy-") }
+        }
+        val observedRow = row ?: fallback?.let { getFeedSnapshot(candidate.sourceId, it, candidate.pageCursor) }
         val current = observedRow?.let { CollectiveFeedBlockCodec.decode(it.cardsJson) }
         if (!incoming.isNewerThan(current)) return false
         upsertFeedSnapshot(candidate)
+        if (fallbackFeedKey != null) clearFeedSnapshots(candidate.sourceId, fallbackFeedKey)
         return true
     }
 
     /** Records an attempt on the latest valid collective row in one Room transaction. */
     @Transaction
     suspend fun recordCollectiveFeedAttempt(sourceId: String, feedKey: String, attempt: CollectiveAttempt, fallbackFeedKey: String? = null) {
+        val fallback = fallbackFeedKey?.takeIf { legacy ->
+            getCollectiveSourceSnapshots(sourceId).none { it.feedKey.startsWith("$legacy-") }
+        }
         val row = getFeedSnapshot(sourceId, feedKey)
-            ?: fallbackFeedKey?.let { getFeedSnapshot(sourceId, it) } ?: return
+            ?: fallback?.let { getFeedSnapshot(sourceId, it) } ?: return
         val block = CollectiveFeedBlockCodec.decode(row.cardsJson) ?: return
         // Keep the latest row's cards, identity, version and time window.
         upsertFeedSnapshot(

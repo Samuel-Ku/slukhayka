@@ -115,6 +115,36 @@ class CollectiveOverviewBlocksTest {
     }
 
     @Test
+    fun `overview hides a legacy block once a canonical block exists for its source and kind`() = runBlocking {
+        val local = InMemoryCollectiveFeedBlockStore()
+        val legacy = block("soundbooks", CollectiveBlockKind.COLLECTIONS)
+        val canonicalKey = collectiveBlockKey(
+            "soundbooks",
+            CollectiveBlockKind.COLLECTIONS,
+            "https://sound-books.net/collections/do-a"
+        )
+        val canonical = block("soundbooks", CollectiveBlockKind.COLLECTIONS).copy(
+            blockKey = canonicalKey,
+            provenanceUrl = "https://sound-books.net/collections/do-a",
+            cards = listOf(CollectiveBlockCard(
+                "soundbooks",
+                "https://sound-books.net/new-a",
+                "Нова A",
+                "Автор"
+            ))
+        )
+        local.activate(legacy)
+        local.activate(canonical)
+
+        assertEquals(listOf(canonical), CollectiveOverviewBlocks(local).read(listOf("soundbooks")))
+        val observed = mutableListOf<List<CollectiveFeedBlock>>()
+        CollectiveOverviewBlocks(local).observe(listOf("soundbooks")).take(1).collect {
+            observed += it
+        }
+        assertEquals(listOf(listOf(canonical)), observed)
+    }
+
+    @Test
     fun `one failed persisted read preserves other stored blocks in source order`() = runBlocking {
         val local = InMemoryCollectiveFeedBlockStore()
         val collection = block("soundbooks", CollectiveBlockKind.COLLECTIONS)

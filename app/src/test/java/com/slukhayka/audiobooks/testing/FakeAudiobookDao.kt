@@ -180,6 +180,9 @@ class FakeAudiobookDao(
 
     override suspend fun getAllAudiobooksOnce(): List<BookRow> = booksState.value.map { it.toBookRow() }
 
+    override suspend fun getResumeCandidates(workId: String, mergeKey: String?): List<BookRow> =
+        getAllAudiobooksOnce().filter { it.workId == workId || (mergeKey != null && it.mergeKey == mergeKey) }
+
     override suspend fun getPersonalAudiobooksOnce(): List<BookRow> {
         val personal = libraryEntriesState.value
             .filter { it.origin in PERSONAL_ORIGINS }

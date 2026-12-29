@@ -176,7 +176,7 @@ interface AudiobookDao {
          * Listening State row). The scalar subquery for preferredSpeed never
          * multiplies rows (one progress row per Edition today).
          */
-        private const val BOOK_SELECT = """
+        private const val BOOK_COLUMNS = """
             SELECT a.*,
                    w.seriesTitle AS seriesTitle, w.seriesUrl AS seriesUrl, w.seriesIndex AS seriesIndex,
                    w.id AS workId, w.mergeKey AS mergeKey,
@@ -186,6 +186,9 @@ interface AudiobookDao {
                       JOIN editions e ON e.id = pp.editionId
                      WHERE e.workId = a.id LIMIT 1) AS preferredSpeed,
                    COALESCE((SELECT e.language FROM editions e WHERE e.workId = a.id AND e.language IS NOT NULL AND e.language != '' LIMIT 1), '') AS language
+        """
+
+        private const val BOOK_SELECT = BOOK_COLUMNS + """
             FROM audiobooks a
             LEFT JOIN library_entries le ON le.id = a.id
             LEFT JOIN works w ON w.id = le.workId
@@ -235,6 +238,17 @@ interface AudiobookDao {
     /** One-shot read of every book — the #54 merge-suggestion pool. */
     @Query(BOOK_SELECT)
     suspend fun getAllAudiobooksOnce(): List<BookRow>
+
+    // Start from works so only linked books can match either identity.
+    @Query(
+        BOOK_COLUMNS + """
+            FROM works w
+            JOIN library_entries le ON le.workId = w.id
+            JOIN audiobooks a ON a.id = le.id
+            WHERE w.id = :workId OR w.mergeKey = :mergeKey
+        """
+    )
+    suspend fun getResumeCandidates(workId: String, mergeKey: String?): List<BookRow>
 
     /** BOOK_SELECT projects w.id only through both joins. Technical copies also count. */
     @Query("""

@@ -2,7 +2,6 @@
 <resources>
     <string name="a11y_library_pane">Library</string>
     <string name="a11y_library_more_actions">More library actions</string>
-    <string name="a11y_library_back_to_books">Back to books</string>
     <string name="a11y_library_add">Add audio to the library</string>
     <string name="a11y_library_search">Search the library</string>
     <string name="a11y_library_entry_description">%1$s, %2$s</string>

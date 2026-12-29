@@ -480,7 +480,8 @@ class WidePlayerPaneTest {
         compose.onNodeWithTag("library_sections_menu").performClick()
         awaitTag("library_section_saved")
         compose.onNodeWithTag("library_section_saved").performClick()
-        awaitTag("library_section_back")
+        awaitTag("library_saved_people_header")
+        compose.onNodeWithTag("library_section_back", useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle { viewModel.setShowFullPlayer(true) }
         awaitTag("full_player_screen")
         compose.runOnIdle { backDispatcher.onBackPressed() }
@@ -489,9 +490,9 @@ class WidePlayerPaneTest {
             assertFalse(viewModel.showFullPlayer.value)
             assertEquals(SelectedTab.LIBRARY, viewModel.selectedTab.value)
         }
-        compose.onNodeWithTag("library_section_back").assertIsDisplayed()
+        compose.onNodeWithTag("library_saved_people_header", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { backDispatcher.onBackPressed() }
-        awaitGone("library_section_back")
+        awaitGone("library_saved_people_header")
         awaitTag("library_search")
     }
 

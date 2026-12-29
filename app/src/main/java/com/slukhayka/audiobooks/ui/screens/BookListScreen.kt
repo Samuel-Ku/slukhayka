@@ -25,7 +25,7 @@ import com.slukhayka.audiobooks.ui.theme.*
 
 /**
  * Shared full-screen book list used by the series, genre and person-book
- * screens: a back button, the list's title (with the count as its subtitle,
+ * screens: the list's title (with the count as its subtitle,
  * v1.4 E6), the canonical [BookRow] rows and a friendly empty state. Keeping
  * the layout here means each catalogue screen only wires its own state to it.
  */

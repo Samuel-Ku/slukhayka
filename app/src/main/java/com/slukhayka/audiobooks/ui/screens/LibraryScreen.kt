@@ -557,23 +557,7 @@ fun LibraryScreen(
                 compact = landscapePhone,
                 onSettingsClick = onOpenSettings,
                 actions = {
-                    if (activeTab != 0) {
-                        // A section is open: one explicit way back to the books
-                        // (system back does the same).
-                        IconButton(
-                            onClick = { activeTab = 0 },
-                            modifier = Modifier
-                                .size(AppDimens.TouchTarget)
-                                .testTag("library_section_back")
-                        ) {
-                            Icon(
-                                imageVector = PaperInkIcons.ChevronLeft,
-                                contentDescription = stringResource(
-                                    com.slukhayka.audiobooks.R.string.a11y_library_back_to_books
-                                )
-                            )
-                        }
-                    } else {
+                    if (activeTab == 0) {
                         LibraryHeaderActions(
                             bookmarksCount = allBookmarks.size,
                             peopleCount = bookmarkedPeople.size,

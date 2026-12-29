@@ -108,7 +108,7 @@ internal enum class SettingsDestination(
  * legacy M3 `TopAppBar` — 21 sp system font over the same paper list, a
  * different vocabulary one tap away. The seven destinations now live in the
  * SAME theme as Settings, and their header is the ONE pushed-screen header:
- * [PaperInkTabHeader] in `compact` mode (56 dp, SectionTitle, visible back) —
+ * [PaperInkTabHeader] in `compact` mode (56 dp, SectionTitle) —
  * the pattern the direction already names for sub-screens.
  *
  * The BODIES of these screens are still legacy components: this change is the
@@ -141,8 +141,6 @@ internal fun SettingsDestinationScaffold(
                 .accessibilityModalBackground(modalVisible),
             topBar = {
                 BoxWithConstraints {
-                    // In a narrow pane the back button gets its own line so the
-                    // title can use every available pixel at a large font scale.
                     PaperInkTabHeader(
                         title = title,
                         compact = true,

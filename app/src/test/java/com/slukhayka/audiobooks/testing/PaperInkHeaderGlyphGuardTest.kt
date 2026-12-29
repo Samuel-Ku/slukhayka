@@ -89,9 +89,9 @@ class PaperInkHeaderGlyphGuardTest {
         "Icons.AutoMirrored.Outlined.OpenInNew",
     )
 
-    /** The library's own M3 leftovers: the section back arrow, the saved/imported
+    /** The library's own M3 leftovers: the saved/imported
      *  empty states, the reading-year cards and the bookmark/person rows. The
-     *  family owns the arrow (`ChevronLeft`, auto-mirrored), `Friends`,
+     *  family owns `Friends`,
      *  `Bookmark`, `Flame`, `Trash` and `Person`; `Today`/`DateRange`/
      *  `CalendarMonth`/`Inbox` have no family glyph, so they move to the
      *  Outlined weight (§5.4.7), not to a Filled stand-in. */
@@ -100,7 +100,6 @@ class PaperInkHeaderGlyphGuardTest {
     }
 
     private val libraryRequired: List<String> = listOf(
-        "PaperInkIcons.ChevronLeft",
         "PaperInkIcons.Friends",
         "PaperInkIcons.Bookmark",
         "PaperInkIcons.Flame",
@@ -111,6 +110,21 @@ class PaperInkHeaderGlyphGuardTest {
         "Icons.Outlined.DateRange",
         "Icons.Outlined.CalendarMonth",
     )
+
+    @Test
+    fun appHeadersLeaveBackToAndroid() {
+        val ui = File(repoRoot, "app/src/main/java/com/slukhayka/audiobooks/ui")
+        for (path in listOf(
+            "components/paperink/PaperInkTabHeader.kt",
+            "screens/LibraryScreen.kt",
+            "screens/collections/CollectionPage.kt",
+        )) {
+            val source = File(ui, path).readText()
+            assertFalse("$path duplicates Android Back", Regex("""\.(ChevronLeft|ArrowBack)\b""").containsMatchIn(source))
+        }
+        assertTrue("Source browser keeps history navigation",
+            File(ui, "screens/WebSourceBrowserScreen.kt").readText().contains("webViewInstance?.goBack()"))
+    }
 
     @Test
     fun libraryScreenUsesFamilyOrOutlinedGlyphs() {
@@ -296,8 +310,6 @@ class PaperInkHeaderGlyphGuardTest {
             (Regex("""Icons\.(?:Default|Filled)\.Headphones\b""") to listOf("PaperInkIcons.Headphones")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/components/ChapterDragHandle.kt" to
             (Regex("""Icons\.(?:Default|Filled)\.DragHandle\b""") to listOf("PaperInkIcons.DragHandle")),
-        "app/src/main/java/com/slukhayka/audiobooks/ui/screens/collections/CollectionPage.kt" to
-            (Regex("""Icons\.(?:AutoMirrored\.Filled|Default|Filled)\.ArrowBack\b""") to listOf("PaperInkIcons.ChevronLeft")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/AppLocaleScreen.kt" to
             (Regex("""Icons\.(?:Default|Filled)\.Language\b""") to listOf("PaperInkIcons.Globe")),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/ContentLanguageScreen.kt" to

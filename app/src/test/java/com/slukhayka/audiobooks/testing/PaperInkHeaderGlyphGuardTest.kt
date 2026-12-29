@@ -279,7 +279,8 @@ class PaperInkHeaderGlyphGuardTest {
     /** The stragglers the F11 sweep found last: the Home feed's sort/seen/retry
      *  actions, the import sheet, the people/author empty states, the player's
      *  sleep/speed sheets, the shared gear, the cover placeholder, the chapter
-     *  drag handle, the collection back arrow and the settings sub-screens.
+     *  drag handle and the settings sub-screens. CollectionPage has no back
+     *  glyph left to require. appHeadersLeaveBackToAndroid guards its absence.
      *  Same contract: no M3 Filled where the family or the Outlined weight
      *  owns the value (§5.4.7). */
     private val stragglerRules: Map<String, Pair<Regex, List<String>>> = mapOf(
@@ -321,7 +322,7 @@ class PaperInkHeaderGlyphGuardTest {
     @Test
     fun lastMigratedSurfaceStragglersUseFamilyOrOutlinedGlyphs() {
         // Same non-vacuity contract as the #1656 map: deleting an entry must fail.
-        assertEquals(14, stragglerRules.size)
+        assertEquals(13, stragglerRules.size)
         val offenders = mutableListOf<String>()
         val missing = mutableListOf<String>()
         for ((path, rule) in stragglerRules) {

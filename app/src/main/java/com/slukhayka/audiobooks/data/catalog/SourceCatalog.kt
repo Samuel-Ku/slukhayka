@@ -163,7 +163,8 @@ class SourceCatalog(
     // row. Row-by-row invalidations starve every freshly-switched feed
     // generation, which is exactly why the feed's filters looked dead while
     // the catalogue kept syncing. Identity by default; the composition root
-    // supplies the real Room withTransaction.
+    // supplies the real Room withTransaction. Tombstone sync uses the same
+    // runner to check ownership and clean up one target atomically.
     writeBatchRunner: (suspend (suspend () -> Unit) -> Unit)? = null,
     private val sharedFacetStore: SharedBookMetaStore? = null,
     private val facetSyncCursorStore: FacetSyncCursorStore? = null,
@@ -270,7 +271,7 @@ class SourceCatalog(
         if (sharedFacetStore != null && sharedTombstoneSyncCursorStore != null) {
             SharedTombstoneDeltaSync(
                 sharedFacetStore,
-                RoomTombstoneProjectionWriter(dao),
+                RoomTombstoneProjectionWriter(dao, this.writeBatchRunner),
                 sharedTombstoneSyncCursorStore
             )
         } else {
@@ -2888,12 +2889,8 @@ class SourceCatalog(
         preferredEditionId: String? = null,
         mergeKey: String = ""
     ): AudiobookEntity? {
-        val books = dao.getAllAudiobooksOnce()
+        val books = dao.getResumeCandidates(workId, mergeKey.takeIf { it.isNotBlank() })
             .map { it.toAudiobookEntity() }
-            .filter { book ->
-                book.workId == workId ||
-                    (mergeKey.isNotBlank() && book.mergeKey == mergeKey)
-            }
         if (books.isEmpty()) return null
 
         val resumed = books.mapNotNull { book ->

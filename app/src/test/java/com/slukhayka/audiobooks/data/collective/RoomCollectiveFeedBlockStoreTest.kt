@@ -221,4 +221,143 @@ class RoomCollectiveFeedBlockStoreTest {
 
         assertEquals(7L, store.active(key)!!.revision)
     }
+
+    @Test
+    fun `canonical activation retires a legacy row and its revoked cards`() = runBlocking {
+        val legacyKey = collectiveBlockKey("soundbooks", CollectiveBlockKind.COLLECTIONS)
+        val legacy = collectionBlock(
+            legacyKey,
+            "https://sound-books.net/collections/old",
+            "Стара"
+        ).copy(cards = listOf(
+            CollectiveBlockCard("soundbooks", "https://sound-books.net/old-a", "Стара A", "Автор"),
+            CollectiveBlockCard("soundbooks", "https://sound-books.net/old-b", "Відкликана B", "Автор")
+        ))
+        val canonicalKey = collectiveBlockKey(
+            "soundbooks",
+            CollectiveBlockKind.COLLECTIONS,
+            "https://sound-books.net/collections/do-a"
+        )
+        val canonical = collectionBlock(
+            canonicalKey,
+            "https://sound-books.net/collections/do-a",
+            "Нова A"
+        ).copy(
+            fetchedAt = 2_000L,
+            staleAfter = 2_000L + CollectiveBlockPolicy.DEFAULT_TTL_MS,
+            version = 2L,
+            lastAttempt = CollectiveAttempt(2_000L, CollectiveAttemptStatus.SUCCESS)
+        )
+
+        assertTrue(store.activate(legacy))
+        assertTrue(store.activate(canonical))
+
+        assertNull(dao.getFeedSnapshot("soundbooks", collectiveFeedKey(CollectiveBlockKind.COLLECTIONS)))
+        assertNull(store.active(legacyKey))
+        assertEquals(canonical, store.active(canonicalKey))
+        assertEquals(listOf(canonicalKey), store.keys("soundbooks", CollectiveBlockKind.COLLECTIONS))
+        assertEquals(listOf(canonical), CollectiveOverviewBlocks(store).read(listOf("soundbooks")))
+    }
+
+    @Test
+    fun `pre-existing legacy and canonical rows never duplicate or resurrect revoked cards`() = runBlocking {
+        val legacyKey = collectiveBlockKey("soundbooks", CollectiveBlockKind.COLLECTIONS)
+        val legacy = collectionBlock(
+            legacyKey,
+            "https://sound-books.net/collections/old",
+            "Стара"
+        ).copy(cards = listOf(
+            CollectiveBlockCard("soundbooks", "https://sound-books.net/old-a", "Стара A", "Автор"),
+            CollectiveBlockCard("soundbooks", "https://sound-books.net/old-b", "Відкликана B", "Автор")
+        ))
+        val canonicalKey = collectiveBlockKey(
+            "soundbooks",
+            CollectiveBlockKind.COLLECTIONS,
+            "https://sound-books.net/collections/do-a"
+        )
+        val canonical = collectionBlock(
+            canonicalKey,
+            "https://sound-books.net/collections/do-a",
+            "Нова A"
+        ).copy(
+            fetchedAt = 2_000L,
+            staleAfter = 2_000L + CollectiveBlockPolicy.DEFAULT_TTL_MS,
+            version = 2L,
+            lastAttempt = CollectiveAttempt(2_000L, CollectiveAttemptStatus.SUCCESS)
+        )
+        val legacyFeedKey = collectiveFeedKey(CollectiveBlockKind.COLLECTIONS)
+        for (seeded in listOf(legacy, canonical)) {
+            val ref = parseCollectiveBlockKey(seeded.blockKey)!!
+            dao.upsertFeedSnapshot(
+                FeedSnapshotEntity(
+                    sourceId = seeded.sourceId,
+                    feedKey = collectiveFeedKey(ref),
+                    pageCursor = "",
+                    fetchedAt = seeded.fetchedAt,
+                    cardsJson = CollectiveFeedBlockCodec.encode(seeded)
+                )
+            )
+        }
+        val siblingB = collectiveBlockKey(
+            "soundbooks",
+            CollectiveBlockKind.COLLECTIONS,
+            "https://sound-books.net/collections/do-b"
+        )
+        val legacyRowBefore = dao.getFeedSnapshot("soundbooks", legacyFeedKey)!!
+
+        assertNull("legacy identity is shadowed by the canonical row", store.active(legacyKey))
+        assertFalse(store.hasStoredRow(legacyKey))
+        assertFalse("retired legacy identity cannot activate", store.activate(legacy))
+        assertFalse("retired legacy identity cannot admit newer", store.activateIfNewer(legacy))
+        assertFalse("retired legacy identity cannot replace", store.activateIfUnchanged(legacy, legacy))
+        assertEquals(canonical, store.active(canonicalKey))
+        assertNull("a new sibling must not fall back to the legacy row", store.active(siblingB))
+        assertEquals(listOf(canonicalKey), store.keys("soundbooks", CollectiveBlockKind.COLLECTIONS))
+        assertEquals(listOf(canonical), CollectiveOverviewBlocks(store).read(listOf("soundbooks")))
+
+        store.recordAttempt(siblingB, CollectiveAttempt(3_000L, CollectiveAttemptStatus.TIMEOUT))
+        assertEquals(
+            "an attempt for an absent sibling leaves the legacy row untouched",
+            legacyRowBefore,
+            dao.getFeedSnapshot("soundbooks", legacyFeedKey)
+        )
+    }
+
+    @Test
+    fun `a corrupt canonical row still shadows the legacy row`() = runBlocking {
+        val legacyKey = collectiveBlockKey("soundbooks", CollectiveBlockKind.COLLECTIONS)
+        val legacy = collectionBlock(
+            legacyKey,
+            "https://sound-books.net/collections/old",
+            "Стара"
+        )
+        dao.upsertFeedSnapshot(
+            FeedSnapshotEntity(
+                sourceId = legacy.sourceId,
+                feedKey = collectiveFeedKey(CollectiveBlockKind.COLLECTIONS),
+                pageCursor = "",
+                fetchedAt = legacy.fetchedAt,
+                cardsJson = CollectiveFeedBlockCodec.encode(legacy)
+            )
+        )
+        val canonicalKey = collectiveBlockKey(
+            "soundbooks",
+            CollectiveBlockKind.COLLECTIONS,
+            "https://sound-books.net/collections/do-a"
+        )
+        dao.upsertFeedSnapshot(
+            FeedSnapshotEntity(
+                sourceId = "soundbooks",
+                feedKey = collectiveFeedKey(parseCollectiveBlockKey(canonicalKey)!!),
+                pageCursor = "",
+                fetchedAt = 2_000L,
+                cardsJson = "{not a block}"
+            )
+        )
+
+        assertNull(store.active(legacyKey))
+        assertNull(store.active(canonicalKey))
+        assertEquals(emptyList<String>(), store.keys("soundbooks", CollectiveBlockKind.COLLECTIONS))
+        assertEquals(emptyList<CollectiveFeedBlock>(), CollectiveOverviewBlocks(store).read(listOf("soundbooks")))
+    }
 }

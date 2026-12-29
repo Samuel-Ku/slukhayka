@@ -172,7 +172,7 @@ import kotlinx.coroutines.launch
  * `MainViewModel`, so the single instance is intentionally kept here rather
  * than duplicated.
  */
-class App : Application() {
+open class App : Application() {
 
     private val database by lazy { AudiobookDatabase.getDatabase(this) }
     private val processExitHistory by lazy { AndroidHistoricalProcessExitSource(this) }

@@ -149,11 +149,10 @@ class SharedTombstoneDeltaSync(
  *    mergeKey-derived id every install derives) blocks FUTURE materialization:
  *    the #605 projection writer and every guarded catalog write refuse the
  *    tombstoned work, so a fresh install can never resurrect it;
- *  - the source's catalog CLAIM rows are removed ONLY where no local copy
- *    owns them (no audiobooks row for the work). On an install with a real
- *    copy (the submitter's, or any downloader's) the tombstone lands as a
- *    marker alone — the downloaded files, the Library row and the Listening
- *    State survive untouched and stay playable.
+ *  - a linked library copy keeps its sources and listening state. Without
+ *    that link, WORK cleanup removes the catalog claim but preserves rows
+ *    owned by another work or by a book with local tracks. An unfinished
+ *    save with neither a link nor local track markers can still lose rows.
  *
  * Target scopes (the curator chooses): a WORK tombstone (by mergeKey)
  * removes the whole work's claim surface; a SOURCE tombstone (by normalized

@@ -1,0 +1,41 @@
+version: 2.1
+jobs:
+  web:
+    docker:
+      - image: cimg/node:22.19
+    resource_class: medium
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - npm-v1-{{ arch }}-{{ checksum "web/package-lock.json" }}
+      - run:
+          name: Install pinned web dependencies
+          working_directory: web
+          command: npm ci
+      - save_cache:
+          key: npm-v1-{{ arch }}-{{ checksum "web/package-lock.json" }}
+          paths: [~/.npm]
+      - run:
+          name: Typecheck web
+          working_directory: web
+          command: npm run typecheck
+      - run:
+          name: Test web
+          working_directory: web
+          command: npm test -- --reporter=default --reporter=junit --outputFile=test-results/vitest.xml
+      - store_test_results:
+          path: web/test-results
+  scripts:
+    docker:
+      - image: cimg/python:3.14
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Test repository scripts on Linux
+          command: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+          no_output_timeout: 10m
+workflows:
+  checks:
+    jobs: [web, scripts]

@@ -584,6 +584,10 @@ def record(name: str) -> tuple:
     raise NumberError("невідомий запис: %s" % name)
 
 
+# Key by source, not mtime or path. Same-length mutations must be visible.
+_parse_registry = functools.lru_cache(maxsize=1)(ast.parse)
+
+
 def measured(name: str) -> dict:
     """Реєстр ВИМІРІВ, записаний у дереві: ключ → число.
 
@@ -604,7 +608,7 @@ def measured(name: str) -> dict:
     variable = variables[name]
     path = ROOT / "scripts" / "issue_premise.py"
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = _parse_registry(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError) as error:
         raise NumberError("%s не прочитано: %s" % (path, error))
     for node in tree.body:
@@ -946,7 +950,6 @@ def code_spans(text: str) -> list[str]:
     ]
 
 
-@functools.lru_cache(maxsize=None)
 def declared_options(path: Path) -> set[str] | None:
     """Які опції оголошує скрипт; None — не розібрано (невідомість).
 
@@ -955,7 +958,12 @@ def declared_options(path: Path) -> set[str] | None:
     слабший пін, названий у шапці.
     """
     text = path.read_text(encoding="utf-8")
-    if path.suffix != ".py":
+    return _options_from_source(path.suffix, text)
+
+
+@functools.lru_cache(maxsize=64)
+def _options_from_source(suffix: str, text: str) -> set[str] | None:
+    if suffix != ".py":
         return set(OPTION.findall(text))
     try:
         tree = ast.parse(text)

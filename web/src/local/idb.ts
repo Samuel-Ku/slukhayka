@@ -29,6 +29,7 @@ export interface IdbDatabase {
   get<T>(store: string, key: string | number): Promise<T | null>
   /** Without the hinted index this returns every row. Callers must still filter. */
   getAll<T>(store: string, hint?: IndexHint): Promise<T[]>
+  add<T>(store: string, value: T): Promise<void>
   put<T>(store: string, value: T, key?: string | number): Promise<void>
   delete(store: string, key: string | number): Promise<void>
   clear(store: string): Promise<void>
@@ -88,6 +89,17 @@ export function openListenerDatabase(version = 1, stores: StoreSpec[] = []): Pro
               r.onerror = () => done([])
             } catch {
               done([])
+            }
+          })
+        },
+        add<T>(store: string, value: T): Promise<void> {
+          return new Promise((done) => {
+            try {
+              const tx = raw.transaction(store, 'readwrite')
+              tx.oncomplete = tx.onabort = () => done()
+              tx.objectStore(store).add(value)
+            } catch {
+              done()
             }
           })
         },

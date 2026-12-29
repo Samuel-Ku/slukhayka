@@ -1,3 +1,4 @@
+import { HybridListeningStateStorage } from './hybridListeningState'
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { openListenerDatabase, type IdbDatabase } from './idb'
@@ -9,7 +10,7 @@ import {
   ListeningStateMigrator,
   type ListenerDatabase,
 } from './listeningState'
-import type { LocalListeningStateSnapshot } from '../player/localState'
+import { BrowserStorage, type LocalListeningStateSnapshot } from '../player/localState'
 
 const DAY = 24 * 60 * 60 * 1_000
 
@@ -125,6 +126,20 @@ describe('ListeningStateMigrator', () => {
     expect(storage.getItem('slukhayka.listening.edition-a')).toBeNull()
   })
 
+  it('does not replace newer IndexedDB progress when recovering a skipped browser migration', async () => {
+    const store = new IdbListeningStateStore(fakeOpen())
+    const current = { ...snapshotOf('edition-a', 0), chapterIndex: 7 }
+    await store.saveSnapshot(current)
+    const legacy = JSON.stringify(snapshotOf('edition-a', 0))
+    storage.setItem('slukhayka.listening.edition-a', legacy)
+    storage.setItem('slukhayka.listening.migrated_to_idb', '1')
+
+    const outcome = await bootListenerStorage({ store, storage })
+
+    expect(outcome.snapshots).toEqual([current])
+    expect(storage.getItem('slukhayka.listening.edition-a')).toBe(legacy)
+  })
+
   it('removes unparseable legacy rows without blocking the rest', async () => {
     const store = new IdbListeningStateStore(fakeOpen())
     storage.setItem('slukhayka.listening.broken', '{nope')
@@ -145,6 +160,21 @@ describe('ListeningStateMigrator', () => {
 })
 
 describe('bootListenerStorage', () => {
+  it.each([null, '1'])('recovers browser progress with previous migration marker %s', async (marker) => {
+    const store = new IdbListeningStateStore(fakeOpen())
+    const key = 'slukhayka.listening.edition-a'
+    const snapshot = snapshotOf('edition-a', 615)
+    storage.setItem(key, JSON.stringify(snapshot))
+    if (marker) storage.setItem('slukhayka.listening.migrated_to_idb', marker)
+    const hybrid = new HybridListeningStateStorage(store, new BrowserStorage(storage))
+
+    await hybrid.whenBooted()
+
+    expect(JSON.parse(hybrid.getItem(key)!)).toEqual(snapshot)
+    expect(await store.loadSnapshot('edition-a')).toEqual(snapshot)
+    expect(storage.getItem(key)).toBeNull()
+  })
+
   it('hydrates the synchronous engine store after migration', async () => {
     const store = new IdbListeningStateStore(fakeOpen())
     storage.setItem('slukhayka.listening.edition-a', JSON.stringify(snapshotOf('edition-a')))

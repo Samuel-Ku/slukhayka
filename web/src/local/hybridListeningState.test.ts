@@ -131,6 +131,39 @@ describe('HybridListeningStateStorage', () => {
     expect(JSON.parse(hybrid.getItem(listeningStateKeyFor('ed-4'))!).positionSeconds).toBe(7)
   })
 
+  it.each(['edition', 'all'])('never restores conflicting browser progress after clearing %s', async (scope) => {
+    const storage = new MemoryStorage()
+    const idb = new IdbListeningStateStore()
+    const key = listeningStateKeyFor('ed-4')
+    storage.setItem(key, JSON.stringify(snapshotOf('ed-4', 7)))
+    await idb.saveSnapshot(snapshotOf('ed-4', 91))
+    const hybrid = new HybridListeningStateStorage(idb, storage)
+    await hybrid.whenBooted()
+
+    if (scope === 'all') await hybrid.clearListeningSnapshots()
+    else hybrid.removeItem(key)
+
+    const reopened = new HybridListeningStateStorage(idb, storage)
+    await reopened.whenBooted()
+    expect(reopened.getItem(key)).toBeNull()
+    expect(storage.getItem(key)).toBeNull()
+  })
+
+  it('clears IndexedDB even when legacy storage becomes inaccessible after boot', async () => {
+    const storage = new MemoryStorage()
+    const idb = new IdbListeningStateStore()
+    await idb.saveSnapshot(snapshotOf('ed-4'))
+    await idb.saveSnapshot(snapshotOf('ed-5'))
+    const hybrid = new HybridListeningStateStorage(idb, storage)
+    await hybrid.whenBooted()
+    storage.removeItem = storage.key = () => { throw new Error('Storage disabled') }
+
+    await hybrid.clearSnapshot('ed-4')
+    expect(await idb.loadSnapshot('ed-4')).toBeNull()
+    await hybrid.clearListeningSnapshots()
+    expect(await idb.allSnapshots()).toEqual([])
+  })
+
   it('reports the eviction verdict from the boot outcome', async () => {
     const storage = new MemoryStorage()
     storage.setItem('slukhayka.idb.last_seen', String(Date.now() - EVICTION_SUSPECT_MS - DAY))

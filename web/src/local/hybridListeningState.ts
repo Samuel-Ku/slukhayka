@@ -15,9 +15,11 @@
  */
 import {
   bootListenerStorage,
+  collectLegacyListeningRows,
   requestPersistentStorage,
   type BootOutcome,
   type ListenerDatabase,
+  type MigrationStorage,
 } from './listeningState'
 import { listeningStateKey, parseSnapshotValue, type StorageLike } from '../player/localState'
 
@@ -40,7 +42,7 @@ export class HybridListeningStateStorage implements StorageLike {
 
   constructor(
     private readonly store: ListenerDatabase,
-    private readonly storage: StorageLike,
+    private readonly storage: MigrationStorage,
     private readonly now: () => number = () => Date.now(),
   ) {}
 
@@ -116,10 +118,25 @@ export class HybridListeningStateStorage implements StorageLike {
   }
 
   removeItem(key: string): void {
+    const editionId = editionIdFromListeningKey(key)
+    if (editionId !== null) void this.clearSnapshot(editionId)
+    else {
+      this.memory.delete(key)
+      this.pending.delete(key)
+    }
+  }
+
+  async clearSnapshot(editionId: string): Promise<void> {
+    const key = listeningStateKeyFor(editionId)
     this.memory.delete(key)
     this.pending.delete(key)
-    const editionId = editionIdFromListeningKey(key)
-    if (editionId !== null && this.booted !== null) void this.store.clearSnapshot(editionId)
+    // An unconfirmed legacy copy must not restore a position the listener cleared.
+    try {
+      this.storage.removeItem(key)
+    } catch {
+      // A revoked localStorage permission must not block the IndexedDB reset.
+    }
+    if (this.booted !== null) await this.store.clearSnapshot(editionId)
   }
 
   /**
@@ -135,6 +152,11 @@ export class HybridListeningStateStorage implements StorageLike {
       if (editionIdFromListeningKey(key) !== null) this.memory.delete(key)
     }
     this.pending.clear()
+    try {
+      for (const row of collectLegacyListeningRows(this.storage)) this.storage.removeItem(row.key)
+    } catch {
+      // IndexedDB may still be available after localStorage access is revoked.
+    }
     if (this.booted !== null) await this.store.clearAllSnapshots()
   }
 }

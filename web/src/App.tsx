@@ -824,7 +824,10 @@ export function App({
       <Library
         domainStore={domainStore}
         linkStore={linkStore}
-        listening={idbStore}
+        listening={{
+          allSnapshots: () => idbStore.allSnapshots(),
+          clearSnapshot: (editionId) => hybrid.clearSnapshot(editionId),
+        }}
         pushAfterChange={(mergeKey) => relationships.pushAfterChange(mergeKey)}
         personBookmarks={personBookmarks}
         onOpen={(view) =>

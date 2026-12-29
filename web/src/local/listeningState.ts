@@ -32,6 +32,10 @@ import { parseSnapshotValue, type LocalListeningStateSnapshot } from '../player/
 const STORE = LISTENING_STATE_STORE
 const HEARTBEAT_KEY = 'slukhayka.idb.last_seen'
 const MIGRATED_KEY = 'slukhayka.listening.migrated_to_idb'
+// Version 1 could mark an empty scan through a non-enumerable BrowserStorage.
+const MIGRATION_VERSION = '2'
+
+export type MigrationStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'length' | 'key'>
 
 /** Suspiciously quiet for this long with an empty store = likely eviction. */
 export const EVICTION_SUSPECT_MS = 7 * 24 * 60 * 60 * 1_000
@@ -48,7 +52,7 @@ export interface BootOutcome {
 
 export interface ListenerDatabase {
   loadSnapshot(editionId: string): Promise<LocalListeningStateSnapshot | null>
-  saveSnapshot(snapshot: LocalListeningStateSnapshot): Promise<void>
+  saveSnapshot(snapshot: LocalListeningStateSnapshot, mode?: 'insert-only'): Promise<void>
   clearSnapshot(editionId: string): Promise<void>
   /** Every valid snapshot, for hydration. */
   allSnapshots(): Promise<LocalListeningStateSnapshot[]>
@@ -85,10 +89,12 @@ export class IdbListeningStateStore implements ListenerDatabase {
     return record === null ? null : parseSnapshotValue(record.snapshot)
   }
 
-  async saveSnapshot(snapshot: LocalListeningStateSnapshot): Promise<void> {
+  async saveSnapshot(snapshot: LocalListeningStateSnapshot, mode?: 'insert-only'): Promise<void> {
     const db = await this.ready()
     if (db === null) return
-    await db.put(STORE, { editionId: snapshot.editionId, updatedAt: this.now(), snapshot })
+    const record = { editionId: snapshot.editionId, updatedAt: this.now(), snapshot }
+    if (mode === 'insert-only') await db.add(STORE, record)
+    else await db.put(STORE, record)
   }
 
   async clearSnapshot(editionId: string): Promise<void> {
@@ -145,11 +151,7 @@ export function collectLegacyListeningRows(storage: {
 export class ListeningStateMigrator {
   constructor(
     private readonly store: ListenerDatabase,
-    private readonly storage: {
-      getItem(key: string): string | null
-      setItem(key: string, value: string): void
-      removeItem(key: string): void
-    },
+    private readonly storage: MigrationStorage,
   ) {}
 
   /**
@@ -158,7 +160,7 @@ export class ListeningStateMigrator {
    * the migrated snapshot count.
    */
   async migrate(): Promise<number> {
-    if (this.storage.getItem(MIGRATED_KEY) === '1') return 0
+    if (this.storage.getItem(MIGRATED_KEY) === MIGRATION_VERSION) return 0
     let migrated = 0
     let leftover = false
     for (const row of collectLegacyListeningRows(this.storage)) {
@@ -174,9 +176,19 @@ export class ListeningStateMigrator {
         this.storage.removeItem(row.key)
         continue
       }
-      await this.store.saveSnapshot(snapshot)
+      // A missed migration may coexist with subsequent playback, even in a different tab.
+      await this.store.saveSnapshot(snapshot, 'insert-only')
       const confirmed = await this.store.loadSnapshot(snapshot.editionId)
-      if (confirmed !== null && confirmed.positionSeconds === snapshot.positionSeconds) {
+      if (
+        confirmed !== null &&
+        confirmed.editionId === snapshot.editionId &&
+        confirmed.chapterIndex === snapshot.chapterIndex &&
+        confirmed.positionSeconds === snapshot.positionSeconds &&
+        confirmed.isCompleted === snapshot.isCompleted &&
+        confirmed.preferredSpeed === snapshot.preferredSpeed &&
+        confirmed.lastPausedAtEpochMs === snapshot.lastPausedAtEpochMs &&
+        this.storage.getItem(row.key) === row.value
+      ) {
         this.storage.removeItem(row.key)
         migrated += 1
       } else {
@@ -186,7 +198,7 @@ export class ListeningStateMigrator {
     }
     // The done-marker is set only when nothing was left unconfirmed —
     // otherwise the next boot must retry, not skip.
-    if (!leftover) this.storage.setItem(MIGRATED_KEY, '1')
+    if (!leftover) this.storage.setItem(MIGRATED_KEY, MIGRATION_VERSION)
     return migrated
   }
 }
@@ -208,11 +220,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
 /** The engine's synchronous facade is hydrated from this boot sequence. */
 export async function bootListenerStorage(deps: {
   store: ListenerDatabase
-  storage: {
-    getItem(key: string): string | null
-    setItem(key: string, value: string): void
-    removeItem(key: string): void
-  }
+  storage: MigrationStorage
   now?: () => number
 }): Promise<BootOutcome> {
   const now = deps.now ?? (() => Date.now())

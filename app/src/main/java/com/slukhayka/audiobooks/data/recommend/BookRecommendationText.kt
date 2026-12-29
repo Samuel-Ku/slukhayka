@@ -9,6 +9,8 @@ object BookRecommendationText {
     private val html = Regex("<[^>]+>")
     private val quotedHtml = Regex("<\\s*/?\\s*(?:q|blockquote)(?=[\\s/>]|$)", RegexOption.IGNORE_CASE)
     private val doubleQuotes = setOf('"', '“', '”', '„', '«', '»', '‹', '›')
+    // A single quote between letters is an apostrophe, not a quotation boundary.
+    private val singleQuotes = Regex("""[‘‚]|(?<![\p{L}\p{N}])['’]|['’](?![\p{L}\p{N}])""")
     private val whitespace = Regex("\\s+")
     private val sourceSuffix = Regex("\\s*[-–—|]\\s*([Аа]удіокниг(?:а|и)?|[Сс]лухати онлайн|4read).*$")
 
@@ -76,6 +78,7 @@ object BookRecommendationText {
             if (hasAmbiguousEntity(prefix)) continue
             if (prefix.lastOrNull() in listOf('"', '\'', '“', '‘', '«', '‹', '„', '‚')) continue
             if (prefix.count { it in doubleQuotes } % 2 == 1) continue
+            if (singleQuotes.findAll(prefix).count() % 2 == 1) continue
             // Cleaning must not hide quoted/markup/control characters within operation URLs.
             val rawStart = rawDescription.indexOf(instruction)
             if (rawStart < 0 || rawStart != rawDescription.lastIndexOf(instruction)) continue

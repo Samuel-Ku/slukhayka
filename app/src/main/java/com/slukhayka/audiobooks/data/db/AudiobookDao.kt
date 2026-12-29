@@ -966,10 +966,22 @@ interface AudiobookDao {
      */
     @Transaction
     suspend fun upsertWorkWithSource(work: WorkEntity, workSource: WorkSourceEntity) {
+        storeWorkWithSource(work, workSource, indexRowAbsent = false)
+    }
+
+    /** Only for a new Work checked against works_fts in the same snapshot transaction. */
+    @Transaction
+    suspend fun upsertUnindexedSnapshotWork(work: WorkEntity, workSource: WorkSourceEntity) {
+        storeWorkWithSource(work, workSource, indexRowAbsent = true)
+    }
+
+    private suspend fun storeWorkWithSource(
+        work: WorkEntity, workSource: WorkSourceEntity, indexRowAbsent: Boolean
+    ) {
         upsertWork(work)
         upsertWorkSource(workSource)
         // #823 — the new Work joins the search index in the same transaction.
-        refreshWorkSearchIndex(work.id)
+        rewriteWorkSearchIndex(work.id, indexRowAbsent)
     }
 
     /**
@@ -1218,6 +1230,10 @@ interface AudiobookDao {
      */
     @Transaction
     suspend fun refreshWorkSearchIndex(workId: String) {
+        rewriteWorkSearchIndex(workId, indexRowAbsent = false)
+    }
+
+    private suspend fun rewriteWorkSearchIndex(workId: String, indexRowAbsent: Boolean) {
         val work = getWorkById(workId) ?: return
         val sourceClaims = getWorkSourcesForWorkSync(workId)
         if (work.mergeKey.isBlank() || isBookTombstoned(work.id) ||
@@ -1242,7 +1258,7 @@ interface AudiobookDao {
             catalogGenresForKeys(listOf(workId)).map { it.label } +
             knownEntries.flatMap { listOf(it.genre, it.description) } + catalogDescriptions)
             .filter { it.isNotBlank() }.distinct().joinToString(" ")
-        deleteWorkSearchRows(workId)
+        if (!indexRowAbsent) deleteWorkSearchRows(workId)
         insertWorkSearchRow(
             workId = workId,
             title = SearchIndexNormalize.searchableTitleField(work.title),

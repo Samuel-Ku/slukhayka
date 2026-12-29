@@ -4,6 +4,10 @@ import androidx.paging.PagingSource
 import androidx.room.*
 import com.slukhayka.audiobooks.data.facets.EditionAvailabilityPolicy
 import com.slukhayka.audiobooks.data.authors.AuthorSummary
+import com.slukhayka.audiobooks.data.collective.CollectiveAttempt
+import com.slukhayka.audiobooks.data.collective.CollectiveFeedBlock
+import com.slukhayka.audiobooks.data.collective.isNewerThan
+import com.slukhayka.audiobooks.data.collective.CollectiveFeedBlockCodec
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
 import com.slukhayka.audiobooks.data.entries.PERSONAL_ORIGIN_SQL_LIST
 import com.slukhayka.audiobooks.data.source.SourceRegistry
@@ -2822,12 +2826,75 @@ interface AudiobookDao {
     )
     suspend fun getFeedSnapshot(sourceId: String, feedKey: String, pageCursor: String = ""): FeedSnapshotEntity?
 
+    /** Compares and replaces a collective block under the same Room write transaction. */
+    @Transaction
+    suspend fun activateCollectiveFeedIfUnchanged(
+        expected: CollectiveFeedBlock?, candidate: FeedSnapshotEntity, fallbackFeedKey: String? = null
+    ): Boolean {
+        val row = getFeedSnapshot(candidate.sourceId, candidate.feedKey, candidate.pageCursor)
+        val observedRow = row ?: fallbackFeedKey?.let { getFeedSnapshot(candidate.sourceId, it, candidate.pageCursor) }
+        val current = observedRow?.let { CollectiveFeedBlockCodec.decode(it.cardsJson) }
+        if (current != expected) return false
+        upsertFeedSnapshot(candidate)
+        return true
+    }
+
+    /** Admits the newest observed whole collective block in one Room write transaction. */
+    @Transaction
+    suspend fun activateCollectiveFeedIfNewer(candidate: FeedSnapshotEntity, fallbackFeedKey: String? = null): Boolean {
+        val incoming = CollectiveFeedBlockCodec.decode(candidate.cardsJson) ?: return false
+        if (incoming.cards.isEmpty()) return false
+        val row = getFeedSnapshot(candidate.sourceId, candidate.feedKey, candidate.pageCursor)
+        val observedRow = row ?: fallbackFeedKey?.let { getFeedSnapshot(candidate.sourceId, it, candidate.pageCursor) }
+        val current = observedRow?.let { CollectiveFeedBlockCodec.decode(it.cardsJson) }
+        if (!incoming.isNewerThan(current)) return false
+        upsertFeedSnapshot(candidate)
+        return true
+    }
+
+    /** Records an attempt on the latest valid collective row in one Room transaction. */
+    @Transaction
+    suspend fun recordCollectiveFeedAttempt(sourceId: String, feedKey: String, attempt: CollectiveAttempt, fallbackFeedKey: String? = null) {
+        val row = getFeedSnapshot(sourceId, feedKey)
+            ?: fallbackFeedKey?.let { getFeedSnapshot(sourceId, it) } ?: return
+        val block = CollectiveFeedBlockCodec.decode(row.cardsJson) ?: return
+        // Keep the latest row's cards, identity, version and time window.
+        upsertFeedSnapshot(
+            row.copy(cardsJson = CollectiveFeedBlockCodec.encode(block.copy(lastAttempt = attempt)))
+        )
+    }
+
+    /** A late shared acknowledgement cannot relabel a concurrently activated row. */
+    @Transaction
+    suspend fun recordCollectiveFeedRevision(sourceId: String, feedKey: String, revision: Long, expectedVersion: Long) {
+        val row = getFeedSnapshot(sourceId, feedKey) ?: return
+        val block = CollectiveFeedBlockCodec.decode(row.cardsJson) ?: return
+        if (block.version != expectedVersion) return
+        upsertFeedSnapshot(row.copy(cardsJson = CollectiveFeedBlockCodec.encode(block.copy(revision = revision))))
+    }
+
     /** Every snapshot row of one feed, page order — a multi-page pull reads as one. */
     @Query(
         "SELECT * FROM feed_snapshots WHERE sourceId = :sourceId AND feedKey = :feedKey " +
             "ORDER BY pageCursor ASC"
     )
     suspend fun getFeedSnapshots(sourceId: String, feedKey: String): List<FeedSnapshotEntity>
+
+    /** Payload-bearing local observation of exactly the requested collective rows. */
+    @Query(
+        "SELECT * FROM feed_snapshots WHERE pageCursor = '' " +
+            "AND (sourceId || '|' || feedKey) IN (:snapshotKeys) ORDER BY sourceId, feedKey"
+    )
+    fun observeCollectiveFeedSnapshots(snapshotKeys: List<String>): Flow<List<FeedSnapshotEntity>>
+
+    /** All collective identities of these sources, not only the legacy source/kind keys. */
+    @Query("SELECT * FROM feed_snapshots WHERE pageCursor = '' AND sourceId IN (:sourceIds) " +
+        "AND feedKey LIKE 'collective-%' ORDER BY sourceId, feedKey")
+    fun observeCollectiveSourceSnapshots(sourceIds: List<String>): Flow<List<FeedSnapshotEntity>>
+
+    @Query("SELECT * FROM feed_snapshots WHERE pageCursor = '' AND sourceId = :sourceId " +
+        "AND feedKey LIKE 'collective-%' ORDER BY feedKey")
+    suspend fun getCollectiveSourceSnapshots(sourceId: String): List<FeedSnapshotEntity>
 
     /** Drops one feed's snapshots (a changed page-cursor shape invalidates the old rows). */
     @Query("DELETE FROM feed_snapshots WHERE sourceId = :sourceId AND feedKey = :feedKey")

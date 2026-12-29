@@ -68,6 +68,12 @@ class CIPathScopeTest(unittest.TestCase):
         self.write("web/src/worker/fixtures/soundbooks-categories.html", "genres")
         self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))
 
+    def test_e5_asset_inputs_trigger_android_verification(self):
+        for suffix in ("sh", "sha256"):
+            self.write("scripts/e5-assets." + suffix, "changed")
+            self.assertEqual({"android": "true", "web": "false"}, self.classify(self.commit()))
+            self.base = self.git("rev-parse", "HEAD")
+
     def test_move_from_android_to_web_still_checks_both(self):
         (self.root / "web").mkdir()
         (self.root / "app/AndroidManifest.xml").rename(self.root / "web/index.html")

@@ -424,31 +424,7 @@ dependencies {
 val downloadE5Model by tasks.registering(Exec::class) {
   group = "verification"
   description = "Downloads the multilingual-e5-small int8 ONNX model + tokenizer into app/src/main/assets/models/e5"
-  val assetsDir = file("src/main/assets/models/e5")
-  val modelFile = assetsDir.resolve("model.onnx")
-  doFirst {
-    assetsDir.mkdirs()
-    if (modelFile.exists()) {
-      logger.lifecycle("model.onnx already present — skipping download")
-    } else {
-      logger.lifecycle("downloading multilingual-e5-small int8 ONNX (~118 MB)...")
-    }
-  }
-  commandLine(
-    "bash", "-c",
-    """
-      set -e
-      mkdir -p "${'$'}(pwd)/src/main/assets/models/e5"
-      if [ ! -f src/main/assets/models/e5/model.onnx ]; then
-        curl -sL --max-time 1200 -o src/main/assets/models/e5/model.onnx \
-          "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/onnx/model_quantized.onnx"
-      fi
-      if [ ! -f src/main/assets/models/e5/tokenizer.json ]; then
-        curl -sL --max-time 120 -o src/main/assets/models/e5/tokenizer.json \
-          "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/tokenizer.json"
-      fi
-    """.trimIndent()
-  )
+  commandLine("bash", rootProject.file("scripts/e5-assets.sh"), "download")
 }
 
 // spec-26 T4: the residual-measurement gate — runUniverseResidualEval. A
@@ -748,18 +724,11 @@ tasks.matching { it.javaClass.name.startsWith("com.chaquo.python") }
 // is a build failure, not a silent keyword-only APK. `downloadE5Model` is the
 // only supported way to produce the assets, and this task is wired into the
 // release pipeline so the failure is mechanical instead of invisible.
-val verifyE5ModelAssets = tasks.register("verifyE5ModelAssets") {
+val verifyE5ModelAssets = tasks.register<Exec>("verifyE5ModelAssets") {
     group = "verification"
-    description = "Fails when a release build lacks the E5 model + tokenizer assets (#487)"
-    val modelFile = file("src/main/assets/models/e5/model.onnx")
-    val tokenizerFile = file("src/main/assets/models/e5/tokenizer.json")
-    inputs.files(modelFile, tokenizerFile).optional()
-    doLast {
-        val missing = listOf(modelFile, tokenizerFile).filterNot { it.isFile }
-        check(missing.isEmpty()) {
-            "Release build requires the E5 model assets; run ./gradlew downloadE5Model. Missing: $missing"
-        }
-    }
+    description = "Checks both release E5 assets against their pinned SHA-256 digests"
+    mustRunAfter("downloadE5Model")
+    commandLine("bash", rootProject.file("scripts/e5-assets.sh"), "verify")
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     dependsOn(verifyE5ModelAssets)

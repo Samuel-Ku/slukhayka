@@ -1,10 +1,12 @@
 package com.slukhayka.audiobooks.data.db
 
 import android.content.Context
+import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,11 +24,7 @@ import java.io.File
  * `origin = 'UNKNOWN'` and the library query — which filters on
  * `origin IN ('EXPLICIT_SAVE','EXPLICIT_IMPORT')` — hides them forever.
  *
- * The fix is not "promote more rows by a better guess". At schema 46 a `library_entries` row
- * could only be created by an explicit user action, so `UNKNOWN` there is not an unknown
- * origin: it is "the column did not exist yet". This test pins the invariant the owner
- * actually needs — **every book that was in the library before the migration is in the
- * library after it** — and it fails on `main` (1 of 211) until the migration is corrected.
+ * The 55→56 repair must restore even entries without listening evidence.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -36,7 +34,7 @@ class LegacyLibraryRestoreMigrationTest {
 
     /**
      * The owner's real shape, not a convenient one: many books, almost no listening
-     * evidence. A fixture with one favourite and one listened book would pass on `main`,
+     * evidence. A fixture with one favourite and one listened book would pass before the repair,
      * which is exactly how the regression shipped.
      */
     private val seededBooks = 211
@@ -76,11 +74,15 @@ class LegacyLibraryRestoreMigrationTest {
                         // throws SQLiteConstraintException instead of proving anything.
                         for (i in 0 until seededBooks) {
                             db.execSQL(
+                                "INSERT INTO works (id, mergeKey, title, author, addedAt) " +
+                                    "VALUES ('w$i', 'key$i', 'Book $i', 'A', 1700000000000)"
+                            )
+                            db.execSQL(
                                 "INSERT INTO audiobooks " +
                                     "(id, title, author, narrator, description, coverDrawableRes, " +
                                     "genre, sourceUrl, isDownloaded, totalDurationSeconds, " +
                                     "totalChapters, rating) " +
-                                    "VALUES ('w$i', 'Book $i', 'A', 'N', 'D', 0, 'G', '', 0, 0, 0, 0.0)"
+                                    "VALUES ('e$i', 'Book $i', 'A', 'N', 'D', 0, 'G', '', 0, 0, 0, 0.0)"
                             )
                             db.execSQL(
                                 "INSERT INTO library_entries " +
@@ -96,15 +98,6 @@ class LegacyLibraryRestoreMigrationTest {
         ).also { it.writableDatabase }
     }
 
-    private fun rawDb(name: String, version: Int): SupportSQLiteDatabase =
-        FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
-                .callback(object : SupportSQLiteOpenHelper.Callback(version) {
-                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
-                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                }).build()
-        ).writableDatabase
-
     private val migrations46ToCurrent = arrayOf(
         AudiobookDatabase.MIGRATION_46_47,
         AudiobookDatabase.MIGRATION_47_48,
@@ -118,69 +111,68 @@ class LegacyLibraryRestoreMigrationTest {
         AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58,
     )
 
-    /** Counts exactly what the library screen counts — the same predicate the DAO uses. */
-    private fun visibleToLibrary(db: SupportSQLiteDatabase): Int =
-        db.query(
-            "SELECT COUNT(*) FROM library_entries le " +
-                "JOIN audiobooks a ON a.id = le.workId " +
-                "WHERE le.origin IN ('EXPLICIT_SAVE','EXPLICIT_IMPORT')"
-        ).use { it.moveToFirst(); it.getInt(0) }
-
-    @Test
-    fun `every book saved before origin existed is visible in the library after migration`() {
-        val name = "legacy-restore.db"
+    private fun restore(
+        name: String,
+        seed: (SupportSQLiteDatabase) -> Unit = {},
+        verify: suspend (AudiobookDao) -> Unit,
+    ) {
         context.deleteDatabase(name)
-
-        val helper = openV46(name)
         try {
-            helper.writableDatabase.close()
-        } catch (_: Exception) {
-            // The helper holds the only handle; closing it is best-effort.
-        }
-
-        val db = rawDb(name, 46)
-        try {
-            val before = db.query("SELECT COUNT(*) FROM library_entries")
-                .use { it.moveToFirst(); it.getInt(0) }
-            assertEquals("fixture must reproduce the owner's library", seededBooks, before)
-
-            for (migration in migrations46ToCurrent) migration.migrate(db)
-            db.version = 58
-
-            assertEquals(
-                "every book the owner had must survive the migration into the library",
-                seededBooks,
-                visibleToLibrary(db),
-            )
+            openV46(name).use { seed(it.writableDatabase) }
+            val db = Room.databaseBuilder(context, AudiobookDatabase::class.java, name)
+                .addMigrations(*migrations46ToCurrent)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                runBlocking { verify(db.audiobookDao()) }
+            } finally {
+                db.close()
+            }
         } finally {
-            db.close()
             context.deleteDatabase(name)
         }
     }
 
     @Test
-    fun `favorite remains marked while all legacy books stay visible`() {
-        val name = "legacy-restore-favourite.db"
-        context.deleteDatabase(name)
-
-        val helper = openV46(name)
-        try {
-            helper.writableDatabase.close()
-        } catch (_: Exception) {
+    fun `every book saved before origin existed is visible in the library after migration`() {
+        restore("legacy-restore.db") { dao ->
+            val books = dao.getPersonalAudiobooksOnce()
+            assertEquals(seededBooks, books.size)
+            assertEquals(
+                (0 until seededBooks).associate { "e$it" to "w$it" },
+                books.associate { it.id to it.workId },
+            )
+            assertEquals("e0", books.single { it.isFavorite }.id)
         }
+    }
 
-        val db = rawDb(name, 46)
-        try {
-            for (migration in migrations46ToCurrent) migration.migrate(db)
-            db.version = 58
-
-            db.query("SELECT COUNT(*) FROM library_entries WHERE isFavorite = 1")
-                .use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
-
-            assertEquals(seededBooks, visibleToLibrary(db))
-        } finally {
-            db.close()
-            context.deleteDatabase(name)
+    @Test
+    fun `restored bookmark and listening position belong to the same personal book`() {
+        restore("legacy-restore-progress.db", seed = { db ->
+            db.execSQL(
+                "INSERT INTO editions (id, workId, language, narrator, totalChapters, totalDurationSeconds) " +
+                    "VALUES ('edition1', 'e1', 'uk', 'N', 1, 600)"
+            )
+            db.execSQL(
+                "INSERT INTO bookmarks (bookId, editionId, chapterIndex, chapterTitle, timestampSeconds, note, createdAt) " +
+                    "VALUES ('e1', 'edition1', 0, 'Chapter', 42, 'Remember', 1700000000002)"
+            )
+            db.execSQL(
+                "INSERT INTO playback_progress (editionId, bookId, currentChapterIndex, currentPositionSeconds, " +
+                    "lastListenedAt, isCompleted, preferredSpeed) " +
+                    "VALUES ('edition1', 'e1', 0, 123, 1700000000003, 0, 1.25)"
+            )
+        }) { dao ->
+            val book = dao.getPersonalAudiobooksOnce().single { it.workId == "w1" }
+            assertEquals("e1", book.id)
+            assertEquals(1.25f, book.preferredSpeed)
+            val bookmark = dao.getBookmarksForBookSync(book.id).single()
+            assertEquals("edition1", bookmark.editionId)
+            assertEquals(42L, bookmark.timestampSeconds)
+            assertEquals("Remember", bookmark.note)
+            val progress = checkNotNull(dao.getPlaybackProgressSync(book.id))
+            assertEquals("edition1", progress.editionId)
+            assertEquals(123L, progress.currentPositionSeconds)
         }
     }
 }

@@ -14,6 +14,11 @@ class CheckoutScopeTest(unittest.TestCase):
             with self.subTest(job=job):
                 scope = "web" if job == "web" else "android"
                 steps = re.split(r"^  [\w-]+:", workflow.split(f"\n  {job}:\n", 1)[1], maxsplit=1, flags=re.M)[0]
+                # Step guards alone still allocate a runner per matrix entry.
+                header = steps.split("    steps:", 1)[0]
+                release_dependency = job in ("jvm-partitions", "accessibility-api35")
+                prefix = "github.event_name != 'pull_request' || " if release_dependency else ""
+                self.assertIn(f"    if: {prefix}needs.classify.outputs.{scope} == 'true'", header.splitlines())
                 checkout = steps.split("      - name: Checkout\n", 1)[1].split("      - name:", 1)[0]
                 self.assertIn(f"if: needs.classify.outputs.{scope} == 'true'", checkout)
                 self.assertIn("uses: actions/checkout@", checkout)

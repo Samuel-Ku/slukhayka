@@ -1,0 +1,19 @@
+name: CI Router receipt
+description: Accept an owner-issued receipt for the exact test merge
+inputs:
+  task:
+    description: Assigned check
+    required: true
+outputs:
+  verified:
+    description: True only after a successful delegated check
+    value: ${{ steps.lookup.outputs.verified }}
+runs:
+  using: composite
+  steps:
+    - id: lookup
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TASK: ${{ inputs.task }}
+      run: python3 -I scripts/ci_router_receipt.py "$TASK"

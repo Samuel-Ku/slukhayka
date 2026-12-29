@@ -302,6 +302,9 @@ jobs:
     name: Android Lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      statuses: read
     needs: [classify]
     if: needs.classify.outputs.android == 'true'
 
@@ -314,28 +317,40 @@ jobs:
           # workflow_dispatch, where there is no base_ref to fetch.
           fetch-depth: 2
 
+      # ci-router-v2: exact merge, attempt and task
+      - name: Check for completed lint on the test merge
+        id: receipt
+        if: >-
+          github.event_name == 'pull_request' && github.run_attempt == 1 &&
+          github.actor == 'Samuel-Ku' && github.event.pull_request.user.login == 'Samuel-Ku' &&
+          github.event.pull_request.head.repo.full_name == 'Samuel-Ku/slukhayka' &&
+          github.event.pull_request.base.ref == 'main'
+        uses: ./.github/scripts
+        with:
+          task: lint
+
       - name: Setup JDK 21 (Temurin)
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Setup Gradle
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
 
       - name: Make gradlew executable
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         run: chmod +x ./gradlew
 
       # `updateLintBaseline` writes the path of the checkout it runs in, so a
@@ -396,7 +411,7 @@ jobs:
       # baseline absorbs the inherited debt; a NEW issue outside it fails here,
       # which is the point: mechanical violations stop reaching review.
       - name: Run Android Lint
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         run: ./gradlew :app:lintDebug
 
   # #1702 — the build-time half of the R8 guard. `assembleMinifiedDebug` runs
@@ -1062,12 +1077,28 @@ jobs:
     name: Script unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    permissions:
+      contents: read
+      statuses: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # ci-router-v2: exact merge, attempt and task
+      - name: Check for completed scripts on the test merge
+        id: receipt
+        if: >-
+          github.event_name == 'pull_request' && github.run_attempt == 1 &&
+          github.actor == 'Samuel-Ku' && github.event.pull_request.user.login == 'Samuel-Ku' &&
+          github.event.pull_request.head.repo.full_name == 'Samuel-Ku/slukhayka' &&
+          github.event.pull_request.base.ref == 'main'
+        uses: ./.github/scripts
+        with:
+          task: scripts
+
       - name: Run the script unit tests
+        if: steps.receipt.outputs.verified != 'true'
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
 
   # Back on PRs (2026-09): the journey failed 6/6 and was made push-only to

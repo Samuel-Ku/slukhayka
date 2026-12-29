@@ -201,6 +201,37 @@ describe("ChapterList", () => {
     expect(screen.getByText("10:00")).toBeTruthy();
   });
 
+  it("updates the clock, active row, cache and jump handler without losing focus", () => {
+    const props = {
+      chapters: CHAPTERS,
+      currentIndex: 0,
+      currentPosition: 59,
+      onJump: vi.fn(),
+    };
+    const { rerender } = render(<ChapterList {...props} />);
+    const first = screen.getByRole("button", { name: /Глава 1.*00:59/ });
+    first.focus();
+    rerender(<ChapterList {...props} currentPosition={60} />);
+    expect(first.getAttribute("aria-label")).toContain("01:00");
+    expect(first.textContent).toContain("01:00");
+
+    const next = { ...props, currentIndex: 1, currentPosition: 0 };
+    rerender(<ChapterList {...next} />);
+    expect(document.activeElement).toBe(first);
+    expect(first.hasAttribute("aria-current")).toBe(false);
+    expect(first.getAttribute("aria-label")).toBe("Глава 1");
+    expect(screen.getByRole("button", { name: /Глава 2.*00:00/ }).getAttribute("aria-current")).toBe("true");
+
+    const cachedUrls = new Set([CHAPTERS[0].streamUrl]);
+    rerender(<ChapterList {...next} cachedUrls={cachedUrls} />);
+    expect(first.textContent).toContain("у кеші");
+    const onJump = vi.fn();
+    rerender(<ChapterList {...next} cachedUrls={cachedUrls} onJump={onJump} />);
+    fireEvent.click(first);
+    expect(onJump).toHaveBeenCalledWith(0);
+    expect(props.onJump).not.toHaveBeenCalled();
+  });
+
   it("shows hours for a 13-hour chapter and a long current position", () => {
     render(
       <ChapterList

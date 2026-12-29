@@ -722,6 +722,9 @@ jobs:
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
+          if [ "$ROOM_COHORT" = "non-native" ]; then
+            shard_args+=("-Ptest.hostedRobolectric=true")
+          fi
           # Chaquopy discards the configuration cache for testDebugUnitTest.
           EXTRA_FLAGS="--no-configuration-cache"
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then

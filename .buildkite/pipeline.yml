@@ -1,0 +1,5 @@
+# On-demand Linux preflight for a branch before opening a PR.
+steps:
+  - label: "Script unit tests"
+    command: python3 -m unittest discover -s scripts/tests -p "test_*.py"
+    timeout_in_minutes: 10

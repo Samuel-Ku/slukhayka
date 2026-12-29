@@ -89,6 +89,7 @@ class CollectiveBlockCodecTest {
         val base = CollectiveBlockCodec.toMap(block())!!
 
         assertNull(CollectiveBlockCodec.fromMap(base + ("sourceId" to "soundbooks")))
+        assertNull(CollectiveBlockCodec.fromMap(base + ("sourceId" to " ")))
         assertNull(
             CollectiveBlockCodec.fromMap(
                 base + (CollectiveBlockCodec.FIELD_KIND to CollectiveBlockKind.COLLECTIONS.name)
@@ -96,6 +97,56 @@ class CollectiveBlockCodecTest {
         )
         assertNull(CollectiveBlockCodec.fromMap(base - CollectiveBlockCodec.FIELD_FETCHED_AT))
         assertNull(CollectiveBlockCodec.fromMap(base + ("cards" to emptyList<Any>())))
+        assertNull(CollectiveBlockCodec.fromMap(base + (CollectiveBlockCodec.FIELD_NAME to " ")))
+        assertNull(CollectiveBlockCodec.fromMap(base + (CollectiveBlockCodec.FIELD_PROVENANCE_URL to " ")))
+        assertNull(CollectiveBlockCodec.fromMap(base + (CollectiveBlockCodec.FIELD_FETCHED_AT to 0L)))
+        assertNull(
+            CollectiveBlockCodec.fromMap(
+                base + (CollectiveBlockCodec.FIELD_STALE_AFTER to 1_699_999_999_999L)
+            )
+        )
+        assertNull(CollectiveBlockCodec.fromMap(base + (CollectiveBlockCodec.FIELD_REVISION to -1L)))
+    }
+
+    @Test
+    fun `a malformed card rejects the whole shared document despite an intact sibling`() {
+        val base = CollectiveBlockCodec.toMap(block())!!
+        @Suppress("UNCHECKED_CAST")
+        val cards = base[CollectiveBlockCodec.FIELD_CARDS] as List<Map<String, Any>>
+        val intact = cards[1]
+
+        val malformedCards = listOf(
+            cards[0] - "title",
+            cards[0] - "sourceUrl",
+            cards[0] - "sourceId",
+            cards[0] + ("title" to " "),
+            cards[0] + ("sourceUrl" to ""),
+            cards[0] + ("sourceId" to " "),
+            cards[0] + ("trackUrl" to "https://cdn/x.mp3")
+        )
+        for (malformed in malformedCards) {
+            val document = base + (CollectiveBlockCodec.FIELD_CARDS to listOf(malformed, intact))
+            assertNull(CollectiveBlockCodec.fromMap(document))
+        }
+        for (nonObject in listOf(null, 7, emptyList<Any>(), "invalid")) {
+            val document = base + (CollectiveBlockCodec.FIELD_CARDS to listOf(nonObject, intact))
+            assertNull(CollectiveBlockCodec.fromMap(document))
+        }
+    }
+
+    @Test
+    fun `a decoded shared block derives a successful attempt at its observation time`() {
+        val base = CollectiveBlockCodec.toMap(block())!!
+
+        val decoded = CollectiveBlockCodec.fromMap(base)
+
+        assertEquals(block(), decoded)
+        assertEquals(
+            CollectiveAttempt(1_700_000_000_000L, CollectiveAttemptStatus.SUCCESS),
+            decoded!!.lastAttempt
+        )
+        assertNull(CollectiveBlockCodec.fromMap(base + ("attemptAt" to 1L)))
+        assertNull(CollectiveBlockCodec.fromMap(base + ("attemptStatus" to "TIMEOUT")))
     }
 
     @Test

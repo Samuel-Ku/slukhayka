@@ -766,21 +766,19 @@ export function App({
   };
 
   /** #584 W1.2 — «зберегти» on an Огляд card creates the Library Entry. */
-  const handleSaveWork = (work: UnifiedWork, edition: UnifiedEdition): void => {
-    void domainStore
-      .addLibraryEntry({ title: work.title, author: work.author })
-      .then(() =>
-        linkStore.link({
-          editionId: edition.id,
-          mergeKey: work.mergeKey,
-          narrator: edition.narrator ?? "",
-          language: edition.language ?? "",
-          durationSeconds: edition.durationSeconds ?? null,
-          chapterDurations: null,
-        })
-      )
-      .then(() => relationships.pushAfterChange(work.mergeKey))
-      .catch(() => undefined);
+  const handleSaveWork = async (work: UnifiedWork, edition: UnifiedEdition): Promise<void | false> => {
+    const linked = await linkStore.link({
+      editionId: edition.id,
+      mergeKey: work.mergeKey,
+      narrator: edition.narrator ?? "",
+      language: edition.language ?? "",
+      durationSeconds: edition.durationSeconds ?? null,
+      chapterDurations: null,
+    });
+    if (!linked) throw new Error("Edition link was not saved");
+    const entry = await domainStore.addLibraryEntry({ title: work.title, author: work.author });
+    if (entry.state !== "entry") throw new Error("Library entry was not saved");
+    return relationships.pushAfterChange(work.mergeKey).catch(() => false as const);
   };
   const renderRoot = (): ReactNode => {
     if (boot === null) {

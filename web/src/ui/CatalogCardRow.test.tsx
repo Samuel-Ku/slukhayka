@@ -43,6 +43,18 @@ afterEach(() => {
 })
 
 describe('CatalogCardRow accessibility and actions', () => {
+  it('keeps a failed local save retryable and distinguishes a later cloud failure', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('quota')).mockResolvedValueOnce(false)
+    render(<CatalogCardRow card={card} editionId="edition-a" sources={sources} onOpenBook={vi.fn()} onPlay={vi.fn()} onSave={save} />)
+    const button = screen.getByRole('button', { name: 'Зберегти: Книга' })
+    await userEvent.click(button)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Не вдалося зберегти/)
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.click(button)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/синхронізувати/)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('keeps Open and Play as separate focusable actions', async () => {
     const open = vi.fn()
     const play = vi.fn(async () => true)

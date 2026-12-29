@@ -22,7 +22,7 @@ import type { WorkRelationshipSyncStore } from './workRelationshipStore'
  * every entry point a no-op — the unlinked browser writes nothing.
  */
 export class WorkRelationshipController {
-  private uidOverride: string | null = null
+  private uidOverride: { uid: string | null; previous: string | null } | null = null
 
   constructor(
     private readonly getUid: () => string | null,
@@ -33,11 +33,13 @@ export class WorkRelationshipController {
 
   /** After a Recovery-Code restore the binding is newer than the injected getter's view. */
   setUid(uid: string | null): void {
-    this.uidOverride = uid
+    this.uidOverride = { uid, previous: this.getUid() }
   }
 
   private boundUid(): string | null {
-    const uid = this.uidOverride ?? this.getUid()
+    const current = this.getUid()
+    if (this.uidOverride !== null && current !== this.uidOverride.previous) this.uidOverride = null
+    const uid = this.uidOverride === null ? current : this.uidOverride.uid
     if (uid === null || uid.startsWith('local-')) return null
     return uid
   }
@@ -56,12 +58,12 @@ export class WorkRelationshipController {
    * mergeKey provenance when no Work row stands behind the action (a hide
    * from Огляд) — never a fabricated author.
    */
-  async pushAfterChange(mergeKey: string): Promise<void> {
+  async pushAfterChange(mergeKey: string): Promise<false | void> {
     const uid = this.gate()
     if (uid === null) return
     const current = await this.domain.relationshipOf(mergeKey)
     if (current === null || current.state === 'none') return
-    if (!this.isEnabled()) return
+    if (this.gate() !== uid) return
     const row: RemoteWorkRelationship = {
       mergeKey,
       state: current.state,
@@ -69,20 +71,28 @@ export class WorkRelationshipController {
       author: current.author !== '' ? current.author : mergeKey,
       updatedAtServerMs: 0, // stamped by the server at the transport
     }
-    await this.store!.push(uid, row).catch(() => null)
+    const stamp = await this.store!.push(uid, row, () => this.gate() === uid).catch(() => null)
+    if (this.gate() !== uid) return
+    if (stamp === null) return false
+    return this.domain.acknowledgeRelationship(current, stamp, () => this.gate() === uid).catch(() => false as const)
   }
 
   /** Applies every cloud row through the domain's shared LWW projection. */
   async pullAndApply(): Promise<RemoteWorkRelationship[]> {
     const uid = this.gate()
     if (uid === null) return []
-    if (!this.isEnabled()) return []
     const remote = await this.store!.pullAll(uid).catch(() => [] as RemoteWorkRelationship[])
-    if (!this.isEnabled()) return []
-    for (const row of remote) {
+    return this.applyWhileCurrent(uid, remote)
+  }
+
+  private async applyWhileCurrent(uid: string, rows: RemoteWorkRelationship[]): Promise<RemoteWorkRelationship[]> {
+    const applied: RemoteWorkRelationship[] = []
+    for (const row of rows) {
+      if (this.gate() !== uid) break
       await this.domain.applyRelationship(WorkRelationshipController.toDomainRow(row))
+      applied.push(row)
     }
-    return remote
+    return applied
   }
 
   /** Maps a cloud row onto the domain projection (the shape applyRelationship expects). */
@@ -103,19 +113,17 @@ export class WorkRelationshipController {
    * rule. Returns the upload/applied counts for tests and diagnostics.
    */
   async mergeAtLinking(): Promise<{ uploaded: number; applied: RemoteWorkRelationship[] }> {
-    const uid = this.boundUid()
+    const uid = this.gate()
     if (uid === null || this.store === null) return { uploaded: 0, applied: [] }
     const localRows = await this.domain.allRelationships()
     let uploaded = 0
     for (const row of localRows) {
-      if (row.state === 'none') continue
-      if (!this.isEnabled()) break
+      if (row.state === 'none' || row.updatedAtServerMs !== 0) continue
+      if (this.gate() !== uid) break
       // Pre-link rows carry no server clock (stamp 0): they are OLDER than
       // everything the account already vouches for. Upload only when the
       // account has no row for this Work — a server-vouched row (a phone's
       // deliberate hide included) always stands. The union below applies it.
-      const existing = await this.store.pull(uid, row.mergeKey).catch(() => null)
-      if (existing !== null) continue
       const remote: RemoteWorkRelationship = {
         mergeKey: row.mergeKey,
         state: row.state,
@@ -123,9 +131,10 @@ export class WorkRelationshipController {
         author: row.author !== '' ? row.author : row.mergeKey,
         updatedAtServerMs: 0,
       }
-      const stamp = await this.store.push(uid, remote).catch(() => null)
-      if (stamp !== null) uploaded += 1
+      const created = await this.store.createIfAbsent(uid, remote, () => this.gate() === uid).catch(() => false)
+      if (created) uploaded += 1
     }
+    if (this.gate() !== uid) return { uploaded, applied: [] }
     const remote = await this.store.pullAll(uid).catch(() => [] as RemoteWorkRelationship[])
     const localProjection: RemoteWorkRelationship[] = localRows
       .filter((r): r is WorkRelationshipRow & { state: 'entry' | 'tombstone' } => r.state !== 'none')
@@ -137,9 +146,6 @@ export class WorkRelationshipController {
         updatedAtServerMs: r.updatedAtServerMs,
       }))
     const union = mergeRelationshipRows(localProjection, remote)
-    for (const row of union) {
-      await this.domain.applyRelationship(WorkRelationshipController.toDomainRow(row))
-    }
-    return { uploaded, applied: union }
+    return { uploaded, applied: await this.applyWhileCurrent(uid, union) }
   }
 }

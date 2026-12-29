@@ -5,6 +5,7 @@ import {
   getDocFromServer,
   getDocs,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   where,
@@ -28,6 +29,8 @@ import {
 export interface WorkRelationshipSyncStore {
   /** The cloud row for one Work of one listener, or null when absent/failed/corrupt. */
   pull(uid: string, mergeKey: string): Promise<RemoteWorkRelationship | null>
+  /** Link-only creation. Never replace an existing row, even if it cannot be decoded. */
+  createIfAbsent(uid: string, row: RemoteWorkRelationship, isCurrent: () => boolean): Promise<boolean>
   /** Every cloud row of this listener (the linking merge's read side). */
   pullAll(uid: string): Promise<RemoteWorkRelationship[]>
   /**
@@ -35,7 +38,7 @@ export interface WorkRelationshipSyncStore {
    * `FieldValue.serverTimestamp()`; the returned server stamp (when it can
    * be read back) becomes the caller's sync point. Null when not accepted.
    */
-  push(uid: string, row: RemoteWorkRelationship): Promise<number | null>
+  push(uid: string, row: RemoteWorkRelationship, isCurrent?: () => boolean): Promise<number | null>
 }
 
 /** In-memory fake for unit tests — no Firebase. */
@@ -47,6 +50,11 @@ export class InMemoryWorkRelationshipStore implements WorkRelationshipSyncStore 
     const doc = this.documents.get(documentIdForRelationship(uid, mergeKey))
     if (doc === undefined) return null
     return WorkRelationshipCodec.fromDocument(doc)
+  }
+
+  async createIfAbsent(uid: string, row: RemoteWorkRelationship, isCurrent: () => boolean): Promise<boolean> {
+    if (!isCurrent() || this.documents.has(documentIdForRelationship(uid, row.mergeKey))) return false
+    return (await this.push(uid, row)) !== null
   }
 
   async pullAll(uid: string): Promise<RemoteWorkRelationship[]> {
@@ -97,6 +105,24 @@ export class FirestoreWorkRelationshipStore implements WorkRelationshipSyncStore
     }
   }
 
+  async createIfAbsent(uid: string, row: RemoteWorkRelationship, isCurrent: () => boolean): Promise<boolean> {
+    try {
+      const ref = this.doc(uid, row.mergeKey)
+      return await runTransaction(this.firestore, async (transaction) => {
+        if (!isCurrent()) return false
+        const snapshot = await transaction.get(ref)
+        if (snapshot.exists() || !isCurrent()) return false
+        transaction.set(ref, {
+          ...WorkRelationshipCodec.toDocument(uid, row),
+          [WorkRelationshipCodec.FIELD_UPDATED_AT]: serverTimestamp(),
+        })
+        return true
+      })
+    } catch {
+      return false
+    }
+  }
+
   async pullAll(uid: string): Promise<RemoteWorkRelationship[]> {
     try {
       const snap = await getDocs(this.ownRows(uid))
@@ -111,7 +137,7 @@ export class FirestoreWorkRelationshipStore implements WorkRelationshipSyncStore
     }
   }
 
-  async push(uid: string, row: RemoteWorkRelationship): Promise<number | null> {
+  async push(uid: string, row: RemoteWorkRelationship, isCurrent?: () => boolean): Promise<number | null> {
     const ref = this.doc(uid, row.mergeKey)
     // Server stamps the LWW clock — the client never fabricates updatedAt.
     const stamped = {
@@ -123,16 +149,17 @@ export class FirestoreWorkRelationshipStore implements WorkRelationshipSyncStore
     } catch {
       return null
     }
+    if (isCurrent && !isCurrent()) return null
     // Read back the server-vouched timestamp (SERVER source only).
     try {
       const snap = await getDocFromServer(ref)
       const data = snap.data() as Record<string, unknown> | undefined
-      const ts = data?.[WorkRelationshipCodec.FIELD_UPDATED_AT]
-      if (ts !== null && typeof ts === 'object' && 'toMillis' in (ts as Record<string, unknown>)) {
-        return (ts as { toMillis: () => number }).toMillis()
-      }
-      if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) return ts
-      return null
+      // Another device may have replaced this document between set and read-back.
+      const saved = WorkRelationshipCodec.fromDocument(data)
+      if (data?.[WorkRelationshipCodec.FIELD_UID] !== uid || !saved ||
+          saved.mergeKey !== row.mergeKey || saved.state !== row.state ||
+          saved.title !== row.title || saved.author !== row.author) return null
+      return Number.isFinite(saved.updatedAtServerMs) && saved.updatedAtServerMs > 0 ? saved.updatedAtServerMs : null
     } catch {
       return null
     }

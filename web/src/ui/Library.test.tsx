@@ -234,6 +234,24 @@ describe("Library", () => {
     expect(screen.getByText("У цьому фільтрі нічого.")).toBeTruthy();
   });
 
+  it("preserves progress and links if the removal did not commit", async () => {
+    const domain = new DomainStore();
+    const links = new EditionLinkStore();
+    const listening = new MemoryListeningStore();
+    const clear = vi.spyOn(listening, "clearSnapshot");
+    const push = vi.fn();
+    const entry = await domain.addLibraryEntry({ title: "Заяць", author: "Автор" }, 100);
+    await links.link({ editionId: "ed", mergeKey: entry.mergeKey, narrator: "", language: "", durationSeconds: null, chapterDurations: null });
+    vi.spyOn(domain, "tombstoneWork").mockResolvedValueOnce(entry);
+    render(<Library domainStore={domain} linkStore={links} listening={listening} pushAfterChange={push} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Дії з книгою: Заяць" }));
+    await userEvent.click(screen.getByRole("button", { name: /Прибрати «Заяць» з медіатеки/ }));
+    expect(await screen.findByText(/Не вдалося видалити/)).toBeTruthy();
+    expect(clear).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(await links.linksFor(entry.mergeKey)).toHaveLength(1);
+  });
+
   it("tier 1 — «прибрати з медіатеки» cascades immediately from the options sheet", async () => {
     const user = userEvent.setup();
     const domain = new DomainStore();

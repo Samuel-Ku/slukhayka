@@ -50,10 +50,10 @@ export class EditionLinkStore {
   }
 
   /** Upserts one link (the newest write wins — same facts, fresher detail). */
-  async link(input: Omit<EditionLink, 'updatedAt'>): Promise<void> {
+  async link(input: Omit<EditionLink, 'updatedAt'>): Promise<boolean> {
     const db = await this.ready()
-    if (db === null) return
-    await db.put<EditionLink>(EDITION_LINKS_STORE, { ...input, updatedAt: this.now() })
+    if (db === null) return false
+    return db.put<EditionLink>(EDITION_LINKS_STORE, { ...input, updatedAt: this.now() })
   }
 
   async linksFor(mergeKey: string): Promise<EditionLink[]> {
@@ -70,12 +70,13 @@ export class EditionLinkStore {
   }
 
   /** Removes the links of one Work (the deletion's local cleanup). */
-  async removeForMerge(mergeKey: string): Promise<void> {
+  async removeForMerge(mergeKey: string): Promise<boolean> {
     const db = await this.ready()
-    if (db === null) return
+    if (db === null) return false
     const all = await db.getAll<EditionLink>(EDITION_LINKS_STORE)
     for (const row of all.filter((link) => link.mergeKey === mergeKey)) {
-      await db.delete(EDITION_LINKS_STORE, row.editionId)
+      if (!await db.delete(EDITION_LINKS_STORE, row.editionId)) return false
     }
+    return true
   }
 }

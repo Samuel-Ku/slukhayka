@@ -84,7 +84,7 @@ export function Library({
   domainStore: DomainStore;
   linkStore: EditionLinkStore;
   listening: Pick<ListenerDatabase, "allSnapshots" | "clearSnapshot">;
-  pushAfterChange: (mergeKey: string) => Promise<void>;
+  pushAfterChange: (mergeKey: string) => Promise<void | false>;
   /** The Work's downloaded copy, when the (future) download manager owns one. */
   downloadsOf?: (mergeKey: string) => DownloadedCopy | null;
   /** #582 W0.4 — the «Ваші виконавці/автори» block (absent without the seam). */
@@ -176,15 +176,27 @@ export function Library({
   const performDelete = async (view: LibraryBookView): Promise<void> => {
     // The tombstone anchors at the Work: one row blocks every Edition and
     // Source of it — nothing resurrects after a catalog refresh (CONTEXT.md).
-    await domainStore.tombstoneWork(view.mergeKey);
+    const removed = await domainStore.tombstoneWork(view.mergeKey).catch(() => null);
+    if (removed?.state !== "tombstone") {
+      setConfirmFor(null);
+      setSheetFor(null);
+      setNotice(t("libDeleteFailed"));
+      return;
+    }
     const linked = links.filter((link) => link.mergeKey === view.mergeKey);
-    for (const link of linked) await listening.clearSnapshot(link.editionId);
-    await linkStore.removeForMerge(view.mergeKey);
-    await pushAfterChange(view.mergeKey);
+    let cleared = true;
+    for (const link of linked) {
+      if (await listening.clearSnapshot(link.editionId).catch(() => false) === false) {
+        cleared = false;
+        break;
+      }
+    }
+    if (cleared) cleared = await linkStore.removeForMerge(view.mergeKey).catch(() => false);
+    const synced = await pushAfterChange(view.mergeKey).catch(() => false);
     openedFrom.current = null;
     setConfirmFor(null);
     setSheetFor(null);
-    setNotice(t("libDeletedNotice", { title: view.title }));
+    setNotice(!cleared ? t("libCleanupFailed") : synced === false ? t("libSyncFailed") : t("libDeletedNotice", { title: view.title }));
     await load();
   };
 

@@ -139,7 +139,7 @@ export function Catalog({
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
   /** #584 W1.2 — «зберегти»: creates the Library Entry for this Work. */
-  onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => void;
+  onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => Promise<void | false> | void;
   /** #584 W1.3 — tombstones: a hidden Work never returns to Огляд. */
   domainStore?: DomainStore;
   /** #592 W6.1 — the «Для вас» group's data seams. */
@@ -1053,7 +1053,7 @@ function UnifiedWorkRow({
   work: UnifiedWork;
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
-  onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => void;
+  onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => Promise<void | false> | void;
 }) {
   const t = useTranslate();
   const [editionIndex, setEditionIndex] = useState(0);
@@ -1128,9 +1128,7 @@ function UnifiedWorkRow({
         onSave={
           onSaveWork === undefined
             ? undefined
-            : (saved) => {
-                if (!saved) onSaveWork(work, edition);
-              }
+            : () => onSaveWork(work, edition)
         }
       />
       {editions.length > 1 && (
@@ -1193,11 +1191,13 @@ export function CatalogCardRow({
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
   /** #584 W1.2 — the «зберегти» slot renders only when the action is real. */
-  onSave?: (alreadySaved: boolean) => void;
+  onSave?: () => Promise<void | false> | void;
 }) {
   const t = useTranslate();
   const [state, setState] = useState<CardActionState>("idle");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [rankedSources, setRankedSources] = useState(sources);
   const [sessionSource, setSessionSource] = useState<SourceId | null>(null);
   const generation = useRef(0);
@@ -1432,11 +1432,22 @@ export function CatalogCardRow({
       openAriaLabel={t("openBookAria", { title: card.title })}
       actions={
         <>
+          {saveError && <span role="alert">{saveError}</span>}
           {onSave !== undefined && (
             <button
-              onClick={() => {
-                onSave(saved);
-                setSaved(true);
+              disabled={saving || saved}
+              onClick={async () => {
+                setSaving(true);
+                setSaveError(null);
+                try {
+                  const synced = await onSave();
+                  setSaved(true);
+                  if (synced === false) setSaveError(t("libSyncFailed"));
+                } catch {
+                  setSaveError(t("libSaveFailed"));
+                } finally {
+                  setSaving(false);
+                }
               }}
               aria-label={
                 saved ? t("saveDone") : t("saveAria", { title: card.title })

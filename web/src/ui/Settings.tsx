@@ -13,6 +13,7 @@
  * direction returns focus to the row that opened it.
  */
 import { useEffect, useRef, useState } from "react";
+import { ProgressSyncSettings } from "../sync/settings";
 import type { ListenerProfile } from "../identity/listenerIdentity";
 import type { DomainStore } from "../local/domain";
 import {
@@ -68,17 +69,12 @@ export function ProfileDirection({
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const [syncEnabled, setSyncEnabled] = useState(() => {
-    try {
-      const raw = window.localStorage.getItem(
-        "slukhayka.progress_sync_enabled"
-      );
-      if (raw === null) return true;
-      return raw !== "0" && raw !== "false";
-    } catch {
-      return true;
-    }
-  });
+  const [syncSettings] = useState(() => new ProgressSyncSettings({
+    getItem: (key) => window.localStorage.getItem(key),
+    setItem: (key, value) => window.localStorage.setItem(key, value),
+  }));
+  const [syncEnabled, setSyncEnabled] = useState(() => syncSettings.isEnabled());
+  const [syncSaveFailed, setSyncSaveFailed] = useState(false);
 
   useEffect(() => setProfile(initialProfile), [initialProfile]);
   // Keep parent in sync when local profile changes (after restore)
@@ -124,16 +120,10 @@ export function ProfileDirection({
   };
 
   const handleSyncToggle = (next: boolean): void => {
-    try {
-      window.localStorage.setItem(
-        "slukhayka.progress_sync_enabled",
-        next ? "1" : "0"
-      );
-    } catch {
-      // degrade-never
-    }
-    setSyncEnabled(next);
-    // Dispatch storage event for controller's isEnabled check if needed
+    syncSettings.setEnabled(next);
+    const persisted = syncSettings.isEnabled();
+    setSyncEnabled(persisted);
+    setSyncSaveFailed(persisted !== next);
   };
 
   const evictionNotice = evicted ? (
@@ -267,6 +257,7 @@ export function ProfileDirection({
           >
             {t("syncDescription")}
           </p>
+          {syncSaveFailed && <p role="alert">{t("syncSaveError")}</p>}
         </div>
       )}
       {!isBound && (

@@ -29,6 +29,8 @@ export interface IdbDatabase {
   get<T>(store: string, key: string | number): Promise<T | null>
   /** Without the hinted index this returns every row. Callers must still filter. */
   getAll<T>(store: string, hint?: IndexHint): Promise<T[]>
+  /** Read and replace an inline-key record in one transaction. Returning the same row skips the write. */
+  update<T>(store: string, key: string, change: (current: T | null) => T | null): Promise<T | null>
   add<T>(store: string, value: T): Promise<boolean>
   put<T>(store: string, value: T, key?: string | number): Promise<boolean>
   delete(store: string, key: string | number): Promise<boolean>
@@ -103,6 +105,22 @@ export function openListenerDatabase(version = 1, stores: StoreSpec[] = []): Pro
               done([])
             }
           })
+        },
+        async update<T>(store: string, key: string, change: (current: T | null) => T | null): Promise<T | null> {
+          let result: T | null = null
+          const committed = await write(store, (target) => {
+            const read = target.get(key)
+            read.onsuccess = () => {
+              try {
+                const current = (read.result as T | undefined) ?? null
+                result = change(current)
+                if (result !== null && result !== current) target.put(result)
+              } catch {
+                target.transaction.abort()
+              }
+            }
+          })
+          return committed ? result : null
         },
         add: (store, value) => write(store, (target) => target.add(value)),
         put: (store, value, key) => write(store, (target) =>

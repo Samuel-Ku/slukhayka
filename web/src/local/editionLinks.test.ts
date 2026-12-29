@@ -47,7 +47,8 @@ describe('EditionLinkStore', () => {
     const store = new EditionLinkStore(() => Promise.resolve(null))
     expect(await store.all()).toEqual([])
     expect(await store.linksFor('a|b')).toEqual([])
-    await expect(store.link({ editionId: 'e', mergeKey: 'm', narrator: '', language: '', durationSeconds: null, chapterDurations: null })).resolves.toBeUndefined()
+    await expect(store.link({ editionId: 'e', mergeKey: 'm', narrator: '', language: '', durationSeconds: null, chapterDurations: null })).resolves.toBe(false)
+    await expect(store.removeForMerge('m')).resolves.toBe(false)
   })
 
   it('the schema carries the edition_links store (v3 adds listen_prefs, v5 player_bookmarks)', () => {

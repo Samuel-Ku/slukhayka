@@ -63,6 +63,10 @@ export interface WorkRelationshipRow {
   state: WorkRelationshipState
   /** Server-stamped time of the last state change (sync layer fills it). */
   updatedAtServerMs: number
+  /** Explicit edit made after the last known server version. */
+  pendingLocal?: boolean
+  /** Distinguishes successive edits even in the same millisecond. Never uploaded. */
+  revision?: number
   /** Local write time, used by the merge to keep the freshest display data. */
   updatedAtLocalMs: number
   title: string
@@ -77,6 +81,7 @@ const BOOKMARKS = PERSON_BOOKMARKS_STORE
 export function resolveRelationship(local: WorkRelationshipRow, incoming: WorkRelationshipRow): WorkRelationshipRow {
   if (incoming.updatedAtServerMs > local.updatedAtServerMs) return incoming
   if (incoming.updatedAtServerMs < local.updatedAtServerMs) return local
+  if (local.pendingLocal) return local
   // Tie: a deliberate hide never loses to a stale favorite.
   if (local.state === 'tombstone' || incoming.state === 'tombstone') {
     return local.state === 'tombstone' ? local : incoming
@@ -112,45 +117,55 @@ export class DomainStore {
     const mergeKey = mergeKeyFor(work.title, work.author)
     const existing = await db.get<WorkEntity>(WORKS, mergeKey)
     if (existing !== null) return
-    await db.put<WorkEntity>(WORKS, { mergeKey, title: work.title, author: work.author })
+    if (!await db.put<WorkEntity>(WORKS, { mergeKey, title: work.title, author: work.author })) {
+      throw new Error('work write failed')
+    }
   }
 
   /** Creates an entry (or resurrects a hidden Work through an explicit action). */
   async addLibraryEntry(work: { title: string; author: string }, serverMs?: number): Promise<WorkRelationshipRow> {
-    const db = await this.ready()
-    if (db === null) throw new Error('domain store unavailable')
     await this.ensureWork(work)
-    const mergeKey = mergeKeyFor(work.title, work.author)
-    const current = await this.relationshipOf(mergeKey)
-    const next: WorkRelationshipRow = {
-      mergeKey,
-      state: 'entry',
-      updatedAtServerMs: serverMs ?? 0,
-      updatedAtLocalMs: this.now(),
-      title: work.title,
-      author: work.author,
-    }
-    const row = current === null ? next : resolveRelationship(current, next)
-    await db.put(RELATIONSHIPS, row)
-    return row
+    return this.editRelationship(mergeKeyFor(work.title, work.author), 'entry', serverMs, work)
   }
 
   /** Hides the Work everywhere: tombstone at the mergeKey. */
   async tombstoneWork(mergeKey: string, serverMs?: number): Promise<WorkRelationshipRow> {
+    return this.editRelationship(mergeKey, 'tombstone', serverMs)
+  }
+
+  private editRelationship(mergeKey: string, state: 'entry' | 'tombstone', serverMs?: number, work?: { title: string; author: string }) {
+    return this.updateRelationship(mergeKey, (current) => {
+      const next: WorkRelationshipRow = {
+        mergeKey,
+        state,
+        updatedAtServerMs: serverMs ?? current?.updatedAtServerMs ?? 0,
+        pendingLocal: serverMs === undefined && (current?.updatedAtServerMs ?? 0) > 0,
+        updatedAtLocalMs: this.now(),
+        title: work?.title ?? current?.title ?? '',
+        author: work?.author ?? current?.author ?? '',
+      }
+      return serverMs === undefined || current === null ? next : resolveRelationship(current, next)
+    })
+  }
+
+  private async updateRelationship(mergeKey: string, change: (current: WorkRelationshipRow | null) => WorkRelationshipRow | null) {
     const db = await this.ready()
     if (db === null) throw new Error('domain store unavailable')
-    const current = await this.relationshipOf(mergeKey)
-    const next: WorkRelationshipRow = {
-      mergeKey,
-      state: 'tombstone',
-      updatedAtServerMs: serverMs ?? 0,
-      updatedAtLocalMs: this.now(),
-      title: current?.title ?? '',
-      author: current?.author ?? '',
-    }
-    const row = current === null ? next : resolveRelationship(current, next)
-    await db.put(RELATIONSHIPS, row)
+    const row = await db.update<WorkRelationshipRow>(RELATIONSHIPS, mergeKey, (current) => {
+      const next = change(current)
+      if (next === current || next === null) return next
+      return { ...next, revision: (current?.revision ?? 0) + 1 }
+    })
+    if (!row) throw new Error('relationship write failed')
     return row
+  }
+
+  async acknowledgeRelationship(sent: WorkRelationshipRow, stamp: number, isCurrent: () => boolean): Promise<void> {
+    await this.updateRelationship(sent.mergeKey, (current) => {
+      if (!current || !isCurrent() || current.revision !== sent.revision ||
+          current.state !== sent.state || stamp < current.updatedAtServerMs) return current
+      return { ...current, updatedAtServerMs: stamp, pendingLocal: false }
+    })
   }
 
   async relationshipOf(mergeKey: string): Promise<WorkRelationshipRow | null> {
@@ -188,12 +203,8 @@ export class DomainStore {
 
   /** Applies a remote sync row through the shared LWW rule. */
   async applyRelationship(remote: WorkRelationshipRow): Promise<WorkRelationshipRow> {
-    const db = await this.ready()
-    if (db === null) throw new Error('domain store unavailable')
-    const current = await this.relationshipOf(remote.mergeKey)
-    const row = current === null ? remote : resolveRelationship(current, remote)
-    await db.put(RELATIONSHIPS, row)
-    return row
+    return this.updateRelationship(remote.mergeKey, (current) =>
+      current === null ? remote : resolveRelationship(current, remote))
   }
 
   async addPersonBookmark(person: { role: PersonRole; personId: string; displayName: string }): Promise<PersonBookmarkEntity> {
@@ -226,8 +237,9 @@ export class DomainStore {
     const existing = await this.personBookmarkOf(remote.personId)
     // Android: the remote wins only when STRICTLY newer; a tie keeps local.
     if (existing !== null && existing.updatedAt >= remote.updatedAt) return existing
-    await db.put(BOOKMARKS, { ...remote, createdAt: existing?.createdAt ?? remote.createdAt })
-    return remote
+    const merged = { ...remote, createdAt: existing?.createdAt ?? remote.createdAt }
+    if (!await db.put(BOOKMARKS, merged)) throw new Error('bookmark write failed')
+    return merged
   }
 
   async removePersonBookmark(personId: string): Promise<void> {

@@ -39,6 +39,7 @@ const uk = {
     "Введіть код з ⚙️ Профіль на телефоні, щоб побачити свій нік і відгуки тут.",
   boundHint: "Профіль прив’язано — ваш нік і відгуки тепер тут.",
   syncTitle: "Синхронізація прогресу",
+  syncSaveError: "Не вдалося змінити налаштування синхронізації. Спробуйте ще раз.",
   syncDescription:
     "Коли ввімкнено, позиція дзеркалиться між телефоном і браузером (останній запис виграє). Вимкніть — дзеркалення зупиниться одразу, локальний прогрес лишиться.",
   unboundHint:
@@ -65,6 +66,10 @@ const uk = {
   libFilterEmpty: "У цьому фільтрі нічого.",
   saveAria: "Зберегти: {title}",
   saveDone: "Збережено",
+  libSaveFailed: "Не вдалося зберегти книгу. Спробуйте ще раз.",
+  libDeleteFailed: "Не вдалося видалити книгу. Спробуйте ще раз.",
+  libCleanupFailed: "Книгу прибрано, але частина даних залишилася на пристрої.",
+  libSyncFailed: "Зміни збережено на пристрої, але не вдалося синхронізувати їх.",
   libActionsAria: "Дії з книгою: {title}",
   libDeletedNotice: "«{title}» видалено з Медіатеки.",
   // deletion — #584 W1.3, Android's BookDeleteOptionsSheet + confirm dialog
@@ -467,6 +472,7 @@ const en: Strings = {
     "Enter the code from ⚙️ Profile on your phone to see your nickname and reviews here.",
   boundHint: "Profile bound — your nickname and reviews are here now.",
   syncTitle: "Progress sync",
+  syncSaveError: "Could not change the sync setting. Try again.",
   syncDescription:
     "When on, position mirrors between phone and browser (the latest write wins). Turn it off and mirroring stops immediately; local progress stays.",
   unboundHint:
@@ -493,6 +499,10 @@ const en: Strings = {
   libFilterEmpty: "Nothing under this filter.",
   saveAria: "Save: {title}",
   saveDone: "Saved",
+  libSaveFailed: "Couldn’t save the book. Try again.",
+  libDeleteFailed: "Couldn’t remove the book. Try again.",
+  libCleanupFailed: "Book removed. Some data remains on this device.",
+  libSyncFailed: "Changes saved on this device. Sync failed.",
   libActionsAria: "Book actions: {title}",
   libDeletedNotice: "“{title}” was removed from the Library.",
   // deletion — #584 W1.3, Android's BookDeleteOptionsSheet + confirm dialog

@@ -584,6 +584,21 @@ interface AudiobookDao {
     @Query("SELECT * FROM source_tracks WHERE sourceId = :sourceId ORDER BY trackIndex ASC")
     suspend fun getTracksForSourceSync(sourceId: String): List<SourceTrackEntity>
 
+    // Start with a scan of paths. Joining before DISTINCT can make SQLite walk
+    // every book and look up its tracks even when there are no local copies.
+    @Query("""
+        SELECT DISTINCT s.bookId FROM sources s JOIN audiobooks a ON a.id = s.bookId
+        WHERE s.id IN (SELECT sourceId FROM source_tracks WHERE localFilePath IS NOT NULL)
+    """)
+    suspend fun bookIdsWithLocalPaths(): List<String>
+
+    // Keep nulls here. A single missing path disqualifies the whole source.
+    @Query("""
+        SELECT st.sourceId, st.localFilePath FROM source_tracks st
+        JOIN sources s ON s.id = st.sourceId WHERE s.bookId = :bookId
+    """)
+    suspend fun trackPathsForBook(bookId: String): List<TrackPath>
+
     /** The tracks of every source of a book — for download state reads. */
     @Query(
         "SELECT st.* FROM source_tracks st JOIN sources s ON s.id = st.sourceId " +

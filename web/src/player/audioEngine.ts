@@ -333,6 +333,7 @@ export class AudioEngine {
   ): Promise<boolean> {
     if (!this.audio) return Promise.resolve(false)
     return new Promise((resolve) => {
+      const expectedLoad = this.loadGeneration + 1
       let done = false
       let unsubscribe = () => {}
       const finish = (playing: boolean, cancel = true): void => {
@@ -345,7 +346,10 @@ export class AudioEngine {
         const owned = this.playingWaiters.delete(waiter) || this.pendingWaiter === waiter
         if (this.pendingWaiter === waiter) this.pendingWaiter = null
         unsubscribe()
-        if (!playing && cancel && owned) this.cancelPrepare()
+        if (!playing && cancel && owned && this.loadGeneration === expectedLoad) {
+          this.loadGeneration += 1
+          this.cancelPrepare()
+        }
         resolve(playing)
       }
       const waiter: PlayingWaiter = {
@@ -792,7 +796,7 @@ export class AudioEngine {
       // stays valid because a retry is still the same user intent.
       this.armMediaSession()
       this.syncAudioSrc()
-      this.requestAutoplay()
+      if (state.status === 'playing') this.requestAutoplay()
     }
   }
 

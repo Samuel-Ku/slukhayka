@@ -436,3 +436,33 @@ describe('#617 — a failed prepare keeps the last confirmed position', () => {
     expect(store.load(EDITION)).toMatchObject({ chapterIndex: 2, positionSeconds: 42 })
   })
 })
+
+it('a timed-out resume cannot start playback after the cloud answers', async () => {
+  vi.useFakeTimers()
+  let release!: () => void
+  const syncController = {
+    pullBeforeResume: () => new Promise<void>((resolve) => { release = resolve }),
+    pushAfterSave: async () => {},
+  } as unknown as ProgressSyncController
+  const engine = new AudioEngine({ relayBase: '/api', store: new LocalListeningStateStore(new MapStorage()), syncController })
+  const audio = new ControllableAudio()
+  const play = vi.spyOn(audio, 'play')
+  engine.attachAudio(audio as unknown as HTMLAudioElement)
+  const result = engine.loadBookAndAwaitPlaying(detail(), 0, 100)
+  await vi.advanceTimersByTimeAsync(100)
+  await expect(result).resolves.toBe(false)
+  release()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(play).not.toHaveBeenCalled()
+})
+
+it('a late media error cannot start relay playback after a confirmed pause', async () => {
+  const { engine, audio } = makeEngine()
+  await engine.loadBook(detail())
+  audio.emit('playing')
+  engine.pause()
+  const play = vi.spyOn(audio, 'play')
+  audio.emit('error')
+  expect(play).not.toHaveBeenCalled()
+  expect(engine.getState().status).toBe('paused')
+})

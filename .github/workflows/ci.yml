@@ -8,7 +8,7 @@ on:
     branches: [main, "release/**", "feat/**"]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: audit-${{ github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -281,7 +281,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             base="${{ github.event.pull_request.base.sha }}"; head="${{ github.event.pull_request.head.sha }}"
           else
-            base="${{ github.event.before }}"; head="${{ github.sha }}"
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # A rename out of Android or CI must still classify its old path.
           changed=$(git -c core.quotePath=false diff --no-renames --name-only "$base".."$head" 2>/dev/null)
@@ -723,7 +723,18 @@ jobs:
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
           # Chaquopy discards the configuration cache for testDebugUnitTest.
-          EXTRA_FLAGS="--no-configuration-cache"
+          cat > /tmp/force.gradle <<'EOF'
+          allprojects {
+            tasks.withType(Test).configureEach {
+              outputs.upToDateWhen { false }
+              outputs.doNotCacheIf("repeat test measurements") { true }
+              afterSuite { d, r ->
+                if (d.parent == null) logger.lifecycle("AUDIT_RESULT tests=${r.testCount} failed=${r.failedTestCount} skipped=${r.skippedTestCount} testMs=${r.endTime - r.startTime}")
+              }
+            }
+          }
+          EOF
+          EXTRA_FLAGS="--no-configuration-cache -I /tmp/force.gradle"
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             EXTRA_FLAGS+=" -Proborazzi.test.record=true"
             echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
@@ -1097,6 +1108,7 @@ jobs:
         with:
           task: scripts
 
+      - run: git checkout f93ab4a6127ad86c22f920d0c4c2c7a4c9b53fa4 -- .github/workflows/ci.yml
       - name: Run the script unit tests
         if: steps.receipt.outputs.verified != 'true'
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"

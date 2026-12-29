@@ -1331,20 +1331,38 @@ class OfflineDownloads(
      * scratch has nothing left to resume.
      */
     private suspend fun deleteScratchFilesForBook(bookId: String) {
-        val chapterIds = dao.getChaptersListForBook(bookId).map { it.id }
+        val chapterIds = dao.getChaptersListForBook(bookId).mapTo(mutableSetOf()) { it.id }
         if (chapterIds.isEmpty()) return
         val baseDir = resolveBaseDir() ?: return
         val audioDir = File(baseDir, OFFLINE_AUDIO_DIR)
-        if (!audioDir.exists()) return
-        try {
-            audioDir.listFiles()?.forEach { file ->
-                val name = file.name
-                val scratch = name.endsWith(".mp3.resume") || name.endsWith(".mp3.resume.etag") || name.endsWith(".tmp")
-                if (scratch && chapterIds.any { name.startsWith("$it.") }) {
-                    try { file.delete() } catch (_: Exception) {}
+        val seen = mutableSetOf<String>()
+        val names = try { audioDir.list() } catch (_: SecurityException) { null } ?: return
+        for (name in names) {
+            currentCoroutineContext().ensureActive()
+            try {
+                if (name.endsWith(".tmp")) {
+                    val chapterId = tempChapterId(name) ?: continue
+                    if (chapterId in chapterIds) {
+                        synchronized(resumeLock) { File(audioDir, name).takeIf { it.isFile }?.delete() }
+                    }
+                    continue
                 }
+                val partialName = name.removeSuffix(".etag")
+                val chapterId = resumeChapterId(partialName) ?: continue
+                if (chapterId !in chapterIds || !seen.add(partialName)) continue
+                // Delete each pair once. A later stash must not lose its validator
+                // when the second directory entry from this snapshot comes up.
+                synchronized(resumeLock) {
+                    val file = File(audioDir, partialName)
+                    resumeOwners.remove(file)
+                    if (file.isFile) file.delete()
+                    val validator = File(audioDir, "$partialName.etag")
+                    if (validator.isFile) validator.delete()
+                }
+            } catch (_: SecurityException) {
+                // Best effort, as for completed tracks.
             }
-        } catch (_: Exception) {}
+        }
     }
 
     /**
@@ -1559,6 +1577,23 @@ data class AppStorageUsage(val downloadedBytes: Long, val localCopyBytes: Long) 
     val totalBytes: Long get() = downloadedBytes + localCopyBytes
 }
 
+// Chapter IDs may contain dots. Strip only the final URL key or temp suffix.
+private fun resumeChapterId(partialName: String): String? {
+    if (!partialName.endsWith(".mp3.resume")) return null
+    val stem = partialName.removeSuffix(".mp3.resume")
+    val key = stem.substringAfterLast('.', "")
+    if (key.length != 16 || !key.all { it in '0'..'9' || it in 'a'..'f' }) return null
+    return stem.substringBeforeLast('.', "")
+}
+
+private fun tempChapterId(name: String): String? {
+    if (name.endsWith(".mp3.tmp")) return name.removeSuffix(".mp3.tmp")
+    val suffix = name.substringAfterLast(".mp3.", "").removeSuffix(".tmp")
+    val session = suffix.substringBeforeLast('.', "")
+    if ('.' in session || suffix.startsWith('.') || suffix.substringAfterLast('.').toLongOrNull() == null) return null
+    return name.substringBeforeLast(".mp3.", "")
+}
+
 // Build once before launching the chapter jobs. Their reads cannot pick up new
 // partials stashed by a failed or cancelled sibling during this run.
 private fun scanDownloadFiles(
@@ -1571,14 +1606,10 @@ private fun scanDownloadFiles(
 ): Map<String, List<ResumePartial>> {
     val resumeFiles = mutableMapOf<String, MutableList<ResumePartial>>()
     audioDir.list()?.forEach { name ->
-        if (collectResumeFiles && (name.endsWith(".mp3.resume") || name.endsWith(".mp3.resume.etag"))) {
+        if (collectResumeFiles) {
             val partialName = name.removeSuffix(".etag")
-            // Strip only the final URL key, since a chapter ID can contain dots.
-            val stem = partialName.removeSuffix(".mp3.resume")
-            val key = stem.substringAfterLast('.', "")
-            if (key.length != 16 || !key.all { it in '0'..'9' || it in 'a'..'f' }) return@forEach
-            val chapterId = stem.substringBeforeLast('.', "")
-            if (chapterId in chapterIds) {
+            val chapterId = resumeChapterId(partialName)
+            if (chapterId != null && chapterId in chapterIds) {
                 val file = File(audioDir, partialName)
                 synchronized(resumeLock) {
                     // Index the pair once, including orphan validators left by a crash.
@@ -1590,7 +1621,7 @@ private fun scanDownloadFiles(
         }
         if (!name.endsWith(".tmp")) return@forEach
         val legacy = name.endsWith(".mp3.tmp")
-        val chapterId = if (legacy) name.removeSuffix(".mp3.tmp") else name.substringBeforeLast(".mp3.", "")
+        val chapterId = tempChapterId(name) ?: return@forEach
         if (chapterId !in chapterIds) return@forEach
         val ownership = name.substringAfterLast(".mp3.", "").removeSuffix(".tmp").split('.')
         val owner = ownership.lastOrNull()?.toLongOrNull()

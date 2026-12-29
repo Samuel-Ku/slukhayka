@@ -29,10 +29,10 @@ export interface IdbDatabase {
   get<T>(store: string, key: string | number): Promise<T | null>
   /** Without the hinted index this returns every row. Callers must still filter. */
   getAll<T>(store: string, hint?: IndexHint): Promise<T[]>
-  add<T>(store: string, value: T): Promise<void>
-  put<T>(store: string, value: T, key?: string | number): Promise<void>
-  delete(store: string, key: string | number): Promise<void>
-  clear(store: string): Promise<void>
+  add<T>(store: string, value: T): Promise<boolean>
+  put<T>(store: string, value: T, key?: string | number): Promise<boolean>
+  delete(store: string, key: string | number): Promise<boolean>
+  clear(store: string): Promise<boolean>
   close(): void
 }
 
@@ -66,6 +66,18 @@ export function openListenerDatabase(version = 1, stores: StoreSpec[] = []): Pro
     }
     request.onsuccess = () => {
       const raw = request.result
+      // A successful request can still be rolled back before the transaction commits.
+      const write = (store: string, operation: (target: IDBObjectStore) => void): Promise<boolean> =>
+        new Promise((done) => {
+          try {
+            const tx = raw.transaction(store, 'readwrite')
+            tx.oncomplete = () => done(true)
+            tx.onabort = () => done(false)
+            operation(tx.objectStore(store))
+          } catch {
+            done(false)
+          }
+        })
       resolve({
         get<T>(store: string, key: string | number): Promise<T | null> {
           return new Promise((done) => {
@@ -92,52 +104,11 @@ export function openListenerDatabase(version = 1, stores: StoreSpec[] = []): Pro
             }
           })
         },
-        add<T>(store: string, value: T): Promise<void> {
-          return new Promise((done) => {
-            try {
-              const tx = raw.transaction(store, 'readwrite')
-              tx.oncomplete = tx.onabort = () => done()
-              tx.objectStore(store).add(value)
-            } catch {
-              done()
-            }
-          })
-        },
-        put<T>(store: string, value: T, key?: string | number): Promise<void> {
-          return new Promise((done) => {
-            try {
-              const r = key === undefined
-                ? raw.transaction(store, 'readwrite').objectStore(store).put(value)
-                : raw.transaction(store, 'readwrite').objectStore(store).put(value, key)
-              r.onsuccess = () => done()
-              r.onerror = () => done()
-            } catch {
-              done()
-            }
-          })
-        },
-        delete(store: string, key: string | number): Promise<void> {
-          return new Promise((done) => {
-            try {
-              const r = raw.transaction(store, 'readwrite').objectStore(store).delete(key)
-              r.onsuccess = () => done()
-              r.onerror = () => done()
-            } catch {
-              done()
-            }
-          })
-        },
-        clear(store: string): Promise<void> {
-          return new Promise((done) => {
-            try {
-              const r = raw.transaction(store, 'readwrite').objectStore(store).clear()
-              r.onsuccess = () => done()
-              r.onerror = () => done()
-            } catch {
-              done()
-            }
-          })
-        },
+        add: (store, value) => write(store, (target) => target.add(value)),
+        put: (store, value, key) => write(store, (target) =>
+          key === undefined ? target.put(value) : target.put(value, key)),
+        delete: (store, key) => write(store, (target) => target.delete(key)),
+        clear: (store) => write(store, (target) => target.clear()),
         close(): void {
           raw.close()
         },

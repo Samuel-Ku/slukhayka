@@ -52,12 +52,12 @@ export interface BootOutcome {
 
 export interface ListenerDatabase {
   loadSnapshot(editionId: string): Promise<LocalListeningStateSnapshot | null>
-  saveSnapshot(snapshot: LocalListeningStateSnapshot, mode?: 'insert-only'): Promise<void>
-  clearSnapshot(editionId: string): Promise<void>
+  saveSnapshot(snapshot: LocalListeningStateSnapshot, mode?: 'insert-only'): Promise<boolean>
+  clearSnapshot(editionId: string): Promise<boolean | void>
   /** Every valid snapshot, for hydration. */
   allSnapshots(): Promise<LocalListeningStateSnapshot[]>
   /** #591 W5.2 — the honest «Скинути позиції» scope: every snapshot row. */
-  clearAllSnapshots(): Promise<void>
+  clearAllSnapshots(): Promise<boolean>
 }
 
 export function listeningStateRecordKey(editionId: string): string {
@@ -89,24 +89,21 @@ export class IdbListeningStateStore implements ListenerDatabase {
     return record === null ? null : parseSnapshotValue(record.snapshot)
   }
 
-  async saveSnapshot(snapshot: LocalListeningStateSnapshot, mode?: 'insert-only'): Promise<void> {
+  async saveSnapshot(snapshot: LocalListeningStateSnapshot, mode?: 'insert-only'): Promise<boolean> {
     const db = await this.ready()
-    if (db === null) return
+    if (db === null) return false
     const record = { editionId: snapshot.editionId, updatedAt: this.now(), snapshot }
-    if (mode === 'insert-only') await db.add(STORE, record)
-    else await db.put(STORE, record)
+    return mode === 'insert-only' ? db.add(STORE, record) : db.put(STORE, record)
   }
 
-  async clearSnapshot(editionId: string): Promise<void> {
+  async clearSnapshot(editionId: string): Promise<boolean> {
     const db = await this.ready()
-    if (db === null) return
-    await db.delete(STORE, editionId)
+    return db !== null && db.delete(STORE, editionId)
   }
 
-  async clearAllSnapshots(): Promise<void> {
+  async clearAllSnapshots(): Promise<boolean> {
     const db = await this.ready()
-    if (db === null) return
-    await db.clear(STORE)
+    return db !== null && db.clear(STORE)
   }
 
   /** Every valid snapshot, for the engine's hydration. */

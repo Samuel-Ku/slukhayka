@@ -21,7 +21,7 @@ import {
   type ListenerDatabase,
   type MigrationStorage,
 } from './listeningState'
-import { listeningStateKey, parseSnapshotValue, type StorageLike } from '../player/localState'
+import { listeningStateKey, parseSnapshotValue, type LocalListeningStateSnapshot, type StorageLike } from '../player/localState'
 
 /** The canonical key the synchronous facade answers on. */
 export function listeningStateKeyFor(editionId: string): string {
@@ -39,6 +39,10 @@ export function editionIdFromListeningKey(key: string): string | null {
 export class HybridListeningStateStorage implements StorageLike {
   private memory = new Map<string, string>()
   private booted: Promise<BootOutcome> | null = null
+  private hydrated = false
+  private pending = new Map<string, LocalListeningStateSnapshot | null>()
+  private resetPending = false
+  private writes = Promise.resolve(true)
 
   constructor(
     private readonly store: ListenerDatabase,
@@ -59,48 +63,48 @@ export class HybridListeningStateStorage implements StorageLike {
           }),
         )
         .then((outcome) => {
-          // Hydrate the synchronous view with every valid snapshot.
-          for (const snapshot of outcome.snapshots) {
-            this.memory.set(listeningStateKeyFor(snapshot.editionId), JSON.stringify(snapshot))
+          const snapshots = new Map<string, LocalListeningStateSnapshot>()
+          if (this.resetPending) {
+            this.enqueue(() => this.store.clearAllSnapshots())
+          } else {
+            for (const snapshot of outcome.snapshots) {
+              if (this.pending.has(snapshot.editionId)) continue
+              snapshots.set(snapshot.editionId, snapshot)
+              this.memory.set(listeningStateKeyFor(snapshot.editionId), JSON.stringify(snapshot))
+            }
           }
-          // Replay buffered pre-boot writes over the hydrated data — the newest
-          // local fact wins (they were written after the IDB rows were saved).
-          for (const [key, value] of this.pending) {
-            this.memory.set(key, value)
-            this.writeThrough(key, value)
+          for (const [editionId, snapshot] of this.pending) {
+            if (snapshot === null) this.enqueue(() => this.store.clearSnapshot(editionId))
+            else {
+              snapshots.set(editionId, snapshot)
+              this.enqueue(() => this.store.saveSnapshot(snapshot))
+            }
           }
           this.pending.clear()
-          return outcome
+          this.hydrated = true
+          return { ...outcome, snapshots: [...snapshots.values()] }
         })
     }
     return this.booted
   }
 
-  private pending = new Map<string, string>()
-  private inflight = new Set<Promise<void>>()
-
-  private writeThrough(key: string, value: string): void {
-    const editionId = editionIdFromListeningKey(key)
-    if (editionId === null) return
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(value)
-    } catch {
-      return
-    }
-    const snapshot = parseSnapshotValue(parsed)
-    if (snapshot === null) return
-    const write = this.store.saveSnapshot(snapshot).then(() => {
-      this.inflight.delete(write)
-    })
-    this.inflight.add(write)
+  private enqueue(operation: () => Promise<boolean | void>): Promise<boolean> {
+    const current = this.writes.then(operation).then((result) => result !== false, () => false)
+    this.writes = Promise.all([this.writes, current]).then(([prior, committed]) => prior && committed)
+    return current
   }
 
-  /** Awaits every in-flight write-through; the test seam for async durability. */
-  async flushWrites(): Promise<void> {
-    while (this.inflight.size > 0) {
-      await Promise.all([...this.inflight])
-    }
+  /** False if any save, delete or reset since the previous flush failed to commit. */
+  async flushWrites(): Promise<boolean> {
+    await this.whenBooted()
+    let last: Promise<boolean>
+    let committed: boolean
+    do {
+      last = this.writes
+      committed = await last
+    } while (last !== this.writes)
+    this.writes = Promise.resolve(true)
+    return committed
   }
 
   getItem(key: string): string | null {
@@ -109,34 +113,39 @@ export class HybridListeningStateStorage implements StorageLike {
 
   setItem(key: string, value: string): void {
     this.memory.set(key, value)
-    if (this.booted === null) {
-      // Pre-boot write: buffer; the gate replays it over hydrated data.
-      this.pending.set(key, value)
+    const editionId = editionIdFromListeningKey(key)
+    if (editionId === null) return
+    let snapshot: LocalListeningStateSnapshot | null
+    try {
+      snapshot = parseSnapshotValue(JSON.parse(value))
+    } catch {
       return
     }
-    this.writeThrough(key, value)
+    if (snapshot === null || snapshot.editionId !== editionId) return
+    if (!this.hydrated) this.pending.set(editionId, snapshot)
+    else this.enqueue(() => this.store.saveSnapshot(snapshot))
   }
 
   removeItem(key: string): void {
     const editionId = editionIdFromListeningKey(key)
     if (editionId !== null) void this.clearSnapshot(editionId)
-    else {
-      this.memory.delete(key)
-      this.pending.delete(key)
-    }
+    else this.memory.delete(key)
   }
 
-  async clearSnapshot(editionId: string): Promise<void> {
+  async clearSnapshot(editionId: string): Promise<boolean> {
     const key = listeningStateKeyFor(editionId)
     this.memory.delete(key)
-    this.pending.delete(key)
     // An unconfirmed legacy copy must not restore a position the listener cleared.
     try {
       this.storage.removeItem(key)
     } catch {
       // A revoked localStorage permission must not block the IndexedDB reset.
     }
-    if (this.booted !== null) await this.store.clearSnapshot(editionId)
+    if (!this.hydrated) {
+      this.pending.set(editionId, null)
+      return this.flushWrites()
+    }
+    return this.enqueue(() => this.store.clearSnapshot(editionId))
   }
 
   /**
@@ -147,7 +156,7 @@ export class HybridListeningStateStorage implements StorageLike {
    * other stores). Degrade-never: an IDB failure still empties the
    * synchronous view, so the UI never claims a reset that did not happen.
    */
-  async clearListeningSnapshots(): Promise<void> {
+  async clearListeningSnapshots(): Promise<boolean> {
     for (const key of Array.from(this.memory.keys())) {
       if (editionIdFromListeningKey(key) !== null) this.memory.delete(key)
     }
@@ -157,6 +166,10 @@ export class HybridListeningStateStorage implements StorageLike {
     } catch {
       // IndexedDB may still be available after localStorage access is revoked.
     }
-    if (this.booted !== null) await this.store.clearAllSnapshots()
+    if (!this.hydrated) {
+      this.resetPending = true
+      return this.flushWrites()
+    }
+    return this.enqueue(() => this.store.clearAllSnapshots())
   }
 }

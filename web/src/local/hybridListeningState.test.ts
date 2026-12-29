@@ -1,5 +1,5 @@
-import { IDBFactory } from 'fake-indexeddb'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   EVICTION_SUSPECT_MS,
   IdbListeningStateStore,
@@ -45,7 +45,61 @@ beforeEach(() => {
   ;(globalThis as { indexedDB?: unknown }).indexedDB = new IDBFactory()
 })
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('HybridListeningStateStorage', () => {
+  it('keeps a write made while an older hydration read is completing', async () => {
+    const idb = new IdbListeningStateStore()
+    await idb.saveSnapshot(snapshotOf('ed-1', 42))
+    const hybrid = new HybridListeningStateStorage(idb, new MemoryStorage())
+    const key = listeningStateKeyFor('ed-1')
+    const latest = snapshotOf('ed-1', 130)
+    const getAll = IDBObjectStore.prototype.getAll
+    vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementationOnce(function (this: IDBObjectStore) {
+      const request = getAll.call(this)
+      request.addEventListener('success', () => hybrid.setItem(key, JSON.stringify(latest)))
+      return request
+    })
+
+    const outcome = await hybrid.whenBooted()
+    expect(JSON.parse(hybrid.getItem(key)!)).toEqual(latest)
+    expect(outcome.snapshots).toEqual([latest])
+    await hybrid.flushWrites()
+    expect(await idb.loadSnapshot('ed-1')).toEqual(latest)
+  })
+
+  it('removes one Edition before boot without restoring it or losing the others', async () => {
+    const idb = new IdbListeningStateStore()
+    await idb.saveSnapshot(snapshotOf('ed-1'))
+    await idb.saveSnapshot(snapshotOf('ed-2'))
+    const hybrid = new HybridListeningStateStorage(idb, new MemoryStorage())
+    hybrid.removeItem(listeningStateKeyFor('ed-1'))
+
+    const outcome = await hybrid.whenBooted()
+    expect(outcome.snapshots).toEqual([snapshotOf('ed-2')])
+    expect(hybrid.getItem(listeningStateKeyFor('ed-1'))).toBeNull()
+    await hybrid.flushWrites()
+    expect(await idb.allSnapshots()).toEqual([snapshotOf('ed-2')])
+  })
+
+  it('applies a pre-boot reset before a later write and before exposing snapshots', async () => {
+    const idb = new IdbListeningStateStore()
+    await idb.saveSnapshot(snapshotOf('ed-1'))
+    const hybrid = new HybridListeningStateStorage(idb, new MemoryStorage())
+    hybrid.setItem(listeningStateKeyFor('ed-2'), JSON.stringify(snapshotOf('ed-2')))
+    const reset = hybrid.clearListeningSnapshots()
+    hybrid.setItem(listeningStateKeyFor('ed-3'), JSON.stringify(snapshotOf('ed-3')))
+
+    const outcome = await hybrid.whenBooted()
+    await reset
+    expect(outcome.snapshots).toEqual([snapshotOf('ed-3')])
+    expect(hybrid.getItem(listeningStateKeyFor('ed-1'))).toBeNull()
+    await hybrid.flushWrites()
+    expect(await idb.allSnapshots()).toEqual([snapshotOf('ed-3')])
+  })
+
   it('serves synchronous reads from IndexedDB data after the boot gate', async () => {
     const idb = new IdbListeningStateStore()
     await idb.saveSnapshot(snapshotOf('ed-1'))
@@ -98,6 +152,42 @@ describe('HybridListeningStateStorage', () => {
     await hybrid.flushWrites()
 
     expect(await idb.loadSnapshot('ed-3')).toBeNull()
+  })
+
+  it('keeps unsaved state in memory and commits the next queued write after rejection', async () => {
+    const clock = vi.fn(() => 1234).mockImplementationOnce(() => { throw new Error('Unavailable clock') })
+    const idb = new IdbListeningStateStore(undefined, clock)
+    const hybrid = new HybridListeningStateStorage(idb, new MemoryStorage())
+    await hybrid.whenBooted()
+    hybrid.setItem(listeningStateKeyFor('ed-1'), JSON.stringify(snapshotOf('ed-1')))
+    hybrid.setItem(listeningStateKeyFor('ed-2'), JSON.stringify(snapshotOf('ed-2')))
+
+    expect(await hybrid.flushWrites()).toBe(false)
+    expect(hybrid.getItem(listeningStateKeyFor('ed-1'))).toBe(JSON.stringify(snapshotOf('ed-1')))
+    expect(await idb.allSnapshots()).toEqual([snapshotOf('ed-2')])
+  })
+
+  it('reports an aborted delete on flush and still commits later writes', async () => {
+    const idb = new IdbListeningStateStore()
+    await idb.saveSnapshot(snapshotOf('ed-3'))
+    const hybrid = new HybridListeningStateStorage(idb, new MemoryStorage())
+    await hybrid.whenBooted()
+    const remove = IDBObjectStore.prototype.delete
+    vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementationOnce(function (this: IDBObjectStore, key) {
+      const request = remove.call(this, key)
+      request.addEventListener('success', () => this.transaction.abort())
+      return request
+    })
+    const key = listeningStateKeyFor('ed-3')
+
+    hybrid.removeItem(key)
+    expect(await hybrid.flushWrites()).toBe(false)
+    expect(hybrid.getItem(key)).toBeNull()
+    expect(await idb.loadSnapshot('ed-3')).toEqual(snapshotOf('ed-3'))
+
+    hybrid.setItem(key, JSON.stringify(snapshotOf('ed-3', 40)))
+    expect(await hybrid.flushWrites()).toBe(true)
+    expect(await idb.loadSnapshot('ed-3')).toEqual(snapshotOf('ed-3', 40))
   })
 
   it('clearListeningSnapshots resets the memory view, the buffer and every IDB row (#591)', async () => {

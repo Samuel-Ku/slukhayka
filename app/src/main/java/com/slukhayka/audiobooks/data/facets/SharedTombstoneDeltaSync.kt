@@ -212,7 +212,11 @@ class RoomTombstoneProjectionWriter(
         dao.deleteWorkSourcesForWork(workId)
         // The same id can name a book linked to a different Work. Its tracks,
         // sources and chapters are keyed by bookId, unlike the claim above.
-        if (dao.getAudiobookById(workId)?.workId != null) return
+        val book = dao.getAudiobookById(workId)
+        if (book != null) {
+            // A save can still be between the book insert and the library link.
+            if (book.workId != null || dao.getTracksForBookSync(workId).any { it.isDownloaded || it.localFilePath != null }) return
+        }
         // Tracks first — the track delete joins the sources table.
         dao.deleteTracksForBook(workId)
         dao.deleteSourcesForBook(workId)

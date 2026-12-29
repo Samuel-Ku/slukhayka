@@ -296,6 +296,26 @@ class RoomTombstoneProjectionWriterTest {
     }
 
     @Test
+    fun `a save finishing after cleanup still has its downloaded tracks`() = runBlocking {
+        val url = "https://www.youtube.com/playlist?list=PLking1"
+        submissionWriter.apply(listOf(publication(url)))
+        dao.insertAudiobooks(listOf(AudiobookEntity(
+            id = mergeKey, title = "Острів Дума", author = "Стівен Кінг", narrator = "",
+            description = "", coverDrawableRes = 0, genre = "local", sourceUrl = url
+        )))
+        val track = dao.getTracksForBookSync(mergeKey).first()
+        dao.updateTrackDownloadState(track.id, true, "/data/local/ostriv-1.mp3")
+
+        writer.apply(listOf(workTombstone()))
+        dao.upsertLibraryEntry(mergeKey, mergeKey, false, 1_000, 0.5f)
+
+        assertTrue(dao.isBookTombstoned(mergeKey))
+        assertTrue(dao.getWorkSourcesForWorkSync(mergeKey).isEmpty())
+        assertEquals("/data/local/ostriv-1.mp3", dao.getTrackLocalFilePath(mergeKey, track.id))
+        assertEquals(2, dao.getChaptersListForBook(mergeKey).size)
+    }
+
+    @Test
     fun `a dangling link does not protect catalog claims`() = runBlocking {
         submissionWriter.apply(listOf(publication("https://www.youtube.com/playlist?list=PLking1")))
         dao.upsertLibraryEntry(mergeKey, mergeKey, false, 1_000, 0f)

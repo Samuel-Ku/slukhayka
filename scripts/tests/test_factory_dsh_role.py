@@ -3,6 +3,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -86,6 +88,36 @@ class FactoryDshRoleTest(unittest.TestCase):
                 self.assertTrue(output.startswith(title + "\n"))
                 self.assertEqual(json.loads(output.split("Бриф (JSON):\n", 1)[1]), brief)
                 self.assertEqual(calls, [])
+
+    def test_isolated_launcher_with_and_without_optional_hints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / SCRIPT.name
+            shutil.copyfile(SCRIPT, copy)
+            shutil.copytree(SCRIPT.parent / "roles", copy.parent / "roles")
+            for script in (SCRIPT, copy):
+                result = subprocess.run([sys.executable, "-I", str(script), "render", "swe"],
+                                        input=json.dumps(BRIEF), text=True, capture_output=True, cwd=tmp)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(BRIEF["objective"], result.stdout)
+                self.assertEqual("Reuse Ladder" in result.stdout, script == SCRIPT)
+
+    def test_guidance_reaches_agent_stdin_once_for_the_relevant_work(self):
+        for role, objective, criteria, expected in [
+            ("swe", "Вирівняти кнопки", [], (1, 0, 0)),
+            ("swe", "Парсер позиції", [], (1, 1, 0)),
+            ("tinkabot", "Persist settings", [], (1, 0, 1)),
+            ("swe", "Модель запису", [{"text": "Зберегти нуль у кеші"}], (1, 1, 1)),
+            ("researchy", "Парсер і кеш", [], (0, 0, 0)),
+        ]:
+            with self.subTest(role=role, objective=objective):
+                brief = dict(BRIEF, objective=objective, criteria=criteria)
+                report = {"status": "complete", "summary": "ok", "findings": []}
+                code, _, error, calls = self.invoke(["run", role], brief, report)
+                self.assertEqual(code, 0, error)
+                prompt = calls[0]["stdin"]
+                hints = ("Reuse Ladder", "відсутнє значення", "відмови запису")
+                self.assertEqual(tuple(prompt.count(h) for h in hints), expected)
+                self.assertEqual(json.loads(prompt.split("Бриф (JSON):\n")[1]), brief)
 
     def test_passes_brief_by_stdin_and_returns_validated_receipt(self):
         report = {"status": "complete", "summary": "Джерела звірено", "findings": []}

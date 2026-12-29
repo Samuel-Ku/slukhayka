@@ -75,7 +75,9 @@ repository's own texts are Ukrainian.
 
 ## Agent skills
 
-### DeepSeek prompt caching and token costs
+### DeepSeek prompt caching for orchestrators
+
+Only the orchestrator delegating work to DeepSeek applies these rules.
 
 - Keep the same DeepSeek model and provider profile across a batch when available.
 - Reuse an identical prompt prefix for shared instructions, skills and output
@@ -83,8 +85,8 @@ repository's own texts are Ukrainian.
 - Continue related work with the same agent when supported. Keep independent
   reviews separate. Pass only new evidence and relevant excerpts. Reuse prior
   reads unless the source changed or a fresh check is required.
-- Use the Caveman skill for concise agent replies. Preserve exact errors,
-  commands, test counts and blockers. Shorter replies save output tokens.
+- Ask workers to use the Caveman skill for concise replies and preserve exact
+  errors, commands, test counts and blockers. Shorter replies save output tokens.
 - Check cached and uncached input tokens when usage metrics are available.
   Otherwise report cache hits as unknown. Never assume a shared prefix hit.
 

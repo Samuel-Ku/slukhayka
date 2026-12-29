@@ -164,7 +164,7 @@ class SourceCatalog(
     // generation, which is exactly why the feed's filters looked dead while
     // the catalogue kept syncing. Identity by default; the composition root
     // supplies the real Room withTransaction.
-    private val writeBatchRunner: suspend (suspend () -> Unit) -> Unit = { it() },
+    writeBatchRunner: (suspend (suspend () -> Unit) -> Unit)? = null,
     private val sharedFacetStore: SharedBookMetaStore? = null,
     private val facetSyncCursorStore: FacetSyncCursorStore? = null,
     private val facetSyncNowMillis: () -> Long = System::currentTimeMillis,
@@ -222,6 +222,9 @@ class SourceCatalog(
     private val contentAssessments: com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup =
         com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup { _, _ -> null },
 ) {
+    private val transactionalBatches = writeBatchRunner != null
+    private val writeBatchRunner: suspend (suspend () -> Unit) -> Unit = writeBatchRunner ?: { it() }
+
     /** Frozen local-write seam consumed by the later shared delta lane. */
     val facetWriter: LocalFacetWriter = RoomLocalFacetWriter(dao)
 
@@ -230,7 +233,7 @@ class SourceCatalog(
     // import uses — one provenance rule, one transaction, no door-local
     // source literal.
     private val editionSourceWriter =
-        com.slukhayka.audiobooks.data.imports.EditionSourceWriter(dao, writeBatchRunner)
+        com.slukhayka.audiobooks.data.imports.EditionSourceWriter(dao, this.writeBatchRunner)
 
     /** ADR-0037 — the source ids whose AUDIO the listener has refused. */
     private fun refusedAudioSources(): Set<String> = sourceAudioRefusal.value
@@ -2322,8 +2325,9 @@ class SourceCatalog(
         // Edition yet (a book page fetch materializes it later).
         language: String = "",
         description: String = "",
-        fromSnapshot: Boolean = false
+        snapshotMissingIds: Set<String>? = null
     ): WorkWriteResult {
+        val fromSnapshot = snapshotMissingIds != null
         // ADR-0010: the Work key is bibliographic (title|author) — the
         // narrator is a rendition (Edition) property, never part of the Work.
         val mergeKey = MergeKey.catalogKeyFor(title, author, seriesTitle)
@@ -2385,7 +2389,11 @@ class SourceCatalog(
         // created, both rows are written atomically; if it already
         // existed, a missing parent (race/tombstone) degrades gracefully.
         if (existing == null) {
-            dao.upsertWorkWithSource(work, workSource)
+            // A repeated key or a volume created earlier in this batch already
+            // has a parent. Never reuse the initial absence for an existing Work.
+            val absent = snapshotMissingIds?.contains(work.id) == true && dao.getWorkById(work.id) == null
+            if (absent) dao.upsertUnindexedSnapshotWork(work, workSource)
+            else dao.upsertWorkWithSource(work, workSource)
         } else {
             val stored = dao.safeUpsertWorkSource(workSource)
             check(stored || !fromSnapshot) { "Snapshot source not stored" }
@@ -2518,12 +2526,22 @@ class SourceCatalog(
         if (mergeable.isEmpty()) return
         try {
             writeBatchRunner {
+                var missingIds: Set<String>? = null
                 for (book in mergeable) {
                     try {
                         val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
                         if (mergeKey.isBlank()) continue
                         val existing = dao.findWorkByMergeKey(mergeKey)
                         if (dao.isBookTombstoned(existing?.id ?: mergeKey)) continue
+                        // Wait for the first new Work so a replay needs no extra scan.
+                        // A stale FTS row can outlive its Work. Check exact IDs once,
+                        // inside the transaction that also writes this batch.
+                        if (fromSnapshot && transactionalBatches && existing == null && missingIds == null) {
+                            val ids = mergeable.mapTo(mutableSetOf()) {
+                                MergeKey.catalogKeyFor(it.title, it.author, it.seriesTitle)
+                            }
+                            missingIds = ids - dao.workSearchDocuments(ids.toList()).map { it.workId }.toSet()
+                        }
                         writeWorkEdition(
                             sourceId = book.sourceId,
                             title = book.title,
@@ -2539,7 +2557,7 @@ class SourceCatalog(
                                 ?.let { listOf(it) },
                             language = book.language,
                             description = book.description,
-                            fromSnapshot = fromSnapshot
+                            snapshotMissingIds = if (fromSnapshot) missingIds.orEmpty() else null
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled

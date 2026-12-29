@@ -435,6 +435,23 @@ class UnknownTest(CloneTest):
         self.clone(expect=2)
         self.assertEqual("evidence", (self.copy / "evidence.log").read_text().strip())
 
+        self.assertIn("locked review-clone-", self.git("worktree", "list", "--porcelain").stdout)
+
+    def test_silent_remove_does_not_claim_success(self):
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        fake = self.base / "git"
+        fake.write_text(
+            '#!/bin/sh\nif [ "$3 $4" = "worktree remove" ]; then exit 0; fi\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n', encoding="utf-8",
+        )
+        fake.chmod(0o755)
+        result = self.clone(expect=2, env={"PATH": f"{self.base}:{self.git_env['PATH']}"})
+        self.assertTrue(self.copy.is_dir())
+        self.assertIn("прибрати не вдалося", result.stderr)
+
     def test_the_usage_is_named_and_bad_arguments_refuse(self):
         self.assertEqual(0, self.review("--help", expect=0).returncode)
         for arguments in ([], ["--dir"], [BRANCH, "--dir", str(self.copy), "зайвий"]):

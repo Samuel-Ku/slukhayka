@@ -1942,7 +1942,7 @@ GUARDS = (
         edits=(
             Edit(
                 file="scripts/review-clone.sh",
-                find='  if "$GIT" -C "$REPO" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $DIR"; then\n',
+                find='  if [ "$registered" = true ]; then\n',
                 replace='  if false; then  # mutated: напівкопію не прибрано\n',
             ),
         ),

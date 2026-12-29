@@ -84,7 +84,7 @@ export function ProfileDirection({
     }
   }, [profile, initialProfile, onProfileChange]);
 
-  const isBound = profile !== null && !profile.uid.startsWith("local-");
+  const isBound = syncSettings.linkedUid(profile?.uid) !== null;
 
   const handleRestore = async (): Promise<void> => {
     setError(null);
@@ -105,6 +105,7 @@ export function ProfileDirection({
       );
       if (!restored) setError(t("restoreFailed"));
       else {
+        const linked = syncSettings.recordLink(restored.uid);
         setProfile(restored);
         // Also persist as current parent profile
         onProfileChange?.(restored);
@@ -112,7 +113,8 @@ export function ProfileDirection({
         // with the account's rows (favorites upload beside them, a phone's
         // deliberate hide wins every tie). Best-effort — a failure leaves
         // the binding done; the next pull catches up.
-        onLinked?.(restored.uid);
+        if (linked) onLinked?.(restored.uid);
+        else setError(t("syncSaveError"));
       }
     } finally {
       setRestoring(false);

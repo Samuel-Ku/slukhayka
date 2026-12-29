@@ -51,10 +51,13 @@ export class FirestoreProgressSyncStore implements ListenerProgressSyncStore {
     try {
       const snap = await getDocFromServer(doc(this.firestore, 'listening_state', id))
       const data = snap.data() as Record<string, unknown> | undefined
-      const ts = data?.[ProgressSyncCodec.FIELD_UPDATED_AT]
+      if (!data || Object.entries(fields).some(([key, value]) => data[key] !== value) ||
+          (data[ProgressSyncCodec.FIELD_PREFERRED_SPEED] ?? null) !== state.preferredSpeed) return null
+      const ts = data[ProgressSyncCodec.FIELD_UPDATED_AT]
       // Firestore returns a Timestamp object for serverTimestamp fields.
       if (ts !== null && typeof ts === 'object' && 'toMillis' in (ts as Record<string, unknown>)) {
-        return (ts as { toMillis: () => number }).toMillis()
+        const ms = (ts as { toMillis: () => number }).toMillis()
+        return Number.isFinite(ms) && ms > 0 ? ms : null
       }
       if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) return ts
       return null

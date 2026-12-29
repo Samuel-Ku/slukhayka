@@ -335,7 +335,7 @@ export function App({
   const relationships = useMemo(
     () =>
       new WorkRelationshipController(
-        () => profileRef.current?.uid ?? null,
+        () => settings.linkedUid(profileRef.current?.uid),
         domainStore,
         relationshipStore,
         () => settings.isEnabled()
@@ -345,7 +345,7 @@ export function App({
   const personBookmarks = useMemo(
     () =>
       new PersonBookmarkSyncController(
-        () => profileRef.current?.uid ?? null,
+        () => settings.linkedUid(profileRef.current?.uid),
         domainStore,
         personBookmarkStore,
         () => settings.isEnabled(),
@@ -391,7 +391,7 @@ export function App({
       },
     };
     return new ProgressSyncController(
-      { getUid: () => profileRef.current?.uid ?? null },
+      { getUid: () => settings.linkedUid(profileRef.current?.uid) },
       mirror,
       syncStore,
       ledger,
@@ -923,12 +923,13 @@ export function App({
   const settingsScreen = (
     <Settings
       profile={profile}
-      onProfileChange={setProfile}
+      onProfileChange={(next) => {
+        profileRef.current = next;
+        setProfile(next);
+      }}
       evicted={boot?.evicted ?? false}
-      onLinked={(uid) => {
-        relationships.setUid(uid);
+      onLinked={() => {
         void relationships.mergeAtLinking().catch(() => undefined);
-        personBookmarks.setUid(uid);
         void personBookmarks.mergeAtLinking().catch(() => undefined);
       }}
       recommendationPrefs={recommendationPrefsStore}

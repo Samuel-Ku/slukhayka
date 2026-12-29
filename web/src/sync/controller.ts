@@ -116,6 +116,7 @@ export class ProgressSyncController {
 
     if (!this.isEnabled()) return
     const serverStamp = await this.store.push(uid, local).catch(() => null)
+    if (!this.isEnabled() || this.uid() !== uid) return
     if (serverStamp != null && serverStamp > 0) {
       const prev = this.ledger.lastSyncedServerMs(editionId)
       if (prev == null || serverStamp > prev) {

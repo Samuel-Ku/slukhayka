@@ -50,6 +50,21 @@ class SwarmPromptContractTest(unittest.TestCase):
         self.assertIn("origin/main d5e8a9b2bc31", prompt)
         self.assertIn("worker-a", prompt)
 
+    def test_prompt_from_symlink_and_standalone_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / "link"
+            link.symlink_to(BUILD_PROMPT)
+            copy = Path(tmp) / "copy"
+            copy.write_bytes(BUILD_PROMPT.read_bytes())
+            for script in (link, copy):
+                result = subprocess.run(
+                    ["bash", str(script), "--issue", "4242", "--worker", "worker-a", "--slug", "probe", "--base", BASE],
+                    input=json.dumps(ISSUE), text=True, capture_output=True, cwd=tmp,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(ISSUE["title"], result.stdout)
+                self.assertEqual("Reuse Ladder" in result.stdout, script == link)
+
     def test_worker_guidance_uses_issue_scope(self):
         for title, body, expected in [
             ("Відступи", "Тільки CSS", (1, 0, 0)),

@@ -3,6 +3,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -13,8 +15,7 @@ from unittest.mock import patch
 SCRIPT = Path(__file__).resolve().parents[1] / "factory" / "dsh-role.py"
 SPEC = importlib.util.spec_from_file_location("factory_dsh_role", SCRIPT)
 launcher = importlib.util.module_from_spec(SPEC)
-with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
-    SPEC.loader.exec_module(launcher)
+SPEC.loader.exec_module(launcher)
 BRIEF = {"task_id": "t1", "action_id": "a1", "cycle": 0, "objective": "Перевірити"}
 HEAD = "a" * 40
 QA_BRIEF = dict(BRIEF, head_sha=HEAD, criteria=[{"id": "AC-1", "text": "Play audio"}])
@@ -87,6 +88,18 @@ class FactoryDshRoleTest(unittest.TestCase):
                 self.assertTrue(output.startswith(title + "\n"))
                 self.assertEqual(json.loads(output.split("Бриф (JSON):\n", 1)[1]), brief)
                 self.assertEqual(calls, [])
+
+    def test_isolated_launcher_with_and_without_optional_hints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / SCRIPT.name
+            shutil.copyfile(SCRIPT, copy)
+            shutil.copytree(SCRIPT.parent / "roles", copy.parent / "roles")
+            for script in (SCRIPT, copy):
+                result = subprocess.run([sys.executable, "-I", str(script), "render", "swe"],
+                                        input=json.dumps(BRIEF), text=True, capture_output=True, cwd=tmp)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(BRIEF["objective"], result.stdout)
+                self.assertEqual("Reuse Ladder" in result.stdout, script == SCRIPT)
 
     def test_guidance_reaches_agent_stdin_once_for_the_relevant_work(self):
         for role, objective, criteria, expected in [

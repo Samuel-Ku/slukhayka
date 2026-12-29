@@ -6,14 +6,14 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import subprocess
 import sys
 
-from coding_guidance import guidance
 
-
-ROLE_DIR = Path(__file__).with_name("roles")
+ROLE_DIR = Path(__file__).resolve().with_name("roles")
+GUIDANCE = ROLE_DIR.parent / "coding_guidance.py"
 WRITE_ROLES = {"swe", "tinkabot"}
 FINDING_STATUSES = {"pass", "fail", "blocked", "observed"}
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -223,7 +223,8 @@ def main():
             if head != brief["head_sha"]:
                 raise ValueError("workspace HEAD differs from the assigned head_sha")
         playbook = (ROLE_DIR / f"{args.role}.md").read_text(encoding="utf-8")
-        if args.role in WRITE_ROLES:
+        if args.role in WRITE_ROLES and GUIDANCE.is_file():
+            guidance = runpy.run_path(str(GUIDANCE))["guidance"]
             playbook += "\n" + guidance("implement", brief["objective"], brief.get("criteria"))
         minutes = budget_minutes(brief)
         prompt = render_prompt(playbook, brief, permission, minutes)

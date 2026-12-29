@@ -174,6 +174,9 @@ class FakeAudiobookDao(
     override fun getAllAudiobooks(): Flow<List<BookRow>> =
         booksState.map { books -> books.sortedBy { it.title }.map { it.toBookRow() } }
 
+    override suspend fun hasLibraryCopy(workId: String): Boolean =
+        booksState.value.any { it.workId == workId }
+
     override suspend fun getAllAudiobooksOnce(): List<BookRow> = booksState.value.map { it.toBookRow() }
 
     override suspend fun getResumeCandidates(workId: String, mergeKey: String?): List<BookRow> =

@@ -239,7 +239,7 @@ interface AudiobookDao {
     @Query(BOOK_SELECT)
     suspend fun getAllAudiobooksOnce(): List<BookRow>
 
-    // A missing Work projects null for both identities, so neither can match.
+    // Start from works so only linked books can match either identity.
     @Query(
         BOOK_COLUMNS + """
             FROM works w
@@ -249,6 +249,17 @@ interface AudiobookDao {
         """
     )
     suspend fun getResumeCandidates(workId: String, mergeKey: String?): List<BookRow>
+
+    /** BOOK_SELECT projects w.id only through both joins. Technical copies also count. */
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM audiobooks a
+            JOIN library_entries le ON le.id = a.id
+            JOIN works w ON w.id = le.workId
+            WHERE w.id = :workId
+        )
+    """)
+    suspend fun hasLibraryCopy(workId: String): Boolean
 
     @Query(
         BOOK_SELECT + " WHERE a.isDownloaded = 1 " +

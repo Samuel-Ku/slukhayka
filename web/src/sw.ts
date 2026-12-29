@@ -50,8 +50,12 @@ sw.addEventListener('fetch', (event) => {
         // primer on the playing event is the main path; this covers any
         // straggler). Partial Range asks are never cached (the policy).
         if (shouldCacheResponse(request.url, response.status, request.headers.get('Range'))) {
-          const cache = await caches.open(AUDIO_CACHE_NAME)
-          void cache.put(request, response.clone())
+          try {
+            const cache = await caches.open(AUDIO_CACHE_NAME)
+            void cache.put(request, response.clone()).catch(() => undefined)
+          } catch {
+            // Storage access can be denied while the network is working.
+          }
         }
         return response
       } catch {
@@ -67,6 +71,7 @@ sw.addEventListener('fetch', (event) => {
           if (range !== null) {
             return buildRangeResponse(body, body.byteLength, range, cached.headers.get('Content-Type') ?? 'audio/mpeg')
           }
+          return new Response(body, cached)
         }
         return cached
       }

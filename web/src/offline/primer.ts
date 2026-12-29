@@ -36,6 +36,10 @@ export interface PrimerCache {
   delete(request: RequestInfo): Promise<boolean>
 }
 
+function cacheUrl(key: Request | string): string {
+  return typeof key === 'string' ? key : key.url
+}
+
 export class OfflineAudioPrimer {
   private readonly fetchImpl: typeof fetch
   private readonly cacheStorage: CacheStorage | null
@@ -87,7 +91,7 @@ export class OfflineAudioPrimer {
       const keys = await cache.keys()
       const urls = new Set<string>()
       for (const key of keys) {
-        const target = relayTargetOf(String(key))
+        const target = relayTargetOf(cacheUrl(key))
         if (target !== null) urls.add(target)
       }
       return urls
@@ -107,7 +111,7 @@ export class OfflineAudioPrimer {
 
   private async evictIfOver(cache: PrimerCache): Promise<void> {
     try {
-      const keys = (await cache.keys()).map(String)
+      const keys = (await cache.keys()).map(cacheUrl)
       for (const stale of evictToMax(keys, AUDIO_CACHE_MAX_ENTRIES)) {
         await cache.delete(stale)
       }

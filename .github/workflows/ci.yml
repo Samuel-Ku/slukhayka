@@ -325,7 +325,7 @@ jobs:
           github.actor == 'Samuel-Ku' && github.event.pull_request.user.login == 'Samuel-Ku' &&
           github.event.pull_request.head.repo.full_name == 'Samuel-Ku/slukhayka' &&
           github.event.pull_request.base.ref == 'main'
-        uses: ./.github/actions/router-receipt
+        uses: ./.github/scripts
         with:
           task: lint
 
@@ -1093,7 +1093,7 @@ jobs:
           github.actor == 'Samuel-Ku' && github.event.pull_request.user.login == 'Samuel-Ku' &&
           github.event.pull_request.head.repo.full_name == 'Samuel-Ku/slukhayka' &&
           github.event.pull_request.base.ref == 'main'
-        uses: ./.github/actions/router-receipt
+        uses: ./.github/scripts
         with:
           task: scripts
 

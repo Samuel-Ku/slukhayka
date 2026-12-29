@@ -114,6 +114,7 @@ EXPECTED_SCANNED = (
     "scripts/check-base-sync.sh",
     "scripts/check-migration-slot.sh",
     "scripts/dependency-licenses.sh",
+    "scripts/e5-assets.sh",
     "scripts/generate-keystore.sh",
     "scripts/goldens.sh",
     "scripts/merge-pr.sh",

@@ -993,12 +993,12 @@ GUARDS = (
                 file="scripts/test-changed.sh",
                 find=(
                     "  printf '%s\\n' \"Changed-test selection fell back to the "
-                    "full suite: $reason\"\n"
+                    "full suite: ${mode#full }\"\n"
                     "  run_full_suite\n"
                 ),
                 replace=(
                     "  printf '%s\\n' \"Changed-test selection fell back to the "
-                    "full suite: $reason\"\n"
+                    "full suite: ${mode#full }\"\n"
                     '  exec "$repo_root/scripts/test-all.sh"\n'
                 ),
             ),

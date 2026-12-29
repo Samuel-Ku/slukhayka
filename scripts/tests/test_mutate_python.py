@@ -12,6 +12,7 @@ until one of its promises is gone and requires a test from this file to go red.
 A promise nobody's test notices is a promise that will quietly rot.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -82,6 +83,8 @@ import subject
 
 class SampleTest(unittest.TestCase):
     def test_answer(self):
+        if marker := os.environ.get("SUBJECT_CACHE_MARKER"):
+            Path(marker).write_text(subject.__cached__, encoding="utf-8")
         self.assertEqual(42, subject.answer())
 
 
@@ -223,13 +226,7 @@ class Fixture:
         return result
 
     def sha256(self, relative: str) -> str:
-        return subprocess.run(
-            ["sha256sum", relative],
-            cwd=self.root,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.split()[0]
+        return hashlib.sha256((self.root / relative).read_bytes()).hexdigest()
 
     def head(self) -> str:
         return self.git("rev-parse", "HEAD").stdout.strip()
@@ -679,9 +676,15 @@ class PythonRollbackTest(PythonFixtureTest):
         self.assertClean()
 
     def test_leaves_no_pycache_in_the_tree(self):
-        result = self.fixture.run_target(self.fixture.answer_patch)
+        marker = self.logs / "subject-cache-path"
+        result = self.fixture.run_target(self.fixture.answer_patch, SUBJECT_CACHE_MARKER=str(marker))
 
         self.assertEqual(0, result.returncode, result.stderr)
+        # macOS Python caches outside the checkout by default. Only a cache
+        # inside this run's scratch space isolates it from earlier mutations.
+        cache = Path(marker.read_text(encoding="utf-8")).resolve()
+        self.assertIn(self.fixture.tmp.resolve(), cache.parents)
+        self.assertFalse(cache.exists(), cache)
         # A .pyc is validated by the source's size and whole-second mtime, so a
         # same-size mutation applied in the same second as the previous compile
         # would be read from a stale cache: the suite would stay green and the run

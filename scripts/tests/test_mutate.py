@@ -7,6 +7,7 @@ byte-for-byte rollback on every exit path including a signal, and a record that
 can tell a mutation artifact from a real one.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -148,13 +149,7 @@ class Fixture:
         return result
 
     def sha256(self, relative: str) -> str:
-        return subprocess.run(
-            ["sha256sum", relative],
-            cwd=self.root,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.split()[0]
+        return hashlib.sha256((self.root / relative).read_bytes()).hexdigest()
 
     def head(self) -> str:
         return self.git("rev-parse", "HEAD").stdout.strip()
@@ -841,9 +836,7 @@ class MutationTraceQueryTest(unittest.TestCase):
 
     def write_artifact(self, content: str) -> str:
         self.artifact.write_text(content, encoding="utf-8")
-        return subprocess.run(
-            ["sha256sum", str(self.artifact)], check=True, capture_output=True, text=True
-        ).stdout.split()[0]
+        return hashlib.sha256(self.artifact.read_bytes()).hexdigest()
 
     def status(self, *arguments: str) -> dict:
         result = subprocess.run(

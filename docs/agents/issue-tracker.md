@@ -156,7 +156,8 @@ python3 scripts/issue_premise.py --measure-prose-numbers
   імен цю ціну режим друкує числом, а **на рівні тікетів виміру немає** — і число
   там не названо. Ціна того, що є, названа **числом, яке виводить сам механізм**:
   `python3 scripts/issue_premise.py --measure-bare-trees` (на `origin/main` =
-  `f93ab4a6`, 2026-12-29). Додалася тека `docs/discovery/2026-12-29-library-playback`.
+  `93b6d7c1`, 2026-12-29). У #2185 додалася тека `2026-12-29-library-playback`.
+  У #2175 додалися кореневі `.buildkite` і `.circleci`.
   Від `fdeed0f6` до `3d4fb485` додалося шість єдиних коротких імен,
   серед них `.ui-craft`. Попередній вимір (`fdeed0f6`, 2026-12-19; після `f6cc8bd7` злито #1948 і #1988 — додалися
   `scripts/factory/web-qa` і `scripts/factory/web-quality` (два нові єдині

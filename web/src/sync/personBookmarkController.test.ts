@@ -108,7 +108,7 @@ describe('remove — the pending-delete marker protects offline removals', () =>
     await controller.toggle('author', 'Шевченко')
     await controller.remove(AUTHOR_ID)
     expect(await domain.personBookmarkOf(AUTHOR_ID)).toBeNull()
-    expect(pending.keys()).toHaveLength(0) // flushed on success
+    expect(pending.keys('uid-1')).toHaveLength(0) // flushed on success
     expect(await cloud.pullAll('uid-1')).toHaveLength(0)
   })
 
@@ -131,10 +131,10 @@ describe('remove — the pending-delete marker protects offline removals', () =>
     await domain.applyRemotePersonBookmark({ role: 'author', personId: AUTHOR_ID, displayName: 'Шевченко', createdAt: 500, updatedAt: 500, notifyEnabled: true })
     await controller2.remove(AUTHOR_ID)
     // The marker persists — the failed delete must not resurrect on pull.
-    expect(pending.keys()).toEqual([['AUTHOR', AUTHOR_ID]])
+    expect(pending.keys('uid-1')).toEqual([['AUTHOR', AUTHOR_ID]])
     await controller2.sync()
     expect(await domain.personBookmarkOf(AUTHOR_ID)).toBeNull()
-    expect(pending.keys()).toEqual([['AUTHOR', AUTHOR_ID]])
+    expect(pending.keys('uid-1')).toEqual([['AUTHOR', AUTHOR_ID]])
     void controller
   })
 })
@@ -212,4 +212,124 @@ describe('mergeAtLinking — the recovery-code moment', () => {
     expect(await cloud.pullAll('uid-1')).toHaveLength(1)
     expect((await domain.personBookmarkOf(AUTHOR_ID))?.updatedAt).toBe(localBookmark!.updatedAt + 1_000)
   })
+})
+describe('account and consent boundaries', () => {
+  it('never sends a pending removal while linking with sync off', async () => {
+    const options = { uid: 'a', enabled: true }
+    const { controller, store } = makeController(options)
+    await controller.toggle('author', 'Шевченко')
+    const remove = store!.remove.bind(store!)
+    store!.remove = async () => false
+    await controller.remove(AUTHOR_ID)
+    store!.remove = remove
+    options.enabled = false
+    await controller.mergeAtLinking()
+    expect(await store!.pullAll('a')).toHaveLength(1)
+    options.enabled = true
+    await controller.sync()
+    expect(await store!.pullAll('a')).toHaveLength(0)
+  })
+
+  it('checks consent again before each retry', async () => {
+    const options = { uid: 'a', enabled: true }
+    const { controller, store } = makeController(options)
+    store!.remove = async () => false
+    for (const name of ['Леся Українка', 'Іван Франко']) {
+      await controller.toggle('author', name)
+      await controller.toggle('author', name)
+    }
+    const sent: string[] = []
+    store!.remove = async (_, __, id) => {
+      sent.push(id)
+      options.enabled = false
+      return true
+    }
+    await controller.sync()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('retries offline removal only under the original account, even after reload', async () => {
+    const storage = memoryStorage()
+    const pending = new LocalPendingPersonBookmarkDeletes(storage)
+    const { controller, store } = makeController({ uid: 'a', pending })
+    await controller.toggle('author', 'Шевченко')
+    const remove = store!.remove.bind(store!)
+    store!.remove = async () => false
+    await controller.remove(AUTHOR_ID)
+    store!.remove = remove
+    store!.seed('b', AUTHOR_REMOTE)
+    controller.setUid('b')
+    await controller.mergeAtLinking()
+    expect(await store!.pullAll('b')).toEqual([AUTHOR_REMOTE])
+    const reopened = makeController({ uid: 'b', store, pending: new LocalPendingPersonBookmarkDeletes(storage) })
+    await reopened.controller.sync()
+    expect(await store!.pullAll('b')).toEqual([AUTHOR_REMOTE])
+    reopened.controller.setUid('a')
+    await reopened.controller.sync()
+    expect(await store!.pullAll('a')).toEqual([])
+  })
+
+  it('never assigns ownerless legacy removals to a newly linked account', async () => {
+    const storage = memoryStorage()
+    storage.setItem('slukhayka.pending_person_bookmark_deletes', JSON.stringify([['AUTHOR', AUTHOR_ID]]))
+    const { controller, store } = makeController({ uid: 'b', pending: new LocalPendingPersonBookmarkDeletes(storage) })
+    store!.seed('b', AUTHOR_REMOTE)
+    await controller.mergeAtLinking()
+    expect(await store!.pullAll('b')).toEqual([AUTHOR_REMOTE])
+  })
+})
+
+describe('reconciliation requires a successful read of the current account', () => {
+  it.each(['rejection', 'unavailable'])('skips uploads after a pull failure (%s)', async (mode) => {
+    const domain = new DomainStore()
+    const store = new InMemoryPersonBookmarkStore()
+    store.seed('a', AUTHOR_REMOTE)
+    const controller = new PersonBookmarkSyncController(
+      () => 'local-x', domain, {
+        pullAll: async () => {
+          if (mode === 'rejection') throw new Error('offline')
+          return null
+        },
+        push: store.push.bind(store),
+        remove: store.remove.bind(store),
+      }, () => true, new LocalPendingPersonBookmarkDeletes(memoryStorage()),
+    )
+    await controller.toggle('author', 'Шевченко')
+    controller.setUid('a')
+    expect(await controller.mergeAtLinking()).toEqual({ uploaded: 0, applied: 0 })
+    expect(await store.pullAll('a')).toEqual([AUTHOR_REMOTE])
+  })
+
+  it('discards an in-flight read when the linked profile changes', async () => {
+    const options = { uid: 'local-x' }
+    const { controller, domain, store } = makeController(options)
+    controller.setUid('a')
+    store!.pullAll = async () => {
+      options.uid = 'b'
+      return [AUTHOR_REMOTE]
+    }
+    await controller.mergeAtLinking()
+    expect(await domain.personBookmarks()).toEqual([])
+  })
+})
+
+it('respects a removal queued while a cloud read was in flight', async () => {
+  const { controller, store, domain } = makeController({ uid: 'a' })
+  await controller.toggle('author', 'Шевченко')
+  store!.remove = async () => false
+  store!.pullAll = async () => {
+    await controller.remove(AUTHOR_ID)
+    return [AUTHOR_REMOTE]
+  }
+  await controller.sync()
+  expect(await domain.personBookmarkOf(AUTHOR_ID)).toBeNull()
+})
+
+it('cancels the queued removal on an explicit re-add by its owner', async () => {
+  const { controller, store, pending } = makeController({ uid: 'a' })
+  await controller.toggle('author', 'Шевченко')
+  store!.remove = async () => false
+  await controller.remove(AUTHOR_ID)
+  await controller.toggle('author', 'Шевченко')
+  expect(pending.keys('a')).toEqual([])
 })

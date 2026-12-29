@@ -63,6 +63,7 @@ GUARD_TESTS = (
     ".test_a_word_that_merely_contains_the_mark_is_not_a_label",
     "test_ci_job_time.LocalRunTest"
     ".test_the_local_mode_reports_a_local_measurement_and_not_the_job_time",
+    "test_ci_checkout_scope.CheckoutScopeTest.test_checkout_follows_the_same_scope_as_setup",
     "test_ci_job_time.LimitTest"
     ".test_a_changed_limit_moves_the_number_without_touching_the_mechanism",
     "test_ci_job_time.MeasurementTest"

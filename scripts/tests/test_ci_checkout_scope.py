@@ -3,17 +3,16 @@ import re
 import unittest
 
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
+WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
 
 
 class CheckoutScopeTest(unittest.TestCase):
     def test_checkout_follows_the_same_scope_as_setup(self):
-        workflow = WORKFLOW.read_text()
         for job in ("lint", "r8-minified-apk", "jvm-partitions", "coverage",
                     "recommendation-eval", "accessibility-api35", "web"):
             with self.subTest(job=job):
                 scope = "web" if job == "web" else "android"
-                steps = re.split(r"^  [\w-]+:", workflow.split(f"\n  {job}:\n", 1)[1], maxsplit=1, flags=re.M)[0]
+                steps = re.split(r"^  [\w-]+:", WORKFLOW.split(f"\n  {job}:\n", 1)[1], maxsplit=1, flags=re.M)[0]
                 # Step guards alone still allocate a runner per matrix entry.
                 header = steps.split("    steps:", 1)[0]
                 release_dependency = job in ("jvm-partitions", "accessibility-api35")
@@ -24,7 +23,6 @@ class CheckoutScopeTest(unittest.TestCase):
                 self.assertIn("uses: actions/checkout@", checkout)
 
     def test_git_guards_keep_history_and_only_materialize_their_inputs(self):
-        workflow = WORKFLOW.read_text()
         for job, paths in {
             "migration-slot": ["/scripts/check-migration-slot.sh", "/app/schemas/",
                                "/app/src/main/java/com/slukhayka/audiobooks/data/db/AudiobookDatabase.kt"],
@@ -34,7 +32,7 @@ class CheckoutScopeTest(unittest.TestCase):
             "classify": ["/.github/workflows/ci.yml"],
         }.items():
             with self.subTest(job=job):
-                checkout = workflow.split(f"\n  {job}:\n", 1)[1].split("uses: actions/checkout@", 1)[1]
+                checkout = WORKFLOW.split(f"\n  {job}:\n", 1)[1].split("uses: actions/checkout@", 1)[1]
                 checkout = checkout.split("\n      - ", 1)[0]
                 self.assertIn("fetch-depth: 0", checkout)
                 self.assertIn("sparse-checkout-cone-mode: false", checkout)

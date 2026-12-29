@@ -1,5 +1,10 @@
 # On-demand Linux preflight for a branch before opening a PR.
 steps:
   - label: "Script unit tests"
-    command: python3 -m unittest discover -s scripts/tests -p "test_*.py"
+    # Hosted steps start as root, which bypasses the cleanup tests' chmod 0500.
+    command: |
+      set -eu
+      useradd -m -U -s /bin/bash ciworker
+      chown -R ciworker:ciworker .
+      su -s /bin/bash ciworker -c 'export HOME=/home/ciworker && python3 -m unittest discover -s scripts/tests -p "test_*.py"'
     timeout_in_minutes: 10

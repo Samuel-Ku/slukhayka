@@ -20,6 +20,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as sheet from "./PlayerSheet";
+import { ProgressSyncController } from "../sync/controller";
+import type { PlayIntent } from "../player/audioEngine";
 import * as library from "./Library";
 import * as catalog from "./Catalog";
 import { App } from "../App";
@@ -193,6 +196,74 @@ describe("playback updates in the shell", () => {
     expect(document.querySelector(".mini-player-compact")).not.toBeNull();
     engine.dispose();
   });
+
+  it.each(["empty", "out of range"])(
+    "keeps a suspended resume's metadata after a rejected %s request",
+    async (rejection) => {
+      const renders = vi.spyOn(catalog, "Catalog");
+      const sheets = vi.spyOn(sheet, "PlayerSheet");
+      render(<App profile={profile} />);
+      await waitFor(() => expect(renders).toHaveBeenCalled());
+      const play: (
+        book: BookDetail,
+        index: number,
+        intent?: PlayIntent
+      ) => Promise<boolean> = renders.mock.calls[0]![0].onPlay;
+      const load = vi.mocked(AudioEngine.prototype.loadBookAndAwaitPlaying);
+      load.mockImplementation(async function (
+        this: AudioEngine,
+        book,
+        index,
+        _,
+        opts
+      ) {
+        return this.loadBook(book, index, opts);
+      });
+      await act(async () => {
+        await play(detail, 0);
+      });
+      const engine = load.mock.contexts[0] as AudioEngine;
+      let release!: () => void;
+      const suspended = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const pull = vi
+        .spyOn(ProgressSyncController.prototype, "pullBeforeResume")
+        .mockReturnValueOnce(suspended);
+      const next = {
+        ...detail,
+        title: "Друга",
+        author: "Інший автор",
+        url: "https://s/b",
+      };
+      await act(async () => {
+        const resume = play(next, 0);
+        expect(pull).toHaveBeenCalledOnce();
+        const rejected =
+          rejection === "empty"
+            ? await play({ ...detail, title: "Порожня", chapters: [] }, 0)
+            : await play({ ...detail, title: "Третя" }, 1, {
+                explicitChapter: true,
+              });
+        release();
+        expect(rejected).toBe(false);
+        expect(await resume).toBe(true);
+      });
+      expect(engine.getState().editionId).toBe(
+        load.mock.calls[1]![0].editionId
+      );
+      expect(sheets.mock.calls.at(-1)?.[0].lastPlayed).toMatchObject({
+        title: next.title,
+        author: next.author,
+        url: next.url,
+      });
+      await userEvent.setup().keyboard("{Escape}");
+      expect(
+        document.querySelector(".mini-transport")?.getAttribute("aria-label")
+      ).toContain(next.title);
+      engine.dispose();
+    }
+  );
 
   it("labels the current Work even when switching without opening the sheet", async () => {
     const renders = vi.spyOn(catalog, "Catalog");

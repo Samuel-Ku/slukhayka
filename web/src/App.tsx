@@ -8,7 +8,11 @@ import { Listen } from "./ui/Listen";
 import { Library } from "./ui/Library";
 import { Settings } from "./ui/Settings";
 import { BookPage } from "./ui/BookPage";
-import { AudioEngine, type PlayIntent } from "./player/audioEngine";
+import {
+  AudioEngine,
+  canLoadBook,
+  type PlayIntent,
+} from "./player/audioEngine";
 import { MiniPlayer } from "./ui/MiniPlayer";
 import { PlayerSheet } from "./ui/PlayerSheet";
 import {
@@ -708,6 +712,9 @@ export function App({
     chapterIndex: number,
     intent?: PlayIntent
   ): Promise<boolean> => {
+    const forceChapter = intent?.explicitChapter === true;
+    if (!canLoadBook(detail.chapters.length, chapterIndex, forceChapter))
+      return false;
     const mergeKey = mergeKeyFor(detail.title, detail.author);
     const editionId = editionIdFor(mergeKey, detail.url, detail.narrator ?? "");
     // #584 W1.2 — write the edition link at the moment the app knows both
@@ -752,7 +759,7 @@ export function App({
       undefined,
       // #611 — a Chapter row is an explicit pick that starts there from zero;
       // a card's Play (no intent) resumes this Edition's Listening State.
-      { forceChapter: intent?.explicitChapter === true }
+      { forceChapter }
     );
     if (playing) setPlayerOpen(true);
     return playing;

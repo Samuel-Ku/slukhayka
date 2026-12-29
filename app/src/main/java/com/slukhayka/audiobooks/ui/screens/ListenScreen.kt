@@ -85,6 +85,8 @@ internal fun ListenScreen(
     onDismissBook: (String) -> Unit,
     /** ADR-0049 / #860 — the gear opens Settings from THIS root. */
     onOpenSettings: () -> Unit = {},
+    playingBookId: String? = null,
+    onHeroPause: (String) -> Unit = {},
 ) {
     val state = shelves.state.collectAsState().value
     LaunchedEffect(state.heroBook?.id) {
@@ -162,6 +164,8 @@ internal fun ListenScreen(
                             // LibraryBook (the same effectiveChapterDurations
                             // rule the library cards use).
                             cumulativePositionSeconds = hero.cumulativePositionSeconds,
+                            isPlaying = playingBookId == hero.book.id,
+                            onPauseClick = { onHeroPause(hero.book.id) },
                             onResumeClick = { onPlayClick(hero.book) },
                             onBookClick = { onBookClick(hero.book.id) }
                         )
@@ -677,7 +681,9 @@ fun ListenHeroCard(
     progress: PlaybackProgressEntity,
     cumulativePositionSeconds: Long,
     onResumeClick: () -> Unit,
-    onBookClick: () -> Unit
+    onBookClick: () -> Unit,
+    isPlaying: Boolean = false,
+    onPauseClick: () -> Unit = {},
 ) {
     val totalSec = book.totalDurationSeconds
     val positionSec = cumulativePositionSeconds.coerceAtLeast(0L)
@@ -705,7 +711,10 @@ fun ListenHeroCard(
     // #885 (wave 3) — the accessible name of the primary action carries the
     // WORK, not just the verb: a screen reader must not hear the same
     // «Слухати далі» on every hero in the app.
-    val resumeDescription = stringResource(R.string.a11y_resume_work, book.title)
+    val actionDescription = stringResource(
+        if (isPlaying) R.string.a11y_pause_work else R.string.a11y_resume_work,
+        book.title,
+    )
 
     // Use the shelf's Coil path. A corrupt local drawable can crash
     // painterResource (#997), so imports without a URL keep the fallback.
@@ -752,7 +761,8 @@ fun ListenHeroCard(
                 ""
             },
             progress = progressFraction.takeIf { hasDuration },
-            onPlayClick = onResumeClick,
+            isPlaying = isPlaying,
+            onPlayClick = if (isPlaying) onPauseClick else onResumeClick,
             modifier = Modifier
                 .padding(horizontal = ListenPageInset, vertical = PaperInkDimens.SpaceMd)
                 .testTag("listen_hero_panel"),
@@ -760,7 +770,7 @@ fun ListenHeroCard(
             shortProgressLabel = percent?.let { stringResource(R.string.listen_progress_percent, it) },
             progressDescription = stringResource(R.string.listen_book_progress, listenedLabel),
             onClick = onBookClick,
-            playContentDescription = resumeDescription,
+            playContentDescription = actionDescription,
             cardContentDescription = stringResource(R.string.a11y_open_work, book.title),
             eyebrow = stringResource(R.string.listen_hero_overline),
             eyebrowHeading = true,

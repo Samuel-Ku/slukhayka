@@ -345,7 +345,8 @@ fun LibraryScreen(
     // The pinned status row scrolls itself to a rare filter the listener just
     // picked, so an active «Локальні» is never selected off-screen.
     val statusRowScrollState = rememberScrollState()
-    BackHandler(enabled = activeTab != 0) { activeTab = 0 }
+    val playerOpen by viewModel.showFullPlayer.collectAsState()
+    BackHandler(enabled = activeTab != 0 && !playerOpen) { activeTab = 0 }
     // #867 — the triage queue is read when its subsection opens (and re-read
     // after every action), so the list is never a stale promise.
     LaunchedEffect(activeTab) {

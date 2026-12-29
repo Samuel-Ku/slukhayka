@@ -797,6 +797,13 @@ class BareTreeMeasureTest(unittest.TestCase):
     вимір і вердикт мусять міряти те саме правило, а не два схожі.
     """
 
+    def test_one_recursive_read_per_measurement_without_reuse_between_calls(self):
+        with mock.patch.object(ip, "tree_entries", wraps=ip.tree_entries) as read:
+            with contextlib.redirect_stdout(io.StringIO()):
+                for expected in (1, 2):
+                    self.assertEqual(ip.measure_bare_trees("HEAD"), 0)
+                    self.assertEqual(read.call_count, expected)
+
     def test_the_documented_command_counts_the_same_class_the_verdict_makes_ambiguous(self):
         base = Path(tempfile.mkdtemp(prefix="issue-premise-bare-trees-"))
         self.addCleanup(shutil.rmtree, base, True)

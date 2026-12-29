@@ -82,6 +82,9 @@ export JAVA_HOME=$jdk_home
 export PATH="$JAVA_HOME/bin:$PATH"
 export TMPDIR=$run_temp
 
+# Chaquopy's build-package task discards the configuration cache after
+# Gradle has already tried to serialize it. Keep the task output cache.
+test_flags=(--no-daemon --stacktrace --no-configuration-cache)
 cd "$repo_root" || exit 2
 if [[ -n ${SLUKHAYKA_GRADLE_ARGS_FILE:-} ]]; then
   if [[ ! -f "$SLUKHAYKA_GRADLE_ARGS_FILE" ]]; then
@@ -92,15 +95,15 @@ if [[ -n ${SLUKHAYKA_GRADLE_ARGS_FILE:-} ]]; then
   while IFS= read -r argument; do
     [[ -n "$argument" ]] && gradle_arguments+=("$argument")
   done < "$SLUKHAYKA_GRADLE_ARGS_FILE"
-  "$gradlew" "${gradle_arguments[@]}" --no-daemon --stacktrace
+  "$gradlew" "${gradle_arguments[@]}" "${test_flags[@]}"
   exit $?
 fi
 
 # Separate Gradle invocations are intentional: all aliases filter AGP's one
 # testDebugUnitTest task, so each invocation gets exactly one partition.
-"$gradlew" :app:validateTestPartitions :app:testPureJvm --no-daemon --stacktrace || exit $?
-"$gradlew" :app:testRoomNativeSdk35 --no-daemon --stacktrace || exit $?
-"$gradlew" :app:testRoomNativeSdk36 --no-daemon --stacktrace || exit $?
-"$gradlew" :app:testRoomNativeDefault --no-daemon --stacktrace || exit $?
-"$gradlew" :app:testRoomRobolectricOnly --no-daemon --stacktrace || exit $?
-"$gradlew" :app:testComposeRoborazzi --no-daemon --stacktrace
+"$gradlew" :app:validateTestPartitions :app:testPureJvm "${test_flags[@]}" || exit $?
+"$gradlew" :app:testRoomNativeSdk35 "${test_flags[@]}" || exit $?
+"$gradlew" :app:testRoomNativeSdk36 "${test_flags[@]}" || exit $?
+"$gradlew" :app:testRoomNativeDefault "${test_flags[@]}" || exit $?
+"$gradlew" :app:testRoomRobolectricOnly "${test_flags[@]}" || exit $?
+"$gradlew" :app:testComposeRoborazzi "${test_flags[@]}"

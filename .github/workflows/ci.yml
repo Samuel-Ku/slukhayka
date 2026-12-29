@@ -720,9 +720,10 @@ jobs:
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
-          EXTRA_FLAGS=""
+          # Chaquopy discards the configuration cache for testDebugUnitTest.
+          EXTRA_FLAGS="--no-configuration-cache"
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
-            EXTRA_FLAGS="-Proborazzi.test.record=true"
+            EXTRA_FLAGS+=" -Proborazzi.test.record=true"
             echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
           fi
           # #804 — Robolectric unpacks its native runtimes under

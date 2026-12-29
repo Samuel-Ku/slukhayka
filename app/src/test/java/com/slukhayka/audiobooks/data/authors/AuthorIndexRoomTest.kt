@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.data.authors
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +128,40 @@ class AuthorIndexRoomTest {
 
     @Test
     fun `first read repairs only one bounded page then continues in background`() {
+        withBackfillPage({ "Автор $it" }) { boundedIndex, dao ->
+            // #559 — before the first read the status is not yet known
+            // (false default); the first read discovers remaining pages.
+            assertEquals(false, boundedIndex.backfillPending.first())
+            assertTrue(boundedIndex.search("автор 0").isNotEmpty())
+            assertEquals(1, dao.worksMissingCanonicalAuthor(RoomAuthorIndex.BACKFILL_BATCH_SIZE).size)
+            // One page repaired, one work still missing → status is ON.
+            assertEquals(true, boundedIndex.backfillPending.first())
+
+            testScheduler.advanceUntilIdle()
+            assertEquals(0, dao.worksMissingCanonicalAuthor(RoomAuthorIndex.BACKFILL_BATCH_SIZE).size)
+            // The background drain finished → the status clears.
+            assertEquals(false, boundedIndex.backfillPending.first())
+        }
+    }
+
+    @Test
+    fun `a full page of blank authors does not strand the next Work`() {
+        withBackfillPage({ if (it < RoomAuthorIndex.BACKFILL_BATCH_SIZE) " " else "Леся Українка" }) { boundedIndex, _ ->
+            assertTrue(boundedIndex.search("леся").isEmpty())
+            assertTrue(boundedIndex.backfillPending.first())
+
+            testScheduler.advanceUntilIdle()
+
+            assertEquals("Леся Українка", boundedIndex.search("леся").single().displayName)
+            assertFalse(boundedIndex.backfillPending.first())
+            assertEquals(null, boundedIndex.authorForWork("backfill-0000"))
+        }
+    }
+
+    private fun withBackfillPage(
+        author: (Int) -> String,
+        check: suspend TestScope.(RoomAuthorIndex, AudiobookDao) -> Unit
+    ) {
         // Determinism: the bounded backfill runs on a StandardTestDispatcher
         // scope, but its DAO writes go through Room's external ArchTaskExecutor
         // disk pool — which `advanceUntilIdle()` does NOT pump, so the final
@@ -156,7 +191,7 @@ class AuthorIndexRoomTest {
                     insert.bindString(1, id)
                     insert.bindString(2, id)
                     insert.bindString(3, "Книга $number")
-                    insert.bindString(4, "Автор $number")
+                    insert.bindString(4, author(number))
                     insert.executeInsert()
                     insert.clearBindings()
                 }
@@ -165,18 +200,7 @@ class AuthorIndexRoomTest {
             val boundedIndex = RoomAuthorIndex(localDb.audiobookDao(), CoroutineScope(backgroundDispatcher))
 
             TestScope(backgroundDispatcher).runTest {
-                // #559 — before the first read the status is not yet known
-                // (false default); the first read discovers remaining pages.
-                assertEquals(false, boundedIndex.backfillPending.first())
-                assertTrue(boundedIndex.search("автор 0").isNotEmpty())
-                assertEquals(1, localDb.audiobookDao().worksMissingCanonicalAuthor(RoomAuthorIndex.BACKFILL_BATCH_SIZE).size)
-                // One page repaired, one work still missing → status is ON.
-                assertEquals(true, boundedIndex.backfillPending.first())
-
-                scheduler.advanceUntilIdle()
-                assertEquals(0, localDb.audiobookDao().worksMissingCanonicalAuthor(RoomAuthorIndex.BACKFILL_BATCH_SIZE).size)
-                // The background drain finished → the status clears.
-                assertEquals(false, boundedIndex.backfillPending.first())
+                check(boundedIndex, localDb.audiobookDao())
             }
         } finally {
             localDb.close()

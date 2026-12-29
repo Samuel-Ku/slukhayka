@@ -186,17 +186,14 @@ class RoomAuthorIndex(
 
     private suspend fun ensureBackfilled() {
         if (backfillChecked) return
-        val hasMore = backfillMutex.withLock {
+        val firstCursor = backfillMutex.withLock {
             if (backfillChecked) return
-            val page = dao.worksMissingCanonicalAuthor(BACKFILL_BATCH_SIZE)
-            indexWorks(page, sourceId = "local-backfill")
-            backfillChecked = true
-            page.size == BACKFILL_BATCH_SIZE
+            repairBackfillPage(afterId = null).also { backfillChecked = true }
         }
         // #559: the visible truth about the growing index — on while pages
         // remain, off the moment the background drain finishes.
-        _backfillPending.value = hasMore
-        if (hasMore) {
+        _backfillPending.value = firstCursor != null
+        if (firstCursor != null) {
             backfillScope.launch {
                 // The first local read has a strict bounded-work contract:
                 // it repairs one page and returns. Without a scheduling
@@ -206,16 +203,18 @@ class RoomAuthorIndex(
                 // continuation truly background while preserving immediate
                 // eventual repair (including virtual-time tests).
                 delay(BACKFILL_CONTINUATION_DELAY_MS)
-                while (repairBackfillPage()) Unit
+                var cursor: String? = firstCursor
+                while (cursor != null) cursor = repairBackfillPage(cursor)
                 _backfillPending.value = false
             }
         }
     }
 
-    private suspend fun repairBackfillPage(): Boolean = backfillMutex.withLock {
-        val page = dao.worksMissingCanonicalAuthor(BACKFILL_BATCH_SIZE)
+    private suspend fun repairBackfillPage(afterId: String?): String? {
+        val page = dao.worksMissingCanonicalAuthor(BACKFILL_BATCH_SIZE, afterId)
         indexWorks(page, sourceId = "local-backfill")
-        page.size == BACKFILL_BATCH_SIZE
+        // Unusable names stay unindexed. Advance past every scanned Work, including those.
+        return if (page.size == BACKFILL_BATCH_SIZE) page.last().id else null
     }
 
     companion object {

@@ -1833,9 +1833,10 @@ class FakeAudiobookDao(
         )
     }
 
-    override suspend fun worksMissingCanonicalAuthor(limit: Int): List<WorkEntity> {
+    override suspend fun worksMissingCanonicalAuthor(limit: Int, afterId: String?): List<WorkEntity> {
         val indexed = workFacetsState.value.filter { it.canonicalAuthorId != null }.map { it.workId }.toSet()
-        return worksState.value.filterNot { it.id in indexed }.sortedBy(WorkEntity::id).take(limit)
+        return worksState.value.filter { it.id !in indexed && (afterId == null || it.id > afterId) }
+            .sortedBy(WorkEntity::id).take(limit)
     }
 
     override fun observeGenreFacetOptions(): Flow<List<GenreFacetOption>> =

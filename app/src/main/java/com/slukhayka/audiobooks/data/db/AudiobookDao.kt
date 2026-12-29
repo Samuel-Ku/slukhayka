@@ -2680,11 +2680,14 @@ interface AudiobookDao {
     )
     suspend fun authorForWork(workId: String): AuthorSummary?
 
+    // Keep an index range even on the first page. Only exclude the boundary for a non-null cursor.
     @Query(
         "SELECT w.* FROM works w LEFT JOIN work_facets wf ON wf.workId=w.id " +
-            "WHERE wf.canonicalAuthorId IS NULL ORDER BY w.id ASC LIMIT :limit"
+            "WHERE wf.canonicalAuthorId IS NULL " +
+            "AND w.id >= COALESCE(:afterId, '') AND w.id IS NOT :afterId " +
+            "ORDER BY w.id ASC LIMIT :limit"
     )
-    suspend fun worksMissingCanonicalAuthor(limit: Int): List<WorkEntity>
+    suspend fun worksMissingCanonicalAuthor(limit: Int, afterId: String? = null): List<WorkEntity>
 
     @Transaction
     suspend fun applyFacetRows(

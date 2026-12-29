@@ -14,7 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ListeningStatEntity
 import com.slukhayka.audiobooks.ui.library.LibraryBook
-import com.slukhayka.audiobooks.ui.library.libraryHeaderBookCount
+import com.slukhayka.audiobooks.ui.library.LibraryTotals
 import com.slukhayka.audiobooks.ui.screens.ListeningStatsCard
 import java.time.LocalDate
 import java.util.Locale
@@ -55,7 +55,7 @@ class LibraryStatisticsLocaleTest {
         compose.setContent {
             CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides configuration) {
                 MaterialTheme {
-                    ListeningStatsCard(rows, libraryHeaderBookCount(books), today = today)
+                    ListeningStatsCard(rows, LibraryTotals(books).bookCount, today = today)
                 }
             }
         }

@@ -2,7 +2,9 @@ package com.slukhayka.audiobooks.ui.library
 
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
+import com.slukhayka.audiobooks.data.duration.DurationBuckets
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LibraryHeaderCountTest {
@@ -10,7 +12,7 @@ class LibraryHeaderCountTest {
         id = id,
         title = "Кобзар",
         author = "Тарас Шевченко",
-        narrator = "Читець",
+        narrator = "Читець $id",
         description = "",
         coverDrawableRes = 0,
         genre = "",
@@ -31,8 +33,30 @@ class LibraryHeaderCountTest {
             row("b", "k", 200L),
             row("c", "", 50L)
         )
-        assertEquals("two editions of one Work count as one book", 2, libraryHeaderBookCount(books))
-        assertEquals("duration counts one primary per Work", 150L, libraryHeaderTotalSeconds(books))
+        val totals = LibraryTotals(books)
+        assertEquals("two Editions and a keyless import", 2, totals.bookCount)
+        assertEquals(LibraryDuration(150L, isLowerBound = false), totals.duration)
+
+        val search = projectLibraryBooks(
+            books, LibraryFilter.ALL, LibrarySort.TITLE, "Читець b", gridMode = false, denseTitle = "Пошук"
+        )
+        assertEquals("search can choose a different primary", "b", search.shownBooks.single().book.id)
+        assertNull(search.remainingDuration)
+    }
+
+    @Test
+    fun `unknown primaries count as Works but only known durations contribute to the lower bound`() {
+        val known = row("a", "k", 7_200L)
+        val unknownSibling = row("b", "k", 0L)
+        val unknown = row("c", "", 0L)
+        assertEquals(LibraryDuration(7_200L, false), LibraryTotals(listOf(known, unknownSibling)).duration)
+        val mixed = LibraryTotals(listOf(unknownSibling, known, unknown))
+        assertEquals(2, mixed.bookCount)
+        assertEquals(LibraryDuration(7_200L, true), mixed.duration)
+        val legacy = row("d", "", DurationBuckets.FABRICATED_LEGACY_SECONDS)
+        assertEquals(LibraryDuration(7_200L, true), LibraryTotals(listOf(known, legacy)).duration)
+        assertNull(LibraryTotals(listOf(unknown, legacy)).duration)
+        assertNull(LibraryTotals(emptyList()).duration)
     }
 
     @Test
@@ -45,9 +69,9 @@ class LibraryHeaderCountTest {
             row("unknown-a", "")
         )
 
-        assertEquals(3, libraryHeaderBookCount(books))
-        assertEquals(3, libraryHeaderBookCount(books.reversed()))
-        assertEquals(0, libraryHeaderBookCount(emptyList()))
+        assertEquals(3, LibraryTotals(books).bookCount)
+        assertEquals(3, LibraryTotals(books.reversed()).bookCount)
+        assertEquals(0, LibraryTotals(emptyList()).bookCount)
     }
 
     @Test
@@ -61,12 +85,12 @@ class LibraryHeaderCountTest {
             cumulativePositionSeconds = 20L
         )
 
-        assertEquals(1, libraryHeaderBookCount(listOf(first, second)))
-        assertEquals(100L, libraryHeaderTotalSeconds(listOf(first, second)))
+        assertEquals(1, LibraryTotals(listOf(first, second)).bookCount)
+        assertEquals(100L, LibraryTotals(listOf(first, second)).duration?.seconds)
 
         val resumed = listOf(first, second.copy(cumulativePositionSeconds = 180L))
-        assertEquals(1, libraryHeaderBookCount(resumed))
-        assertEquals(200L, libraryHeaderTotalSeconds(resumed))
+        assertEquals(1, LibraryTotals(resumed).bookCount)
+        assertEquals(200L, LibraryTotals(resumed).duration?.seconds)
     }
 
 }

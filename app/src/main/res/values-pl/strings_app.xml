@@ -181,6 +181,7 @@
     <string name="lib_progress_done">gotowe</string>
     <string name="lib_progress_new">nowa</string>
     <string name="lib_progress_percent">Przesłuchano %1$d%%</string>
+    <string name="lib_duration_at_least">co najmniej %1$s</string>
     <string name="lib_remaining_total">razem %1$s</string>
     <string name="lib_saved_count">Zapisane (%1$d)</string>
     <string name="lib_saved_empty_bookmarks_body">Dodawaj zakładki podczas słuchania w odtwarzaczu.</string>

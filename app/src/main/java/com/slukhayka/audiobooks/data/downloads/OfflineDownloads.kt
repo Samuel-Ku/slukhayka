@@ -5,6 +5,7 @@ import android.util.Log
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.contentHashOf
 import com.slukhayka.audiobooks.data.db.AudiobookDao
+import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.privacy.PacingPolicy
 import com.slukhayka.audiobooks.data.source.HttpFetcher
 import com.slukhayka.audiobooks.data.source.YouTubeTracks
@@ -391,9 +392,10 @@ class OfflineDownloads(
         // listener action that must still SEE the remote chapters — with the
         // lock on, a partially downloaded book's browser-refresh resume found
         // zero chapters to fetch (regression caught by the 4read resume test).
-        val playable = sourceCatalog.getPlayableChapters(bookId, applyLocalLock = false).let { chapters ->
-            requestedChapterIds?.let { requested -> chapters.filter { it.chapter.id in requested } } ?: chapters
-        }
+        val allChapters = sourceCatalog.getPlayableChapters(bookId, applyLocalLock = false)
+        val playable = requestedChapterIds?.let { requested ->
+            allChapters.filter { it.chapter.id in requested }
+        } ?: allChapters
         val total = playable.size
         if (total == 0) {
             Log.w("OfflineDownloads", "downloadAudiobookOffline: no chapters found for bookId=$bookId")
@@ -957,8 +959,9 @@ class OfflineDownloads(
                     val myFile = myTrack.localFilePath?.let { File(it) }
                     if (dupFile.exists() && myFile != null && myFile.exists() && myFile.absolutePath != dupFile.absolutePath) {
                         // Prefer the older file (duplicate) as canonical.
-                        try { myFile.delete() } catch (_: Exception) {}
+                        ensureCurrentRun()
                         dao.updateTrackDownloadState(myTrack.id, true, dupFile.absolutePath)
+                        if (dao.getTracksByFilePath(myFile.absolutePath).isEmpty()) myFile.delete()
                         // Count as shared if not already counted? This post-pass sharing
                         // should be reflected in the result if it wasn't already.
                         // To avoid double-counting, only increment if myTrack was
@@ -968,6 +971,8 @@ class OfflineDownloads(
                         // of files, not for result reporting.
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("OfflineDownloads", "post-book hash dedup failed: ${e.message}")
             }
@@ -996,11 +1001,15 @@ class OfflineDownloads(
             // So totalSuccess includes them.
             // #507 — a stale run (cancelled-then-restarted) must not
             // overwrite the restarted queue's terminal state.
+            val downloaded = if (requestedChapterIds == null) totalSuccess else {
+                val readyIds = dao.getTracksForBookSync(bookId).filter { it.isDownloaded }.map { it.id }.toSet()
+                allChapters.count { it.track?.id in readyIds }
+            }
             if (isCurrentGeneration(bookId, generation)) {
                 dao.updateDownloadStateWithState(
                     bookId,
-                    isDownloaded = allOk,
-                    progress = if (allOk) 1.0f else totalSuccess.toFloat() / total,
+                    isDownloaded = downloaded == allChapters.size,
+                    progress = downloaded.toFloat() / allChapters.size,
                     state = if (needsBrowserRefresh) DownloadState.PAUSED else DownloadState.IDLE
                 )
                 // #392 — clear bytes progress for this book after finish
@@ -1286,24 +1295,19 @@ class OfflineDownloads(
         return entry?.downloadState == DownloadState.PAUSED
     }
 
+    private suspend fun removeTrackCopy(track: SourceTrackEntity) {
+        val path = track.localFilePath
+        // A failed lookup must leave both the file and its owner intact.
+        val lastCopy = path != null && dao.getTracksByFilePath(path).none { it.id != track.id }
+        dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
+        if (lastCopy) File(path).delete()
+    }
+
     suspend fun removeOfflineDownload(bookId: String) {
         // ADR-0007: the physical copies live on the TRACK rows.
         val tracks = dao.getTracksForBookSync(bookId)
         tracks.forEach { track ->
-            val path = track.localFilePath
-            if (path != null) {
-                // Spec-37 T2: delete file only when no other downloaded track still references it.
-                val referencing = try { dao.getTracksByFilePath(path) } catch (e: Exception) { emptyList() }
-                // referencing includes this track; if only this track references it, it's last reference.
-                val otherRefs = referencing.filter { it.id != track.id }
-                if (otherRefs.isEmpty()) {
-                    val file = File(path)
-                    if (file.exists()) {
-                        try { file.delete() } catch (_: Exception) {}
-                    }
-                }
-            }
-            dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
+            removeTrackCopy(track)
         }
         // The copies are gone; the hashes must not pretend they still exist,
         // otherwise a later re-import of the same files would be skipped as
@@ -1376,18 +1380,7 @@ class OfflineDownloads(
         val tracks = dao.getTracksForBookSync(bookId)
             .filter { it.trackIndex == chapterIndex && it.isDownloaded }
         for (track in tracks) {
-            val path = track.localFilePath
-            if (path != null) {
-                val referencing = try { dao.getTracksByFilePath(path) } catch (e: Exception) { emptyList() }
-                val otherRefs = referencing.filter { it.id != track.id }
-                if (otherRefs.isEmpty()) {
-                    val file = File(path)
-                    if (file.exists()) {
-                        try { file.delete() } catch (_: Exception) {}
-                    }
-                }
-            }
-            dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
+            removeTrackCopy(track)
             dao.updateTrackContentHash(track.id, null)
         }
         recomputeBookDownloadState(bookId)

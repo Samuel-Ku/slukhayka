@@ -72,14 +72,16 @@ class LibraryEntries(
 
     val downloadedBooks: Flow<List<AudiobookEntity>> =
         dao.getDownloadedAudiobooks().map { rows -> rows.map { it.toAudiobookEntity() } }
+
+    // Each collector keeps only the latest projection until the chapter order query emits again.
+    private val displayedChapterIndices = dao.observeChapterOrderRows().map(::chapterOrderMappings)
+
     val allBookmarks: Flow<List<BookmarkEntity>> =
-        combine(dao.getAllBookmarks(), dao.observeChapterOrderRows()) { rows, orderRows ->
-            val mappings = chapterOrderMappings(orderRows)
+        combine(dao.getAllBookmarks(), displayedChapterIndices) { rows, mappings ->
             rows.map { it.copy(chapterIndex = mappings[it.bookId]?.getOrNull(it.chapterIndex) ?: it.chapterIndex) }
         }
     val recentProgress: Flow<List<PlaybackProgressEntity>> =
-        combine(dao.getAllPlaybackProgress(), dao.observeChapterOrderRows()) { rows, orderRows ->
-            val mappings = chapterOrderMappings(orderRows)
+        combine(dao.getAllPlaybackProgress(), displayedChapterIndices) { rows, mappings ->
             rows.map { it.copy(currentChapterIndex = mappings[it.bookId]?.getOrNull(it.currentChapterIndex) ?: it.currentChapterIndex) }
         }
 

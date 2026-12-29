@@ -74,7 +74,7 @@
 розібрано, базовий прогін червоний або без вердикту, механізм усередині себе,
 місця немає на копії).
 
-Ціна реєстру, і саме тому він не стає галасливим: разом 117 записів, і кожен
+Ціна реєстру, і саме тому він не стає галасливим: разом 118 записів, і кожен
 коштує ДВА прогони одного тесту (базовий і мутант) у копії дерева. Форму
 іменника вибирають ГРАМАТИЧНИЙ клас числа і МОВА форми, і таблиця цих форм —
 `NOUNS_DATA` у `doc_numbers.py` (#1315): вона знає українську однину (21/41/101
@@ -1033,6 +1033,19 @@ GUARDS = (
                 file="scripts/branch-hygiene.py",
                 find='    lease = f"--force-with-lease=refs/heads/{name}:{sha}"\n',
                 replace='    lease = "--force"\n',
+            ),
+        ),
+    ),
+    Guard(
+        test="test_branch_hygiene.WorkflowSafetyTest"
+             ".test_automatic_and_manual_runs_never_apply_branch_deletion",
+        protects="Нічний звіт не видаляє гілок. Мутація вмикає видалення в команді cleanup.",
+        edits=(
+            Edit(
+                file="scripts/tests/test_branch_hygiene.py",
+                find='cls.workflow = WORKFLOW.read_text(encoding="utf-8")',
+                replace='cls.workflow = WORKFLOW.read_text(encoding="utf-8").replace('
+                        '"args=(cleanup ", "args=(cleanup --apply ")',
             ),
         ),
     ),

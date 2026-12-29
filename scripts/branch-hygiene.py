@@ -1205,7 +1205,7 @@ def render_report(facts, decisions, deleted_payload, *, stale_days, narrative, n
         lines.append(f"Чистку відкладено: {refused}")
     elif dry_run:
         if deletions:
-            lines.append("Сухий прогін. Буде видалено:")
+            lines.append("Гілок не видаляли. Кандидати на перевірку:")
             lines += [f"- {branch_label(d)} — {d['reason']}" for d in deletions]
         else:
             lines.append("Сухий прогін: поглинутих гілок немає.")
@@ -1490,6 +1490,12 @@ def publish_report_pr(markdown, *, path=REPORT_PATH, branch=REPORT_BRANCH):
     return (int(match.group(1)) if match else 0), ""
 
 
+def deleted_names(payload):
+    if not payload or payload.get("dry_run") or payload.get("refused"):
+        return []
+    return [row["name"] for row in payload.get("applied", []) if row.get("ok")]
+
+
 def cmd_report(args):
     facts = load_facts(args, collect_facts)
     now = datetime.now(timezone.utc)
@@ -1537,7 +1543,7 @@ def cmd_report(args):
                 }
                 for d in decisions
             ],
-            "deleted_tonight": [d["name"] for d in decisions if d["action"] == "delete"],
+            "deleted_tonight": deleted_names(deleted_payload),
         }
         narrative = llm_narrative(
             payload, token, args.llm_url, args.llm_model,

@@ -21,9 +21,11 @@
   * `LlmTest` — наратив не має права падати на недоступному endpoint.
 
 Межі, названі прямо. У реєстрі сторожів (`scripts/guard_witnesses.py`) стоять
-три записи з цього файлу — саме ті, що тримають право на видалення: перевірка
-бази PR, перевірка резервувань і пін доведеного sha. Решта перевіряють форму
-звіту, збір фактів і локальне прибирання; реєстр покриває НАЗВАНИХ, а не всіх.
+чотири записи з цього файлу — саме ті, що тримають право на видалення та межу
+«воркфлоу лише звітує»: перевірка бази PR, перевірка резервувань, пін
+доведеного sha й заборона автоматичного/ручного застосування видалення в
+`.github/workflows/branch-hygiene.yml`. Решта перевіряють форму звіту, збір
+фактів і локальне прибирання; реєстр покриває НАЗВАНИХ, а не всіх.
 Мережі в тестах немає: `gh` підставляється файлом `--pr-facts`, `map_api_pr`
 перевіряється на фікстурі, а `LlmTest` стукає в закритий порт localhost.
 """
@@ -33,6 +35,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,6 +57,7 @@ for _leaked in (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "branch-hygiene.py"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "branch-hygiene.yml"
 
 spec = importlib.util.spec_from_file_location("branch_hygiene", SCRIPT)
 branch_hygiene = importlib.util.module_from_spec(spec)
@@ -349,6 +353,13 @@ class ReportTest(unittest.TestCase):
         )
         self.assertEqual(decisions[0]["action"], "delete")
         self.assertIn("`t1` — видалено (поглинуто main", body)
+
+    def test_narrative_counts_only_confirmed_deletions(self):
+        results = [{"name": "removed", "ok": True}, {"name": "kept", "ok": False}]
+        self.assertEqual([], branch_hygiene.deleted_names(None))
+        self.assertEqual([], branch_hygiene.deleted_names({"dry_run": True, "applied": results}))
+        self.assertEqual([], branch_hygiene.deleted_names({"refused": "no PRs", "applied": results}))
+        self.assertEqual(["removed"], branch_hygiene.deleted_names({"dry_run": False, "applied": results}))
 
     def test_failed_deletion_is_reported(self):
         body, _ = self.build(
@@ -1688,6 +1699,48 @@ class ReportPrTest(unittest.TestCase):
             cwd=self.work, capture_output=True, text=True, check=True,
         ).stdout.split()
         self.assertNotIn("dirty.txt", files)
+
+
+def workflow_step(workflow, step_id):
+    match = re.search(
+        r"(?ms)^      - name: [^\n]+\n        id: %s\n.*?(?=^      - |\Z)"
+        % re.escape(step_id),
+        workflow,
+    )
+    if match is None:
+        raise AssertionError("у воркфлоу немає кроку з id: %s" % step_id)
+    return match.group(0)
+
+
+class WorkflowSafetyTest(unittest.TestCase):
+    """Воркфлоу лише звітує: GitHub-гілки видаляє окремий узгоджений прибирач.
+
+    Розклад і ручний `workflow_dispatch` однаково не мають шляху до видалення:
+    `cleanup` завжди сухий, а `dry_run` керує лише публікацією звіту-PR.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_automatic_and_manual_runs_never_apply_branch_deletion(self):
+        cleanup = workflow_step(self.workflow, "cleanup")
+        self.assertIn(
+            'args=(cleanup --json "$RUNNER_TEMP/cleanup.json")', cleanup
+        )
+        self.assertNotIn("--apply", cleanup)
+        self.assertNotIn("--apply", self.workflow)
+
+    def test_dry_run_only_controls_report_publication(self):
+        cleanup = workflow_step(self.workflow, "cleanup")
+        self.assertNotIn("DRY_RUN", cleanup)
+        self.assertIn("workflow_dispatch:", self.workflow)
+        self.assertIn("dry_run:", self.workflow)
+        report = workflow_step(self.workflow, "report")
+        self.assertRegex(
+            report,
+            r'if \[ "\$DRY_RUN" != "true" \]; then\s+args\+=\(--pr\)\s+fi',
+        )
 
 
 if __name__ == "__main__":

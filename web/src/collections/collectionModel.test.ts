@@ -105,6 +105,20 @@ describe('decodePublishedCollection (#692)', () => {
     expect(decoded?.reasons).toEqual(['тільки перша', '', ''])
   })
 
+  it('keeps a blank reason on its own book instead of borrowing the following reason', () => {
+    const decoded = decodePublishedCollection(document({ reasons: ['', 'бо зорі'] }))
+    expect(decoded?.reasons).toEqual(['', 'бо зорі'])
+  })
+
+  it('skips invalid book IDs with their reasons and preserves missing reasons at their original positions', () => {
+    const decoded = decodePublishedCollection(document({
+      bookIds: ['w1', ' ', 'w2', null, 'w3'],
+      reasons: ['  ', 'discard', 7, 'discard', '  бо   зорі  ', 'extra'],
+    }))
+    expect(decoded?.bookIds).toEqual(['w1', 'w2', 'w3'])
+    expect(decoded?.reasons).toEqual(['', '', 'бо зорі'])
+  })
+
   it('drops a malformed display snapshot, never half-shows it', () => {
     const decoded = decodePublishedCollection(
       document({ items: [{ bookId: 'ok', title: 'Добра' }, { title: 'Без bookId' }, 'не об’єкт'] }),

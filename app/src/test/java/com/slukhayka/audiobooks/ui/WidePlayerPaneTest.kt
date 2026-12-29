@@ -17,7 +17,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -30,10 +32,13 @@ import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
+import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
+import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import androidx.compose.ui.test.performClick
@@ -172,6 +177,64 @@ class WidePlayerPaneTest {
             dao.insertAudiobooks(listOf(pageBook))
             dao.insertChapters(listOf(pageChapter))
             dao.upsertLibraryEntry(pageBook.id, pageBook.id, false, 1L, 0f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w839dp-h1000dp-420dpi", sdk = [36])
+    fun `wide queue keeps the newest narration and opens its page without starting playback`() {
+        seedPageBook()
+        val dao = AudiobookDatabase.getDatabase(ApplicationProvider.getApplicationContext<App>())
+            .audiobookDao()
+        val alternate = book.copy(id = "current-alt", title = "Нейромант в іншому озвученні")
+        val older = pageBook.copy(id = "page-alt", title = "Дюна в іншому озвученні")
+        book.mergeKey = "нейромант|гібсон"
+        val newest = PlaybackProgressEntity(pageBook.id, pageBook.id, lastListenedAt = 30L)
+        val previous = PlaybackProgressEntity(older.id, older.id, lastListenedAt = 20L)
+        runBlocking {
+            dao.insertAudiobooks(listOf(book, alternate, older))
+            for ((original, other) in listOf(book to alternate, pageBook to older)) {
+                val key = if (original == book) book.mergeKey else "дюна|герберт"
+                dao.upsertWork(WorkEntity(key, key, original.title, original.author))
+                dao.upsertLibraryEntry(original.id, key, false, 1L, 0f)
+                dao.upsertLibraryEntry(other.id, key, false, 1L, 0f)
+            }
+            dao.savePlaybackProgress(PlaybackProgressEntity(alternate.id, alternate.id, lastListenedAt = 40L))
+            dao.savePlaybackProgress(previous)
+            dao.savePlaybackProgress(newest)
+        }
+
+        val viewModel = composeRootWithAPausedBook()
+        compose.runOnIdle { viewModel.setShowFullPlayer(true) }
+        awaitTag("full_player_screen")
+        // The library underneath the overlay can contain the same titles.
+        fun card(title: String) = hasAnyAncestor(hasTestTag("full_player_screen")) and hasText(title)
+        val target = card(pageBook.title)
+        compose.waitUntil(20_000) { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(card(alternate.title)).assertDoesNotExist()
+        compose.onNode(card(older.title)).assertDoesNotExist()
+
+        // The older narration was eligible, but lost to the more recent one.
+        runBlocking { dao.savePlaybackProgress(newest.copy(isCompleted = true)) }
+        val fallback = card(older.title)
+        compose.waitUntil(20_000) { compose.onAllNodes(fallback).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(target).assertDoesNotExist()
+
+        // Observe the last eligible card disappearing, past the initial empty emission.
+        runBlocking { dao.savePlaybackProgress(previous.copy(isCompleted = true)) }
+        compose.waitUntil(20_000) { compose.onAllNodes(fallback).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(target).assertDoesNotExist()
+        compose.onNodeWithTag("full_player_screen").assertExists()
+        compose.onNode(card(alternate.title)).assertDoesNotExist()
+
+        runBlocking { dao.savePlaybackProgress(newest) }
+        compose.waitUntil(20_000) { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(target).assertIsDisplayed().performClick()
+        awaitTag("book_detail_screen")
+        compose.runOnIdle {
+            assertEquals(pageBook.id, viewModel.selectedBookId.value)
+            assertEquals(book.id, viewModel.playerState.value.currentBook?.id)
+            assertFalse(viewModel.playerState.value.isPlaying)
         }
     }
 

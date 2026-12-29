@@ -51,15 +51,19 @@ db_version() {
 }
 
 # --- 1) Спільний номер — спільний вміст -----------------------------------
-while IFS= read -r f; do
-  [ -z "$f" ] && continue
-  if ! cmp -s <(git show "$BASE:$f") <(git show "$HEAD_REF:$f"); then
-    n=$(basename "$f" .json)
-    fail "слот міграції зайнято: $f існує в '$BASE' і в '$HEAD_REF', але з РІЗНИМ вмістом (версія $n). Хтось уже визначив, що таке версія $n, — ваш номер треба перепродати на $(db_version "$BASE" || echo "?")+1."
-  fi
-done < <(comm -12 \
-  <(git ls-tree -r --name-only "$BASE" -- "$SCHEMA_DIR" | sort) \
-  <(git ls-tree -r --name-only "$HEAD_REF" -- "$SCHEMA_DIR" | sort))
+# Однакові дерева мають однаковий вміст усіх спільних версій.
+# Навіть тоді нижче перевіряємо ланцюжок і версію в Kotlin.
+if ! git diff --quiet --no-ext-diff "$BASE" "$HEAD_REF" -- "$SCHEMA_DIR/"; then
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    if ! cmp -s <(git show "$BASE:$f") <(git show "$HEAD_REF:$f"); then
+      n=$(basename "$f" .json)
+      fail "слот міграції зайнято: $f існує в '$BASE' і в '$HEAD_REF', але з РІЗНИМ вмістом (версія $n). Хтось уже визначив, що таке версія $n, — ваш номер треба перепродати на $(db_version "$BASE" || echo "?")+1."
+    fi
+  done < <(comm -12 \
+    <(git ls-tree -r --name-only "$BASE" -- "$SCHEMA_DIR" | sort) \
+    <(git ls-tree -r --name-only "$HEAD_REF" -- "$SCHEMA_DIR" | sort))
+fi
 
 # --- 2) Гілка додає БД-зміни — її верх має бути вищим за base ---------------
 M_TOP=$(schema_versions "$BASE" | tail -1)

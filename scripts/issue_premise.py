@@ -197,16 +197,17 @@
       («разом із кореневими − ціна»), а **на рівні тікетів виміру немає** — і
       число там не названо, щоб припущення не видати за вимір;
   Тому лишається те, що є, і ціна названа **числом, яке виводить сам механізм**
-  тими самими предикатами, що й вердикт (`_is_bare_name`, `_is_suffix_match`,
+  тими самими правилами, що й вердикт (`_is_bare_name`, останній сегмент,
   `TREE`):
 
       python3 scripts/issue_premise.py --measure-bare-trees
 
-  На `origin/main` (`3d4fb485`, 2026-12-28) числа такі, і це **дані з реєстру**
+  На `origin/main` (`9bec5908`, 2026-12-29) числа такі, і це **дані з реєстру**
   `PRICES` (нижче), а не проза: шапка мусить дорівнювати реєстру, і розходження
   ловить `scripts/doc_numbers.py` — і цей файл, і `docs/agents/issue-tracker.md`
   стоять у його `SCANNED`, а рядки нижче — у `FIGURES`. Реєстр переміряно
-  2026-12-28 на `3d4fb485`. Додалося шість єдиних коротких імен, серед них
+  2026-12-29 на `9bec5908` після появи `.buildkite` і `.circleci` у #2175.
+  На `3d4fb485` додалося шість єдиних коротких імен, серед них
   `.ui-craft`. Попередній вимір 2026-12-19 на `fdeed0f6`: після `f6cc8bd7` злито #1948 і #1988 — додалися
   `scripts/factory/web-qa` і `scripts/factory/web-quality` (два нові єдині
   короткі імена), усі шість чисел +2; перед тим того ж дня на `f6cc8bd7`:
@@ -242,7 +243,7 @@
     кореневих, чия єдина коротка форма — дерево: серед них `drawable`,
     `generator`, `workflows`, `main`)
     «без крапки в імені» — 98 (різниця — `.aistudio`, `.husky` і `.ui-craft`)
-    «разом із кореневими» — 105 (кореневі `.github`, `app`, `docs`, `gradle`,
+    «разом із кореневими» — 107 (зокрема `.buildkite`, `.circleci`, `.github`, `app`, `docs`,
     `web` **не платять** сьогодні: точний шлях знаходить їх першим)
     «без крапки, разом із кореневими» — 101
     «будь-який збіг-дерево» — 167 (замість єдиного збігу)
@@ -787,10 +788,8 @@ class Match:
 def _is_suffix_match(path: str, suffix: str) -> bool:
     """Чи `path` закінчується на `suffix` на межі сегмента (або дорівнює йому).
 
-    Питання короткої форми, і воно винесене окремо, бо його ставлять **двоє**:
-    вердикт (`main_matches_suffix`) і вимір ціни правила (`bare_tree_names`).
-    Два прочитання «на межі сегмента» розійшлися б — і число в шапці перестало
-    б бути числом того самого правила, яке ухвалює вердикт.
+    Для односегментних імен той самий збіг дає групування за останнім
+    сегментом у _bare_tree_groups.
     """
     return path == suffix or path.endswith("/" + suffix)
 
@@ -815,7 +814,7 @@ def tree_entries(ref: str, repo: Path = REPO_ROOT) -> tuple[Match, ...]:
 
     Вердикт лишається зі своїм `ls-tree` на кожен шлях (`main_matches_suffix`):
     тести пінять саме його аргументи (`-t`, без `--name-only`). Спільними тут
-    лишаються `LS_TREE_LINE_RE`, `_is_suffix_match` і `TREE` — тобто означення
+    лишаються `LS_TREE_LINE_RE`, межа сегмента й `TREE` — тобто означення
     класу, а не спосіб його прочитати.
     """
     code, out, _ = git_output(["ls-tree", "-r", "-t", ref], repo)
@@ -892,9 +891,18 @@ def _is_bare_name(path: str) -> bool:
     return "/" not in path and not Path(path).suffix
 
 
+def _bare_tree_groups(ref: str, repo: Path) -> dict[str, list[Match]]:
+    """Один знімок на вимір. Для унікальності важливі і блоби, і дерева."""
+    groups: dict[str, list[Match]] = {}
+    for match in tree_entries(ref, repo):
+        name = match.path.rsplit("/", 1)[-1]
+        groups.setdefault(name, []).append(match)
+    return {name: groups[name] for name in sorted(groups) if _is_bare_name(name)}
+
+
 def _bare_tree_class(
-    ref: str,
-    repo: Path = REPO_ROOT,
+    groups: dict[str, list[Match]],
+    top_level: frozenset[str],
     *,
     dotted: bool,
     include_root: bool,
@@ -904,7 +912,7 @@ def _bare_tree_class(
 
     Один код на ціну й на сусідні означення, бо число належить правилу лише
     тоді, коли його рахують ті самі предикати, що й вердикт (`_is_bare_name`,
-    `_is_suffix_match`, `TREE`). Фільтри:
+    останній сегмент, `TREE`). Фільтри:
 
       * `dotted` — чи входять імена з крапкою без розширення (`.aistudio`),
         які `_is_bare_name` пропускає; `False` — літеральне «без крапки»;
@@ -920,16 +928,12 @@ def _bare_tree_class(
     дерево) увійшло б; на `f81c724f` таких імен **0** — твердження про блоб поки
     вакуумне саме тому, і це названо, а не замовчано.
     """
-    entries = tree_entries(ref, repo)
-    top_level = _top_level_entries(ref, repo)
-    names = sorted({match.path.rsplit("/", 1)[-1] for match in entries})
     counted: list[str] = []
-    for name in names:
-        if not _is_bare_name(name) or (not dotted and "." in name):
+    for name, matches in groups.items():
+        if not dotted and "." in name:
             continue
         if not include_root and name in top_level:
             continue
-        matches = [match for match in entries if _is_suffix_match(match.path, name)]
         if unique:
             if len(matches) == 1 and matches[0].kind == TREE:
                 counted.append(name)
@@ -970,8 +974,8 @@ NEIGHBOUR_CLASSES = (
 # `origin/main` (раннер фетчить merge-ref). Джерело, яке кличе git, дало б в
 # обох середовищах нуль і почервонило б усе, що на нього спирається, — тому
 # гейт читає ДАНІ, а правдивість даних перевіряє окремий свідок на дереві.
-PRICE_REF = "3d4fb485"
-PRICE_DATE = "2026-12-28"
+PRICE_REF = "9bec5908"
+PRICE_DATE = "2026-12-29"
 PRICE_COMMAND = "python3 scripts/issue_premise.py --measure-bare-trees"
 
 # На 3d4fb485 додалися .ui-craft, horizon, paper-glass, 2026-12-26-catalog-playback,
@@ -1016,7 +1020,7 @@ PRICE_COMMAND = "python3 scripts/issue_premise.py --measure-bare-trees"
 PRICES = (
     ("ціна правила про теку", 101),
     ("без крапки в імені", 98),
-    ("разом із кореневими", 105),
+    ("разом із кореневими", 107),
     ("без крапки, разом із кореневими", 101),
     ("будь-який збіг-дерево", 167),
     ("без крапки, будь-який збіг-дерево", 164),
@@ -1070,9 +1074,13 @@ def measured_prices(ref: str, repo: Path = REPO_ROOT) -> tuple[tuple[str, int], 
     усічення `zip`. Друкує реєстр `measure_bare_trees`, і саме цей вивід звіряє
     `test_issue_premise.PriceRecordTest`.
     """
-    values = [len(bare_tree_names(ref, repo))]
+    return _price_record(_bare_tree_groups(ref, repo), _top_level_entries(ref, repo))
+
+
+def _price_record(groups: dict[str, list[Match]], top_level: frozenset[str]) -> tuple[tuple[str, int], ...]:
+    values = [len(bare_tree_names(groups, top_level))]
     values += [
-        len(_bare_tree_class(ref, repo, **filters))
+        len(_bare_tree_class(groups, top_level, **filters))
         for _, filters in NEIGHBOUR_CLASSES
     ]
     if len(values) != len(PRICES):
@@ -1083,7 +1091,7 @@ def measured_prices(ref: str, repo: Path = REPO_ROOT) -> tuple[tuple[str, int], 
     return tuple((key, value) for (key, _), value in zip(PRICES, values))
 
 
-def bare_tree_names(ref: str, repo: Path = REPO_ROOT) -> list[str]:
+def bare_tree_names(groups: dict[str, list[Match]], top_level: frozenset[str]) -> list[str]:
     """Імена, які правило про теку переносить із «премиса є» (0) у 2 — ЦІНА.
 
     Це число, яким названа асиметрія правила, і означення живе тут, у коді, бо
@@ -1098,7 +1106,7 @@ def bare_tree_names(ref: str, repo: Path = REPO_ROOT) -> list[str]:
     `scripts/doc_numbers.py` (тікет #1308). Хибною в попередній редакції шапки
     була не ціна, а примітка, що її «не відтворено» (знахідка огляду PR #1306).
     """
-    return _bare_tree_class(ref, repo, dotted=True, include_root=False, unique=True)
+    return _bare_tree_class(groups, top_level, dotted=True, include_root=False, unique=True)
 
 
 def judge(candidate: Candidate, ref: str, repo: Path = REPO_ROOT) -> Verdict:
@@ -1450,7 +1458,7 @@ def measure_bare_trees(ref: str, repo: Path = REPO_ROOT) -> int:
     команда на тому самому `origin/main` друкує ціну, сусідні означення (ті
     самі предикати, інші фільтри) і самі імена, а ревізію називає, щоб було
     видно, про який стан ішлося. Клас рахує `_bare_tree_class` — тими самими
-    предикатами, що й вердикт (`_is_bare_name`, `_is_suffix_match`, `TREE`),
+    правилами, що й вердикт (`_is_bare_name`, останній сегмент, `TREE`),
     тож число належить правилу, а не переказу. Той самий вимір друкується ще й
     у формі запису: рядки `— «ключ»: число` — це дані реєстру `PRICES`, які
     звіряє `test_issue_premise.PriceRecordTest`, і саме з них гейт
@@ -1464,9 +1472,11 @@ def measure_bare_trees(ref: str, repo: Path = REPO_ROOT) -> int:
     if not ok:
         print(f"issue_premise: ref `{ref}` не читається — міряти нічого", file=sys.stderr)
         return 2
-    record = measured_prices(ref, repo)
+    groups = _bare_tree_groups(ref, repo)
+    top_level = _top_level_entries(ref, repo)
+    record = _price_record(groups, top_level)
     price = record[0][1]
-    rooted = _bare_tree_class(ref, repo, dotted=True, include_root=True, unique=True)
+    rooted = _bare_tree_class(groups, top_level, dotted=True, include_root=True, unique=True)
     print(f"issue_premise: ціна правила про теку (#1281) на ref {ref} ({revision[:8]})")
     print(f"  ціна (не кореневі, без розширення, єдина коротка форма — дерево): {price}")
     print("  сусідні означення (ті самі предикати, інші фільтри):")
@@ -1480,7 +1490,7 @@ def measure_bare_trees(ref: str, repo: Path = REPO_ROOT) -> int:
     for key, value in record:
         print(f"  — «{key}»: {value}")
     print("  імена ціни:")
-    for name in bare_tree_names(ref, repo):
+    for name in bare_tree_names(groups, top_level):
         print(f"    {name}")
     return 0
 

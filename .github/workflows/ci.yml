@@ -45,6 +45,9 @@ jobs:
           # lane since v1.3.8 (2026-09: triggers and this guard are
           # version-agnostic — a new release branch needs no ci.yml edits).
 
+  # Keep commit history for comparisons. Sparse checkout fetches other blobs
+  # on demand. ADR and classify need only Git objects, so use the workflow
+  # itself as their checkout path. Batch the schema blobs for migration-slot.
   migration-slot:
     name: Migration slot guard
     runs-on: ubuntu-latest
@@ -57,6 +60,11 @@ jobs:
         with:
           # Full history so origin/<base_ref> exists for the script.
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/check-migration-slot.sh
+            /app/schemas/
+            /app/src/main/java/com/slukhayka/audiobooks/data/db/AudiobookDatabase.kt
 
       - name: Fail if the top migration slot was taken upstream
         env:
@@ -107,6 +115,9 @@ jobs:
           # Full history: the guard needs the merge-base, the behind/ahead
           # counts and both sides of the trial merge.
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/check-base-sync.sh
 
       - name: Refresh the base ref
         env:
@@ -144,6 +155,9 @@ jobs:
           # judge the commit the reviewer read.
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/test_count_guard.py
 
       - name: Fail when a changed test file loses tests without a declared removal
         env:
@@ -205,6 +219,9 @@ jobs:
           # every number main brings would read as the PR's own.
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/ci.yml
 
       - name: Refresh the base ref
         env:
@@ -250,6 +267,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/ci.yml
       - id: d
         shell: bash
         # Fail-safe: будь-яка невдача визначення -> усе біжить, як доти.
@@ -282,12 +302,13 @@ jobs:
     name: Android Lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [timing-start, classify]
+    permissions:
+      contents: read
+      statuses: read
+    needs: [classify]
+    if: needs.classify.outputs.android == 'true'
 
     steps:
-      - name: Пропущено — android-змін немає
-        if: needs.classify.outputs.android != 'true'
-        run: echo "Нога lint не потрібна для цієї зміни"
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
@@ -296,28 +317,40 @@ jobs:
           # workflow_dispatch, where there is no base_ref to fetch.
           fetch-depth: 2
 
+      # ci-router-v2: exact merge, attempt and task
+      - name: Check for completed lint on the test merge
+        id: receipt
+        if: >-
+          github.event_name == 'pull_request' && github.run_attempt == 1 &&
+          github.actor == 'Samuel-Ku' && github.event.pull_request.user.login == 'Samuel-Ku' &&
+          github.event.pull_request.head.repo.full_name == 'Samuel-Ku/slukhayka' &&
+          github.event.pull_request.base.ref == 'main'
+        uses: ./.github/scripts
+        with:
+          task: lint
+
       - name: Setup JDK 21 (Temurin)
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Setup Gradle
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Setup Android SDK
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
 
       - name: Make gradlew executable
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         run: chmod +x ./gradlew
 
       # `updateLintBaseline` writes the path of the checkout it runs in, so a
@@ -378,7 +411,7 @@ jobs:
       # baseline absorbs the inherited debt; a NEW issue outside it fails here,
       # which is the point: mechanical violations stop reaching review.
       - name: Run Android Lint
-        if: needs.classify.outputs.android == 'true'
+        if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
         run: ./gradlew :app:lintDebug
 
   # #1702 — the build-time half of the R8 guard. `assembleMinifiedDebug` runs
@@ -396,12 +429,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [classify]
+    if: needs.classify.outputs.android == 'true'
 
     steps:
-      - name: Пропущено — android-змін немає
-        if: needs.classify.outputs.android != 'true'
-        run: echo "R8-нога не потрібна для цієї зміни"
-
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
@@ -492,15 +522,6 @@ jobs:
           echo "### R8 canary APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
           echo "- applicationId: \`$application_id\` (not debuggable, Android debug key)" >> "$GITHUB_STEP_SUMMARY"
 
-  timing-start:
-    name: Start workflow timer
-    runs-on: ubuntu-latest
-    outputs:
-      epoch: ${{ steps.timer.outputs.epoch }}
-    steps:
-      - id: timer
-        run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
-
   # Keep native Room workers isolated. Shard SDK 36 and the non-native cohort
   # so coverage waits for the longest shard rather than the entire cohort.
   # #1115 — the cap is 60, not 40. Measured: the `Room Robolectric-only` leg
@@ -520,7 +541,8 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: [timing-start, classify]
+    needs: [classify]
+    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -700,9 +722,10 @@ jobs:
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
-          EXTRA_FLAGS=""
+          # Chaquopy discards the configuration cache for testDebugUnitTest.
+          EXTRA_FLAGS="--no-configuration-cache"
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
-            EXTRA_FLAGS="-Proborazzi.test.record=true"
+            EXTRA_FLAGS+=" -Proborazzi.test.record=true"
             echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
           fi
           # #804 — Robolectric unpacks its native runtimes under
@@ -730,9 +753,11 @@ jobs:
           attempt=1
           max_attempts=2
           retry_window_s=900
+          set -o pipefail
+          attempt_log="$RUNNER_TEMP/gradle-attempt.log"
           while true; do
             attempt_started=$(date +%s)
-            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS "${shard_args[@]}" --no-daemon --stacktrace; then
+            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS "${shard_args[@]}" --no-daemon --stacktrace 2>&1 | tee "$attempt_log"; then
               break
             else
               status=$?
@@ -741,6 +766,12 @@ jobs:
             echo "${{ matrix.name }}: attempt ${attempt} failed after ${attempt_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
             if [ "$attempt" -ge "$max_attempts" ] || [ "${{ matrix.needs-robolectric }}" != "true" ]; then
               exit $status
+            fi
+            # Clearing Robolectric's native libraries cannot repair source
+            # errors or an exhausted heap. Keep the original failure status.
+            if grep -Eq 'Terminating due to java.lang.OutOfMemoryError|java.lang.OutOfMemoryError: (Java heap space|GC overhead limit exceeded)|^e: file:///.*\.kts?:[0-9]+|^.*\.java:[0-9]+: error:' "$attempt_log"; then
+              echo "Compilation or heap failure. Skipping native retry." >> "$GITHUB_STEP_SUMMARY"
+              exit "$status"
             fi
             if [ "$attempt_elapsed" -gt "$retry_window_s" ]; then
               echo "::error::${{ matrix.name }}: спроба тривала ${attempt_elapsed}s (> ${retry_window_s}s) — друга повна спроба не влізе у 60-хвилинну стелю джоба, тож не повторюю (діагноз: #1461). Якщо це флейк — перезапусти ногу вручну."
@@ -822,14 +853,12 @@ jobs:
 
   coverage:
     name: Kover aggregate gate
-    needs: [timing-start, classify, jvm-partitions]
+    needs: [classify, jvm-partitions]
+    if: needs.classify.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
-      - name: Пропущено — android-змін немає
-        if: needs.classify.outputs.android != 'true'
-        run: echo "Нога coverage не потрібна для цієї зміни"
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
@@ -940,12 +969,10 @@ jobs:
     name: Recommendation eval
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [timing-start, classify]
+    needs: [classify]
+    if: needs.classify.outputs.android == 'true'
 
     steps:
-      - name: Пропущено — android-змін немає
-        if: needs.classify.outputs.android != 'true'
-        run: echo "Нога recommendation-eval не потрібна для цієї зміни"
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
@@ -1003,12 +1030,10 @@ jobs:
     name: Web typecheck and vitest
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [timing-start, classify]
+    needs: [classify]
+    if: needs.classify.outputs.web == 'true'
 
     steps:
-      - name: Пропущено — web-змін немає
-        if: needs.classify.outputs.web != 'true'
-        run: echo "Нога web не потрібна для цієї зміни"
       - name: Checkout
         if: needs.classify.outputs.web == 'true'
         uses: actions/checkout@v5
@@ -1050,15 +1075,30 @@ jobs:
   # file.
   script-tests:
     name: Script unit tests
-    needs: timing-start
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    permissions:
+      contents: read
+      statuses: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # ci-router-v2: exact merge, attempt and task
+      - name: Check for completed scripts on the test merge
+        id: receipt
+        if: >-
+          github.event_name == 'pull_request' && github.run_attempt == 1 &&
+          github.actor == 'Samuel-Ku' && github.event.pull_request.user.login == 'Samuel-Ku' &&
+          github.event.pull_request.head.repo.full_name == 'Samuel-Ku/slukhayka' &&
+          github.event.pull_request.base.ref == 'main'
+        uses: ./.github/scripts
+        with:
+          task: scripts
+
       - name: Run the script unit tests
+        if: steps.receipt.outputs.verified != 'true'
         run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
 
   # Back on PRs (2026-09): the journey failed 6/6 and was made push-only to
@@ -1069,7 +1109,8 @@ jobs:
   # let a green PR merge into a red main (#769); it runs everywhere now.
   accessibility-api35:
     name: Accessibility journey (API 35)
-    needs: [release-lineage, timing-start, classify]
+    needs: [release-lineage, classify]
+    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # A signed candidate must pass the real listener accessibility journey.
@@ -1252,12 +1293,20 @@ jobs:
   timing-summary:
     name: Workflow timing
     if: always()
-    needs: [timing-start, coverage, recommendation-eval, accessibility-api35]
+    needs: [coverage, recommendation-eval, accessibility-api35, lint, r8-minified-apk, web, script-tests, signed-smoke-apk]
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     steps:
       - name: Record end-to-end elapsed time
         env:
-          STARTED_AT: ${{ needs.timing-start.outputs.epoch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          elapsed=$(( $(date +%s) - STARTED_AT ))
+          # Include queue time for this attempt, without scheduling a timer job.
+          if ! started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at) ||
+             ! epoch=$(date -d "$started" +%s); then
+            echo "::warning::Could not read the workflow start time"
+            exit 0
+          fi
+          elapsed=$(( $(date +%s) - epoch ))
           echo "End to end: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"

@@ -521,6 +521,9 @@ val runRecommendationEval by tasks.registering(JavaExec::class) {
 // Keep the CI test worker from exhausting Gradle's default heap mid-suite.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
   maxHeapSize = "2g"
+  // A test framework can catch a heap OOM and keep the build slot occupied.
+  // Fail the exhausted fork immediately, leaving Gradle to report its exit.
+  jvmArgs("-XX:+ExitOnOutOfMemoryError")
 }
 
 // #423: one source of truth classifies every JVM test into exactly one public

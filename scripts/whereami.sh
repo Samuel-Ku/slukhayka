@@ -14,7 +14,7 @@
 # Коди виходу:
 #   0 — робоче дерево збігається з `origin/main` за набором файлів
 #   1 — НЕ збігається (ти не на main)
-#   2 — посилання `origin/main` недоступне (не вдалось прочитати)
+#   2 — не вдалося прочитати стан репозиторію або порівняти дерева
 #
 # `--quiet` — один рядок вердикту.
 #
@@ -22,7 +22,7 @@
 # знає, що він редагував; дерево каже, чи це справді незакомічено (`git status`
 # по кожному), тож чужі правки в тому самому дереві не видаються за свої.
 # Коди виходу тут: 0 — жоден не брудний, 1 — хоч один брудний, 2 — шляхів не
-# названо або названого шляху немає (невідомість, а не «чисто»).
+# названо, шлях відсутній або git не зміг визначити його стан.
 
 set -uo pipefail
 
@@ -56,7 +56,7 @@ if [ "$MINE_MODE" = "1" ] && [ "${#MINE[@]}" = "0" ]; then
     exit 2
 fi
 
-if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
     echo "whereami: не всередині робочого дерева git" >&2
     exit 2
 fi
@@ -65,12 +65,15 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
 
 if [ "$MINE_MODE" = "1" ]; then
     MINE_DIRTY=0
-    MINE_MISSING=0
+    MINE_UNKNOWN=0
     for path in "${MINE[@]}"; do
         if [ ! -e "$path" ]; then
             echo "немає:   $path"
-            MINE_MISSING=$((MINE_MISSING + 1))
-        elif [ -n "$(git status --porcelain -- "$path" 2>/dev/null)" ]; then
+            MINE_UNKNOWN=$((MINE_UNKNOWN + 1))
+        elif ! status="$(git --literal-pathspecs status --porcelain -- "$path")"; then
+            echo "невідомо: $path"
+            MINE_UNKNOWN=$((MINE_UNKNOWN + 1))
+        elif [ -n "$status" ]; then
             echo "брудний: $path"
             MINE_DIRTY=$((MINE_DIRTY + 1))
         else
@@ -78,11 +81,13 @@ if [ "$MINE_MODE" = "1" ]; then
         fi
     done
     echo "мої незакомічені: $MINE_DIRTY з ${#MINE[@]} (гілка: $BRANCH)"
-    if [ "$MINE_MISSING" -gt 0 ]; then
+    if [ "$MINE_UNKNOWN" -gt 0 ]; then
         exit 2
     fi
-    [ "$MINE_DIRTY" -gt 0 ]
-    exit $?
+    if [ "$MINE_DIRTY" -gt 0 ]; then
+        exit 1
+    fi
+    exit 0
 fi
 
 BASE="origin/main"
@@ -92,8 +97,11 @@ if ! git rev-parse --verify --quiet "$BASE" >/dev/null 2>&1; then
     exit 2
 fi
 
+COUNTS="$(git rev-list --left-right --count "$BASE...HEAD")" || exit 2
+read -r BEHIND AHEAD <<< "$COUNTS" || exit 2
+
 if [ "$QUIET" = "1" ]; then
-    if [ "$BRANCH" = "main" ] && [ "$(git rev-list --count "$BASE"..HEAD 2>/dev/null || echo 0)" = "0" ]; then
+    if [ "$BRANCH" = "main" ] && [ "$AHEAD" = "0" ]; then
         echo "на main"
         exit 0
     fi
@@ -101,30 +109,26 @@ if [ "$QUIET" = "1" ]; then
     exit 1
 fi
 
-COUNTS="$(git rev-list --left-right --count "$BASE...HEAD" 2>/dev/null || echo '? ?')"
-BEHIND="$(echo "$COUNTS" | awk '{print $1}')"
-AHEAD="$(echo "$COUNTS" | awk '{print $2}')"
-
 echo "гілка:        $BRANCH"
 echo "origin/main:  позаду $BEHIND, попереду $AHEAD"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/whereami.XXXXXX")"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/whereami.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
-git ls-tree -r --name-only "$BASE" 2>/dev/null | sort > "$TMP/main.txt"
-git ls-tree -r --name-only HEAD 2>/dev/null | sort > "$TMP/here.txt"
+git ls-tree -r --name-only "$BASE" | sort > "$TMP/main.txt" || exit 2
+git ls-tree -r --name-only HEAD | sort > "$TMP/here.txt" || exit 2
 
-ONLY_MAIN="$(comm -23 "$TMP/main.txt" "$TMP/here.txt" | wc -l | tr -d ' ')"
-ONLY_HERE="$(comm -13 "$TMP/main.txt" "$TMP/here.txt" | wc -l | tr -d ' ')"
+ONLY_MAIN="$(comm -23 "$TMP/main.txt" "$TMP/here.txt" | wc -l | tr -d ' ')" || exit 2
+ONLY_HERE="$(comm -13 "$TMP/main.txt" "$TMP/here.txt" | wc -l | tr -d ' ')" || exit 2
 
 echo "файлів лише в main: $ONLY_MAIN"
 echo "файлів лише тут:    $ONLY_HERE"
 
-DIRTY="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+DIRTY="$(git status --porcelain | wc -l | tr -d ' ')" || exit 2
 echo "незакомічених змін: $DIRTY"
 
-LOCAL_BRANCHES="$(git for-each-ref --format='%(refname)' refs/heads 2>/dev/null | wc -l | tr -d ' ')"
-WORKTREES="$(git worktree list --porcelain 2>/dev/null | grep -c '^worktree ' || true)"
-REMOTE_BRANCHES="$(git for-each-ref --format='%(refname)' refs/remotes/origin 2>/dev/null | wc -l | tr -d ' ')"
+LOCAL_BRANCHES="$(git for-each-ref --format='%(refname)' refs/heads | wc -l | tr -d ' ')" || exit 2
+WORKTREES="$(git worktree list --porcelain | grep -c '^worktree ')" || exit 2
+REMOTE_BRANCHES="$(git for-each-ref --format='%(symref)' refs/remotes/origin | awk '!NF {n++} END {print n+0}')" || exit 2
 echo "гілок: $LOCAL_BRANCHES локальних, $WORKTREES дерев, $REMOTE_BRANCHES в origin"
 
 if [ "$ONLY_MAIN" = "0" ] && [ "$ONLY_HERE" = "0" ]; then

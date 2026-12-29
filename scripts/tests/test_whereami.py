@@ -22,12 +22,14 @@
 мережу, бо іншого `origin` тут не існує.
 """
 
+import ast
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "whereami.sh"
 
@@ -46,7 +48,7 @@ class Repo:
     def __init__(self, root: Path):
         root = Path(root).resolve()
         # Замок 2: шлях мусить бути під mkdtemp — інакше відмова.
-        if tempfile.gettempdir() not in str(root) and "/tmp/" not in str(root):
+        if Path(tempfile.gettempdir()).resolve() not in root.parents:
             raise IsolationViolation(
                 "ти не під mkdtemp — тест відмовляється працювати (%s)" % root
             )
@@ -63,17 +65,16 @@ class Repo:
         # Замок 3: origin — ЛОКАЛЬНИЙ шлях, і це перевіряється.
         self._git("remote", "add", "origin", str(self.bare))
         origin_url = self._git("remote", "get-url", "origin").stdout.strip()
-        if "github.com" in origin_url or not origin_url.startswith(str(root)):
+        if Path(origin_url).resolve() != self.bare:
             raise IsolationViolation("origin не локальний: %s" % origin_url)
 
     def _env(self):
-        env = dict(os.environ)
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
         # Замок 1: явні GIT_DIR і GIT_WORK_TREE. Жодного успадкованого.
         env["GIT_DIR"] = str(self.gitdir)
         env["GIT_WORK_TREE"] = str(self.work)
         env["GIT_CONFIG_GLOBAL"] = "/dev/null"
         env["GIT_CONFIG_SYSTEM"] = "/dev/null"
-        env.pop("GIT_INDEX_FILE", None)
         return env
 
     def _git(self, *args, cwd=None, work="SENTINEL"):
@@ -81,10 +82,11 @@ class Repo:
             work = self.work
         env = self._env()
         if work is None:
+            env["GIT_DIR"] = str(self.bare)
             env.pop("GIT_WORK_TREE", None)
         return subprocess.run(
             ["git", *args], capture_output=True, text=True,
-            cwd=str(cwd or self.work), env=env, check=False,
+            cwd=str(cwd or self.work), env=env, check=True,
         )
 
     def commit(self, message, files=None):
@@ -166,9 +168,10 @@ class WhereamiTest(unittest.TestCase):
         other_sha = self.repo._git("rev-parse", "HEAD").stdout.strip()
         self.repo._git("update-ref", "refs/remotes/origin/main", other_sha)
         self.repo._git("checkout", "-q", "side")
+        self.repo.commit("ще один бічний коміт", {"side.txt": "ще"})
         result = self.repo.whereami()
         self.assertIn("позаду 1", result.stdout, result.stdout)
-        self.assertIn("попереду 1", result.stdout, result.stdout)
+        self.assertIn("попереду 2", result.stdout, result.stdout)
 
 
     def test_the_branch_order_is_three_numbers_in_one_line(self):
@@ -180,6 +183,7 @@ class WhereamiTest(unittest.TestCase):
         """
         head = self.repo.commit("перший")
         self.repo._git("update-ref", "refs/remotes/origin/main", head)
+        self.repo._git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         result = self.repo.whereami()
         self.assertIn("гілок: 1 локальних, 1 дерев, 1 в origin", result.stdout,
                       result.stdout)
@@ -195,6 +199,59 @@ class WhereamiTest(unittest.TestCase):
         self.assertIn("брудний: f.txt", result.stdout)
         self.assertIn("немає:   h.txt", result.stdout)
         self.assertIn("мої незакомічені: 2 з 3", result.stdout)
+
+    def test_mine_returns_zero_for_clean_and_one_for_dirty(self):
+        self.repo.commit("перший")
+        (self.repo.work / "other.txt").write_text("новий", encoding="utf-8")
+        self.assertEqual(0, self.repo.whereami("--mine", "f.txt").returncode)
+        self.assertEqual(1, self.repo.whereami("--mine", "f.txt", "other.txt").returncode)
+        (self.repo.work / "f.txt").write_text("зміна", encoding="utf-8")
+        self.assertEqual(1, self.repo.whereami("--mine", "f.txt").returncode)
+
+    def test_mine_refuses_a_status_failure(self):
+        self.repo.commit("перший")
+        outside = self.repo.root / "outside.txt"
+        outside.touch()
+        result = self.repo.whereami("--mine", str(outside))
+        self.assertEqual(2, result.returncode, result.stdout)
+        self.assertNotIn("чистий:", result.stdout)
+
+    def test_bare_repository_is_not_a_worktree(self):
+        env = self.repo._env()
+        env.pop("GIT_WORK_TREE")
+        env["GIT_DIR"] = str(self.repo.bare)
+        with patch.object(self.repo, "_env", return_value=env):
+            result = self.repo.whereami("--mine", "HEAD", cwd=self.repo.bare)
+        self.assertEqual(2, result.returncode, result.stdout)
+        self.assertIn("не всередині", result.stderr)
+
+    def test_unreadable_history_is_never_main(self):
+        head = self.repo.commit("перший")
+        self.repo._git("update-ref", "refs/remotes/origin/main", head)
+        self.repo.commit("другий", {"f.txt": "друга версія"})
+        (self.repo.gitdir / "objects" / head[:2] / head[2:]).unlink()
+        for args in [(), ("--quiet",)]:
+            with self.subTest(args=args):
+                result = self.repo.whereami(*args)
+                self.assertEqual(2, result.returncode, result.stdout)
+                self.assertNotIn("на main", result.stdout)
+
+    def test_missing_tree_is_not_an_empty_file_set(self):
+        head = self.repo.commit("перший")
+        self.repo._git("update-ref", "refs/remotes/origin/main", head)
+        tree = self.repo._git("rev-parse", "HEAD^{tree}").stdout.strip()
+        (self.repo.gitdir / "objects" / tree[:2] / tree[2:]).unlink()
+        result = self.repo.whereami()
+        self.assertEqual(2, result.returncode, result.stdout)
+        self.assertNotIn("файлів лише", result.stdout)
+
+    def test_missing_temp_directory_stops_before_file_listing(self):
+        head = self.repo.commit("перший")
+        self.repo._git("update-ref", "refs/remotes/origin/main", head)
+        with patch.dict(os.environ, {"TMPDIR": str(self.tmp / "missing")}):
+            result = self.repo.whereami()
+        self.assertEqual(2, result.returncode, result.stdout)
+        self.assertNotIn("файлів лише", result.stdout)
 
     def test_mine_without_paths_refuses(self):
         """`--mine` без шляхів — відмова (код 2), а не «все чисто»."""
@@ -223,6 +280,21 @@ class WhereamiTest(unittest.TestCase):
         with self.assertRaises(IsolationViolation):
             Repo(Path("/home/stealth/Projects/slukhayka"))
 
+    def test_a_sibling_with_the_same_prefix_is_not_a_temp_child(self):
+        with patch.object(tempfile, "gettempdir", return_value=str(self.tmp / "tmp")):
+            with self.assertRaises(IsolationViolation):
+                Repo(self.tmp / "tmp-old")
+
+    def test_git_storage_overrides_do_not_escape_the_fixture(self):
+        with patch.dict(os.environ, {"GIT_COMMON_DIR": "outside", "GIT_OBJECT_DIRECTORY": "outside"}):
+            env = self.repo._env()
+        self.assertNotIn("GIT_COMMON_DIR", env)
+        self.assertNotIn("GIT_OBJECT_DIRECTORY", env)
+
+    def test_failed_setup_command_stops_the_fixture(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.repo._git("rev-parse", "--verify", "refs/heads/nonexistent")
+
     def test_origin_is_never_the_real_github(self):
         """Замок 3 перевіряється: origin тимчасового репо — локальний."""
         url = self.repo._git("remote", "get-url", "origin").stdout.strip()
@@ -230,7 +302,7 @@ class WhereamiTest(unittest.TestCase):
         # Корінь репо РОЗВ'ЯЗАНИЙ (`Repo.__init__`): на macOS `/var` — симлінк
         # на `/private/var`, тож порівняння з невирішеним `mkdtemp` дало б хибне
         # «origin не локальний» (та сама межа, що в `local-environment.md`).
-        self.assertTrue(url.startswith(str(self.repo.root)))
+        self.assertEqual(self.repo.bare, Path(url).resolve())
 
     def test_no_push_call_exists_in_this_file(self):
         """Сторож проти повернення інциденту: у тесті НЕМАЄ ВИКЛИКУ push.
@@ -239,15 +311,30 @@ class WhereamiTest(unittest.TestCase):
         і мусить згадуватись, бо докстрінг пояснює інцидент. Наївний пошук
         підрядка ловив би пояснення замість небезпеки, тому тут AST.
         """
-        import ast
-        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        offenders = self._push_calls(Path(__file__).read_text(encoding="utf-8"))
+        self.assertEqual([], offenders, "у тесті є виклик git push — це інцидент")
+
+    def test_push_guard_recognizes_literal_argument_vectors(self):
+        for command in [
+            'subprocess.run(["git", "push"])',
+            'subprocess.run(("git", "push"))',
+            'subprocess.run(args=["git", "push"])',
+            'repo._git("push")',
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual([1], self._push_calls(command))
+
+    @staticmethod
+    def _push_calls(source):
+        tree = ast.parse(source)
         offenders = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
-                for arg in node.args:
-                    if isinstance(arg, ast.Constant) and arg.value == "push":
+                for arg in [*node.args, *(kw.value for kw in node.keywords if kw.arg == "args")]:
+                    parts = arg.elts if isinstance(arg, (ast.List, ast.Tuple)) else [arg]
+                    if any(isinstance(part, ast.Constant) and part.value == "push" for part in parts):
                         offenders.append(node.lineno)
-        self.assertEqual([], offenders, "у тесті є виклик git push — це інцидент")
+        return offenders
 
 
 if __name__ == "__main__":

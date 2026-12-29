@@ -37,7 +37,9 @@ class FakeSharedBookMetaStore(
     var throwOnPut: Boolean = false,
     var throwOnSubmissionPage: Boolean = false,
     var throwOnTombstonePage: Boolean = false,
-    var refusalsDown: Boolean = false
+    var refusalsDown: Boolean = false,
+    val durationHits: Map<String, Long> = emptyMap(),
+    var throwOnDurationBatch: Boolean = false
 ) : SharedBookMetaStore {
 
     private val facets = linkedMapOf<String, FacetAssertion>()
@@ -68,8 +70,19 @@ class FakeSharedBookMetaStore(
 
     val durationPuts = mutableListOf<Triple<String, Long, DurationProvenance>>()
 
-    override suspend fun getDuration(editionId: String): Long? = null
-    override suspend fun getDurations(editionIds: List<String>): Map<String, Long> = emptyMap()
+    val durationBatches = mutableListOf<List<String>>()
+    val durationSingles = mutableListOf<String>()
+
+    override suspend fun getDuration(editionId: String): Long? {
+        durationSingles += editionId
+        return durationHits[editionId]
+    }
+
+    override suspend fun getDurations(editionIds: List<String>): Map<String, Long> {
+        durationBatches += editionIds
+        if (throwOnDurationBatch) throw IllegalStateException("shared base down")
+        return durationHits.filterKeys { it in editionIds }
+    }
 
     override suspend fun putDuration(editionId: String, durationSeconds: Long, provenance: DurationProvenance) {
         if (throwOnPut) throw IllegalStateException("shared base down")

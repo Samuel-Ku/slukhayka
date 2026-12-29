@@ -1,9 +1,10 @@
 package com.slukhayka.audiobooks.data.duration
 
 import android.util.Log
-import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.metadata.DurationProvenance
+import com.slukhayka.audiobooks.data.metadata.EditionDurationCache
+import com.slukhayka.audiobooks.data.metadata.durationEditionKey
 import com.slukhayka.audiobooks.data.metadata.DurationSanity
 import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
 import com.slukhayka.audiobooks.data.source.SourceAccessMode
@@ -12,6 +13,7 @@ import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceRegistry
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -53,6 +55,8 @@ class DurationEnrichment(
     private val sharedStore: SharedBookMetaStore? = null
 ) {
 
+    private val durationCache = EditionDurationCache(dao, sharedStore)
+
     /** Timestamp of the last completed pass, as an atomic CAS gate. */
     private val lastEnrichmentRunEpochMs = AtomicLong(0L)
 
@@ -75,8 +79,16 @@ class DurationEnrichment(
                     book.sourceUrl.isNotBlank()
             }
             .take(batchLimit.coerceAtLeast(1))
+        val cached = durationCache.read(candidates.map { it.durationEditionKey() })
         var enriched = 0
         for (book in candidates) {
+            val editionKey = book.durationEditionKey()
+            val cachedSeconds = cached[editionKey]
+            if (cachedSeconds != null) {
+                if (durationCache.fill(book, cachedSeconds)) enriched++
+                continue
+            }
+
             // #740: resolve the book's own source, then its adapter. A
             // browser-gated source needs a live listener session (ADR-0039)
             // and a scam source is never healed — both are skipped before any
@@ -91,14 +103,16 @@ class DurationEnrichment(
                 // honest-data row gate (DurationBuckets.hasKnownDuration)
                 // filters later.
                 if (duration != null && duration > 0L) {
-                    dao.updateBookStats(book.id, book.totalChapters, duration)
+                    if (dao.fillMissingBookDuration(book, duration)) {
+                        enriched++
+                    }
                     // Spec-30 T4 (#219): a derived duration contributes to the
                     // shared base (sanity-gated), keyed by the same Edition id
                     // the read path uses — the next user never re-fetches.
                     if (DurationSanity.isPlausible(duration)) {
-                        runCatching {
+                        try {
                             sharedStore?.putDuration(
-                                editionId = EditionId.forBook(book.mergeKey ?: "", book.id, book.narrator),
+                                editionId = editionKey,
                                 durationSeconds = duration,
                                 provenance = DurationProvenance(
                                     source = sourceId,
@@ -106,10 +120,15 @@ class DurationEnrichment(
                                     method = DurationProvenance.METHOD_SOURCE_METADATA
                                 )
                             )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Best-effort by contract: a failing write never breaks the pass.
                         }
                     }
-                    enriched++
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.w("DurationEnrichment", "Duration enrichment failed for ${book.id}", e)
             }

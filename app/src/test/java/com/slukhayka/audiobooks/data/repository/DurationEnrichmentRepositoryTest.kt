@@ -7,20 +7,25 @@ import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.BookRow
+import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.duration.DurationBuckets
 import com.slukhayka.audiobooks.data.duration.DurationEnrichment
 import com.slukhayka.audiobooks.data.metadata.DurationProvenance
+import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
 import com.slukhayka.audiobooks.data.merge.MergeKey
 import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
 import com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,7 +73,8 @@ class DurationEnrichmentRepositoryTest {
      */
     private class FakeBookAdapter(
         override val sourceId: String,
-        private val durationFor: Map<String, Long?>
+        private val durationFor: Map<String, Long?>,
+        private val cancellationFor: Set<String> = emptySet()
     ) : SourceAdapter {
         val fetchedUrls = mutableListOf<String>()
         override val sessionBound: Boolean get() = false
@@ -79,6 +85,7 @@ class DurationEnrichmentRepositoryTest {
 
         override suspend fun fetchBookPage(url: String): SourceBookDetail {
             fetchedUrls += url
+            if (url in cancellationFor) throw CancellationException("fetch cancelled")
             val duration = durationFor[url] ?: throw IOException("network down")
             return SourceBookDetail(
                 title = "",
@@ -129,11 +136,11 @@ class DurationEnrichmentRepositoryTest {
         }
     }
 
-    private fun repo(adapter: FakeBookAdapter, store: FakeSharedBookMetaStore? = null) =
+    private fun repo(adapter: FakeBookAdapter, store: SharedBookMetaStore? = null) =
         repo(listOf(adapter), store)
 
     /** #740 — the pass resolves each book's own adapter from this list. */
-    private fun repo(adapters: List<FakeBookAdapter>, store: FakeSharedBookMetaStore? = null) =
+    private fun repo(adapters: List<FakeBookAdapter>, store: SharedBookMetaStore? = null) =
         DurationEnrichment(
             dao,
             adapterFor = { sourceId -> adapters.firstOrNull { it.sourceId == sourceId } },
@@ -357,6 +364,64 @@ class DurationEnrichmentRepositoryTest {
         assertEquals("existing durations are never touched", 3600L, durationOf("known"))
     }
 
+    @Test
+    fun `one batched read fills only matching Editions and fetches only the language miss`() = runBlocking {
+        val uk = book("uk", DurationBuckets.FABRICATED_LEGACY_SECONDS).copy(title = "Роман", narrator = "Читець")
+        val en = book("en", 0).copy(title = uk.title, narrator = uk.narrator)
+        val work = MergeKey.keyFor(uk.title, uk.author)
+        val ukId = EditionId.forBook(work, uk.sourceUrl, uk.narrator, "uk")
+        val enId = EditionId.forBook(work, en.sourceUrl, en.narrator, "en")
+        val untagged = EditionId.forBook(work, en.sourceUrl, en.narrator)
+        insertLibraryBooks(listOf(uk, en, book("known", 8_100), book("local", 0, url = "")))
+        dao.insertEdition(EditionEntity(ukId, uk.id, language = "uk", narrator = uk.narrator))
+        dao.insertEdition(EditionEntity(enId, en.id, language = "en-US", narrator = en.narrator))
+        val store = FakeSharedBookMetaStore(durationHits = mapOf(ukId to 3_600L, untagged to 9_000L))
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, mapOf(en.sourceUrl to 5_400L))
+
+        assertEquals(2, runEnrich(repo(adapter, store)))
+
+        assertEquals(setOf(ukId, enId), store.durationBatches.single().toSet())
+        assertTrue(store.durationSingles.isEmpty())
+        assertEquals(listOf(en.sourceUrl), adapter.fetchedUrls)
+        assertEquals(3_600L, durationOf("uk"))
+        assertEquals(5_400L, durationOf("en"))
+        assertEquals(enId, store.durationPuts.single().first)
+        assertEquals(5_400L, store.durationPuts.single().second)
+        assertEquals(8_100L, durationOf("known"))
+        assertEquals(0L, durationOf("local"))
+    }
+
+    @Test
+    fun `an untagged Edition reuses its legacy total and an invalid cached value falls through`() = runBlocking {
+        val a = book("old", 0)
+        val b = book("bad", 0)
+        insertLibraryBooks(listOf(a, b))
+        val old = EditionId.forBook(MergeKey.keyFor(a.title, a.author), a.sourceUrl)
+        val bad = EditionId.forBook(MergeKey.keyFor(b.title, b.author), b.sourceUrl)
+        val store = FakeSharedBookMetaStore(durationHits = mapOf(old to 6_000L, bad to 52L))
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, mapOf(b.sourceUrl to 7_200L))
+
+        assertEquals(2, runEnrich(repo(adapter, store)))
+
+        assertEquals(listOf(b.sourceUrl), adapter.fetchedUrls)
+        assertEquals(6_000L, durationOf(a.id))
+        assertEquals(7_200L, durationOf(b.id))
+        assertEquals(bad, store.durationPuts.single().first)
+    }
+
+    @Test
+    fun `a failed shared read still measures the Source`() = runBlocking {
+        val row = book("offline", 0)
+        insertLibraryBooks(listOf(row))
+        val store = FakeSharedBookMetaStore(throwOnDurationBatch = true)
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, mapOf(row.sourceUrl to 7_200L))
+
+        assertEquals(1, runEnrich(repo(adapter, store)))
+        assertEquals(1, store.durationBatches.size)
+        assertEquals(listOf(row.sourceUrl), adapter.fetchedUrls)
+        assertEquals(7_200L, durationOf(row.id))
+    }
+
     // --- T4 (#219): derived duration writes back to the shared base --------
 
     @Test
@@ -386,5 +451,88 @@ class DurationEnrichmentRepositoryTest {
 
         assertEquals(1, enriched)
         assertEquals(3_600L, durationOf("b1"))
+    }
+
+    @Test
+    fun `adapter fetch cancellation propagates instead of being treated as a failed fetch`() {
+        runBlocking { insertLibraryBooks(listOf(book("cancelled", 0L))) }
+        val adapter = FakeBookAdapter(
+            DIRECT_SOURCE,
+            emptyMap(),
+            cancellationFor = setOf("https://sound-books.net/cancelled.html")
+        )
+
+        assertThrows(CancellationException::class.java) {
+            runEnrich(repo(adapter))
+        }
+        assertEquals(listOf("https://sound-books.net/cancelled.html"), adapter.fetchedUrls)
+        assertEquals(0L, durationOf("cancelled"))
+    }
+
+    @Test
+    fun `row write cancellation propagates out of the pass`() {
+        runBlocking { insertLibraryBooks(listOf(book("fill", 0L))) }
+        val adapter = FakeBookAdapter(
+            DIRECT_SOURCE,
+            mapOf("https://sound-books.net/fill.html" to 3_600L)
+        )
+        val cancellingDao = object : AudiobookDao by dao {
+            override suspend fun fillMissingBookDuration(
+                expected: BookRow,
+                seconds: Long,
+                measuredChapterCount: Int?
+            ): Boolean = throw CancellationException("fill cancelled")
+        }
+        val repo = DurationEnrichment(
+            cancellingDao,
+            adapterFor = { sourceId -> if (sourceId == DIRECT_SOURCE) adapter else null }
+        )
+
+        assertThrows(CancellationException::class.java) {
+            runEnrich(repo)
+        }
+        assertEquals(listOf("https://sound-books.net/fill.html"), adapter.fetchedUrls)
+    }
+
+    @Test
+    fun `shared read cancellation propagates out of the pass`() {
+        runBlocking { insertLibraryBooks(listOf(book("read", 0L))) }
+        val store = object : SharedBookMetaStore by FakeSharedBookMetaStore() {
+            override suspend fun getDurations(editionIds: List<String>): Map<String, Long> =
+                throw CancellationException("read cancelled")
+        }
+        val adapter = FakeBookAdapter(
+            DIRECT_SOURCE,
+            mapOf("https://sound-books.net/read.html" to 3_600L)
+        )
+
+        assertThrows(CancellationException::class.java) {
+            runEnrich(repo(adapter, store))
+        }
+        assertTrue(adapter.fetchedUrls.isEmpty())
+    }
+
+    @Test
+    fun `shared write cancellation propagates instead of being swallowed as a failed write`() {
+        runBlocking { insertLibraryBooks(listOf(book("write", 0L))) }
+        val base = FakeSharedBookMetaStore()
+        val store = object : SharedBookMetaStore by base {
+            override suspend fun putDuration(
+                editionId: String,
+                durationSeconds: Long,
+                provenance: DurationProvenance
+            ) {
+                throw CancellationException("write cancelled")
+            }
+        }
+        val adapter = FakeBookAdapter(
+            DIRECT_SOURCE,
+            mapOf("https://sound-books.net/write.html" to 3_600L)
+        )
+
+        assertThrows(CancellationException::class.java) {
+            runEnrich(repo(adapter, store))
+        }
+        assertEquals(3_600L, durationOf("write"))
     }
 }

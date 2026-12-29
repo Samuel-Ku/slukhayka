@@ -1,20 +1,23 @@
 package com.slukhayka.audiobooks.data.duration
 
 import android.util.Log
-import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.BookRow
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.metadata.DurationProvenance
 import com.slukhayka.audiobooks.data.metadata.DurationSanity
+import com.slukhayka.audiobooks.data.metadata.EditionDurationCache
+import com.slukhayka.audiobooks.data.metadata.durationEditionKey
 import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -111,7 +114,10 @@ class ChapterDurationProbe(
         try {
             val book = dao.getAudiobookById(bookId)
                 ?: return@withContext 0
-            probeBook(book)
+            val cached = durationCache.read(listOfNotNull(sharedDurationGap(book)))
+            probeBook(book, cached[book.durationEditionKey()])
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "Targeted duration probe failed for $bookId", e)
             0
@@ -146,10 +152,13 @@ class ChapterDurationProbe(
             .sortedByDescending { it.createdAt }
             .take(batchLimit.coerceAtLeast(1))
 
+        val cached = durationCache.read(candidates.mapNotNull(::sharedDurationGap))
         var probed = 0
         for (book in candidates) {
             try {
-                probed += probeBook(book)
+                probed += probeBook(book, cached[book.durationEditionKey()])
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.w("ChapterDurationProbe", "Chapter duration probe failed for ${book.id}", e)
             }
@@ -157,8 +166,20 @@ class ChapterDurationProbe(
         probed
     }
 
+    private val durationCache = EditionDurationCache(dao, sharedStore)
+
+    private fun sharedDurationGap(book: BookRow): String? =
+        if (book.sourceUrl.isNotBlank() && !DurationBuckets.hasKnownDuration(book.totalDurationSeconds)) {
+            book.durationEditionKey()
+        } else null
+
     /** @return how many chapters of one book received a duration. */
-    private suspend fun probeBook(book: BookRow): Int {
+    private suspend fun probeBook(book: BookRow, cachedTotal: Long?): Int {
+        if (cachedTotal != null && sharedDurationGap(book) != null) {
+            durationCache.fill(book, cachedTotal)
+            return 0
+        }
+
         // #350: the book's unknown tracks probe with bounded parallelism
         // (a semaphore caps the in-flight probes) instead of one by one — a
         // long book converges in minutes, not a quarter of an hour. Each
@@ -190,9 +211,9 @@ class ChapterDurationProbe(
         val limiter = Semaphore(DEFAULT_PROBE_CONCURRENCY)
         val probed = AtomicInteger(0)
         coroutineScope {
-            for (pair in pairsToProbe) {
+            pairsToProbe.map { pair ->
                 val track = requireNotNull(pair.track)
-                launch {
+                async {
                     try {
                         limiter.withPermit {
                             val durationSeconds = if (local) {
@@ -215,20 +236,22 @@ class ChapterDurationProbe(
                             dao.updateChapterDuration(pair.chapter.id, durationSeconds)
                             probed.incrementAndGet()
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (e: Exception) {
                         Log.w(TAG, "Chapter probe failed for ${pair.chapter.id}", e)
                     }
                 }
-            }
+            }.awaitAll()
         }
         val probedCount = probed.get()
         // Book total: only when it was unknown (0) and EVERY chapter is now
         // known — a site-provided total is never overwritten.
-        if (book.totalDurationSeconds == 0L) {
+        if (!DurationBuckets.hasKnownDuration(book.totalDurationSeconds)) {
             val chapters = dao.getChaptersListForBook(book.id)
             if (chapters.isNotEmpty() && chapters.all { it.durationSeconds > 0L }) {
                 val total = chapters.sumOf { it.durationSeconds }
-                dao.updateBookStats(book.id, chapters.size, total)
+                dao.fillMissingBookDuration(book, total, measuredChapterCount = chapters.size)
                 // Spec-30 T4 (#219): a book total derived from probed chapters
                 // contributes to the shared base (sanity-gated) — the most
                 // expensive derivation, so the one that must never repeat.
@@ -237,9 +260,9 @@ class ChapterDurationProbe(
                 // would be filed under carries the local book id, so no other
                 // listener could ever read it back. Streams still contribute.
                 if (book.sourceUrl.isNotBlank() && DurationSanity.isPlausible(total)) {
-                    runCatching {
+                    try {
                         sharedStore?.putDuration(
-                            editionId = EditionId.forBook(book.mergeKey ?: "", book.id, book.narrator),
+                            editionId = book.durationEditionKey(),
                             durationSeconds = total,
                             provenance = DurationProvenance(
                                 source = sourceIdForUrl(book.sourceUrl),
@@ -247,6 +270,10 @@ class ChapterDurationProbe(
                                 method = DurationProvenance.METHOD_TECHNICAL_PROBE
                             )
                         )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Best-effort by contract: a failing write never breaks the pass.
                     }
                 }
             }

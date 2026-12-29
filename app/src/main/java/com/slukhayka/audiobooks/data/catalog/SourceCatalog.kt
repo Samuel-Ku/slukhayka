@@ -1360,15 +1360,13 @@ class SourceCatalog(
         }
         val merged = mergeGlobalSearchResults(matched)
         val ordered = orderSearchResults(merged, cleanQuery, localSearch.narratorsByUrl)
-        // Spec-30 T2 (#217): attach the resolved durations (local DB →
-        // shared cache) to the visible cards. Best-effort and silent — a
-        // resolver-less or failing path leaves the cards unchanged.
-        // Spec-30 T3 (#218): attach the canonical covers the same way —
-        // a locally known cover wins, the shared cache fills the gap and
-        // mirrors hits into the local database (the existing cover write
-        // path), and the source's own claim is the last resort.
-        val resolved = durationResolver?.let { it.resolve(ordered) }
-            ?.let { coverResolver?.resolve(it) } ?: ordered
+        // Spec-30 T2 (#217) + T3 (#218): resolve the Edition-scoped duration
+        // first, then the Work-level cover, and write that canonical shape to
+        // the shared cache (ADR-0020). The replacement cache retains every
+        // Source in each Work; a card whose Sources span several Editions has
+        // no single duration yet, and the language filter may narrow it to one.
+        val withDurations = durationResolver?.resolve(ordered) ?: ordered
+        val resolved = coverResolver?.resolve(withDurations) ?: withDurations
         // Keep the cache useful to replacement mapping, but never let a
         // previous local-only document masquerade as an exhaustive answer.
         try {
@@ -1378,7 +1376,18 @@ class SourceCatalog(
         } catch (failure: Exception) {
             Log.w("SourceCatalog", "search cache write skipped", failure)
         }
-        val visible = resolved.visibleInContentLanguages(contentLanguageSelection.value)
+        val selected = resolved.visibleInContentLanguages(contentLanguageSelection.value)
+        // Re-resolve only the cards the filter narrowed. An unchanged card was
+        // already resolved above (or stayed ambiguous); asking again would
+        // repeat the shared read for no new Edition evidence.
+        val selectedBeforeFilter = resolved.associate { it.key to it.sources }
+        val narrowed = selected.filter { selectedBeforeFilter[it.key] != it.sources }
+        val visible = if (durationResolver != null && narrowed.isNotEmpty()) {
+            val reResolved = durationResolver.resolve(narrowed).associateBy { it.key }
+            selected.map { reResolved[it.key] ?: it }
+        } else {
+            selected
+        }
         currentCoroutineContext().ensureActive()
         Log.d("SourceCatalog", "search path=settled local=${localBooks.size} live=${live.size} merged=${merged.size} visible=${visible.size} failed=$failures")
         onUpdate(GlobalSearchUpdate(visible, isSearchingSources = false, hasSourceFailures = failures > 0))

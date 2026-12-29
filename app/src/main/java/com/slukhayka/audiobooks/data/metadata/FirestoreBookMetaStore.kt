@@ -7,6 +7,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
@@ -120,6 +121,8 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
                 .awaitOrNull() ?: return null
             if (!snapshot.exists()) null
             else SharedDurationCodec.fromMap(snapshot.data ?: return null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             null
         }
@@ -139,6 +142,8 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
                     val decoded = SharedDurationCodec.fromMap(doc.data ?: continue) ?: continue
                     result[doc.id] = decoded
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 // Degrade-never: a failing chunk contributes nothing.
             }
@@ -162,7 +167,7 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
         // listeners observing the same gap concurrently. Rules independently
         // deny canonical update/delete, so a client bug cannot bypass this
         // door. Any transport/rules failure remains a silent best-effort miss.
-        runCatching {
+        try {
             firestore.runTransaction { transaction ->
                 val canonicalRef = firestore.collection(COLLECTION).document(editionId)
                 val canonicalSnapshot = transaction.get(canonicalRef)
@@ -194,6 +199,10 @@ class FirestoreBookMetaStore(private val firestore: FirebaseFirestore) : SharedB
                     DurationWriteDecision.NoOp -> Unit
                 }
             }.awaitOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A failed contribution must not block local playback.
         }
     }
 

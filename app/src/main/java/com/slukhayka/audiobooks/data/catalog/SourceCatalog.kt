@@ -2879,12 +2879,8 @@ class SourceCatalog(
         preferredEditionId: String? = null,
         mergeKey: String = ""
     ): AudiobookEntity? {
-        val books = dao.getAllAudiobooksOnce()
+        val books = dao.getResumeCandidates(workId, mergeKey.takeIf { it.isNotBlank() })
             .map { it.toAudiobookEntity() }
-            .filter { book ->
-                book.workId == workId ||
-                    (mergeKey.isNotBlank() && book.mergeKey == mergeKey)
-            }
         if (books.isEmpty()) return null
 
         val resumed = books.mapNotNull { book ->

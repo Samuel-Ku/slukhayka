@@ -236,6 +236,18 @@ interface AudiobookDao {
     @Query(BOOK_SELECT)
     suspend fun getAllAudiobooksOnce(): List<BookRow>
 
+    // Start from indexed Work identities. A dangling entry has no w.id in BOOK_SELECT.
+    @Query(
+        BOOK_SELECT + """
+        WHERE a.id IN (
+            SELECT id FROM library_entries WHERE workId IN (
+                SELECT id FROM works WHERE id = :workId OR mergeKey = :mergeKey
+            )
+        )
+        """
+    )
+    suspend fun getResumeCandidates(workId: String, mergeKey: String?): List<BookRow>
+
     @Query(
         BOOK_SELECT + " WHERE a.isDownloaded = 1 " +
             "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST) ORDER BY a.title ASC"

@@ -178,6 +178,12 @@ GUARD_TESTS = (
     "test_review_clone.ShallowTest"
     ".test_a_shallow_repo_is_deepened_before_the_base_is_named",
     "test_review_clone.UnknownTest.test_a_branch_without_shared_history_is_named",
+    "test_review_clone.UnknownTest.test_silent_remove_does_not_claim_success",
+    "test_review_clone.UnknownTest.test_failed_checkout_keeps_files_created_by_hook",
+    "test_review_clone.UnknownTest.test_successful_checkout_preserves_a_replaced_lock",
+    "test_review_clone.UnknownTest.test_failed_checkout_does_not_unlock_another_owners_copy",
+    "test_review_clone.UnknownTest.test_failed_checkout_through_symlink_removes_only_the_clean_copy",
+    "test_review_clone.NormalCaseTest.test_the_printed_cleanup_is_without_force_for_exactly_this_copy",
     "test_review_clone.UnknownTest.test_a_failed_worktree_add_leaves_no_half_copy",
     "test_review_clone.UnknownTest.test_a_missing_branch_is_named",
     "test_review_clone.UnknownTest.test_a_missing_git_is_named_and_not_the_ref_name",

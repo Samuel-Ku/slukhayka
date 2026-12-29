@@ -427,6 +427,18 @@ class UnknownTest(CloneTest):
         self.assertTrue(self.copy.is_dir())
         self.assertIn("locked other-owner", self.git("worktree", "list", "--porcelain").stdout)
 
+    def test_successful_checkout_preserves_a_replaced_lock(self):
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(
+            "#!/bin/sh\ngit worktree unlock . && git worktree lock --reason other-owner .\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+        result = self.clone(expect=2)
+        self.assertIn("не підтверджено", result.stderr)
+        self.assertIn("locked other-owner", self.git("worktree", "list", "--porcelain").stdout)
+
     def test_failed_checkout_keeps_files_created_by_hook(self):
         hook = self.repo / ".git" / "hooks" / "post-checkout"
         hook.parent.mkdir(parents=True, exist_ok=True)

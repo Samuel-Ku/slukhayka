@@ -523,6 +523,8 @@ CASES = (
             Program("UnknownTest.test_silent_remove_does_not_claim_success: fake", "worktree remove"),
             Program("UnknownTest.test_failed_checkout_through_symlink_removes_only_the_clean_copy: hook",
                     "exit 1"),
+            Program("UnknownTest.test_successful_checkout_preserves_a_replaced_lock: hook",
+                    "git worktree lock --reason other-owner"),
             Program("UnknownTest.test_failed_checkout_does_not_unlock_another_owners_copy: hook",
                     "git worktree lock --reason other-owner"),
             Program("UnknownTest.test_failed_checkout_keeps_files_created_by_hook: hook",

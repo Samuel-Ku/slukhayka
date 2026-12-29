@@ -359,25 +359,37 @@ owner="review-clone-$$-$RANDOM-$RANDOM"
 WORKTREE_OUT="$("$GIT" -C "$REPO" worktree add --lock --reason "$owner" --detach "$DIR" "$TIP_SHA" 2>&1)"
 WORKTREE_CODE=$?
 set -e
+
+# На macOS /var і /private/var можуть бути тим самим каталогом.
+# -z зберігає кирилицю й пробіли без Git-екранування.
+registered=false
+if [ -d "$DIR" ] && [ ! -L "$DIR" ] && physical=$(cd "$DIR" && pwd -P); then
+  path_matches=false
+  while IFS= read -r -d '' field; do
+    case "$field" in
+      "worktree $physical") path_matches=true ;;
+      "worktree "*) path_matches=false ;;
+      "locked $owner") registered=$path_matches ;;
+    esac
+  done < <("$GIT" -C "$REPO" worktree list --porcelain -z)
+fi
+
+removal_verified() {
+  [ ! -e "$physical" ] && [ ! -L "$physical" ] &&
+  "$GIT" -C "$REPO" worktree list --porcelain -z | (
+    while IFS= read -r -d '' field; do
+      if [ "$field" = "worktree $physical" ]; then exit 1; fi
+    done
+    exit 0
+  )
+}
+
 if [ "$WORKTREE_CODE" -ne 0 ]; then
   # Відкат — рівно те, що створив ЦЕЙ прогін, і рівно якщо це ЗАРЕЄСТРОВАНИЙ
   # worktree: невдалий `worktree add` лишає по собі напівкопію, на яку наступний
   # виклик упав би «тека вже існує». Теки, якої git не зареєстрував, скрипт не
   # чіпає: якщо шлях з'явився між перевіркою й `add`, це чужа тека, і `rm -rf`
   # по ній був би знищенням не свого — тому такий стан названо, а не прибрано.
-  # На macOS /var і /private/var можуть бути тим самим каталогом.
-  # -z зберігає кирилицю й пробіли без Git-екранування.
-  registered=false
-  if [ -d "$DIR" ] && [ ! -L "$DIR" ] && physical=$(cd "$DIR" && pwd -P); then
-    path_matches=false
-    while IFS= read -r -d '' field; do
-      case "$field" in
-        "worktree $physical") path_matches=true ;;
-        "worktree "*) path_matches=false ;;
-        "locked $owner") registered=$path_matches ;;
-      esac
-    done < <("$GIT" -C "$REPO" worktree list --porcelain -z)
-  fi
   if [ "$registered" = true ]; then
     if [ "$("$GIT" -C "$physical" rev-parse --abbrev-ref HEAD)" = HEAD ] &&
        [ "$("$GIT" -C "$physical" rev-parse HEAD)" = "$TIP_SHA" ] &&
@@ -385,13 +397,7 @@ if [ "$WORKTREE_CODE" -ne 0 ]; then
        [ -z "$state" ] &&
        "$GIT" -C "$REPO" worktree unlock "$physical" &&
        "$GIT" -C "$REPO" worktree remove "$physical" 2>/dev/null &&
-       [ ! -e "$physical" ] && [ ! -L "$physical" ] &&
-       "$GIT" -C "$REPO" worktree list --porcelain -z | (
-         while IFS= read -r -d '' field; do
-           if [ "$field" = "worktree $physical" ]; then exit 1; fi
-         done
-         exit 0
-       ); then
+       removal_verified; then
       fail "git worktree add не вдався ($(printf '%s' "$WORKTREE_OUT" | tail -n 2 | tr '\n' ' ')) — напівкопію прибрано, копії немає"
     fi
     fail "git worktree add не вдався, і напівкопію $DIR прибрати не вдалося — перевір файли й стан копії вручну"
@@ -399,7 +405,8 @@ if [ "$WORKTREE_CODE" -ne 0 ]; then
   fail "git worktree add не вдався ($(printf '%s' "$WORKTREE_OUT" | tail -n 2 | tr '\n' ' ')) — реєстрацію цього прогону не підтверджено, шлях залишено без змін"
 fi
 
-"$GIT" -C "$REPO" worktree unlock "$DIR" ||
+[ "$registered" = true ] || fail "блокування цього прогону для $DIR не підтверджено, копію залишено без змін"
+"$GIT" -C "$REPO" worktree unlock "$physical" ||
   fail "копію $DIR створено, але не вдалося зняти блокування $owner"
 
 # --------------------------------------------------------------------------

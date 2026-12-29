@@ -45,6 +45,11 @@ export interface PlayIntent {
   explicitChapter?: boolean
 }
 
+/** Refused requests must leave both the pending resume and its metadata intact. */
+export function canLoadBook(chapterCount: number, index: number, explicit: boolean): boolean {
+  return chapterCount > 0 && (!explicit || (Number.isInteger(index) && index >= 0 && index < chapterCount))
+}
+
 /** The AudioEngine's per-load options, derived from a `PlayIntent`. */
 export interface LoadOptions {
   /** Explicit Chapter pick — never read the saved position for the start. */
@@ -231,10 +236,7 @@ export class AudioEngine {
     // touched: an empty Edition and an explicit Chapter outside the list are
     // honest refusals, never a silent replacement of what is playing.
     const explicit = opts.forceChapter === true
-    if (detail.chapters.length === 0) return false
-    if (explicit && (!Number.isInteger(startChapter) || startChapter < 0 || startChapter >= detail.chapters.length)) {
-      return false
-    }
+    if (!canLoadBook(detail.chapters.length, startChapter, explicit)) return false
     // #617 — this load is its own generation. A newer loadBook (a fast
     // Edition/Chapter switch) makes this one stale; if it resumes after an
     // awaited cloud pull it must NOT clobber the newer attempt.

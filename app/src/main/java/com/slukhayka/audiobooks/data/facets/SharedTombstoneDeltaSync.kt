@@ -179,7 +179,7 @@ class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstonePr
     private suspend fun tombstoneWork(mergeKey: String) {
         val workId = dao.findWorkByMergeKey(mergeKey)?.id ?: return
         dao.insertTombstone(TombstoneEntity(bookId = workId))
-        if (!hasLibraryCopy(workId)) removeClaimRows(workId)
+        if (!dao.hasLibraryCopy(workId)) removeClaimRows(workId)
     }
 
     private suspend fun tombstoneSource(sourceUrl: String) {
@@ -199,9 +199,6 @@ class RoomTombstoneProjectionWriter(private val dao: AudiobookDao) : TombstonePr
             dao.deleteWorkSourceForUrl(workId, source.url)
         }
     }
-
-    private suspend fun hasLibraryCopy(workId: String): Boolean =
-        dao.getAllAudiobooksOnce().any { it.workId == workId }
 
     private suspend fun removeClaimRows(workId: String) {
         // Tracks first — the track delete joins the sources table.

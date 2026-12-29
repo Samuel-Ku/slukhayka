@@ -23,9 +23,6 @@ interface CollectiveFeedBlockStore {
     /** Distinguish an unreadable persisted row from a confirmed removal. */
     suspend fun hasStoredRow(blockKey: String): Boolean = false
 
-    /** Cold local observation, including the initial state and same-key payload changes. */
-    fun observeChanges(blockKeys: List<String>): Flow<Unit>
-
     /** All persisted identities of this source/kind, including legacy rows. */
     suspend fun keys(sourceId: String, kind: CollectiveBlockKind): List<String>
 
@@ -34,7 +31,7 @@ interface CollectiveFeedBlockStore {
 
     /**
      * Atomically replaces the active block. False when the candidate is
-     * invalid (no cards) — an empty snapshot must never become active.
+     * empty or any card has a blank title or source URL.
      */
     suspend fun activate(block: CollectiveFeedBlock): Boolean
 
@@ -95,11 +92,6 @@ class InMemoryCollectiveFeedBlockStore : CollectiveFeedBlockStore {
 
     override suspend fun active(blockKey: String): CollectiveFeedBlock? =
         mutex.withLock { blocks.value[blockKey] }
-
-    override fun observeChanges(blockKeys: List<String>): Flow<Unit> =
-        blocks.map { snapshot -> blockKeys.associateWith { snapshot[it] } }
-            .distinctUntilChanged()
-            .map { Unit }
 
     override suspend fun keys(sourceId: String, kind: CollectiveBlockKind): List<String> = mutex.withLock {
         blocks.value.values.filter { it.sourceId == sourceId && it.kind == kind }.map { it.blockKey }.sorted()

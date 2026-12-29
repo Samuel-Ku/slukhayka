@@ -2880,13 +2880,6 @@ interface AudiobookDao {
     )
     suspend fun getFeedSnapshots(sourceId: String, feedKey: String): List<FeedSnapshotEntity>
 
-    /** Payload-bearing local observation of exactly the requested collective rows. */
-    @Query(
-        "SELECT * FROM feed_snapshots WHERE pageCursor = '' " +
-            "AND (sourceId || '|' || feedKey) IN (:snapshotKeys) ORDER BY sourceId, feedKey"
-    )
-    fun observeCollectiveFeedSnapshots(snapshotKeys: List<String>): Flow<List<FeedSnapshotEntity>>
-
     /** All collective identities of these sources, not only the legacy source/kind keys. */
     @Query("SELECT * FROM feed_snapshots WHERE pageCursor = '' AND sourceId IN (:sourceIds) " +
         "AND feedKey LIKE 'collective-%' ORDER BY sourceId, feedKey")

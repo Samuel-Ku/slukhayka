@@ -33,15 +33,6 @@ class RoomCollectiveFeedBlockStore(
         return dao.getFeedSnapshot(ref.sourceId, collectiveFeedKey(ref)) != null
     }
 
-    override fun observeChanges(blockKeys: List<String>): Flow<Unit> {
-        val snapshotKeys = blockKeys.map { key ->
-            val ref = requireNotNull(parseCollectiveBlockKey(key)) { "Invalid collective block key: $key" }
-            "${ref.sourceId}|${collectiveFeedKey(ref)}"
-        }
-        // SELECT * observes payload bytes, not just the unchanged block identity.
-        return dao.observeCollectiveFeedSnapshots(snapshotKeys).map { Unit }
-    }
-
     override suspend fun keys(sourceId: String, kind: CollectiveBlockKind): List<String> =
         withContext(Dispatchers.IO) {
             dao.getCollectiveSourceSnapshots(sourceId).mapNotNull { row ->

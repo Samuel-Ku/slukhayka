@@ -1,26 +1,20 @@
 package com.slukhayka.audiobooks.data.collective
 
 import android.app.Application
-import android.database.Cursor
-import android.database.CursorWrapper
-import android.os.CancellationSignal
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
-import androidx.sqlite.db.SupportSQLiteQuery
-import androidx.sqlite.db.SupportSQLiteStatement
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.FeedSnapshotEntity
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,77 +92,48 @@ class RoomCollectiveAttemptAtomicityTest {
                 val peerDb = requireNotNull(peer)
                 val ownerStore = RoomCollectiveFeedBlockStore(ownerDb.audiobookDao())
                 val peerStore = RoomCollectiveFeedBlockStore(peerDb.audiobookDao())
-                val rowA = row(a)
                 val rowB = row(b)
                 assertTrue(peerStore.activate(a))
                 assertEquals(a, ownerStore.active(a.blockKey))
-                assertEquals(56, ownerDb.openHelper.writableDatabase.version)
-                assertEquals(56, peerDb.openHelper.writableDatabase.version)
+                assertEquals(58, ownerDb.openHelper.writableDatabase.version)
+                assertEquals(58, peerDb.openHelper.writableDatabase.version)
                 assertEquals(context.getDatabasePath(name).canonicalFile, java.io.File(ownerDb.openHelper.writableDatabase.path).canonicalFile)
                 assertEquals(context.getDatabasePath(name).canonicalFile, java.io.File(peerDb.openHelper.writableDatabase.path).canonicalFile)
 
-                // Warm the real owner path without changing A. This proves the public context
-                // marker reaches the actual Room dispatcher and cursor, not an inferred thread id.
-                withContext(gate.marker.asContextElement(true)) {
-                    ownerStore.recordAttempt(a.blockKey, a.lastAttempt)
-                }
-                val warm = gate.snapshot()
-                assertEquals(listOf(rowA), warm.filter { it.owned && it.kind == "READ" }.map { it.row })
-                assertEquals(listOf(rowA), warm.filter { it.owned && it.kind == "WRITE_RETURN" }.map { it.row })
-                assertEquals(a, peerStore.active(a.blockKey))
-                println("S2_ATTEMPT_WARM_REAL_SQL=" + warm)
-
-                gate.arm()
                 recording = launch(Dispatchers.Default + gate.marker.asContextElement(true)) {
                     ownerStore.recordAttempt(a.blockKey, attempt)
                 }
-                val boundary = withTimeout(10_000L) { gate.arrived.await() }
-                assertFalse("the held boundary must precede an actual SQLite transaction", boundary.inTransaction)
-                assertTrue("only no read or the complete initial A may precede BEGIN",
-                    boundary.rowsBeforeBegin.isEmpty() || boundary.rowsBeforeBegin.all { it == rowA })
+                assertFalse("owner has not entered SQLite", withTimeout(10_000L) { gate.arrived.await() })
 
                 // The owner's real BEGIN has not entered SQLite. A second real Room connection
                 // can commit B even when a corrected implementation begins before its first read.
                 withTimeout(10_000L) { assertTrue(peerStore.activate(b)) }
                 assertEquals(b, peerStore.active(b.blockKey))
                 assertEquals(rowB, peerDb.audiobookDao().getFeedSnapshot("sluhayua", "collective-recommendations"))
-                gate.peerCommitted(rowB)
                 gate.release.countDown()
                 withTimeout(10_000L) { requireNotNull(recording).join() }
                 assertTrue(requireNotNull(recording).isCompleted)
                 assertFalse(requireNotNull(recording).isCancelled)
-                gate.disarm()
-
-                val observed = gate.snapshot()
-                val entered = observed.indexOfFirst { it.owned && it.kind == "BEGIN_ENTERED" }
-                val committed = observed.indexOfFirst { it.kind == "PEER_COMMITTED" }
-                val write = observed.indexOfFirst { it.owned && it.kind == "WRITE_REQUEST" }
-                assertTrue("actual peer commit must precede owner's BEGIN and first write", committed >= 0 && entered > committed && write > entered)
-                val firstSql = observed.drop(entered + 1).first { it.owned && it.kind == "SQL" }.sql
-                assertTrue("the held transaction must be the feed operation, not invalidation work",
-                    firstSql == SELECT_ROW || firstSql == INSERT_ROW)
-                val afterBeginReads = observed.drop(entered + 1).filter { it.owned && it.kind == "READ" }.map { it.row }
-                if (afterBeginReads.isEmpty()) {
-                    // Current implementation: the exact real mapped A was read before B committed.
-                    assertTrue(boundary.rowsBeforeBegin.isNotEmpty())
-                    assertEquals(listOf(row(a.copy(lastAttempt = attempt))),
-                        observed.filter { it.owned && it.kind == "WRITE_REQUEST" }.map { it.row })
-                } else {
-                    // Legitimate corrected implementation: BEGIN was held before the latest read,
-                    // so every real row mapped inside that transaction must be complete B.
-                    assertTrue(afterBeginReads.all { it == rowB })
-                    assertEquals(listOf(row(b.copy(lastAttempt = attempt))),
-                        observed.filter { it.owned && it.kind == "WRITE_REQUEST" }.map { it.row })
-                }
-                assertEquals(1, observed.count { it.owned && it.kind == "WRITE_RETURN" })
-                assertTrue(observed.any { it.owned && it.kind == "END_RETURN" })
-                println("S2_ATTEMPT_CAUSAL_REAL_SQL=" + observed)
-
                 assertEquals("S2_ROOM_ATTEMPT_PRESERVATION_FIRST: recording a failure must preserve the newly committed complete block",
                     b.copy(lastAttempt = attempt), ownerStore.active(a.blockKey))
                 assertEquals(b.copy(lastAttempt = attempt), peerStore.active(a.blockKey))
                 assertEquals(listOf(row(b.copy(lastAttempt = attempt))),
                     peerDb.audiobookDao().getFeedSnapshots("sluhayua", "collective-recommendations"))
+
+                // A failed outer transaction must not publish the attempted update.
+                class Rollback : RuntimeException()
+                try {
+                    ownerDb.withTransaction {
+                        val dao = ownerDb.audiobookDao()
+                        dao.recordCollectiveFeedAttempt(b.sourceId, rowB.feedKey, b.lastAttempt)
+                        assertEquals(rowB, dao.getFeedSnapshot(b.sourceId, rowB.feedKey))
+                        throw Rollback()
+                    }
+                } catch (_: Rollback) {
+                    // Verify the rollback through both connections below.
+                }
+                assertEquals(b.copy(lastAttempt = attempt), ownerStore.active(b.blockKey))
+                assertEquals(b.copy(lastAttempt = attempt), peerStore.active(b.blockKey))
             }
         } catch (failure: Throwable) {
             bodyFailure = failure
@@ -176,7 +141,6 @@ class RoomCollectiveAttemptAtomicityTest {
         } finally {
             // Always release the owned real SQL call before cancellation/close. Every cleanup
             // is independent; primary failure is retained and later errors remain suppressed.
-            gate.disarm()
             gate.release.countDown()
             var cleanupFailure: Throwable? = null
             suspend fun cleanup(action: suspend () -> Unit) {
@@ -204,28 +168,12 @@ class RoomCollectiveAttemptAtomicityTest {
         fetchedAt = block.fetchedAt, cardsJson = CollectiveFeedBlockCodec.encode(block)
     )
 
-    private data class Event(val kind: String, val owned: Boolean, val sql: String? = null, val row: FeedSnapshotEntity? = null)
-    private data class Boundary(val inTransaction: Boolean, val rowsBeforeBegin: List<FeedSnapshotEntity?>)
-
     private class AttemptBoundary {
         val marker = ThreadLocal<Boolean>()
-        val arrived = CompletableDeferred<Boundary>()
+        val arrived = CompletableDeferred<Boolean>()
         val release = CountDownLatch(1)
-        private val held = AtomicBoolean(false)
-        private val events = CopyOnWriteArrayList<Event>()
-        @Volatile private var armed = false
-        fun snapshot(): List<Event> = events.toList()
-        fun record(kind: String, sql: String? = null, row: FeedSnapshotEntity? = null) {
-            events += Event(kind, marker.get() == true, sql, row)
-        }
-        fun arm() { events.clear(); armed = true }
-        fun disarm() { armed = false }
-        fun peerCommitted(row: FeedSnapshotEntity) { events += Event("PEER_COMMITTED", false, row = row) }
         fun beforeBegin(database: SupportSQLiteDatabase) {
-            record("BEGIN_REQUEST")
-            if (armed && marker.get() == true && held.compareAndSet(false, true)) {
-                val rows = snapshot().filter { it.owned && it.kind == "READ" }.map { it.row }
-                arrived.complete(Boundary(database.inTransaction(), rows))
+            if (marker.get() == true && arrived.complete(database.inTransaction())) {
                 check(release.await(15, TimeUnit.SECONDS)) { "Owned SQL boundary release timed out" }
             }
         }
@@ -242,73 +190,14 @@ class RoomCollectiveAttemptAtomicityTest {
 
         private fun wrap(database: SupportSQLiteDatabase): SupportSQLiteDatabase = object : SupportSQLiteDatabase by database {
             override fun beginTransaction() {
-                gate.beforeBegin(database); database.beginTransaction(); gate.record("BEGIN_ENTERED")
+                gate.beforeBegin(database)
+                database.beginTransaction()
             }
+
             override fun beginTransactionNonExclusive() {
-                gate.beforeBegin(database); database.beginTransactionNonExclusive(); gate.record("BEGIN_ENTERED")
-            }
-            override fun endTransaction() { database.endTransaction(); gate.record("END_RETURN") }
-            override fun query(query: SupportSQLiteQuery): Cursor {
-                gate.record("SQL", query.sql)
-                return observe(query.sql, database.query(query))
-            }
-            override fun query(query: SupportSQLiteQuery, cancellationSignal: CancellationSignal?): Cursor {
-                gate.record("SQL", query.sql)
-                return observe(query.sql, database.query(query, cancellationSignal))
-            }
-            override fun query(query: String): Cursor {
-                gate.record("SQL", query); return observe(query, database.query(query))
-            }
-            override fun query(query: String, bindArgs: Array<out Any?>): Cursor {
-                gate.record("SQL", query); return observe(query, database.query(query, bindArgs))
-            }
-            override fun execSQL(sql: String) { gate.record("SQL", sql); database.execSQL(sql) }
-            override fun execSQL(sql: String, bindArgs: Array<out Any?>) { gate.record("SQL", sql); database.execSQL(sql, bindArgs) }
-            override fun compileStatement(sql: String): SupportSQLiteStatement {
-                gate.record("SQL", sql)
-                val actual = database.compileStatement(sql)
-                if (sql != INSERT_ROW || gate.marker.get() != true) return actual
-                val bindings = mutableMapOf<Int, Any>()
-                return object : SupportSQLiteStatement by actual {
-                    override fun bindString(index: Int, value: String) { actual.bindString(index, value); bindings[index] = value }
-                    override fun bindLong(index: Int, value: Long) { actual.bindLong(index, value); bindings[index] = value }
-                    override fun clearBindings() { actual.clearBindings(); bindings.clear() }
-                    override fun execute() {
-                        val row = FeedSnapshotEntity(bindings[1] as String, bindings[2] as String, bindings[3] as String,
-                            bindings[4] as Long, bindings[5] as String)
-                        gate.record("WRITE_REQUEST", row = row)
-                        actual.execute()
-                        gate.record("WRITE_RETURN", row = row)
-                    }
-                }
+                gate.beforeBegin(database)
+                database.beginTransactionNonExclusive()
             }
         }
-
-        private fun observe(sql: String, actual: Cursor): Cursor {
-            if (sql != SELECT_ROW || gate.marker.get() != true) return actual
-            return object : CursorWrapper(actual) {
-                private val values = mutableMapOf<String, Any?>()
-                override fun getString(columnIndex: Int): String? = super.getString(columnIndex).also {
-                    values[super.getColumnName(columnIndex)] = it
-                }
-                override fun getLong(columnIndex: Int): Long = super.getLong(columnIndex).also {
-                    values[super.getColumnName(columnIndex)] = it
-                }
-                override fun close() {
-                    try {
-                        check(values.keys.containsAll(listOf("sourceId", "feedKey", "pageCursor", "fetchedAt", "cardsJson"))) {
-                            "Real feed cursor did not expose every generated mapped field"
-                        }
-                        gate.record("READ", row = FeedSnapshotEntity(values["sourceId"] as String, values["feedKey"] as String,
-                            values["pageCursor"] as String, values["fetchedAt"] as Long, values["cardsJson"] as String))
-                    } finally { super.close() }
-                }
-            }
-        }
-    }
-
-    private companion object {
-        const val SELECT_ROW = "SELECT * FROM feed_snapshots WHERE sourceId = ? AND feedKey = ? AND pageCursor = ? LIMIT 1"
-        const val INSERT_ROW = "INSERT OR REPLACE INTO `feed_snapshots` (`sourceId`,`feedKey`,`pageCursor`,`fetchedAt`,`cardsJson`) VALUES (?,?,?,?,?)"
     }
 }

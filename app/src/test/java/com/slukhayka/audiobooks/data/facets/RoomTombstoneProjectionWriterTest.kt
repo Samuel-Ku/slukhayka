@@ -166,6 +166,36 @@ class RoomTombstoneProjectionWriterTest {
         return bookId to sourceId
     }
 
+    @Test
+    fun `copy check agrees with the full projection as interrupted writes resume`() = runBlocking {
+        val url = "https://www.youtube.com/playlist?list=PLking1"
+        submissionWriter.apply(listOf(publication(url)))
+        val workId = dao.findWorkByMergeKey(mergeKey)!!.id
+        val bookId = "local-1"
+        suspend fun checkCopy(id: String, expected: Boolean) {
+            assertEquals(expected, dao.getAllAudiobooksOnce().any { it.workId == id })
+            assertEquals(expected, dao.hasLibraryCopy(id))
+        }
+
+        dao.upsertLibraryEntry("orphan", workId, false, 1_000, 0f)
+        checkCopy(workId, false)
+        dao.insertAudiobooks(listOf(AudiobookEntity(
+            id = bookId, title = "Острів Дума", author = "Стівен Кінг", narrator = "",
+            description = "", coverDrawableRes = 0, genre = "local", sourceUrl = url
+        )))
+        checkCopy(workId, false)
+        dao.upsertLibraryEntry(bookId, "missing-work", false, 1_000, 0f, origin = "TECHNICAL_OPEN")
+        checkCopy("missing-work", false)
+        checkCopy(workId, false)
+
+        dao.upsertLibraryEntry(bookId, workId, false, 1_000, 0f, origin = "TECHNICAL_OPEN")
+        checkCopy(workId, true)
+        checkCopy(bookId, false)
+        writer.apply(listOf(workTombstone()))
+        assertTrue(dao.isBookTombstoned(workId))
+        assertEquals(url, dao.getSourcesForBookSync(workId).single().url)
+    }
+
     // --- WORK tombstone ----------------------------------------------------
 
     @Test

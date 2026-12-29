@@ -444,6 +444,32 @@ class FeedSnapshotTest {
     }
 
     @Test
+    fun `new store restores each narration language in snapshot order`() = runBlocking {
+        val source = "librivox"
+        val key = FeedSnapshotPolicy.FEED_NEW_ARRIVALS
+        val cards = listOf(
+            SourceBook(
+                title = "Zulu", author = "Author", narrator = "Reader",
+                url = "https://archive.org/details/zulu", coverImageUrl = "https://example.org/z.jpg",
+                seriesTitle = "Series", seriesIndex = 3, genre = "Poetry", totalDurationSeconds = 3701L,
+                sourceId = source, language = "en"
+            ),
+            SourceBook(
+                title = "Альфа", author = "Автор", narrator = "Оповідач",
+                url = "https://archive.org/details/alpha", coverImageUrl = "https://example.org/a.jpg",
+                seriesTitle = "Серія", seriesIndex = 1, genre = "Поезія", totalDurationSeconds = 1234L,
+                sourceId = source, language = "uk"
+            )
+        )
+        val saved = PersistedFeedSnapshot(source, key, cards, now, parameters = "limit=2")
+        assertTrue(store.saveSnapshot(saved))
+
+        val restored = FeedSnapshotStore(db.audiobookDao(), clock).snapshot(source, key)
+        assertEquals(listOf("en", "uk"), restored?.books?.map { it.language })
+        assertEquals(saved, restored)
+    }
+
+    @Test
     fun `saving a snapshot atomically replaces the previous rows`() = runBlocking {
         store.saveSnapshot(
             PersistedFeedSnapshot(

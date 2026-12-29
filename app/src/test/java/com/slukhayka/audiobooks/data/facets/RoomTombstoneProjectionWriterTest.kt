@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.facets
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.db.AudiobookDao
@@ -20,6 +21,7 @@ import com.slukhayka.audiobooks.data.metadata.SubmissionAccessMode
 import com.slukhayka.audiobooks.data.metadata.SubmissionChapter
 import com.slukhayka.audiobooks.data.metadata.SubmissionPublication
 import com.slukhayka.audiobooks.data.metadata.TombstoneTargetKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -59,7 +61,7 @@ class RoomTombstoneProjectionWriterTest {
             .allowMainThreadQueries()
             .build()
         dao = db.audiobookDao()
-        writer = RoomTombstoneProjectionWriter(dao)
+        writer = RoomTombstoneProjectionWriter(dao) { block -> db.withTransaction { block() } }
         submissionWriter = RoomSubmissionProjectionWriter(dao)
     }
 
@@ -164,6 +166,36 @@ class RoomTombstoneProjectionWriterTest {
         return bookId to sourceId
     }
 
+    @Test
+    fun `copy check agrees with the full projection as interrupted writes resume`() = runBlocking {
+        val url = "https://www.youtube.com/playlist?list=PLking1"
+        submissionWriter.apply(listOf(publication(url)))
+        val workId = dao.findWorkByMergeKey(mergeKey)!!.id
+        val bookId = "local-1"
+        suspend fun checkCopy(id: String, expected: Boolean) {
+            assertEquals(expected, dao.getAllAudiobooksOnce().any { it.workId == id })
+            assertEquals(expected, dao.hasLibraryCopy(id))
+        }
+
+        dao.upsertLibraryEntry("orphan", workId, false, 1_000, 0f)
+        checkCopy(workId, false)
+        dao.insertAudiobooks(listOf(AudiobookEntity(
+            id = bookId, title = "Острів Дума", author = "Стівен Кінг", narrator = "",
+            description = "", coverDrawableRes = 0, genre = "local", sourceUrl = url
+        )))
+        checkCopy(workId, false)
+        dao.upsertLibraryEntry(bookId, "missing-work", false, 1_000, 0f, origin = "TECHNICAL_OPEN")
+        checkCopy("missing-work", false)
+        checkCopy(workId, false)
+
+        dao.upsertLibraryEntry(bookId, workId, false, 1_000, 0f, origin = "TECHNICAL_OPEN")
+        checkCopy(workId, true)
+        checkCopy(bookId, false)
+        writer.apply(listOf(workTombstone()))
+        assertTrue(dao.isBookTombstoned(workId))
+        assertEquals(url, dao.getSourcesForBookSync(workId).single().url)
+    }
+
     // --- WORK tombstone ----------------------------------------------------
 
     @Test
@@ -234,6 +266,96 @@ class RoomTombstoneProjectionWriterTest {
         assertNotNull("the library row survives", dao.getAudiobookById(bookId))
         assertEquals("the source rows survive - they own the copy", 1, dao.getSourcesForBookSync(bookId).size)
         assertNotNull("the Listening State survives", dao.getPlaybackProgressSync(bookId))
+    }
+
+    @Test
+    fun `a failed source delete rolls back its marker and tracks`() = runBlocking {
+        val url = "https://www.youtube.com/playlist?list=PLking1"
+        submissionWriter.apply(listOf(publication(url)))
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_source BEFORE DELETE ON sources BEGIN SELECT RAISE(ABORT, 'stop'); END"
+        )
+
+        val failure = runCatching { writer.apply(listOf(sourceTombstone(url))) }.exceptionOrNull()
+
+        assertTrue(failure?.message.orEmpty().contains("stop"))
+        assertTrue(dao.getTombstoneBookIds().isEmpty())
+        assertEquals(2, dao.getTracksForBookSync(mergeKey).size)
+        assertEquals(url, dao.getWorkSourcesForWorkSync(mergeKey).single().sourceUrl)
+    }
+
+    @Test
+    fun `cancellation rolls back only the current target`() = runBlocking {
+        val first = "https://www.youtube.com/playlist?list=PLking1"
+        val second = "$first-variant"
+        submissionWriter.apply(listOf(publication(first), publication(second)))
+        val cancelled = CancellationException("before commit")
+        var count = 0
+        val interrupted = RoomTombstoneProjectionWriter(dao) { block ->
+            db.withTransaction {
+                block()
+                if (++count == 2) throw cancelled
+            }
+        }
+
+        val failure = runCatching {
+            interrupted.apply(listOf(sourceTombstone(first), workTombstone()))
+        }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertTrue(dao.isBookTombstoned(mergeKey))
+        assertEquals(second, dao.getWorkSourcesForWorkSync(mergeKey).single().sourceUrl)
+        assertEquals(second, dao.getSourcesForBookSync(mergeKey).single().url)
+        assertEquals(2, dao.getTracksForBookSync(mergeKey).size)
+        assertEquals(2, dao.getChaptersListForBook(mergeKey).size)
+    }
+
+    @Test
+    fun `work cleanup cannot delete the tracks of another work sharing its id`() = runBlocking {
+        val (bookId, sourceId) = seedSubmitterCopy("https://www.youtube.com/playlist?list=PLking1")
+        val otherKey = "інший твір|автор"
+        dao.upsertWork(WorkEntity(id = bookId, mergeKey = otherKey, title = "Інший твір", author = "Автор", addedAt = 2))
+
+        writer.apply(listOf(workTombstone().copy(mergeKey = otherKey)))
+
+        assertEquals(setOf(bookId), dao.getTombstoneBookIds().toSet())
+        assertEquals(mergeKey, dao.getAudiobookById(bookId)?.workId)
+        assertEquals(sourceId, dao.getSourcesForBookSync(bookId).single().id)
+        assertEquals(2, dao.getTracksForSourceSync(sourceId).count { it.isDownloaded })
+        assertEquals(2, dao.getChaptersListForBook(bookId).size)
+    }
+
+    @Test
+    fun `a save finishing after cleanup still has its downloaded tracks`() = runBlocking {
+        val url = "https://www.youtube.com/playlist?list=PLking1"
+        submissionWriter.apply(listOf(publication(url)))
+        dao.insertAudiobooks(listOf(AudiobookEntity(
+            id = mergeKey, title = "Острів Дума", author = "Стівен Кінг", narrator = "",
+            description = "", coverDrawableRes = 0, genre = "local", sourceUrl = url
+        )))
+        val track = dao.getTracksForBookSync(mergeKey).first()
+        dao.updateTrackDownloadState(track.id, true, "/data/local/ostriv-1.mp3")
+
+        writer.apply(listOf(workTombstone()))
+        dao.upsertLibraryEntry(mergeKey, mergeKey, false, 1_000, 0.5f)
+
+        assertTrue(dao.isBookTombstoned(mergeKey))
+        assertTrue(dao.getWorkSourcesForWorkSync(mergeKey).isEmpty())
+        assertEquals("/data/local/ostriv-1.mp3", dao.getTrackLocalFilePath(mergeKey, track.id))
+        assertEquals(2, dao.getChaptersListForBook(mergeKey).size)
+    }
+
+    @Test
+    fun `a dangling link does not protect catalog claims`() = runBlocking {
+        submissionWriter.apply(listOf(publication("https://www.youtube.com/playlist?list=PLking1")))
+        dao.upsertLibraryEntry(mergeKey, mergeKey, false, 1_000, 0f)
+
+        writer.apply(listOf(workTombstone()))
+
+        assertTrue(dao.getWorkSourcesForWorkSync(mergeKey).isEmpty())
+        assertTrue(dao.getSourcesForBookSync(mergeKey).isEmpty())
+        assertTrue(dao.getTracksForBookSync(mergeKey).isEmpty())
+        assertTrue(dao.getChaptersListForBook(mergeKey).isEmpty())
     }
 
     // --- no-ops ------------------------------------------------------------

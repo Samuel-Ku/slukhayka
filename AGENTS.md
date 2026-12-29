@@ -168,6 +168,12 @@ slots and issue reservations in force.
 віддалений PID, прибирання групи на обриві й `--kill-orphans`; межі — у тому ж
 `swarm.md`.
 
+For long commands, use native background task completion in T3. In a separate
+terminal, `python3 scripts/run_notify.py [--callback PATH] -- COMMAND ...`
+delivers a local completion event, including for `remote-run.sh`. See
+[command notifications](docs/agents/swarm.md#сповіщення-про-завершення-команди).
+A launch receipt is not a command result.
+
 ## Testing and verification
 
 The suite runs as **partitions**, one Gradle task each: `:app:testPureJvm`,

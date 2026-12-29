@@ -18,6 +18,8 @@
 import contextlib
 import importlib.util
 import io
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -110,6 +112,58 @@ class RoundTripTest(unittest.TestCase):
 
 
 class ShellTest(unittest.TestCase):
+    def test_reuse_requires_clean_source_and_matching_embedded_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkout = root / "qa"
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            git("init")
+            (root / "app").mkdir()
+            (root / "app/build.gradle.kts").write_text(GRADLE)
+            (root / ".gitignore").write_text("app/build/\n")
+            git("add", "app/build.gradle.kts", ".gitignore")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+                "commit", "-m", "fixture")
+            sha = git("rev-parse", "--short", "HEAD")
+            git("worktree", "add", "--detach", str(checkout), "HEAD")
+            tool = root / "aapt2"
+            tool.write_text('#!/bin/sh\ncat "$3"\n')
+            tool.chmod(0o755)
+            release = checkout / "app/build/outputs/apk/release"
+            release.mkdir(parents=True)
+            apk = release / "one.apk"
+            source = checkout / "app/build.gradle.kts"
+
+            def check():
+                return subprocess.run(
+                    ["bash", str(SHELL), "--no-fetch", "--no-build", "--rev", "HEAD", "--out", str(checkout)],
+                    cwd=root, env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"]),
+                    capture_output=True, text=True,
+                )
+
+            valid = f"package: name='com.slukhayka.audiobooks' versionCode='30' versionName='1.4.2+main.{sha}'"
+            for wrong in (valid.replace(sha, "stale"), valid.replace("'30'", "'31'"),
+                          valid.replace("audiobooks", "audiobooks.debug")):
+                apk.write_text(wrong)
+                result = check()
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn("APK:", result.stdout)
+            (release / "two.apk").write_text(valid)
+            for _ in range(2):
+                result = check()
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("two.apk", result.stdout)
+                self.assertEqual(GRADLE, source.read_text())
+            for changed in (GRADLE + "// local edit", qa_version.stamp(GRADLE, sha)[1]):
+                source.write_text(changed)
+                result = check()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("попередній штамп", result.stderr)
+                self.assertEqual(changed, source.read_text())
+
     def test_the_shell_does_not_carry_the_stamp_any_more(self):
         """Штамп живе в модулі: регекс `versionCode` в оболонці — це копія.
 

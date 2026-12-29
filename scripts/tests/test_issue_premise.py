@@ -27,10 +27,22 @@ TOP_LEVEL_ENTRIES = (
     "scripts", "settings.gradle.kts", "sources.json", "web",
 )
 
+
+def clean_git_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def setUpModule():
+    # In-process Git checks must use the same repository as fixture commands.
+    patcher = mock.patch.dict(os.environ, clean_git_env(), clear=True)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 TOP_LEVEL_IN_TREE = frozenset(
     subprocess.run(
         ["git", "ls-tree", "--name-only", "HEAD"],
-        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+        cwd=REPO_ROOT, env=clean_git_env(), capture_output=True, text=True, check=False,
     ).stdout.split()
 )
 
@@ -46,10 +58,10 @@ def build_repo(base: Path, files: dict[str, str], gitignore: str = "") -> Path:
     base.mkdir(parents=True, exist_ok=True)
     remote, repo = base / "origin.git", base / "repo"
     run = lambda *args, cwd: subprocess.run(  # noqa: E731
-        ["git", *args], cwd=cwd, capture_output=True, text=True, check=True
+        ["git", *args], cwd=cwd, env=clean_git_env(), capture_output=True, text=True, check=True
     )
-    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    run("init", "--bare", "-q", remote.name, cwd=base)
+    run("init", "-q", repo.name, cwd=base)
     # #1420 — the fixture must OWN its git state, not borrow the machine's.
     #
     # `git init` on a path that already sits INSIDE another repository is a
@@ -61,12 +73,7 @@ def build_repo(base: Path, files: dict[str, str], gitignore: str = "") -> Path:
     # The check sits HERE, before the first `git` call that could touch
     # anything: if isolation ever breaks again for any other reason, the test
     # fails loudly instead of committing into a checkout.
-    resolved_git_dir = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--absolute-git-dir"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    resolved_git_dir = run("rev-parse", "--absolute-git-dir", cwd=repo).stdout.strip()
     if not Path(resolved_git_dir).resolve().is_relative_to(base.resolve()):
         raise AssertionError(
             f"build_repo: `{repo}` is not its own repository — git resolves to "
@@ -1476,12 +1483,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(body, "читай `AGENTS.md`")
 
     def test_quiet_prints_only_non_zero_verdicts(self):
-        code, verdicts, _ = judge_body("`AGENTS.md` і `CODING_STANDARDS.md`", {"AGENTS.md"})
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            for verdict in verdicts:
-                if verdict.code != 0:
-                    print(f"[{verdict.code}] {verdict.display()} — {verdict.detail}")
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = build_repo(Path(temporary), {"AGENTS.md": "x"})
+            out = io.StringIO()
+            body = "`AGENTS.md` і `CODING_STANDARDS.md`"
+            with mock.patch.object(sys, "stdin", io.StringIO(body)), contextlib.redirect_stdout(out):
+                code = ip.main(["--quiet", "--body-file", "-", "--repo", str(repo)])
         self.assertIn("CODING_STANDARDS.md", out.getvalue())
         self.assertNotIn("`AGENTS.md`", out.getvalue())
         self.assertEqual(code, 1)
@@ -1529,6 +1536,15 @@ class RealGitTest(unittest.TestCase):
             },
             ".mutations/\n/build\n",
         )
+
+    def test_build_repo_leaves_a_hook_index_untouched(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            index = base / "caller-index"
+            with mock.patch.dict(os.environ, GIT_INDEX_FILE=str(index)):
+                repo = build_repo(base, {"AGENTS.md": "x"})
+            self.assertFalse(index.exists())
+            self.assertTrue((repo / ".git" / "index").is_file())
 
     def test_ref_reads_as_a_commit(self):
         ok, revision = ip.resolve_main_ref("origin/main", self.repo)

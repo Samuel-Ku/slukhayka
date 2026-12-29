@@ -267,11 +267,18 @@ def build_digest_text(decisions: Any) -> str:
     return build_digest(decisions)
 
 
+def _resolution(values):
+    for key in ('ts_resolves', 'resolves', 'lost', 'ts_lost', 'missing'):
+        value = values.get(key)
+        if value is not None:
+            return not value if key in ('lost', 'ts_lost', 'missing') else bool(value)
+    return None
+
+
 def _parse_policy_args(args, kwargs):
     ts = None
     decisions = None
     slack = None
-    resolve = None
     # kwargs
     for key in ('existing_ts', 'digest_ts', 'ts', 'saved_ts', 'anchor', 'digest_anchor',
                 'current_ts', 'post_ts'):
@@ -286,10 +293,7 @@ def _parse_policy_args(args, kwargs):
         if key in kwargs and kwargs.get(key) is not None:
             slack = kwargs.get(key)
             break
-    for key in ('ts_resolves', 'resolves', 'lost', 'ts_lost', 'missing'):
-        if key in kwargs and kwargs.get(key) is not None:
-            resolve = kwargs.get(key)
-            break
+    resolve = _resolution(kwargs)
     # positional
     for a in args:
         if isinstance(a, str):
@@ -321,10 +325,7 @@ def _parse_policy_args(args, kwargs):
                             slack = a.get(k)
                             break
                 if resolve is None:
-                    for k in ('ts_resolves', 'resolves', 'lost', 'ts_lost', 'missing'):
-                        if k in a:
-                            resolve = a.get(k)
-                            break
+                    resolve = _resolution(a)
                 continue
             if slack is None and any(k in a for k in ('post', 'update', 'result', 'status', 'ok', 'error')):
                 slack = a
@@ -347,17 +348,10 @@ def _parse_policy_args(args, kwargs):
     # resolve ts_resolves from slack if possible
     if resolve is None and slack is not None:
         if isinstance(slack, dict):
-            if 'ts_resolves' in slack:
-                resolve = slack.get('ts_resolves')
-            elif 'resolves' in slack:
-                resolve = slack.get('resolves')
-            elif 'lost' in slack:
-                resolve = not bool(slack.get('lost'))
-            elif 'missing' in slack:
-                resolve = not bool(slack.get('missing'))
-            elif 'ok' in slack:
+            resolve = _resolution(slack)
+            if resolve is None and 'ok' in slack:
                 resolve = bool(slack.get('ok'))
-            elif 'status' in slack:
+            elif resolve is None and 'status' in slack:
                 resolve = str(slack.get('status')).lower() in ('ok', 'resolved', 'found', 'exists')
         elif isinstance(slack, (list, tuple)):
             # look for resolve flags
@@ -464,32 +458,19 @@ def digest_tick(db, *, clock=None, slack_post=None, slack_update=None,
     ts = digest_ts
     if ts is None:
         ts = kwargs.get('existing_ts') or kwargs.get('ts')
-    policy = digest_update_policy(ts, decisions, kwargs.get('slack_results'))
+    policy = digest_update_policy(existing_ts=ts, decisions=decisions,
+                                  slack=kwargs.get('slack_results'), ts_resolves=_resolution(kwargs))
     result = {'clock': clock, 'policy': policy, 'action': policy['action']}
-    # attempt to persist meta if sdlc_module provided
-    if sdlc_module is not None and hasattr(sdlc_module, 'meta_set') and db is not None:
-        try:
-            sdlc_module.meta_set(db, 'owner_decision_digest', {'ts': ts})
-        except Exception:
-            pass
-    if policy['action'] == ACTION_POST and callable(slack_post):
+    if policy['action'] in (ACTION_POST, ACTION_REPOST) and callable(slack_post):
         new_ts = slack_post(policy['text'])
-        result['ts'] = new_ts
-        if sdlc_module is not None and hasattr(sdlc_module, 'meta_set'):
-            try:
+        if not _ts_empty(new_ts):
+            result['ts'] = new_ts
+            if sdlc_module is not None and db is not None:
                 sdlc_module.meta_set(db, 'owner_decision_digest', {'ts': new_ts})
-            except Exception:
-                pass
-    elif policy['action'] == ACTION_UPDATE and callable(slack_update):
+    elif policy['action'] in (ACTION_UPDATE, ACTION_BACKFILL) and callable(slack_update):
+        # The caller owns individual anchors. Keep the existing digest post.
         slack_update(ts, policy['text'])
         result['ts'] = ts
-    elif policy['action'] == ACTION_REPOST and callable(slack_post):
-        new_ts = slack_post(policy['text'])
-        result['ts'] = new_ts
-    elif policy['action'] == ACTION_BACKFILL and callable(slack_post):
-        # deliver one digest post; anchors are caller's responsibility
-        new_ts = slack_post(policy['text'])
-        result['ts'] = new_ts
     if callable(slack_pin) and result.get('ts') is not None:
         try:
             slack_pin(result['ts'])

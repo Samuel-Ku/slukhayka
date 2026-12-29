@@ -46,11 +46,11 @@ class CrashImplementationTest(unittest.TestCase):
 
     def test_verified_contract_must_be_red_again_before_edit_access(self):
         contract = {
-            "red_command": "python3 -m unittest ExampleTest", "red_exit_code": 1,
+            "red_command": "python3 -m unittest example.ExampleTest.test_regression", "red_exit_code": 1,
             "reproduction": "Minimal fixture.", "hypotheses": ["A", "B", "C"],
-            "evidence": ["Observed red test."], "regression_test": "ExampleTest", "cleanup_plan": "Remove instrumentation.",
+            "evidence": ["Observed red test."], "regression_test": "example.ExampleTest.test_regression", "cleanup_plan": "Remove instrumentation.",
         }
-        red = lambda args, **kwargs: subprocess.CompletedProcess(args, 1)
+        red = lambda args, **kwargs: subprocess.CompletedProcess(args, 1, stderr='FAIL: test_regression (example.ExampleTest.test_regression)\nRan 1 test in 0.001s\nFAILED (failures=1)\n')
         green = lambda args, **kwargs: subprocess.CompletedProcess(args, 0)
 
         self.assertTrue(gate_contract(42, contract, False, red).allowed)
@@ -64,8 +64,8 @@ class CrashImplementationTest(unittest.TestCase):
             "context": {"app_visibility": "foreground", "playback_state": "playing", "playback_service": "started", "audio_origin": "remote", "cast_active": False},
         }))
         contract = {
-            "red_command": "python3 -m unittest ExampleTest", "red_exit_code": 1, "reproduction": "Fixture.",
-            "hypotheses": ["A", "B", "C"], "evidence": ["Red."], "regression_test": "ExampleTest", "cleanup_plan": "Clean up.",
+            "red_command": "python3 -m unittest example.ExampleTest.test_regression", "red_exit_code": 1, "reproduction": "Fixture.",
+            "hypotheses": ["A", "B", "C"], "evidence": ["Red."], "regression_test": "example.ExampleTest.test_regression", "cleanup_plan": "Clean up.",
         }
         plan = select_contract(
             {"diagnose": [group], "retained": []},

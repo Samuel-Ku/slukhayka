@@ -415,25 +415,26 @@ class SectionTest(TreeTest):
         бо інакше мутація в хелпері модуля свідка червонила б його, не закривши
         нічого, — а `guard_witnesses` таку правку в САМОМУ тесті лише звужує.
         """
-        records = tuple(
-            dataclasses.replace(
-                entry,
-                edits=(n.witnesses.Edit(
-                    file="scripts/tests/test_named_boundaries.py",
-                    find='TARGET = "test_witness.WitnessTest'
-                         '.test_the_subject_still_answers_42"\n',
-                    replace="TARGET = \"test_witness.WitnessTest.test_always_green\"\n",
-                ),),
-            ) if entry.id == "#1276-prose" else entry
-            for entry in n.BOUNDARIES
-        )
+        for prefix in ("", "./"):
+            records = tuple(
+                dataclasses.replace(
+                    entry,
+                    edits=(n.witnesses.Edit(
+                        file=prefix + "scripts/tests/test_named_boundaries.py",
+                        find='TARGET = "test_witness.WitnessTest'
+                             '.test_the_subject_still_answers_42"\n',
+                        replace="TARGET = \"test_witness.WitnessTest.test_always_green\"\n",
+                    ),),
+                ) if entry.id == "#1276-prose" else entry
+                for entry in n.BOUNDARIES
+            )
 
-        report = self.coverage(boundaries=records)
+            report = self.coverage(boundaries=records)
 
-        self.assertEqual([], report.blocked, report.blocked)
-        self.assertEqual(1, len(report.findings), report.findings)
-        self.assertEqual("#1276-prose", report.findings[0].where)
-        self.assertIn("МОДУЛЬ СВІДКА", report.findings[0].detail)
+            self.assertEqual([], report.blocked, report.blocked)
+            self.assertEqual(1, len(report.findings), report.findings)
+            self.assertEqual("#1276-prose", report.findings[0].where)
+            self.assertIn("МОДУЛЬ СВІДКА", report.findings[0].detail)
 
     def test_a_record_for_a_boundary_that_no_section_carries_is_a_finding(self):
         """Запис на межу, названу поза покритим розділом, тримав би обіцянку."""
@@ -539,6 +540,14 @@ class RunTest(unittest.TestCase):
         # вбитих вердиктів (`guard_witnesses.Report.killed`). Без цього піна
         # механізм брехав про власну відмову на stdout (знахідка огляду #1296).
         self.assertEqual([], vacuous.shown, vacuous.shown)
+
+    def test_an_aliased_self_edit_is_refused_before_execution(self):
+        stale = n.witnesses.Edit(file="./scripts/tests/test_witness.py",
+                                 find="no such text", replace="unused")
+        report = self.check((stale,))
+        self.assertIn("МОДУЛЬ СВІДКА", report.findings[0].detail)
+        self.assertEqual([], report.blocked)
+        self.assertEqual([], report.shown)
 
     def test_a_mutation_that_no_longer_applies_is_an_unknown(self):
         """Закриття, якого більше нема де застосувати, — невідомість (код 2)."""

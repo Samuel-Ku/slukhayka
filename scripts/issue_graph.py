@@ -68,7 +68,7 @@ def extract_blocked_by(body: str) -> list[int]:
     rest = body[match.end():]
     nxt = NEXT_HEADING.search(rest)
     section = rest[: nxt.start()] if nxt else rest
-    if NO_BLOCKERS.search(section):
+    if NO_BLOCKERS.match(section):
         return []
     found: list[int] = []
     for m in TICKET_REF.finditer(section):
@@ -91,7 +91,9 @@ def fetch(number: int, repo: str) -> Node:
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         return Node(number=number, state="UNKNOWN")
-    return Node(number=number, state=data.get("state", "UNKNOWN"), body=data.get("body") or "")
+    if not isinstance(data, dict) or data.get("state") not in ("OPEN", "CLOSED"):
+        return Node(number=number, state="UNKNOWN")
+    return Node(number=number, state=data["state"], body=data.get("body") or "")
 
 
 def build(numbers: list[int], repo: str) -> dict[int, Node]:

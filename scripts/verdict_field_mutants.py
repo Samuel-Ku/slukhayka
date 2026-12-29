@@ -149,7 +149,7 @@ tmpfs у RAM — окрема відмова, застарілі дерева п
 
 Зрізання того самого гейта (#1313). Прогін МУТАНТА спиняється на першій
 червоній цілі (`MUTANT_FLAGS`), а базовий прогін лишається повним. Це не
-послаблення: вердикт прогону — це код виходу, а не кількість червоних тестів,
+послаблення: для доказу досить коду 1 й однієї названої червоної цілі,
 тож прапорець не може ні створити червоне, ні зняти його — він може лише
 ВКОРОТИТИ прогін. Базовий прогін прапорця не бере навмисно: його справа —
 довести, що зелені ВСІ цілі, і вкоротити його означало б доводити менше, ніж
@@ -240,7 +240,7 @@ DEFAULT_JOBS = min(4, os.cpu_count() or 1)
 # відмов, а не дозволів.
 DEFAULT_RUN_TIMEOUT_SECONDS = 240
 
-# Прапорці прогону МУТАНТА (#1313). Вердикт прогону — це код виходу, тож
+# Прапорці прогону МУТАНТА (#1313). Досить однієї червоної цілі, тож
 # прапорець може лише ВКОРОТИТИ прогін, не створивши й не знявши червоне.
 # Базовий прогін його не бере: його справа — довести, що зелені ВСІ цілі.
 # Межа названа в шапці («Зрізання того самого гейта»).
@@ -248,8 +248,14 @@ MUTANT_FLAGS = ("-f",)
 
 
 def run_timeout() -> int:
-    return int(os.environ.get("SLUKHAYKA_VERDICT_FIELD_TIMEOUT")
-               or DEFAULT_RUN_TIMEOUT_SECONDS)
+    name = "SLUKHAYKA_VERDICT_FIELD_TIMEOUT"
+    try:
+        seconds = int(os.environ.get(name, DEFAULT_RUN_TIMEOUT_SECONDS))
+        if seconds > 0:
+            return seconds
+    except ValueError:
+        pass
+    raise FieldError("%s має бути додатним цілим числом" % name)
 
 
 # Свідку, який сам жене механізм, глибина закриває двері: інакше прогін іде сам
@@ -589,8 +595,9 @@ def shell_sites(relative: Path, text: str, field: Field) -> list[Site]:
         # усередині — це `0`, `"$tests"` — це `"0"`, а порожній хеш у
         # `[[ $artifact_sha == … ]]` — це `""` (порожній операнд у `[[` — те
         # саме, але написаний явно, щоб мутант лишався синтаксично цілим).
-        quoted = re.compile(r'"\$\{?%s\}?"' % re.escape(variable))
-        bare = re.compile(r"\$\{?%s\}?" % re.escape(variable))
+        name = re.escape(variable)
+        bare = re.compile(r"\$(?:\{%s\}|%s(?![A-Za-z0-9_]))" % (name, name))
+        quoted = re.compile('"%s"' % bare.pattern)
         for match in re.finditer(r"^.*\[\[.*$", code, re.MULTILINE):
             for reference in quoted.finditer(match.group(0)):
                 start = match.start() + reference.start()
@@ -598,7 +605,7 @@ def shell_sites(relative: Path, text: str, field: Field) -> list[Site]:
                                   code.count("\n", 0, start) + 1, start,
                                   match.start() + reference.end(), reference.group(0),
                                   '"%s"' % field.shell_zero))
-            stripped = quoted.sub("", match.group(0))
+            stripped = quoted.sub(lambda ref: " " * len(ref.group()), match.group(0))
             for reference in bare.finditer(stripped):
                 start = match.start() + reference.start()
                 zero = field.shell_zero or '""'
@@ -880,16 +887,19 @@ def _run(work: Path, tests_dir: Path, targets: list[str],
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment[RECURSION_MARKER] = str(int(environment.get(RECURSION_MARKER) or 0) + 1)
     try:
+        timeout = run_timeout()
         result = subprocess.run(
             [sys.executable, "-m", "unittest", *flags, *targets],
             cwd=str(work / tests_dir), capture_output=True, text=True,
-            env=environment, timeout=run_timeout(),
+            env=environment, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return None, "прогін не завершився за %d с" % run_timeout()
+        return None, "прогін не завершився за %d с" % timeout
+    except (FieldError, OverflowError) as error:
+        return None, str(error)
     except OSError as error:
         return None, "прогін не вдався: %s" % error
-    return result.returncode, (result.stderr or result.stdout)[-4000:]
+    return result.returncode, result.stderr or result.stdout
 
 
 def failing_tests(output: str, targets: list[str]) -> list[str]:
@@ -919,6 +929,8 @@ def verdict_of_run(status: int | None, output: str) -> tuple[str, str]:
     """
     if status is None:
         return "unknown", output
+    if status not in (0, 1):
+        return "unknown", "прогін завершився з кодом %d" % status
     return ("green" if status == 0 else "red"), ""
 
 
@@ -1004,14 +1016,16 @@ class Runner:
         try:
             work = _roots(self.root, tmp)
             target_file = work / site.path
+            if not target_file.resolve().is_relative_to(work.resolve()):
+                return False, "", "мутант поза копією: %s" % site.path
             started = time.monotonic()
             try:
                 target_file.write_text(mutate(target_file.read_text(encoding="utf-8"), site),
                                        encoding="utf-8")
             except OSError as error:
                 return False, "", "мутанта не записати: %s" % error
-            # Мутант спиняється на першій червоній цілі (MUTANT_FLAGS): вердикт —
-            # це код виходу, і решта цілей додала б секунди, не правду.
+            # Мутант спиняється на першій червоній цілі (MUTANT_FLAGS): решта
+            # цілей додала б секунди, не правду.
             status, output = _run(work, self.tests_dir, targets, MUTANT_FLAGS)
             seconds.append(time.monotonic() - started)
         finally:
@@ -1148,9 +1162,10 @@ def judge_site(site: Site, tests_dir: Path, witnesses: dict, runner: Runner):
         if unreadable:
             return "FAIL  %s: %s" % (site.describe(), unreadable)
         if red:
-            verdict.killed_by.extend(
-                failing_tests(output, targets) or ["%s (%s)" % (module.name, phase)]
-            )
+            verdict.killed_by.extend(failing_tests(output, targets))
+            if not verdict.killed_by:
+                return "FAIL  %s: %s (%s) не назвав червоної цілі.\n%s" % (
+                    site.describe(), module.name, phase, output[-4000:])
             break
     verdict.seconds = max(seconds) if seconds else 0.0
     if not verdict.killed_by:
@@ -1182,7 +1197,9 @@ def plan(root: Path, tests_dir: Path = TESTS_DIR,
     try:
         files = tool_files(root)
         found = {field.name: sites_of(root, files, field) for field in fields}
-    except (OSError, FieldError) as error:
+        witnesses = {path.relative_to(root): paired_modules(root, tests_dir, path)
+                     for path in files}
+    except (OSError, UnicodeError, FieldError) as error:
         return [], {}, ["FAIL  %s" % error]
 
     blocked: list[str] = []
@@ -1212,9 +1229,6 @@ def plan(root: Path, tests_dir: Path = TESTS_DIR,
             )
         sites.extend(places)
 
-    witnesses: dict[Path, list[Path]] = {
-        path.relative_to(root): paired_modules(root, tests_dir, path) for path in files
-    }
     for site in sites:
         try:
             source = root / site.path

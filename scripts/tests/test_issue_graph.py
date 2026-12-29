@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -18,6 +19,16 @@ import issue_graph as graph  # noqa: E402
 
 class ExtractBlockedByTest(unittest.TestCase):
     """Секція читається, а не шукається по символу `#`."""
+
+    def test_later_prose_cannot_clear_a_blocker(self):
+        self.assertEqual([142], graph.extract_blocked_by("## Blocked by\n- #142\nНемає інших"))
+
+    def test_unknown_issue_states_are_not_closed(self):
+        for raw in ('[]', 'null', '{"state":""}', '{"state":"OTHER"}', '{"state":[]}'):
+            with self.subTest(raw=raw), patch.object(graph.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                run.return_value.stdout = raw
+                self.assertEqual("UNKNOWN", graph.fetch(42, "fixture").state)
 
     def test_short_form(self) -> None:
         body = "## What to build\n\nщось\n\n## Blocked by\n\n- #1240 — причина\n"

@@ -135,6 +135,10 @@ class Fixture(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="ci-job-time-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patcher = unittest.mock.patch.dict(os.environ, clean, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.tree = self.root / "tree"
         (self.tree / ".github" / "workflows").mkdir(parents=True)
         (self.tree / "docs" / "agents").mkdir(parents=True)
@@ -176,7 +180,7 @@ class Fixture(unittest.TestCase):
         return result.stdout.strip()
 
     def git_run(self, git: str, *arguments: str):
-        result = subprocess.run([git, "-C", str(self.tree), *arguments],
+        result = subprocess.run([git, "-C", str(self.tree), *arguments], env=environment(),
                                 capture_output=True, text=True, check=False)
         self.assertEqual(0, result.returncode,
                          "`git %s` у фікстурі не вдався: %s"

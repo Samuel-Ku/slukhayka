@@ -122,6 +122,14 @@ function parseArgs(argv) {
     if (i + 1 >= argv.length) fail(`${flag} needs a value`)
     return argv[i + 1]
   }
+  const positiveInteger = (i, flag) => {
+    const raw = need(i, flag)
+    const value = Number(raw)
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value <= 0) {
+      fail(`${flag} needs a positive integer`)
+    }
+    return value
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     switch (arg) {
@@ -140,10 +148,10 @@ function parseArgs(argv) {
         break
       }
       case '--height':
-        opts.height = Number.parseInt(need(i++, arg), 10)
+        opts.height = positiveInteger(i++, arg)
         break
       case '--rows':
-        opts.rows = Number.parseInt(need(i++, arg), 10)
+        opts.rows = positiveInteger(i++, arg)
         break
       case '--list':
         opts.list = need(i++, arg)
@@ -164,7 +172,7 @@ function parseArgs(argv) {
         opts.json = need(i++, arg)
         break
       case '--timeout':
-        opts.timeout = Number.parseInt(need(i++, arg), 10)
+        opts.timeout = positiveInteger(i++, arg)
         break
       case '--keep':
         opts.keep = true
@@ -303,7 +311,7 @@ const EXTERNAL_WEB_INPUTS = ['sources.json']
 /** A revision to build: the working tree in place, or a `web/` tree from git. */
 function prepareRevision(rev, workRoot) {
   if (rev === 'worktree') {
-    const dirty = git(['status', '--porcelain', '--', 'web']).trim() !== ''
+    const dirty = git(['status', '--porcelain', '--', 'web', ...EXTERNAL_WEB_INPUTS]).trim() !== ''
     return {
       label: `worktree@${commitOf('HEAD')}${dirty ? '+dirty' : ''}`,
       webDir: WEB_DIR,
@@ -469,7 +477,7 @@ async function waitFor(what, timeoutMs, check) {
   for (;;) {
     last = await check()
     if (last) return last
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    if (Date.now() > deadline) fail(`timed out waiting for ${what}`)
     await sleep(100)
   }
 }
@@ -664,9 +672,7 @@ async function launchBrowser(opts, workRoot, origin) {
     fail('no Chromium or Chrome found — install one, or point --chrome/$CHROME at it')
   }
   const profile = join(workRoot, `profile-${started.length}`)
-  // Pushed before the browser, so that the reverse order of `cleanup()` stops
-  // the browser first and removes the profile it was holding second.
-  cleanups.push(() => rmSync(profile, { recursive: true, force: true }))
+  // The workRoot cleanup owns the profile, including --keep.
   const headlessShell = /headless[_-]shell/.test(binary)
   const args = [
     headlessShell ? '--headless' : '--headless=new',

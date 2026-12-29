@@ -245,7 +245,7 @@ if MODE == "pr":
     sentinel = datetime.max.replace(tzinfo=timezone.utc)
 
     def run_recency(context):
-        for key in ("completedAt", "startedAt"):
+        for key in ("completedAt", "startedAt", "createdAt"):
             stamp = moment(context.get(key))
             if stamp is not None and stamp.year > 1970:
                 return stamp
@@ -257,8 +257,11 @@ if MODE == "pr":
         when = run_recency(context)
         current = latest.get(name)
         if current is None or when > current[0]:
-            latest[name] = (when, context)
-    for context in [entry[1] for entry in latest.values()]:
+            latest[name] = (when, [context])
+        elif when == current[0]:
+            # No ordering evidence: every tied result must pass.
+            current[1].append(context)
+    for context in (item for _, tied in latest.values() for item in tied):
         name = context.get("name") or context.get("context") or "?"
         url = context.get("detailsUrl") or context.get("targetUrl") or ""
         if context.get("__typename") == "StatusContext":
@@ -369,7 +372,10 @@ elif MODE == "runs":
     write(ARGS[2], "late_fails.txt", ["\t".join(row) for row in late_fails])
 
 elif MODE == "repo":
-    print("delete_on_merge=%s" % str(bool((load(ARGS[0]) or {}).get("delete_branch_on_merge"))).lower())
+    setting = load(ARGS[0]).get("delete_branch_on_merge")
+    if not isinstance(setting, bool):
+        raise SystemExit(2)
+    print(str(setting).lower())
 
 else:
     sys.exit("невідомий режим розбору: %s" % MODE)
@@ -529,7 +535,7 @@ PYGATE
     refuse "PR #$PR_NUMBER: список файлів прочитано, але не розібрано — невідомо, чи PR редагує гейт." \
       "перевір форму відповіді gh api (--paginate --slurp) і повтори scripts/merge-pr.sh $PR_NUMBER"
   fi
-  if printf '%s\n' "$TOUCHED" | grep -qE "$GATE_PATHS"; then
+  if grep -qE "$GATE_PATHS" <<<"$TOUCHED"; then
     refuse "PR #$PR_NUMBER змінює сам гейт (.github/workflows/ або scripts/merge-pr.sh|review-pass.sh|review_gate.py): дерево PR не може переписувати те, що його перевіряє (#1338)." \
       "якщо це справді потрібно — MERGE_PR_ALLOW_GATE_EDITS=1 scripts/merge-pr.sh $PR_NUMBER, і скажи вголос, що гейт змінено"
   fi
@@ -860,20 +866,14 @@ if [ "$N_LATE_RUNS" -gt 0 ]; then
 fi
 
 # --- 7) Гілка має пережити мердж --------------------------------------------
-if "$GH" api "repos/{owner}/{repo}" >"$TMP/repo.json" 2>"$TMP/repo.err"; then
-  DELETE_ON_MERGE=false
-  while IFS='=' read -r key value; do
-    case "$key" in
-      delete_on_merge) DELETE_ON_MERGE="$value" ;;
-    esac
-  done <<<"$(read_facts repo "$TMP/repo.json")"
-  if [ "$DELETE_ON_MERGE" = true ]; then
+if ! "$GH" api "repos/{owner}/{repo}" >"$TMP/repo.json" 2>"$TMP/repo.err" ||
+   ! DELETE_ON_MERGE=$(read_facts repo "$TMP/repo.json"); then
+  refuse "PR #$PR_NUMBER: не вдалося перевірити delete_branch_on_merge." \
+    "перевір доступ до налаштувань репозиторію і повтори scripts/merge-pr.sh $PR_NUMBER"
+fi
+if [ "$DELETE_ON_MERGE" != false ]; then
     refuse "PR #$PR_NUMBER: у репозиторії ввімкнено delete_branch_on_merge — злиття знищило б гілку PR (колись це знесло worktree)." \
       "вимкни авто-видалення (gh api -X PATCH repos/{owner}/{repo} -f delete_branch_on_merge=false), тоді повтори scripts/merge-pr.sh $PR_NUMBER"
-  fi
-else
-  warn "не вдалося прочитати налаштування репозиторію — delete_branch_on_merge не перевірено."
-  warn "сам скрипт --delete-branch не передає, тож гілку не видалить він."
 fi
 
 # --- 8) Злиття --------------------------------------------------------------

@@ -26,12 +26,14 @@ while [ $# -gt 0 ]; do
     --slug) SLUG="${2:?}"; shift 2 ;;
     --base) BASE="${2:?}"; shift 2 ;;
     --owner) OWNER="${2:?}"; shift 2 ;;
-    --timeout-min) TIMEOUT_MIN="${2:?}"; shift 2 ;;
+    --timeout-min)
+      [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { echo "--timeout-min requires a positive integer" >&2; exit 2; }
+      TIMEOUT_MIN=$2; shift 2 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 for need in ISSUE WORKER SLUG BASE; do
-  [ -n "${!need}" ] || { echo "missing --${need,,}" >&2; exit 2; }
+  [ -n "${!need}" ] || { echo "missing --$(printf '%s' "$need" | tr '[:upper:]' '[:lower:]')" >&2; exit 2; }
 done
 
 JSON="$(cat)"

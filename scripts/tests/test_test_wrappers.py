@@ -536,6 +536,59 @@ class ChangedTestWrapperWebCheckTest(unittest.TestCase):
             env=self.environment(),
         )
 
+    def run_isolated(self, setup, *args):
+        env = self.environment()
+        startup = self.root / "startup"
+        startup.write_text(setup)
+        env.update(BASH_ENV=str(startup), TMPDIR=str(self.root))
+        return subprocess.run(["bash", str(TEST_CHANGED), *args], env=env,
+                              capture_output=True, text=True)
+
+    def test_partial_git_paths_are_not_a_documentation_only_diff(self):
+        for command in ("diff", "ls-files"):
+            with self.subTest(command=command):
+                result = self.run_isolated(
+                    'git() { echo README.md; [ "$1" != ' + command + ' ] || return 23; }')
+                self.assertEqual(23, result.returncode, result.stderr)
+                self.assertNotIn("Documentation-only", result.stdout)
+
+    def test_selector_decode_failure_and_oversized_partition(self):
+        self.write_gradle()
+        setup = """
+python3() {
+  case "$1" in
+    */test_partitions.py) cat "$HOME/payload" ;;
+    *) command python3 "$@" ;;
+  esac
+}
+"""
+        payload = self.root / "payload"
+        payload.write_text("{")
+        result = self.run_isolated(setup, "--changed-file", "x")
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse(self.log.exists())
+        payload.write_text('{"fullSuite":false,"partitions":{"pure-jvm":["' + "A" * 150000 + '"]}}')
+        result = self.run_isolated(setup, "--changed-file", "x")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(":app:testPureJvm", self.log.read_text())
+        self.assertNotIn("selectedClasses", self.log.read_text())
+
+    def test_full_android_fallback_also_runs_python_and_web(self):
+        self.write_web_command("npm")
+        self.write_web_command("npx")
+        self.write_gradle()
+        result = self.run_isolated("""
+python3() {
+  if [ "$1" = -m ]; then echo "$*" >> "$WRAPPER_TEST_LOG"; else command python3 "$@"; fi
+}
+""", "--changed-file", "build.gradle.kts", "--changed-file", "web/a.ts",
+            "--changed-file", "scripts/test_partitions.py")
+        self.assertEqual(0, result.returncode, result.stderr)
+        log = self.log.read_text()
+        self.assertIn("scripts.tests.test_test_partitions", log)
+        self.assertIn("npx vitest run", log)
+        self.assertIn(":app:validateTestPartitions", log)
+
     def test_web_path_runs_the_web_check_and_no_android_partition(self):
         self.write_web_command("npm")
         self.write_web_command("npx")

@@ -252,6 +252,7 @@ MATRIX_REVIEWS=(
 )
 
 RESULTS=()
+ALL_MATCHED=true
 for row in "${MATRIX_REVIEWS[@]}"; do
   IFS='|' read -r id path method auth appcheck payload expect why <<< "$row"
   printf '\n  %s%s — %s%s\n' "$BOLD" "$id" "$why" "$RESET"
@@ -262,6 +263,7 @@ for row in "${MATRIX_REVIEWS[@]}"; do
   if confirm "Фактичний результат збігся ($expect)?"; then
     RESULTS+=("| $id | \`$method $path\` | $auth | $appcheck | $expect | $expect | ✅ |")
   else
+    ALL_MATCHED=false
     local_actual=""
     ask local_actual "Що показав playground замість $expect (одним рядком):"
     RESULTS+=("| $id | \`$method $path\` | $auth | $appcheck | $expect | ${local_actual:-інше} | ❌ |")
@@ -304,6 +306,7 @@ for row in "${MATRIX_BINDINGS[@]}"; do
   if confirm "Фактичний результат збігся ($expect)?"; then
     RESULTS+=("| $id | \`$method $path\` | $auth | $appcheck | $expect | $expect | ✅ |")
   else
+    ALL_MATCHED=false
     local_actual=""
     ask local_actual "Що показав playground замість $expect (одним рядком):"
     RESULTS+=("| $id | \`$method $path\` | $auth | $appcheck | $expect | ${local_actual:-інше} | ❌ |")
@@ -327,9 +330,11 @@ stage "Звіт у docs/audits + комент у #283" 2
 } > "$REPORT"
 printf '  %s✓ звіт записано%s %s\n' "$GREEN" "$RESET" "$REPORT"
 
+POSTED=false
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   if confirm "Додати звіт коментарем до issue #283?"; then
     if gh issue comment 283 --body-file "$REPORT" >/dev/null 2>&1; then
+      POSTED=true
       printf '  %s✓ комент опубліковано%s\n' "$GREEN" "$RESET"
     else
       SKIPPED+=("комент у #283 — встав $REPORT вручну")
@@ -340,7 +345,7 @@ else
   SKIPPED+=("комент у #283 — встав $REPORT вручну (gh недоступний)")
 fi
 
-if confirm "Закрити issue #283 (усі критерії виконано)?"; then
+if [[ "$ALL_MATCHED" == true && "$POSTED" == true ]] && confirm "Закрити issue #283 (усі критерії виконано)?"; then
   gh issue close 283 --comment "Матрицю правил прогнано на staging — звіт у docs/audits і в коментарях вище. Глосарій + розкриття — 81c8fa8. Розбіжностей нема." 2>/dev/null \
     || warn "не вдалося закрити #283 автоматично"
 fi

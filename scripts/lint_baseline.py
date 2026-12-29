@@ -212,7 +212,7 @@ def serialize_entry(entry: Entry) -> str:
     ]
     if not entry.locations:
         attributes[-1] += "/>"
-        return "    <issue\n" + "".join(f"        {line}\n" for line in attributes) + "    </issue>\n"
+        return "    <issue\n" + "".join(f"        {line}\n" for line in attributes)
 
     attributes[-1] += ">"
     out = ["    <issue\n"] + [f"        {line}\n" for line in attributes]
@@ -288,7 +288,7 @@ class Baseline:
 
     raw: str
     head: str  # усе до першого запису, включно з порожнім рядком
-    blocks: list[str]  # сирий текст кожного запису, кожен кінчається "</issue>\n"
+    blocks: list[str]  # сирий текст кожного запису, кожен кінчається "</issue>\n" або "/>\n"
     spans: list[tuple[int, int]]  # межі блоків у raw
     gaps: list[str]  # текст МІЖ записами (len == len(blocks) - 1)
     tail: str  # "\\n</issues>\\n"
@@ -320,7 +320,7 @@ class Baseline:
         return line_start + 1 if line_start != -1 else 0
 
 
-_BLOCK_RE = re.compile(r"^    <issue\b.*?^    </issue>\n", re.MULTILINE | re.DOTALL)
+_BLOCK_RE = re.compile(r"^    <issue\b(?:[^<]*?/>|.*?^    </issue>)\n", re.MULTILINE | re.DOTALL)
 
 
 def parse_baseline_text(raw: str, source: str = BASELINE_DEFAULT) -> Baseline:

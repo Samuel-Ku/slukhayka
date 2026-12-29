@@ -57,7 +57,12 @@ density_for() {
   # density_for <width-px> <target-dp> — the density at which <width-px> spans
   # AT LEAST <target-dp> dp. Pure: no device, no adb, no state. Floored, see
   # the header.
-  printf '%s\n' "$(( 160 * $1 / $2 ))"
+  local dpi=$(( 160 * $1 / $2 ))
+  if (( dpi < 1 )); then
+    printf '%s\n' "$2 dp is wider than a $1 px panel can be at any density: the arithmetic asks for less than 1 dpi." >&2
+    return 1
+  fi
+  printf '%s\n' "$dpi"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -74,7 +79,7 @@ while [[ $# -gt 0 ]]; do
         exit 2
       fi
       density_for "$2" "$3"
-      exit 0
+      exit $?
       ;;
     -h|--help)
       usage
@@ -182,11 +187,7 @@ density_report=$("$adb" -s "$serial" shell wm density 2>&1) || {
 physical_density=$(printf '%s\n' "$density_report" | awk '/^Physical density: / { print $3 }')
 current_override=$(printf '%s\n' "$density_report" | awk '/^Override density: / { print $3 }')
 
-density=$(density_for "$narrow_px" "$target_dp")
-if (( density < 1 )); then
-  printf '%s\n' "$target_dp dp is wider than a $narrow_px px panel can be at any density: the arithmetic asks for less than 1 dpi." >&2
-  exit 1
-fi
+density=$(density_for "$narrow_px" "$target_dp") || exit 1
 
 applied=""
 if [[ -n $current_override && $current_override == "$density" ]]; then

@@ -24,7 +24,7 @@ DEFAULT_OUT = STATE / "evidence" / "factory-token-audit.json"
 
 
 def connect(db_path):
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -215,11 +215,20 @@ def main():
     parser.add_argument("--as-of", type=int, default=None, dest="as_of")
     parser.add_argument("--no-write", action="store_true")
     args = parser.parse_args()
+    if not args.no_write and args.out:
+        out_path = Path(args.out)
+        target = out_path.resolve()
+        for base in (Path(args.db).absolute(), Path(args.db).resolve()):
+            for suffix in ("", "-journal", "-wal", "-shm"):
+                protected = Path(str(base) + suffix)
+                if target == protected.resolve() or (
+                    target.exists() and protected.exists() and target.samefile(protected)
+                ):
+                    parser.error("--out must not alias --db or its SQLite sidecars")
     report = build_report(args.db, args.as_of)
     text = json.dumps(report, ensure_ascii=False, indent=2)
     print(text)
     if not args.no_write and args.out:
-        out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(text + "\n", encoding="utf-8")
 

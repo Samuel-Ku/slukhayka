@@ -315,6 +315,25 @@ class ShellTest(unittest.TestCase):
             ),
         )
 
+    def test_managed_and_explicit_versions_both_reach_inventory(self):
+        graph = "+--- org.example:managed -> 2.0 (*)\n+--- org.example:explicit:1 -> 3"
+        self.assertEqual(["org.example:explicit:3", "org.example:managed:2.0"],
+                         [item.text for item in licenses.resolved_coordinates(graph)])
+
+    def test_default_tree_is_fresh_even_after_partial_failure(self):
+        stub = self.root / "gradlew"
+        stub.write_text('#!/bin/sh\necho "+--- org.example:lib:$3"\n[ "$3" != broken ]\n')
+        stub.chmod(0o755)
+        for config in ("broken", "first", "second"):
+            result = subprocess.run(["bash", str(SHELL_SCRIPT)], cwd=self.root, capture_output=True,
+                                    text=True, env={"HOME": str(self.root), "TMPDIR": str(self.root),
+                                                    "PATH": "/usr/bin:/bin", "CONFIG": config,
+                                                    "APP_LICENSE_OFFLINE": "1"})
+            self.assertEqual(config == "broken", result.returncode != 0, result.stderr)
+            if config != "broken":
+                self.assertIn("org.example:lib:" + config, result.stdout)
+            self.assertEqual([self.tree], list(self.root.glob("app-dependencies.*")))
+
     def test_the_shell_script_reports_the_cached_gpl_license_without_gradle(self):
         environment = {
             "PATH": "/usr/bin:/bin",

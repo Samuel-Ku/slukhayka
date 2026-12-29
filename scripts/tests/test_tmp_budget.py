@@ -221,6 +221,24 @@ class SweepTest(unittest.TestCase):
         (path / "payload").write_bytes(b"p" * payload)
         return path
 
+    def test_invalid_owner_pids_use_markerless_grace_without_probing(self):
+        for pid in (0, -1, 2**31, 10**100):
+            with self.subTest(pid=pid):
+                tree = self.tree("slukhayka-field-invalid", pid=pid)
+                probe = mock.Mock(side_effect=AssertionError("invalid PID probed"))
+                self.assertEqual([], tb.sweep_stale(self.root, alive=probe))
+                os.utime(tree, (1, 1))
+                self.assertEqual([tree], [p for p, _ in tb.sweep_stale(self.root, alive=probe)])
+
+    def test_reclaimed_bytes_exclude_link_targets(self):
+        source = self.tree("source", payload=500)
+        old = self.tree("slukhayka-field-old", payload=7)
+        (old / "linked-dir").symlink_to(source)
+        (old / "linked-file").symlink_to(source / "payload")
+        os.utime(old, (1, 1))
+        self.assertEqual([(old, 7)], tb.sweep_stale(self.root))
+        self.assertTrue((source / "payload").exists())
+
     def test_a_dead_owner_is_reclaimed(self):
         dead = self.tree("slukhayka-field-dead", pid=4242, payload=700)
 
@@ -448,6 +466,42 @@ class ScratchTest(unittest.TestCase):
         self.assertEqual(set(), named - swept,
                          "префікс, якого не прибирає ніхто: %s" % sorted(named - swept))
 
+    def test_claim_sweeps_only_the_selected_root(self):
+        other = self.root / "other"
+        other.mkdir()
+        protected = other / "slukhayka-tests.old"
+        protected.mkdir()
+        os.utime(protected, (1, 1))
+        with mock.patch.dict(os.environ, {tb.RELOCATE_VARIABLE: str(other)}):
+            for relocation in ("", str(self.root)):
+                old = self.scratch("slukhayka-tests.old")
+                os.utime(old, (1, 1))
+                fresh = tb.claim_scratch("slukhayka-tests.", base=self.root, relocate=relocation)
+                self.assertEqual(self.root, fresh.parent)
+                self.assertTrue(protected.exists())
+                self.assertFalse(old.exists())
+
+    def test_unknown_prefix_cannot_sweep_or_claim(self):
+        old = self.scratch("slukhayka-unrelated")
+        os.utime(old, (1, 1))
+        for action in ("sweep", "claim"):
+            for prefix in ("", "slukhayka-"):
+                with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                    code = tb.main([action, "--prefix", prefix, "--tmpdir", str(self.root)])
+                self.assertEqual(2, code)
+                self.assertEqual([old], list(self.root.iterdir()))
+
+    def test_claim_filesystem_errors_are_cli_refusals(self):
+        for module, name in ((tempfile, "mkdtemp"), (tb, "mark")):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(module, name, side_effect=OSError("disk full")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = tb.main(["claim", "--prefix", "slukhayka-tests.", "--tmpdir", str(self.root)])
+            self.assertEqual(2, code)
+            self.assertEqual("", out.getvalue())
+            self.assertIn("disk full", err.getvalue())
+            self.assertEqual([], list(self.root.iterdir()))
+
     def test_claim_reaps_before_it_creates(self):
         """Спершу прибрати, тоді створити — інакше місце не повертається."""
         old = self.scratch("slukhayka-mutation.old")
@@ -600,6 +654,10 @@ class TempRootTest(unittest.TestCase):
 
 
 class ProcessTest(unittest.TestCase):
+    def test_missing_process_is_dead(self):
+        with mock.patch.object(os, "kill", side_effect=ProcessLookupError):
+            self.assertFalse(tb.process_alive(42))
+
     def test_this_process_is_alive_and_an_out_of_range_pid_is_not(self):
         self.assertTrue(tb.process_alive(os.getpid()))
 
@@ -607,8 +665,6 @@ class ProcessTest(unittest.TestCase):
             limit = int(Path("/proc/sys/kernel/pid_max").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.skipTest("no /proc/sys/kernel/pid_max")
-        if tb.process_alive(limit):
-            self.skipTest("pid %d is in use" % limit)
 
         self.assertFalse(tb.process_alive(limit))
 

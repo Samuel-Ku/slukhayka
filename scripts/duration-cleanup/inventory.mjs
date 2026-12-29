@@ -144,6 +144,6 @@ async function main() {
   process.exit(brokenDurations.length + brokenConflicts.length + brokenProfiles.length > 0 ? 1 : 0);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   await main();
 }

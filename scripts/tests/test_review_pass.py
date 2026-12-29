@@ -27,6 +27,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -299,6 +300,12 @@ class ReviewPassTest(unittest.TestCase):
         self.gh.write_text(FAKE_GH, encoding="utf-8")
         self.gh.chmod(self.gh.stat().st_mode | stat.S_IXUSR)
 
+    def test_fixture_commit_ignores_hook_index(self):
+        external = self.root / "external-index"
+        with patch.dict(os.environ, {"GIT_INDEX_FILE": str(external)}):
+            self.make_git_repo()
+        self.assertFalse(external.exists())
+
     def tearDown(self):
         self._tmp.cleanup()
 
@@ -393,15 +400,16 @@ class ReviewPassTest(unittest.TestCase):
         """Робоча копія для гейта: гілки PR у ній немає — це законний WARN."""
         repo = self.root / "repo"
         repo.mkdir()
-        environment = os.environ.copy()
-        environment.update({
+        environment = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(self.root),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_AUTHOR_NAME": "Samuel-Ku",
             "GIT_AUTHOR_EMAIL": "shtopor02@gmail.com",
             "GIT_COMMITTER_NAME": "Samuel-Ku",
             "GIT_COMMITTER_EMAIL": "shtopor02@gmail.com",
-        })
+        }
 
         def git(*args):
             return subprocess.run(["git", *args], cwd=str(repo), check=True,

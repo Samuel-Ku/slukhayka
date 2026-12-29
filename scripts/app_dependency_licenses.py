@@ -38,8 +38,8 @@ from pathlib import Path
 
 
 COORD = re.compile(
-    r"[|+\\\- ]*([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):"
-    r"([A-Za-z0-9_.\-]+)(?: -> ([A-Za-z0-9_.\-]+))?"
+    r"([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)"
+    r"(?::(?:[A-Za-z0-9_.-]+ -> )?| -> )([A-Za-z0-9_.-]+)"
 )
 COPYLEFT = re.compile(r"\b(A?GPL|LGPL|GPL)\b|General Public License|Affero", re.I)
 MAX_PARENT_DEPTH = 5
@@ -144,8 +144,7 @@ def resolved_coordinates(tree_text: str) -> tuple[Coordinate, ...]:
         match = COORD.search(line)
         if match is None:
             continue
-        version = match.group(4) or match.group(3)
-        resolved.add(Coordinate(match.group(1), match.group(2), version))
+        resolved.add(Coordinate(*match.groups()))
     return tuple(sorted(resolved, key=lambda coordinate: coordinate.text))
 
 

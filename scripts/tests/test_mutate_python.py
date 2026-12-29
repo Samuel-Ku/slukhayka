@@ -818,7 +818,7 @@ class PythonSensitivityTest(unittest.TestCase):
         (
             "the dirty-worktree refusal for --python",
             "script",
-            'dirty=$(git -C "$repo_root" status --porcelain)',
+            'dirty=$(git -C "$repo_root" status --porcelain --untracked-files=all)',
             'dirty=""',
             "test_mutate_python.PythonMutationRunTest.test_refuses_a_dirty_worktree",
         ),

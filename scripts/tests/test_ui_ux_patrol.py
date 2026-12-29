@@ -34,6 +34,7 @@ import unittest
 from unittest import mock
 from contextlib import redirect_stdout, redirect_stderr
 import io
+import shlex
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -281,6 +282,10 @@ class ValidationTest(unittest.TestCase):
             max_tickets=max_tickets,
         )
 
+    def test_reference_outside_evidence_does_not_count(self):
+        body = valid_body("listen", "test", evidence="") + "\nX.kt:42"
+        self.assertTrue(any("file:line" in p for p in self.validate([issue(1, body=body)])))
+
     def test_clean_ticket_passes(self):
         self.assertEqual(self.validate([issue(1)]), [])
 
@@ -392,6 +397,11 @@ class ContractRefsTest(unittest.TestCase):
         self.assertEqual(created, [12, 13])
         self.assertEqual(report, 5)
 
+    def test_malformed_created_is_not_zero_or_a_list(self):
+        for value in ("", "garbage", "#0", "junk12", "#12, junk"):
+            with self.subTest(value=value):
+                self.assertIsNone(patrol.parse_contract_refs(f"created={value} report=none")[0])
+
     def test_none_is_an_explicit_zero(self):
         self.assertEqual(patrol.parse_contract_refs("created=none report=none"), ([], None))
         self.assertEqual(patrol.parse_contract_refs("created=0 report=none"), ([], None))
@@ -442,7 +452,8 @@ class UnitsTest(unittest.TestCase):
         self.assertIn("git show origin/main:scripts/ui-ux-patrol.py", unit)
         self.assertIn("refs/remotes/origin/main", unit)
         self.assertIn(patrol.REPO_URL, unit)
-        self.assertIn("run --repo /home/u/Projects/slukhayka", unit)
+        self.assertIn("WorkingDirectory=/home/u/Projects/slukhayka", unit)
+        self.assertIn("run --repo .", unit)
         self.assertIn("EnvironmentFile=-%h/.config/slukhayka/ui-ux-patrol.env", unit)
         self.assertIn("TimeoutStartSec=", unit)
 
@@ -840,6 +851,131 @@ class SafetyTest(unittest.TestCase):
     def test_worktree_name_does_not_depend_on_ticket(self):
         self.assertNotIn("#", patrol.WORKTREE_NAME)
         self.assertEqual(patrol.WORKTREE_NAME, "ui-ux-patrol")
+
+
+class PatrolRunTest(unittest.TestCase):
+    def test_series_prompt_omits_crash_report_adr(self):
+        brief = next(f["brief"] for f in patrol.FOCUSES if "всесвіти" in f["brief"])
+        self.assertNotIn("ADR-0025", brief)
+
+    def test_service_uses_working_directory_and_propagates_show_failure(self):
+        with tempfile.TemporaryDirectory(prefix="repo with spaces ") as tmp:
+            repo = Path(tmp)
+            unit = patrol.render_service_unit(repo)
+            command = next(line.split("=", 1)[1] for line in unit.splitlines()
+                           if line.startswith("ExecStart="))
+            self.assertIn(f"WorkingDirectory={repo}", unit)
+            argv = shlex.split(command)
+            # Exercise the actual pipeline in an empty repo, without fetching.
+            self.assertIn("git fetch", argv[-1])
+            argv[-1] = argv[-1].split(" && ", 1)[1]
+            result = subprocess.run(argv, cwd=repo, capture_output=True,
+                                    env={"PATH": "/usr/bin:/bin", "HOME": tmp,
+                                         "GIT_CEILING_DIRECTORIES": tmp})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"fatal:", result.stderr)
+
+    def test_smoke_requires_exact_success(self):
+        for code, output in [(1, "READY"), (0, "NOT READY"), (0, "READY later")]:
+            with mock.patch.object(patrol, "run", return_value=mock.Mock(
+                    stdout=output, returncode=code)), self.assertRaises(patrol.PatrolError):
+                patrol.smoke_headless("fixture")
+
+    def test_partial_writes_are_retried(self):
+        write = os.write
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                Path, "home", return_value=Path(tmp)), mock.patch.object(
+                patrol, "patrol_path_dirs", return_value=[]), mock.patch.object(
+                os, "write", side_effect=lambda fd, data: write(fd, data[:7])):
+            path = patrol.write_env_file(write_token=False)
+            self.assertEqual(path.read_text(), patrol.render_env_file([], None, None))
+
+    def test_group_survives_leader_exit(self):
+        proc = mock.Mock(pid=1234, stdout=[])
+        proc.wait.side_effect = [subprocess.TimeoutExpired("fixture", 1), 0]
+        proc.poll.return_value = 0
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                subprocess, "Popen", return_value=proc), mock.patch.object(
+                os, "killpg") as kill, mock.patch.object(
+                patrol.time, "monotonic", side_effect=[0, 1, 31]), mock.patch.object(
+                patrol.time, "sleep"):
+            agent = patrol.AgentRun(log_path=Path(tmp) / "log", timeout_min=1)
+            self.assertEqual(124, agent.execute("", cwd=Path(tmp), dsh="fake")[0])
+            kill.assert_any_call(proc.pid, 0)
+            kill.assert_called_with(proc.pid, patrol.signal.SIGKILL)
+
+    def test_wrong_worktree_is_never_reset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            path = patrol.patrol_worktree_path(repo)
+            common = repo / ".git"
+            admin = common / "worktrees" / "fixture"
+            admin.mkdir(parents=True)
+            (admin / "gitdir").write_text(str(path / ".git"))
+            path.mkdir(parents=True)
+            for reason in ("attached", "foreign", "symlink"):
+                if reason == "symlink":
+                    path.rename(repo / "other")
+                    path.symlink_to(repo / "other")
+                def git(cwd, command, *args, **kwargs):
+                    if command == "symbolic-ref":
+                        return mock.Mock(returncode=int(reason != "attached"))
+                    self.assertEqual("rev-parse", command)
+                    result = {"--absolute-git-dir": admin, "--show-toplevel": path,
+                              "--git-common-dir": common if cwd == repo or reason != "foreign"
+                              else repo / "foreign"}[args[-1]]
+                    return mock.Mock(stdout=str(result), returncode=0)
+                with self.subTest(reason=reason), mock.patch.object(
+                        patrol, "git", side_effect=git), self.assertRaises(patrol.PatrolError):
+                    patrol.ensure_patrol_worktree(repo)
+
+    def run_fixture(self, *, code=0, refs="none", head="base", status_error=False,
+                    created_at="2099-01-01T00:00:00Z"):
+        heads = iter(["base", head])
+        def git(cwd, command, *args, **kwargs):
+            if command == "status" and status_error and cwd == worktree and kwargs.get("check", True):
+                raise patrol.PatrolError("status failed")
+            return mock.Mock(stdout=next(heads) if command == "rev-parse" else "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            worktree = patrol.patrol_worktree_path(repo)
+            args = patrol.build_parser().parse_args(["run"])
+            output = f"UI-UX-PATROL-RESULT: ok created={refs} report=none"
+            with mock.patch.multiple(
+                patrol, ensure_origin_main=mock.Mock(return_value="base"),
+                ensure_patrol_worktree=mock.Mock(return_value=worktree),
+                check_patrol_worktree=mock.Mock(), git=git,
+                collect_labeled_issues=mock.Mock(return_value=[]),
+                collect_recent_issues=mock.Mock(return_value=[]),
+                fetch_issue=mock.Mock(return_value=issue(1, created_at=created_at)),
+            ), mock.patch.object(patrol.shutil, "which", return_value="fake"), mock.patch.object(
+                patrol.AgentRun, "execute", return_value=(code, output)
+            ), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                return patrol._run_locked(args, repo, repo)
+
+    def test_success_line_cannot_hide_process_or_git_failures(self):
+        self.assertEqual(0, self.run_fixture())
+        self.assertEqual(2, self.run_fixture(code=7))
+        self.assertEqual(2, self.run_fixture(head="changed"))
+        with self.assertRaisesRegex(patrol.PatrolError, "status failed"):
+            self.run_fixture(status_error=True)
+
+    def test_only_unique_new_issues_count(self):
+        self.assertEqual(0, self.run_fixture(refs="#1"))
+        self.assertEqual(2, self.run_fixture(refs="#1,#1"))
+        self.assertEqual(2, self.run_fixture(refs="#1", created_at="2000-01-01T00:00:00Z"))
+
+    def test_status_shows_newest_eight_tickets_without_report(self):
+        tickets = [issue(i) for i in range(1, 10)] + [issue(10, body=patrol.REPORT_MARKER)]
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+                patrol, run=mock.Mock(return_value=mock.Mock(stdout="", returncode=0)),
+                git_common_dir=mock.Mock(return_value=Path(tmp)),
+                collect_labeled_issues=mock.Mock(return_value=tickets)), redirect_stdout(out):
+            patrol.cmd_status(mock.Mock(repo=Path(tmp)))
+        self.assertIn("відкритих тікетів патруля: 9", out.getvalue())
+        self.assertEqual([f"  #{i} t" for i in range(9, 1, -1)], out.getvalue().splitlines()[-8:])
 
 
 class LogsTest(unittest.TestCase):

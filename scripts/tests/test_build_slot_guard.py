@@ -322,7 +322,7 @@ class BuildSlotGuardTest(unittest.TestCase):
             stdout, stderr = runner.communicate(timeout=30)
             self.assertEqual(4, runner.returncode)
             time.sleep(0.2)
-            os.kill(decoy.pid, 0)  # кине ProcessLookupError, якщо сторож зачепив чуже
+            self.assertIsNone(decoy.poll(), "сторож зачепив чужий процес")
         finally:
             decoy.kill()
             decoy.wait()

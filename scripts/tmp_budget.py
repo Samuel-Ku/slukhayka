@@ -231,8 +231,10 @@ def _ignored(name: str, ignore) -> bool:
     return any(fnmatch.fnmatch(name, pattern) for pattern in ignore)
 
 
-def tree_bytes(directory: Path, ignore=()) -> int:
+def tree_bytes(directory: Path, ignore=(), *, follow_symlinks: bool = True) -> int:
     """Байти, які займе копія цього піддерева — рівно те, що копіює `copytree`.
+
+    Для прибирання follow_symlinks=False виключає цілі посилань.
 
     `copytree` без `symlinks=True` симлінк-файл копіює як його ціль, а в
     симлінк-ТЕКУ заходить і копіює вміст. Міра робить так само — інакше «вимір і
@@ -265,10 +267,10 @@ def tree_bytes(directory: Path, ignore=()) -> int:
             if _ignored(entry.name, ignore):
                 continue
             try:
-                if entry.is_dir(follow_symlinks=True):
+                if entry.is_dir(follow_symlinks=follow_symlinks):
                     pending.append((Path(entry.path), below))
-                elif entry.is_file(follow_symlinks=True):
-                    total += entry.stat(follow_symlinks=True).st_size
+                elif entry.is_file(follow_symlinks=follow_symlinks):
+                    total += entry.stat(follow_symlinks=follow_symlinks).st_size
             except OSError:
                 continue
     return total
@@ -382,7 +384,8 @@ def process_alive(pid: int) -> bool:
 
 def owner_pid(directory: Path) -> int | None:
     try:
-        return int((directory / OWNER_MARKER).read_text(encoding="utf-8").strip())
+        pid = int((directory / OWNER_MARKER).read_text(encoding="utf-8").strip())
+        return pid if 0 < pid < 2**31 else None
     except (OSError, ValueError):
         return None
 
@@ -430,7 +433,7 @@ def sweep_stale(directory: Path, prefixes=OWN_PREFIXES, *, grace: int = STALE_GR
             continue
         if not stale(entry, grace=grace, now=now, alive=alive):
             continue
-        size = tree_bytes(entry)
+        size = tree_bytes(entry, follow_symlinks=False)
         try:
             remove(entry)
         except OSError as error:
@@ -540,6 +543,8 @@ def sweep_scratch(prefix: str, base: Path | None = None, *, relocate: str | None
     зникнути від нашого прогону. Спільний `OWN_PREFIXES` — інша річ: там
     прибирає той, хто вже прибирає дерева мутацій, і саме тому префікси там.
     """
+    if prefix not in SCRATCH_PREFIXES:
+        raise BudgetError("Невідомий префікс теки прогону: %r" % prefix)
     freed = sweep_stale(scratch_root(base, relocate=relocate), (prefix,), grace=grace)
     for path, size in freed:
         announce("прибрано застарілу теку прогону %s (%s) — прибирання в ній живе лише "
@@ -558,7 +563,7 @@ def claim_scratch(prefix: str, base: Path | None = None, *, relocate: str | None
     мусить бути скрипт-обгортка, а не короткоживучий процес, який теку створив.
     """
     root = scratch_root(base, relocate=relocate)
-    sweep_scratch(prefix, base=root, grace=grace)
+    sweep_scratch(prefix, base=root, relocate="", grace=grace)
     return claim(root, prefix, pid)
 
 
@@ -610,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(claim_scratch(arguments.prefix, base=arguments.tmpdir,
                                 pid=arguments.owner_pid))
-    except BudgetError as error:
+    except (BudgetError, OSError) as error:
         print("tmp_budget: %s" % error, file=sys.stderr)
         return 2
     return 0

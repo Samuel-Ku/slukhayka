@@ -21,9 +21,10 @@ class FactoryProfileTest(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         # Git URL rewrites in the runner's user config are not fixture data.
         environment = patch.dict(os.environ, {
+            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
             "HOME": str(self.root / "home"),
             "XDG_CONFIG_HOME": str(self.root / "config"),
-        })
+        }, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
 

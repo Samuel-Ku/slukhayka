@@ -646,9 +646,9 @@ def archive_branch(name, sha, *, root, now, taken=()):
             "локальна гілка вказує не на заархівований sha — не видаляю"
         )
         return record
-    local = git("branch", "-D", name, check=False)
-    if local.returncode != 0:
-        record["error"] = f"локально не видалено: {last_line(local)}"
+    error = delete_local_ref(name, sha, root)
+    if error:
+        record["error"] = f"локально не видалено: {error}"
         return record
     record["removed_local"] = True
     record["ok"] = True
@@ -679,6 +679,10 @@ def archive_candidate(decision, *, stale_days=DEFAULT_STALE_DAYS,
         return None, f"свіжа (менше {stale_days} днів)"
     worktree = decision.get("worktree") or {}
     if worktree:
+        if worktree.get("main") or worktree.get("current"):
+            return None, "головне або поточне дерево"
+        if worktree.get("status_failed"):
+            return None, "стан worktree невідомий"
         if worktree.get("dirty"):
             return None, "worktree брудний"
         if worktree.get("ignored_blocking"):
@@ -912,6 +916,9 @@ def pr_verdict(pr, now, close_days, owner=None):
         "failed": [check_name(check) for check in failed],
     }
     author = str((pr.get("author") or {}).get("login") or "")
+    if drafted and (not owner or not author):
+        base.update(verdict="keep", reason="власника або автора не встановлено")
+        return base
     if owner and author and author != owner:
         base.update(verdict="keep", reason="чужий автор — не закриваємо")
         return base
@@ -1407,6 +1414,12 @@ def publish_report_pr(markdown, *, path=REPORT_PATH, branch=REPORT_BRANCH):
     if run(["git", "fetch", "origin", DEFAULT_MAIN], check=False, cwd=root).returncode != 0:
         return 0, "fetch origin не вдався — звіт не публікую"
 
+    ref = f"refs/heads/{branch}"
+    remote = git("ls-remote", "--refs", "origin", ref, check=False, cwd=root)
+    if remote.returncode:
+        return 0, f"стан гілки невідомий: {last_line(remote)}"
+    expected = remote.stdout.partition("\t")[0]
+
     def plumbing(args, input_bytes=None):
         return subprocess.run(
             ["git", *args], cwd=root, input=input_bytes,
@@ -1450,14 +1463,10 @@ def publish_report_pr(markdown, *, path=REPORT_PATH, branch=REPORT_BRANCH):
         return 0, f"commit-tree не вдався: {commit.stderr.decode().strip()}"
     sha = commit.stdout.decode().strip()
 
-    pushed = run(["git", "push", f"--force-with-lease={branch}:", "origin",
-                  f"{sha}:refs/heads/{branch}"], check=False, cwd=root)
+    pushed = run(["git", "push", f"--force-with-lease={ref}:{expected}", "origin",
+                  f"{sha}:{ref}"], check=False, cwd=root)
     if pushed.returncode != 0:
-        # Порожній lease відкидає НОВУ гілку; повтор без нього — те, що треба.
-        pushed = run(["git", "push", "--force", "origin",
-                      f"{sha}:refs/heads/{branch}"], check=False, cwd=root)
-        if pushed.returncode != 0:
-            return 0, f"гілку не запушено: {last_line(pushed)}"
+        return 0, f"гілку не запушено: {last_line(pushed)}"
 
     existing = run(
         ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number"],
@@ -1590,7 +1599,9 @@ def claim_records(common_dir):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
+            record = {}
+        if not isinstance(record, dict):
+            record = {}
         record.setdefault("issue", path.stem)
         records.append(record)
     return records
@@ -1671,6 +1682,7 @@ def collect_worktrees(common_dir, root, now=None):
             stamps.append(file_mtime(common_dir / "logs" / "refs" / "heads" / branch))
         stamps = [stamp for stamp in stamps if stamp]
         touched = max(stamps) if stamps else None
+        status_failed = False
         if path.is_dir():
             status = run(["git", "status", "--porcelain"], check=False, cwd=path)
             rows = [row for row in status.stdout.splitlines() if row.strip()]
@@ -1679,6 +1691,7 @@ def collect_worktrees(common_dir, root, now=None):
                 ["git", "status", "--porcelain", "--ignored=matching"],
                 check=False, cwd=path,
             )
+            status_failed = bool(status.returncode or kept_ignored.returncode)
             ignored = [
                 row[3:].strip() for row in kept_ignored.stdout.splitlines()
                 if row.startswith("!!")
@@ -1698,6 +1711,7 @@ def collect_worktrees(common_dir, root, now=None):
                 "main": index == 0,
                 "current": _within(path, root) and _within(root, path),
                 "external": not _within(path, main_path),
+                "status_failed": status_failed,
                 "dirty": dirty,
                 "ignored": ignored,
                 "ignored_blocking": blocking,
@@ -1851,6 +1865,8 @@ def decide_local(branch, *, protect=(), main=DEFAULT_MAIN, claims=(), fresh_hour
             return keep("worktree залочено")
         if worktree["external"]:
             return keep("worktree поза репозиторієм — прибирається руками")
+        if worktree.get("status_failed"):
+            return keep("стан worktree невідомий")
         if worktree["dirty"]:
             return keep("worktree брудний (%d змін) — спершу розібрати їх" % worktree["dirty"])
         if worktree.get("ignored_blocking"):
@@ -1875,12 +1891,49 @@ def fetch_origin(slug=None):
     return True
 
 
+def delete_local_ref(name, sha, root):
+    ref = f"refs/heads/{name}"
+    occupied = git("for-each-ref", "--format=%(worktreepath)", ref, cwd=root, check=False)
+    if occupied.returncode or occupied.stdout.strip():
+        return "гілка зайнята або стан worktree невідомий"
+    # Під час rebase або bisect HEAD від'єднано: %(worktreepath) порожній.
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=root, check=False)
+    if common.returncode or not common.stdout.strip():
+        return "спільний каталог Git невідомий"
+    directory = Path(common.stdout.strip())
+    try:
+        linked = directory / "worktrees"
+        roots = [directory, *linked.iterdir()] if linked.is_dir() else [directory]
+        for gitdir in roots:
+            for marker in ("rebase-merge/head-name", "rebase-apply/head-name",
+                           "rebase-merge/update-refs", "BISECT_START"):
+                try:
+                    lines = (gitdir / marker).read_bytes().splitlines()
+                except FileNotFoundError:
+                    continue
+                if os.fsencode(ref) in lines or os.fsencode(name) in lines:
+                    return "гілка зайнята rebase або bisect"
+    except OSError:
+        return "стан worktree невідомий"
+    result = git("update-ref", "--no-deref", "-d", ref, sha, cwd=root, check=False)
+    return last_line(result) if result.returncode else ""
+
+
 def remove_local(item, root=None):
     """Прибрати worktree (без --force) і по ньому гілку. Порядок саме такий."""
     record = {"name": item["name"], "removed_worktree": False, "removed_branch": False,
               "error": ""}
+    ref = "refs/heads/" + item["name"]
+    current = git("rev-parse", "--verify", "--quiet", ref, cwd=root, check=False)
+    if current.returncode or not item.get("sha") or current.stdout.strip() != item["sha"]:
+        record["error"] = "локальна гілка змінилася після збору фактів"
+        return record
     worktree = item.get("worktree")
     if worktree and not worktree.get("prunable"):
+        head = git("symbolic-ref", "-q", "HEAD", cwd=worktree["path"], check=False)
+        if head.returncode or head.stdout.strip() != ref:
+            record["error"] = "гілка worktree змінилася після збору фактів"
+            return record
         # `git worktree remove` звіряє шлях зі СВОЇМ записом: абсолютний шлях із
         # NFD-імʼям теки (macOS) не збігається, і git каже «is not a working
         # tree» — хоч дерево на місці (виміряно 2026-12-05: 56 review-worktree
@@ -1898,9 +1951,9 @@ def remove_local(item, root=None):
             record["error"] = f"worktree не прибрано: {last_line(result)}"
             return record
         record["removed_worktree"] = True
-    result = git("branch", "-D", item["name"], check=False)
-    if result.returncode != 0:
-        record["error"] = f"гілку не видалено: {last_line(result)}"
+    error = delete_local_ref(item["name"], item["sha"], root)
+    if error:
+        record["error"] = f"гілку не видалено: {error}"
         return record
     record["removed_branch"] = True
     return record

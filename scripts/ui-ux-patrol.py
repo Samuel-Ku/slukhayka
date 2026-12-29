@@ -116,8 +116,8 @@ FOCUSES = (
         "title": "Огляд, каталог, добірки, пошук, серії",
         "brief": (
             "Огляд і каталог: добірки (ADR-0012/0013), пошук по всіх джерелах "
-            "(ADR-0040), рекомендації, рядки AllBooks, серії та всесвіти "
-            "(ADR-0025), порожні стани й чесність часткових результатів."
+            "(ADR-0040), рекомендації, рядки AllBooks, серії та всесвіти, "
+            "порожні стани й чесність часткових результатів."
         ),
     },
     {
@@ -406,7 +406,7 @@ def is_created_after(issue: dict, start: datetime) -> bool:
         created = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return False
-    return created >= start
+    return created.tzinfo is not None and created >= start
 
 
 def validate_created_issues(
@@ -437,9 +437,12 @@ def validate_created_issues(
             problems.append(f"#{number}: немає мітки ready-for-agent")
         if LABEL not in labels:
             problems.append(f"#{number}: немає мітки {LABEL}")
-        if "## Доказ" not in body:
+        evidence = re.search(
+            r"^##[ \t]+Доказ[ \t]*\r?\n(.*?)(?=^#{1,2}[ \t]+|\Z)", body, re.M | re.S
+        )
+        if not evidence:
             problems.append(f"#{number}: немає розділу «Доказ»")
-        if not re.search(r"[\w./-]+\.\w+:\d+", body):
+        if not evidence or not re.search(r"[\w./-]+\.\w+:\d+", evidence[1]):
             problems.append(f"#{number}: немає жодного доказу file:line")
         keys = [match.group(1) for match in TICKET_MARKER_RE.finditer(body)]
         if not keys:
@@ -474,10 +477,13 @@ def parse_contract_refs(tail: str) -> tuple[list[int] | None, int | None]:
     created: list[int] | None = None
     match = CREATED_REF_RE.search(tail or "")
     if match:
-        raw = match.group(1).strip("`.,;")
+        raw = match.group(1).strip().strip("`.,;")
         if raw.lower() in {"none", "0", "-"}:
             created = []
-        else:
+        elif re.fullmatch(
+            r"#?[1-9][0-9]*(?:(?:\s*[,;]\s*|\s+(?:(?:і|та|and)\s+)?)#?[1-9][0-9]*)*",
+            raw,
+        ):
             created = [int(number) for number in ISSUE_NUMBER_RE.findall(raw)]
 
     report: int | None = None
@@ -552,11 +558,10 @@ def render_service_unit(repo: Path) -> str:
     """Юніт, який виконує скрипт із `origin/main`, а не з робочого дерева."""
     repo_path = str(repo)
     exec_start = (
-        "/usr/bin/env bash -c 'cd "
-        f"{repo_path} && GIT_TERMINAL_PROMPT=0 git fetch --prune --force "
+        "/usr/bin/env bash -o pipefail -c 'GIT_TERMINAL_PROMPT=0 git fetch --prune --force "
         f"{REPO_URL} refs/heads/main:refs/remotes/origin/main && "
         f"git show origin/main:scripts/ui-ux-patrol.py | python3 - run "
-        f"--repo {repo_path}'"
+        "--repo .'"
     )
     return textwrap.dedent(
         f"""\
@@ -760,18 +765,29 @@ def patrol_worktree_path(repo: Path) -> Path:
     return repo / ".worktrees" / WORKTREE_NAME
 
 
+def check_patrol_worktree(repo: Path, path: Path) -> None:
+    common = git_common_dir(repo).resolve()
+    git_dir = Path(git(path, "rev-parse", "--absolute-git-dir").stdout.strip()).resolve()
+    if (
+        path != patrol_worktree_path(repo)
+        or path.resolve() != path.absolute()
+        or Path(git(path, "rev-parse", "--show-toplevel").stdout.strip()) != path
+        or git_common_dir(path).resolve() != common
+        or git_dir.parent != common / "worktrees"
+        or not (git_dir / "gitdir").is_file()
+        or Path((git_dir / "gitdir").read_text().strip()) != path / ".git"
+        or git(path, "symbolic-ref", "-q", "HEAD", check=False).returncode != 1
+    ):
+        raise PatrolError(f"{path} не є відокремленою копією патруля — не чіпаю")
+
+
 def ensure_patrol_worktree(repo: Path) -> Path:
     """Виділена копія `origin/main`; чужу/зламану копію не чіпаємо."""
     path = patrol_worktree_path(repo)
+    if path.resolve() != path.absolute():
+        raise PatrolError(f"{path} містить символічне посилання — не чіпаю")
     if path.exists():
-        top = run(
-            ["git", "-C", str(path), "rev-parse", "--show-toplevel"], check=False
-        )
-        if top.returncode != 0 or Path(top.stdout.strip()).resolve() != path.resolve():
-            raise PatrolError(
-                f"{path} існує, але не є окремою копією патруля — не чіпаю; "
-                "прибери її вручну"
-            )
+        check_patrol_worktree(repo, path)
         git(path, "reset", "--hard", "origin/main")
         git(path, "clean", "-fdx")
         return path
@@ -912,13 +928,15 @@ class AgentRun:
                 except ProcessLookupError:
                     pass
                 try:
-                    proc.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    proc.wait()
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline:
+                        proc.poll()  # reap the leader before probing the group
+                        os.killpg(proc.pid, 0)
+                        time.sleep(0.1)
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
                 code = 124
             reader.join(timeout=10)
             self.tail = "".join(chunks)[-200_000:]
@@ -1081,7 +1099,7 @@ def smoke_headless(dsh: str, *, model_env: dict[str, str] | None = None) -> None
         timeout=240,
         check=False,
     )
-    if "READY" not in (proc.stdout or ""):
+    if proc.returncode or (proc.stdout or "").strip() != "READY":
         raise PatrolError(
             "димовий прогін не дав READY — перевір ~/.dsh/.credentials.yaml: "
             + (proc.stdout or proc.stderr).strip()[-500:]
@@ -1170,7 +1188,12 @@ def write_env_file(
         # #1662 — fchmod одразу: для вже наявного файла з 0644 create-права не
         # діють, і без цього секрет ліг би у світ до chmod після запису.
         os.fchmod(fd, 0o600)
-        os.write(fd, payload.encode("utf-8"))
+        remaining = memoryview(payload.encode("utf-8"))
+        while remaining:
+            written = os.write(fd, remaining)
+            if not written:
+                raise PatrolError(f"не вдалося дописати {path}")
+            remaining = remaining[written:]
     finally:
         os.close(fd)
     path.chmod(0o600)
@@ -1222,6 +1245,7 @@ def _run_locked(args: argparse.Namespace, repo: Path, logs_dir: Path) -> int:
 
     ensure_origin_main(repo)
     worktree = ensure_patrol_worktree(repo)
+    initial_head = git(worktree, "rev-parse", "HEAD").stdout.strip()
 
     try:
         known_issues = collect_labeled_issues(repo, state="all")
@@ -1229,7 +1253,7 @@ def _run_locked(args: argparse.Namespace, repo: Path, logs_dir: Path) -> int:
         print(f"УВАГА: не прочитав наявні тікети патруля: {exc}", file=sys.stderr)
         known_issues = []
     open_keys, closed_keys = split_known_keys(known_issues)
-    main_status_before = git(repo, "status", "--porcelain", check=False).stdout
+    main_status_before = git(repo, "status", "--porcelain").stdout
 
     prompt = render_prompt(
         repo=worktree,
@@ -1253,6 +1277,8 @@ def _run_locked(args: argparse.Namespace, repo: Path, logs_dir: Path) -> int:
     problems: list[str] = []
     if code == 124:
         problems.append("агент перевищив таймаут")
+    elif code:
+        problems.append(f"агент завершився з кодом {code}")
     if verdict is None:
         problems.append("агент не надрукував контрактний рядок результату")
     elif verdict == "blocked":
@@ -1260,13 +1286,14 @@ def _run_locked(args: argparse.Namespace, repo: Path, logs_dir: Path) -> int:
     elif verdict == "ok-partial":
         print("агент повідомив ok-partial — дивись звіт")
 
-    dirty = git(worktree, "status", "--porcelain", check=False).stdout.strip()
-    if dirty:
+    check_patrol_worktree(repo, worktree)
+    dirty = git(worktree, "status", "--porcelain").stdout.strip()
+    if dirty or git(worktree, "rev-parse", "HEAD").stdout.strip() != initial_head:
         problems.append("агент змінив файли в робочій копії — контракт порушено")
-        git(worktree, "reset", "--hard", "origin/main", check=False)
-        git(worktree, "clean", "-fdx", check=False)
+        git(worktree, "reset", "--hard", initial_head)
+        git(worktree, "clean", "-fdx")
 
-    main_status_after = git(repo, "status", "--porcelain", check=False).stdout
+    main_status_after = git(repo, "status", "--porcelain").stdout
     if main_status_after != main_status_before:
         problems.append(
             "головне дерево hub змінилося під час прогону — авторство не "
@@ -1285,9 +1312,16 @@ def _run_locked(args: argparse.Namespace, repo: Path, logs_dir: Path) -> int:
                 "агент не назвав номери створених тікетів (created=<#…|none>)"
             )
     else:
-        for number in declared_created:
+        known_numbers = {i["number"] for i in known_issues}
+        if len(set(declared_created)) != len(declared_created):
+            problems.append("повторені номери створених тікетів")
+        for number in dict.fromkeys(declared_created):
             try:
-                created.append(fetch_issue(repo, number))
+                ticket = fetch_issue(repo, number)
+                if number in known_numbers or not is_created_after(ticket, started):
+                    problems.append(f"#{number}: не підтверджено створення під час прогону")
+                else:
+                    created.append(ticket)
             except PatrolError as exc:
                 problems.append(f"не прочитав задекларований тікет #{number}: {exc}")
 
@@ -1400,8 +1434,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         print("логів ще немає")
     try:
         issues = collect_labeled_issues(repo, state="open")
+        issues = [i for i in issues if not is_report_issue(i)]
+        issues.sort(key=lambda i: (i.get("createdAt") or "", i["number"]), reverse=True)
         print(f"відкритих тікетів патруля: {len(issues)}")
-        for issue in issues[-8:]:
+        for issue in issues[:8]:
             print(f"  #{issue['number']} {issue['title']}")
     except PatrolError as exc:
         print(f"тікети не прочитано: {exc}")

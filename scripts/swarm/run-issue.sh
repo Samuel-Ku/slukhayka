@@ -61,7 +61,9 @@ SLUG=""; TIMEOUT_MIN=90; OWNER="${SWARM_OWNER:-swarm-hub}"; DRY_RUN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --slug) SLUG="${2:?}"; shift 2 ;;
-    --timeout-min) TIMEOUT_MIN="${2:?}"; shift 2 ;;
+    --timeout-min)
+      [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { echo "--timeout-min requires a positive integer" >&2; exit 2; }
+      TIMEOUT_MIN=$2; shift 2 ;;
     --owner) OWNER="${2:?}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -163,13 +165,13 @@ bash scripts/swarm/build-prompt.sh \
 #   * hub гасить цю групу ЯВНО після кожного запуску (нижче), і робить це
 #     навіть тоді, коли задача завершилась сама — повторне вбивство мертвої
 #     групи нічого не робить.
-JOB_TAG="$ISSUE-$WORKER-$STAMP"
+JOB_TAG="$ISSUE-$WORKER-$STAMP-$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 REMOTE_JOB='source $HOME/swarm/env.sh && cd "$REPO_DIR" && mkdir -p $HOME/.swarm-jobs'\
 ' && echo $$ > $HOME/.swarm-jobs/'"$JOB_TAG"'.pid'\
-' && exec nice -n 10 ionice -c2 -n7 env DSH_PERMISSION_MODE=danger-full-access timeout -k 30 '"$TIMEOUT_MIN"'m dsh --profile headless -'
+' && exec nice -n 10 ionice -c2 -n7 env SWARM_JOB_TAG='"$JOB_TAG"' DSH_PERMISSION_MODE=danger-full-access timeout -k 30 '"$TIMEOUT_MIN"'m dsh --profile headless -'
 REMOTE_STOP='p=$HOME/.swarm-jobs/'"$JOB_TAG"'.pid; if [ -f "$p" ]; then pid=$(cat "$p");'\
 ' if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then'\
-' if grep -qa dsh /proc/"$pid"/cmdline 2>/dev/null; then'\
+' if grep -zFqx "SWARM_JOB_TAG='"$JOB_TAG"'" /proc/"$pid"/environ 2>/dev/null; then'\
 ' kill -TERM -"$pid" 2>/dev/null; sleep 2; kill -KILL -"$pid" 2>/dev/null; echo "swarm-stop: групу $pid погашено";'\
 ' else echo "swarm-stop: pid $pid не наш — не чіпаю"; fi;'\
 ' else echo "swarm-stop: група вже мертва"; fi; rm -f "$p"; fi'
@@ -209,10 +211,6 @@ if ! ssh -T "${SSH_BASE[@]}" "$WORKER" '$HOME/swarm/bin/gh auth status' >/dev/nu
   exit 3
 fi
 
-python3 scripts/agent-work-claim.py acquire "$ISSUE" --owner "$OWNER" \
-  --reservation "swarm-$WORKER" >/dev/null \
-  || fail "резервування не вдалося (код 2 = зайнято; якщо копія agent-work-claim.py старіша за origin/main — онови дерево)"
-
 # Резервування, яке ніщо не знімає, назавжди блокує тікет: у пілоті невдала
 # диспетчеризація #1286 (протермінований ключ, exit 1 за 0 хв) лишила запис, і
 # повторний запуск упав на власній перевірці вище. Тому якщо роботи фактично не
@@ -236,6 +234,22 @@ release_claim() {
   fi
 }
 
+python3 scripts/agent-work-claim.py acquire "$ISSUE" --owner "$OWNER" \
+  --reservation "swarm-$WORKER" >/dev/null \
+  || fail "резервування не вдалося (код 2 = зайнято; якщо копія agent-work-claim.py старіша за origin/main — онови дерево)"
+
+# Звільнення висить на EXIT-пастці, а не лише на хвості скрипта: hub, убитий
+# сигналом посеред диспетчу (SIGTERM/SIGHUP), до хвоста не дійде, а запис
+# лишиться назавжди й заблокує тікет для того самого скрипта — рівно пастка, на
+# якій спіткнувся #1286 (знахідка огляду #1351, п.1). Змінні на цей момент
+# можуть бути не встановлені, тож беремо `${RC:-1}`: невідомість трактуємо як
+# невдачу. SIGKILL накрити неможливо — такий запис знімає координатор вручну
+# (це названо в docs/agents/swarm.md).
+trap '[ -z "${HB_PID:-}" ] || kill "$HB_PID" 2>/dev/null || true
+      if [ "${RC:-1}" -ne 0 ] || [ -z "${RESULT_LINE:-}" ] || [ "${BRANCH_PRESENT:-0}" -eq 0 ]; then
+        release_claim
+      fi' EXIT
+
 gh issue comment "$ISSUE" --body "$(printf '%s\n' \
   "<!-- swarm:claim -->" \
   "**Сварм:** тікет узято на воркері \`$WORKER\` (hub $(hostname), власник \`$OWNER\`)." \
@@ -257,23 +271,13 @@ heartbeat() {
 STARTED="$(date +%s)"
 say "dispatch -> $WORKER (timeout ${TIMEOUT_MIN}m), log: $LOG"
 heartbeat "$STARTED" & HB_PID=$!
-# Звільнення висить на EXIT-пастці, а не лише на хвості скрипта: hub, убитий
-# сигналом посеред диспетчу (SIGTERM/SIGHUP), до хвоста не дійде, а запис
-# лишиться назавжди й заблокує тікет для того самого скрипта — рівно пастка, на
-# якій спіткнувся #1286 (знахідка огляду #1351, п.1). Змінні на цей момент
-# можуть бути не встановлені, тож беремо `${RC:-1}`: невідомість трактуємо як
-# невдачу. SIGKILL накрити неможливо — такий запис знімає координатор вручну
-# (це названо в docs/agents/swarm.md).
-trap 'kill "$HB_PID" 2>/dev/null || true
-      if [ "${RC:-1}" -ne 0 ] || [ -z "${RESULT_LINE:-}" ] || [ "${BRANCH_PRESENT:-0}" -eq 0 ]; then
-        release_claim
-      fi' EXIT
 
 set +e
 "${SSH_CMD[@]}" <"$PROMPT" 2>&1 | tee "$LOG"
 RC="${PIPESTATUS[0]}"
 set -e
 kill "$HB_PID" 2>/dev/null || true
+unset HB_PID
 
 ELAPSED="$(( ($(date +%s) - STARTED) / 60 ))m"
 RESULT_LINE="$(grep -E '^SWARM-RESULT:' "$LOG" | tail -1 || true)"

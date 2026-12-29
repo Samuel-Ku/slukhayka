@@ -70,8 +70,8 @@ if [[ ${#changed_files[@]} -eq 0 ]]; then
     printf '%s\n' "Base ref '$base_ref' is unavailable; running the full suite." >&2
     run_full_suite
   fi
-  git diff --name-only "$base_ref" -- > "$scratch/changed-files"
-  git ls-files --others --exclude-standard >> "$scratch/changed-files"
+  git diff --name-only "$base_ref" -- > "$scratch/changed-files" || exit $?
+  git ls-files --others --exclude-standard >> "$scratch/changed-files" || exit $?
   while IFS= read -r path; do
     [[ -n "$path" ]] && changed_files+=("$path")
   done < "$scratch/changed-files"
@@ -81,18 +81,35 @@ selector_arguments=("$selector" --root "$repo_root" select)
 for path in "${changed_files[@]}"; do
   selector_arguments+=(--changed-file "$path")
 done
-selection=$(python3 "${selector_arguments[@]}") || exit $?
-
-if [[ $(python3 -c 'import json,sys; print("yes" if json.loads(sys.argv[1])["fullSuite"] else "no")' "$selection") == yes ]]; then
-  reason=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["reason"])' "$selection")
-  printf '%s\n' "Changed-test selection fell back to the full suite: $reason"
-  run_full_suite
-fi
-
-# A diff that touches documentation only cannot change a test's behaviour, and
-# select says so by naming no partitions and no checks (#1493). Running the
-# matrix here would spend a lane-wide slot on a commit no test can witness.
-if [[ $(python3 -c 'import json,sys; payload=json.loads(sys.argv[1]); print("yes" if not payload["partitions"] and not payload.get("checks") else "no")' "$selection") == yes ]]; then
+python3 "${selector_arguments[@]}" > "$scratch/selection.json" || exit $?
+# Keep the entire selection out of argv. Finish all writes before starting a check.
+mode=$(python3 -c '
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+payload = json.load(sys.stdin)
+partitions = payload["partitions"]
+checks = payload.get("checks", [])
+with (root / "selection").open("w") as out:
+    for partition, classes in partitions.items():
+        names = ",".join(classes)
+        # A single Linux argument is limited to 128 KiB on 4 KiB pages.
+        # Without the property Gradle runs the entire named partition.
+        if len(("-Ptest.selectedClasses=" + names).encode()) >= 131072:
+            names = ""
+        print(partition, names, sep="\t", file=out)
+for name, values in (("checks", checks), ("script-modules", payload.get("scriptModules", []))):
+    with (root / name).open("w") as out:
+        for value in values:
+            print(value, file=out)
+if payload["fullSuite"]:
+    print("full", payload["reason"])
+elif partitions or checks:
+    print("selected")
+else:
+    print("docs")
+' "$scratch" < "$scratch/selection.json") || exit $?
+if [[ $mode == docs ]]; then
   printf '%s\n' "Documentation-only diff: no test partitions to run."
   exit 0
 fi
@@ -108,31 +125,12 @@ for path in "${changed_files[@]}"; do
     app/src/main/java/*) androidtest_compile=yes ;;
   esac
 done
-python3 -c '
-import json, sys
-payload = json.loads(sys.argv[1])
-for partition, classes in payload["partitions"].items():
-    print(partition + "\t" + " ".join(classes))
-' "$selection" > "$scratch/selection"
-
-python3 -c '
-import json, sys
-for check in json.loads(sys.argv[1]).get("checks", []):
-    print(check)
-' "$selection" > "$scratch/checks"
-
-python3 -c '
-import json, sys
-for module in json.loads(sys.argv[1]).get("scriptModules", []):
-    print(module)
-' "$selection" > "$scratch/script-modules"
-
 # Share the first partition's JVM. Mixed diffs still compile before npm
 # or Python, and a failed compile must stop the run there.
-if [[ $androidtest_compile == yes ]]; then
+if [[ $mode == selected && $androidtest_compile == yes ]]; then
   printf '%s\n' "Production Kotlin changed: also compiling :app:compileDebugAndroidTestKotlin"
   if [[ -s "$scratch/checks" || ! -s "$scratch/selection" ]]; then
-    printf '%s\n' :app:compileDebugAndroidTestKotlin > "$scratch/gradle-arguments"
+    printf '%s\n' :app:compileDebugAndroidTestKotlin > "$scratch/gradle-arguments" || exit $?
     SLUKHAYKA_GRADLE_ARGS_FILE="$scratch/gradle-arguments" \
       "$repo_root/scripts/test-all.sh" || exit $?
     androidtest_compile=no
@@ -165,7 +163,12 @@ while IFS= read -r check; do
       exit 2
       ;;
   esac
-done < "$scratch/checks"
+done < "$scratch/checks" || exit $?
+
+if [[ $mode == full\ * ]]; then
+  printf '%s\n' "Changed-test selection fell back to the full suite: ${mode#full }"
+  run_full_suite
+fi
 
 while IFS="$(printf '\t')" read -r partition classes; do
   case "$partition" in
@@ -184,8 +187,9 @@ while IFS="$(printf '\t')" read -r partition classes; do
       androidtest_compile=no
     fi
     printf '%s\n' "$task"
-  } > "$scratch/gradle-arguments"
-  selected_classes=$(printf '%s' "$classes" | tr ' ' ',')
-  printf '%s\n' "-Ptest.selectedClasses=$selected_classes" >> "$scratch/gradle-arguments"
+  } > "$scratch/gradle-arguments" || exit $?
+  if [[ -n $classes ]]; then
+    printf '%s\n' "-Ptest.selectedClasses=$classes" >> "$scratch/gradle-arguments" || exit $?
+  fi
   SLUKHAYKA_GRADLE_ARGS_FILE="$scratch/gradle-arguments" "$repo_root/scripts/test-all.sh" || exit $?
 done < "$scratch/selection"

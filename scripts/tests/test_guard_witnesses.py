@@ -425,6 +425,28 @@ class RefusalTest(FixtureBase):
 
         self.assertIn("САМ ТЕСТ сторожа", blocked)
 
+    def test_self_edits_include_decorators_overlaps_aliases_and_shifted_lines(self):
+        file = OWN_TEST_LINE.file
+        heading = "class WitnessTest(unittest.TestCase):\n"
+        prefix = heading + "    def test_the_subject_still_answers_42(self):\n"
+        for test, edits in (
+            (SKIPPED, (edit(file, "@unittest.skip", "@unittest.skipIf"),)),
+            (WITNESS, (edit(file, prefix, prefix + "        self.fail()\n"),)),
+            (WITNESS, (edit("./" + file, OWN_TEST_LINE.find, OWN_TEST_LINE.replace),)),
+            (WITNESS, (edit("./" + file, heading, "\n\n" + heading), OWN_TEST_LINE)),
+        ):
+            with self.subTest(edits=edits):
+                path, span = w.guard_module(self.root, test)
+                with self.assertRaisesRegex(w.GuardError, "САМ ТЕСТ"):
+                    w.apply_edits(self.root, str(path.relative_to(self.root)), span, edits)
+
+    def test_runner_and_artifact_must_agree(self):
+        for status, failures, expected in ((0, 0, "green"), (1, 1, "red"), (1, 0, "unknown"),
+                                           (0, 1, "unknown"), (-9, 1, "unknown"),
+                                           (2, 1, "unknown")):
+            counts = dict(tests=1, skipped=0, failures=failures, errors=0)
+            self.assertEqual(expected, w.outcome_of(status, counts, "").state)
+
     def test_a_guard_that_is_red_without_a_mutation_is_an_unknown(self):
         blocked = self.refusal(entry(RED, REDDENS))
 
@@ -585,9 +607,8 @@ class RegistryTest(unittest.TestCase):
     def test_no_entry_mutates_the_lines_of_its_own_test(self):
         for guard in w.GUARDS:
             path, span = w.guard_module(w.ROOT, guard.test)
-            relative = str(path.relative_to(w.ROOT))
             for one in guard.edits:
-                if one.file != relative:
+                if (w.ROOT / one.file).resolve() != path.resolve():
                     continue
                 with self.subTest(guard=guard.test, find=one.find):
                     self.assertFalse(w.inside_test(path.read_text(encoding="utf-8"),

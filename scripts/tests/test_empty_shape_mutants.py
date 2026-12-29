@@ -217,6 +217,32 @@ class FailClosedTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
 
+    def test_a_linked_script_cannot_be_mutated_in_place(self):
+        root = self.fixture(
+            "# gate.sh\nimport unittest\nclass Gate(unittest.TestCase):\n"
+            "    def test_runs(self): self.assertTrue(True)\n"
+        )
+        target = root / "other" / "gate.sh"
+        target.parent.mkdir()
+        shutil.copy(root / "scripts" / target.name, target)
+        before = target.read_bytes()
+        report = esm.check(target, TESTS_DIR, root)
+        self.assertEqual(before, target.read_bytes())
+        self.assertIn("поза копією", report.blocked[0])
+
+    def test_signal_is_not_a_kill(self):
+        root = self.fixture(
+            "# gate.sh\nimport unittest\nclass Gate(unittest.TestCase):\n"
+            "    def test_runs(self): self.assertTrue(True)\n"
+        )
+        with mock.patch.object(esm.subprocess, "run", side_effect=[
+            mock.Mock(returncode=0, stderr="", stdout=""),
+            mock.Mock(returncode=-9, stderr="", stdout=""),
+        ]):
+            report = esm.check(root / "scripts" / "gate.sh", TESTS_DIR, root)
+        self.assertEqual([], report.verdicts)
+        self.assertIn("сигналом 9", report.blocked[0])
+
     def test_a_script_without_a_witness_is_refused_not_ignored(self):
         root = self.fixture("import unittest\n")
         (root / "scripts" / "tests" / "test_gate.py").unlink()

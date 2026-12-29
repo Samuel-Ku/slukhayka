@@ -6,7 +6,7 @@
 там, де git не може створити `.git` (пісочниця цього чату — саме такий випадок).
 
   * `PlanTest` — що зробити з фактами: чисті й позаду — fast-forward; брудне
-    дерево fast-forward не зупиняє (відмову назве сам git); власні коміти на
+    дерево пропускається; власні коміти на
     `main` — рішення людини, а на смузі — merge; немає бази — невідомість;
   * `CommandTest` — `plan --state`: коди 0/1/2 і те, що `--quiet` ховає лише
     зроблене, а не те, що лишилося людині;
@@ -24,6 +24,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 # Хук і CI можуть запускати ці тести з GIT_DIR/GIT_INDEX_FILE у оточенні. Тоді
 # `git init` і `git commit` у тимчасових репозиторіях працюють зі СПРАВЖНІМ
@@ -42,7 +43,7 @@ sync = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sync)
 
 
-def facts(behind=0, ahead=0, branch="main", lanes=(), dirty=None):
+def facts(behind=0, ahead=0, branch="main", lanes=(), dirty=()):
     return {
         "root": "/repo",
         "branch": branch,
@@ -68,12 +69,17 @@ class PlanTest(unittest.TestCase):
     def test_a_copy_on_its_base_needs_nothing(self):
         self.assertEqual([], sync.plan(facts()))
 
-    def test_a_dirty_main_is_still_a_fast_forward(self):
-        """Брудне дерево не зупиняє fast-forward — відмову назве сам git."""
-        self.assertEqual(
-            [("advance", "main")],
-            kinds(sync.plan(facts(behind=62, dirty=[" M AGENTS.md"]))),
-        )
+    def test_dirty_main_blocks_advance_and_rebase(self):
+        for ahead in (0, 1):
+            state = facts(behind=62, ahead=ahead, dirty=[" M AGENTS.md"])
+            self.assertEqual([("human", "main")], kinds(sync.plan(state, rebase_local=True)))
+
+    def test_unknown_status_prevents_writes_and_survives_apply(self):
+        state = facts(behind=1, dirty=None, lanes=[("a", 2, 1, None), ("b", 2, 0, None)])
+        actions = sync.plan(state)
+        self.assertEqual([("unknown", name) for name in ("main", "a", "b")], kinds(actions))
+        self.assertEqual(2, sync.exit_code(sync.apply(actions)))
+        self.assertEqual(2, sync.exit_code(sync.apply(sync.plan(facts(behind=None)))))
 
     def test_local_commits_are_rebased_only_when_asked(self):
         state = facts(behind=5, ahead=1)
@@ -132,6 +138,19 @@ class CommandTest(unittest.TestCase):
             with redirect_stdout(out), redirect_stderr(err):
                 code = sync.main(["plan", "--state", str(path), *args])
         return code, out.getvalue(), err.getvalue()
+
+    def test_sync_rejects_saved_state_before_reading_it(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            sync.main(["sync", "--state", "unread.json"])
+        self.assertEqual(2, error.exception.code)
+
+    def test_main_only_never_plans_or_runs_pruning(self):
+        state = facts(lanes=[("lane", 1, 0, [])])
+        self.assertNotIn("local --apply", self.run_plan(state, "--main-only")[1])
+        with mock.patch.object(sync, "collect", return_value=state), \
+                mock.patch.object(sync, "prune") as prune, redirect_stdout(io.StringIO()):
+            self.assertEqual(0, sync.main(["sync", "--main-only", "--no-fetch"]))
+            prune.assert_not_called()
 
     def test_a_converged_copy_is_green(self):
         code, out, err = self.run_plan(facts())
@@ -205,6 +224,19 @@ class SyncTest(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             code = sync.main(["sync", "--root", str(self.clone), "--no-prune", *arguments])
         return code, out.getvalue(), err.getvalue()
+
+    def test_conflict_aborts_only_our_rebase(self):
+        (self.clone / "README.md").write_text("local", encoding="utf-8")
+        run("commit", "-qam", "local", cwd=self.clone)
+        run("fetch", "origin", cwd=self.clone)
+        action = {"kind": "rebase", "path": str(self.clone)}
+        self.assertEqual("failed", sync.apply([action])[0]["result"])
+        self.assertEqual("local", (self.clone / "README.md").read_text())
+        conflict = subprocess.run(["git", "rebase", "origin/main"], cwd=self.clone,
+                                  capture_output=True)
+        self.assertNotEqual(0, conflict.returncode)
+        self.assertEqual("failed", sync.apply([action])[0]["result"])
+        self.assertIn("<<<<<<<", (self.clone / "README.md").read_text())
 
     def test_a_clean_lane_is_fast_forwarded(self):
         code, out, err = self.sync_here()

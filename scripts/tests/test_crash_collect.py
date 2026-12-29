@@ -1,9 +1,9 @@
 import io
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scripts.crash_collect import CollectError, CrashlyticsV1AlphaReader, event_to_group
+from scripts.crash_collect import CollectError, CrashlyticsV1AlphaReader, collect, event_to_group
 
 
 def event(**overrides):
@@ -38,6 +38,29 @@ def event(**overrides):
 
 
 class CrashCollectTest(unittest.TestCase):
+    def test_incomplete_exit_is_rejected_without_losing_valid_events(self):
+        bad = event(issue={"errorType": "NON_FATAL"}, exceptions=[{
+            "type": "com.slukhayka.audiobooks.data.diagnostics.UnexpectedPlaybackExit", "frames": [],
+        }])
+        reader = Mock()
+        reader.open_events.return_value = [bad, event()]
+        self.assertEqual(([event_to_group(event())], 1), collect(reader))
+
+    def test_counts_distinct_installs_and_keeps_latest_version_context(self):
+        latest = event(version={"displayVersion": "1.3.10"}, installationUuid="second")
+        latest["customKeys"]["app_visibility"] = "foreground"
+        events = [event(), event(), latest, event(installationUuid=None)]
+        reader = Mock()
+        reader.open_events.return_value = events
+        groups, rejected = collect(reader)
+        self.assertEqual(0, rejected)
+        self.assertEqual((2, 4), (groups[0].affected_install_count, groups[0].event_count))
+        self.assertEqual("1.3.10", groups[0].app_version)
+        self.assertEqual("foreground", groups[0].context["app_visibility"])
+        self.assertNotIn("must-not-leave", repr(groups))
+        reader.open_events.return_value = reversed(events)
+        self.assertEqual((groups, 0), collect(reader))
+
     def test_projects_official_event_to_the_existing_sanitized_contract(self):
         group = event_to_group(event())
 

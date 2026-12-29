@@ -380,6 +380,28 @@ class StandIn:
 
 CASES = (
     StandIn(
+        name="підставна команда фікстури test_qa_version",
+        where=("scripts/tests/test_qa_version.py",),
+        programs=(Program("ShellTest.test_reuse_requires_clean_source_and_matching_embedded_version: tool",
+                          'cat "$3"'),),
+    ),
+    StandIn(
+        name="підставний gradlew фікстури test_app_dependency_licenses",
+        where=("scripts/tests/test_app_dependency_licenses.py",),
+        programs=(Program("ShellTest.test_default_tree_is_fresh_even_after_partial_failure: stub",
+                          "org.example:lib:"),),
+    ),
+    StandIn(
+        name="підставні команди фікстури test_defensive_tool_clis",
+        where=("scripts/tests/test_defensive_tool_clis.py",),
+        programs=(Program("ToolTests.stub: path", "/bin/sh"),),
+    ),
+    StandIn(
+        name="підставний aapt фікстури test_factory_manual_qa",
+        where=("scripts/tests/test_factory_manual_qa.py",),
+        programs=(Program("ManualQaTest.invoke: aapt", "package: name="),),
+    ),
+    StandIn(
         name="підставний recorder фікстури verdict_field",
         where=(
             "scripts/tests/fixtures/verdict_field/pinned/scripts/mutation_trace.py",
@@ -929,9 +951,12 @@ class RegistryTest(unittest.TestCase):
 
         self.assertEqual(
             ["scripts/tests/test_android_emulator_readiness.py",
+             "scripts/tests/test_app_dependency_licenses.py",
              "scripts/tests/test_branch_hygiene.py",
              "scripts/tests/test_ci_job_time.py",
+             "scripts/tests/test_defensive_tool_clis.py",
              "scripts/tests/test_empty_shape_mutants.py",
+             "scripts/tests/test_factory_manual_qa.py",
              "scripts/tests/test_factory_review_benchmark.py",
              "scripts/tests/test_full_functional_gate.py",
              "scripts/tests/test_issue_premise.py",
@@ -940,6 +965,7 @@ class RegistryTest(unittest.TestCase):
              "scripts/tests/test_new_lane.py",
              "scripts/tests/test_pr_facts.py",
              "scripts/tests/test_pr_snapshot.py",
+             "scripts/tests/test_qa_version.py",
              "scripts/tests/test_remote_run.py",
              "scripts/tests/test_review_clone.py",
              "scripts/tests/test_review_gate.py",
@@ -1343,7 +1369,9 @@ def _claimed_program_spans(source: str, ats: set[str]) -> list[tuple[int, int, s
     lines = source.splitlines(keepends=True)
 
     def offset(line: int, column: int) -> int:
-        return sum(len(part) for part in lines[:line - 1]) + column
+        # AST columns count UTF-8 bytes, while source slices count characters.
+        prefix = lines[line - 1].encode("utf-8")[:column].decode("utf-8")
+        return sum(len(part) for part in lines[:line - 1]) + len(prefix)
 
     spans = []
     for at in sorted(ats):
@@ -1356,8 +1384,7 @@ def _claimed_program_spans(source: str, ats: set[str]) -> list[tuple[int, int, s
 def module_verdict(verdicts: dict[str, str]) -> str:
     """Вердикт модуля фікстури з вердиктів його тестів: `red` > `skipped` > `green`.
 
-    `red` — якщо хоч один тест червоний (або вердиктів немає взагалі: порожній
-    перелік — це не «зелено»); `skipped` — якщо жодного червоного, але не всі
+    Порожній перелік не дає вердикту. `red` — якщо хоч один тест червоний; `skipped` — якщо жодного червоного, але не всі
     зелені; `green` — лише якщо ВСІ зелені.
 
     `skipped` лишається ОКРЕМИМ вердиктом навмисно. Згортання його в `red`
@@ -1366,7 +1393,9 @@ def module_verdict(verdicts: dict[str, str]) -> str:
     асиметрія, що й у `EnvironmentTest.runs_that_did_not_redden`, і та сама
     знахідка огляду #1341.
     """
-    if not verdicts or any(verdict == "red" for verdict in verdicts.values()):
+    if not verdicts:
+        raise ValueError("No test verdicts")
+    if any(verdict == "red" for verdict in verdicts.values()):
         return "red"
     if all(verdict == "green" for verdict in verdicts.values()):
         return "green"
@@ -1541,13 +1570,18 @@ class EnvironmentTest(unittest.TestCase):
             env=environment, timeout=NESTED_TIMEOUT_SECONDS,
         )
         lines = [line for line in result.stdout.strip().splitlines() if line.strip()]
-        if not lines:
-            return {}
+        self.assertEqual(result.returncode, 0, (targets, result.stderr))
+        self.assertTrue(lines, (targets, result.stderr))
         try:
             parsed = json.loads(lines[-1])
         except json.JSONDecodeError:
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
+            self.fail((targets, lines[-1], result.stderr))
+        self.assertIsInstance(parsed, dict, targets)
+        self.assertTrue(parsed, targets)
+        for name, verdict in parsed.items():
+            self.assertTrue(name, targets)
+            self.assertIn(verdict, ("green", "red", "skipped"), (targets, name))
+        return parsed
 
     def run_verdicts_in(self, root: Path, environment: dict) -> dict[str, str]:
         """Вердикти КОЖНОГО названого прогону в копії `root` — разом із фікстурними.
@@ -1686,8 +1720,24 @@ class EnvironmentTest(unittest.TestCase):
         self.assertEqual(
             "red", module_verdict({"a": "green", "b": "skipped", "c": "red"}),
             "а хоч один червоний тест лишає модуль червоним")
-        self.assertEqual("red", module_verdict({}),
-                         "порожній перелік — не «зелено»")
+        with self.assertRaises(ValueError):
+            module_verdict({})
+
+    def test_missing_or_malformed_nested_results_cannot_kill_a_mutation(self):
+        from unittest import mock
+
+        for output in ("", "noise", "[]", "{}", '{"case": "unknown"}'):
+            result = subprocess.CompletedProcess([], 0, stdout=output, stderr="")
+            with self.subTest(output=output), mock.patch.object(subprocess, "run", return_value=result):
+                with self.assertRaises(AssertionError):
+                    self.run_verdicts(("test_example",), dict(STRIPPED), REPO_ROOT)
+
+    def test_program_span_preserves_non_ascii_neighbors(self):
+        program = "#" + "!/bin/sh\necho привіт\n"
+        source = f"é = 1; x = {program!r}; y = 2"
+        [(start, end, text)] = _claimed_program_spans(source, {"x"})
+        self.assertEqual(program, text)
+        self.assertEqual("é = 1; x = None; y = 2", source[:start] + "None" + source[end:])
 
     def test_a_reader_of_a_file_stand_in_is_named_and_not_accepted(self):
         """ЧИТАЧА файлового підставного ВИДНО: він зелений — і це ЗНАХІДКА (#1341).

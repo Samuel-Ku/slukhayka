@@ -174,7 +174,7 @@ def validate_results(results, expected_ids) -> list:
         if not isinstance(evidence, str) or not evidence.strip():
             failures.append(f"{item_id}: evidence is missing — a verdict without observation proves nothing")
             continue
-        if verdict == "pass" and evidence.strip().casefold().startswith(UNTESTED):
+        if verdict == "pass" and not filled(evidence):
             failures.append(f"{item_id}: placeholder evidence is not an observation")
             continue
         if verdict == "pass" and len(evidence.strip()) < 20:

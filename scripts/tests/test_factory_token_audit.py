@@ -104,6 +104,31 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         return json.loads(proc.stdout)
 
+    def test_output_cannot_alias_registry_or_sidecars(self):
+        original = self.db.read_bytes()
+        link = self.db.with_name("link")
+        link.symlink_to(self.db)
+        hard = self.db.with_name("hard")
+        os.link(self.db, hard)
+        wal = Path(str(self.db) + "-wal")
+        wal.write_bytes(b"fixture")
+        alias = self.db.with_name("alias")
+        alias.symlink_to(wal)
+        for out in (self.db, link, hard, wal, alias, str(self.db) + "-journal", str(link) + "-shm"):
+            result = subprocess.run([sys.executable, MECHANISM, "--db", link, "--out", out],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, out)
+            self.assertIn("must not alias", result.stderr)
+        self.assertEqual(self.db.read_bytes(), original)
+        self.assertEqual(wal.read_bytes(), b"fixture")
+
+    def test_distinct_report_path(self):
+        out = self.db.parent / "reports" / "audit.json"
+        result = subprocess.run([sys.executable, MECHANISM, "--db", self.db, "--out", out],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(out.read_text()), json.loads(result.stdout))
+
     def test_sums(self):
         rep = self._parse(run_audit(self.db, as_of=self.as_of_all))
         tot = rep["totals"]["cost_usd"]

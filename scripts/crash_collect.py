@@ -154,8 +154,8 @@ def event_to_group(event: Any) -> SanitizedGroup:
         "app_version": version.get("displayVersion"),
         "affected_install_count": 1,
         "event_count": 1,
-        "exit": _unexpected_exit(custom_keys),
         "context": _context(custom_keys, EXIT_KEYS),
+        "exit": _unexpected_exit(custom_keys),
     }), is_new_or_regressed=_is_new_or_regressed(issue))
 
 
@@ -206,8 +206,16 @@ class CrashlyticsV1AlphaReader:
             yield from self._pages("events", "events", {"filter.issue.id": group["issue"]["id"]})
 
 
+def _representative_key(group: SanitizedGroup) -> tuple:
+    # Prefer the highest observed version with its own context, independent of page order.
+    core = re.split(r"[-+]", group.app_version, maxsplit=1)[0]
+    return (tuple(map(int, core.split("."))), "-" not in group.app_version,
+            group.app_version, json.dumps(group.context, sort_keys=True))
+
+
 def collect(reader: CrashlyticsV1AlphaReader) -> tuple[list[SanitizedGroup], int]:
     groups: dict[str, SanitizedGroup] = {}
+    installations: dict[str, set[str]] = {}
     rejected = 0
     for event in reader.open_events():
         try:
@@ -215,16 +223,21 @@ def collect(reader: CrashlyticsV1AlphaReader) -> tuple[list[SanitizedGroup], int
         except (CollectError, SanitizationError):
             rejected += 1
             continue
+        # Keep identifiers local. Missing IDs cannot establish another install.
+        seen = installations.setdefault(group.fingerprint, set())
+        installation = event.get("installationUuid")
+        if isinstance(installation, str) and installation.strip():
+            seen.add(installation)
         previous = groups.get(group.fingerprint)
         if previous is None:
             groups[group.fingerprint] = group
-        else:
-            groups[group.fingerprint] = SanitizedGroup(
-                fingerprint=group.fingerprint, event_type=group.event_type, app_version=group.app_version,
-                affected_install_count=previous.affected_install_count + 1,
-                event_count=previous.event_count + 1, details=group.details, context=group.context,
-                is_new_or_regressed=previous.is_new_or_regressed or group.is_new_or_regressed,
-            )
+            continue
+        representative = max(previous, group, key=_representative_key)
+        groups[group.fingerprint] = dataclasses.replace(
+            representative, affected_install_count=max(1, len(seen)),
+            event_count=previous.event_count + 1,
+            is_new_or_regressed=previous.is_new_or_regressed or group.is_new_or_regressed,
+        )
     return list(groups.values()), rejected
 
 

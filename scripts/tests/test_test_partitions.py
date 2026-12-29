@@ -385,6 +385,22 @@ class TestPartitionsCliTest(unittest.TestCase):
 
         self.assertTrue(json.loads(result.stdout)["fullSuite"])
 
+    def test_full_suite_keeps_checks_even_after_an_early_fallback(self):
+        self.seed_three_partitions()
+        for name in ("test_partitions", "test_count_guard"):
+            self.write_script_test(f"test_{name}.py")
+        for path in ("build.gradle.kts", "unknown", "app/src/test/java/x/LostTest.kt",
+                     "app/src/main/java/unrelated/Unmapped.kt"):
+            with self.subTest(path=path):
+                payload = json.loads(self.run_cli(
+                    "select", "--changed-file", path, "--changed-file", "web/a.ts",
+                    "--changed-file", "scripts/test_partitions.py",
+                    "--changed-file", "scripts/test_count_guard.py").stdout)
+                self.assertTrue(payload["fullSuite"])
+                self.assertEqual(["script-tests", "web"], payload["checks"])
+                for name in ("test_partitions", "test_count_guard"):
+                    self.assertIn(f"scripts.tests.test_{name}", payload["scriptModules"])
+
     def test_a_change_under_scripts_tests_selects_the_fixture_registry(self):
         """Реєстр сканує КОЖЕН файл під `scripts/tests/` — і чужий теж.
 

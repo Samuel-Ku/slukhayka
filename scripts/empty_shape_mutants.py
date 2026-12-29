@@ -443,6 +443,8 @@ def _run_module(work: Path, module: Path, tests_dir: Path) -> tuple[int | None, 
         return None, "прогін не завершився за %d с" % RUN_TIMEOUT_SECONDS
     except OSError as error:
         return None, "прогін не вдався: %s" % error
+    if result.returncode < 0:
+        return None, "прогін перервано сигналом %d" % -result.returncode
     return result.returncode, (result.stderr or result.stdout)[-2000:]
 
 
@@ -550,7 +552,11 @@ def check(script: Path, tests_dir: Path, root: Path) -> Report:
                     return report
                 try:
                     work = mutant_tree / "root"
-                    (work / script.relative_to(root)).write_text(mutant_text, encoding="utf-8")
+                    target = (work / script.relative_to(root)).resolve()
+                    if not target.is_relative_to(work.resolve()):
+                        report.blocked.append("FAIL  %s: мутант поза копією" % script)
+                        return report
+                    target.write_text(mutant_text, encoding="utf-8")
                     started = time.monotonic()
                     status, output = _run_module(work, module, tests_dir)
                     verdict.seconds = max(verdict.seconds, time.monotonic() - started)

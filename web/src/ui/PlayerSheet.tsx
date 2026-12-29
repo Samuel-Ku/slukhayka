@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -91,6 +92,10 @@ export function PlayerSheet({
     : [...SPEED_PRESETS, state.speed].sort((a, b) => a - b);
 
   const chapters = engine.chaptersOf();
+  const jumpToChapter = useCallback((index: number) => {
+    // #611 — picking even the current chapter restarts it from zero.
+    engine.jumpTo(index, 0);
+  }, [engine]);
   const workId = engine.workIdOf();
   // #1686 — the seek slider must span the REAL chapter duration. The old
   // `max={100}` was a literal, so on any chapter longer than 1:40 the browser
@@ -441,11 +446,7 @@ export function PlayerSheet({
             currentIndex={state.chapterIndex}
             currentPosition={state.positionSeconds}
             cachedUrls={cachedUrls}
-            onJump={(index) => {
-              // #611 — an explicit Chapter pick starts THAT Chapter from zero,
-              // the current one included: it never resumes the saved place.
-              engine.jumpTo(index, 0);
-            }}
+            onJump={jumpToChapter}
           />
         </div>
       )}

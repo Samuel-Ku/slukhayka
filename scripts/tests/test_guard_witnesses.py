@@ -51,6 +51,10 @@ GUARD_TESTS = (
     "test_branch_hygiene.CollectIntegrationTest.test_cleanup_refuses_a_branch_that_moved_after_the_facts",
     "test_branch_hygiene.DecideTest.test_pr_merged_into_a_release_lane_is_not_proof",
     "test_branch_hygiene.LocalDecideTest.test_reserved_branch_is_left_alone",
+    "test_branch_hygiene.WorkflowSafetyTest"
+    ".test_automatic_and_manual_runs_never_apply_branch_deletion",
+    "test_branch_hygiene.WorkflowSafetyTest"
+    ".test_dry_run_only_controls_report_publication",
     "test_ci_job_time.ClaimTest"
     ".test_a_local_figure_without_a_named_load_is_a_finding",
     "test_ci_job_time.ClaimTest"
@@ -59,6 +63,7 @@ GUARD_TESTS = (
     ".test_a_word_that_merely_contains_the_mark_is_not_a_label",
     "test_ci_job_time.LocalRunTest"
     ".test_the_local_mode_reports_a_local_measurement_and_not_the_job_time",
+    "test_ci_checkout_scope.CheckoutScopeTest.test_checkout_follows_the_same_scope_as_setup",
     "test_ci_job_time.LimitTest"
     ".test_a_changed_limit_moves_the_number_without_touching_the_mechanism",
     "test_ci_job_time.MeasurementTest"

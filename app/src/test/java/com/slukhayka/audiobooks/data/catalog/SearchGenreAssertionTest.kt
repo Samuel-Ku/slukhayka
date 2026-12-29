@@ -13,7 +13,12 @@ import com.slukhayka.audiobooks.data.facets.LocalFacetDelta
 import com.slukhayka.audiobooks.data.facets.WorkFacetDelta
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.merge.MergeKey
+import com.slukhayka.audiobooks.data.metadata.SearchCoverResolver
 import com.slukhayka.audiobooks.data.metadata.SearchDurationResolver
+import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
+import com.slukhayka.audiobooks.data.search.SearchCache
+import com.slukhayka.audiobooks.data.search.SearchDocumentId
+import com.slukhayka.audiobooks.data.search.SearchResultCodec
 import com.slukhayka.audiobooks.data.source.SourceAdapter
 import com.slukhayka.audiobooks.data.source.SourceBook
 import com.slukhayka.audiobooks.data.source.SourceBookDetail
@@ -78,6 +83,16 @@ class SearchGenreAssertionTest {
         override suspend fun fetchNew(limit: Int): List<SourceBook> = emptyList()
     }
 
+    private class FakeSearchCache : SearchCache {
+        val documents = mutableMapOf<String, Map<String, Any>>()
+
+        override suspend fun readDocument(documentId: String): Map<String, Any>? = documents[documentId]
+
+        override suspend fun writeDocument(documentId: String, document: Map<String, Any>) {
+            documents[documentId] = document
+        }
+    }
+
     private fun kobzarBook(genre: String, url: String = "https://sluhay.com/kobzar") = SourceBook(
         title = "Кобзар",
         author = "Тарас Шевченко",
@@ -111,6 +126,105 @@ class SearchGenreAssertionTest {
         assertEquals(listOf(uk.url), card.sources.map { it.url })
         assertEquals(3_600L, card.durationSeconds)
         assertEquals(listOf(listOf(ukId)), shared.durationBatches)
+    }
+
+    @Test
+    fun `an unambiguous edition resolves duration before cover and before the cache write`() = runBlocking {
+        val url = "https://sound-books.net/kobzar.html"
+        val uk = kobzarBook("", url).copy(sourceId = "sound-books", narrator = "Читець", language = "uk")
+        val workKey = MergeKey.keyFor(uk.title, uk.author)
+        val editionId = EditionId.forBook(workKey, url, "Читець", "uk")
+        val canonicalCover = "https://covers.example/kobzar.jpg"
+        var coverReads = 0
+        val durationStore = FakeSharedBookMetaStore(durationHits = mapOf(editionId to 3_600L))
+        val shared = object : SharedBookMetaStore by durationStore {
+            override suspend fun getCovers(mergeKeys: List<String>): Map<String, String> {
+                assertEquals(listOf(listOf(editionId)), durationStore.durationBatches)
+                coverReads++
+                return if (workKey in mergeKeys) mapOf(workKey to canonicalCover) else emptyMap()
+            }
+        }
+        val cache = FakeSearchCache()
+        val catalog = SourceCatalog(
+            dao,
+            listOf(FakeSearchAdapter(listOf(uk), uk.sourceId, "uk")),
+            LibraryImport(dao, context, emptyList()),
+            contentLanguageSelection = MutableStateFlow(setOf("uk")),
+            durationResolver = SearchDurationResolver(dao, shared),
+            coverResolver = SearchCoverResolver(dao, shared),
+            searchCache = cache
+        )
+
+        val visible = catalog.searchAllSources("кобзар").single()
+        val cached = SearchResultCodec.fromMap(
+            cache.documents.getValue(SearchDocumentId.of("кобзар")!!)
+        )!!.results.single()
+
+        assertEquals(3_600L, visible.durationSeconds)
+        assertEquals(canonicalCover, visible.coverImageUrl)
+        assertEquals(3_600L, cached.durationSeconds)
+        assertEquals(canonicalCover, cached.coverImageUrl)
+        assertEquals(listOf(uk.url), cached.sources.map { it.url })
+        assertEquals(listOf(listOf(editionId)), durationStore.durationBatches)
+        assertEquals(1, coverReads)
+    }
+
+    @Test
+    fun `language filter re-resolves only narrowed cards and keeps ambiguous durations out of the cache`() = runBlocking {
+        val uk = kobzarBook("", "https://sound-books.net/kobzar.html")
+            .copy(sourceId = "sound-books", narrator = "Читець", language = "uk")
+        val en = uk.copy(
+            sourceId = "librivox",
+            url = "https://librivox.org/kobzar/",
+            narrator = "Reader",
+            language = "en"
+        )
+        val single = SourceBook(
+            title = "Лісова пісня",
+            author = "Леся Українка",
+            narrator = "Наратор",
+            url = "https://sound-books.net/lisova.html",
+            sourceId = "sound-books",
+            language = "uk"
+        )
+        val workKey = MergeKey.keyFor(uk.title, uk.author)
+        val ukId = EditionId.forBook(workKey, uk.url, uk.narrator, "uk")
+        val enId = EditionId.forBook(workKey, en.url, en.narrator, "en")
+        val singleKey = MergeKey.keyFor(single.title, single.author)
+        val singleId = EditionId.forBook(singleKey, single.url, single.narrator, "uk")
+        val shared = FakeSharedBookMetaStore(
+            durationHits = mapOf(ukId to 3_600L, enId to 7_200L, singleId to 5_400L)
+        )
+        val cache = FakeSearchCache()
+        val catalog = SourceCatalog(
+            dao,
+            listOf(
+                FakeSearchAdapter(listOf(uk, single), "sound-books", "uk"),
+                FakeSearchAdapter(listOf(en), "librivox", "en")
+            ),
+            LibraryImport(dao, context, emptyList()),
+            contentLanguageSelection = MutableStateFlow(setOf("uk")),
+            durationResolver = SearchDurationResolver(dao, shared),
+            searchCache = cache
+        )
+
+        val visible = catalog.searchAllSources("кобзар")
+        val visibleMixed = visible.single { it.title == "Кобзар" }
+        val visibleSingle = visible.single { it.title == "Лісова пісня" }
+        val cached = SearchResultCodec.fromMap(
+            cache.documents.getValue(SearchDocumentId.of("кобзар")!!)
+        )!!.results
+        val cachedMixed = cached.single { it.title == "Кобзар" }
+        val cachedSingle = cached.single { it.title == "Лісова пісня" }
+
+        assertEquals(listOf(uk.url), visibleMixed.sources.map { it.url })
+        assertEquals(3_600L, visibleMixed.durationSeconds)
+        assertEquals(5_400L, visibleSingle.durationSeconds)
+        assertEquals(setOf(uk.url, en.url), cachedMixed.sources.map { it.url }.toSet())
+        assertNull(cachedMixed.durationSeconds)
+        assertEquals(5_400L, cachedSingle.durationSeconds)
+        assertEquals(listOf(listOf(singleId), listOf(ukId)), shared.durationBatches)
+        assertTrue(shared.durationSingles.isEmpty())
     }
 
     @Test

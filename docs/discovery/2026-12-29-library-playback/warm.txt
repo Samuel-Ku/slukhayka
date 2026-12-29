@@ -1,0 +1,30 @@
+100 x 50 1% first v0 cpuNs=728935 bytes=381856
+100 x 50 1% first v1 cpuNs=420653 bytes=111920
+100 x 50 1% tick v0 cpuNs=412104 bytes=367456
+100 x 50 1% tick v1 cpuNs=22521 bytes=11216
+100 x 50 1% unordered v0 cpuNs=2287630 bytes=381856
+100 x 50 1% unordered v1 cpuNs=750681 bytes=111920
+100 x 50 100% first v0 cpuNs=537588 bytes=417792
+100 x 50 100% first v1 cpuNs=549957 bytes=418752
+100 x 50 100% tick v0 cpuNs=616877 bytes=417792
+100 x 50 100% tick v1 cpuNs=238729 bytes=318192
+100 x 50 100% unordered v0 cpuNs=899660 bytes=417792
+100 x 50 100% unordered v1 cpuNs=862587 bytes=415456
+100 x 50 groupHeapBytes=38711 flatHeapBytes=20047
+100 x 50 groupHeapBytes=38711 flatHeapBytes=20047
+100 x 50 groupHeapBytes=38711 flatHeapBytes=20047
+2000 x 100 1% first v0 cpuNs=17867681 bytes=13521760
+2000 x 100 1% first v1 cpuNs=11019488 bytes=3203776
+2000 x 100 1% tick v0 cpuNs=17921234 bytes=13521760
+2000 x 100 1% tick v1 cpuNs=977570 bytes=290832
+2000 x 100 1% unordered v0 cpuNs=62180454 bytes=13521760
+2000 x 100 1% unordered v1 cpuNs=34413874 bytes=3203776
+2000 x 100 100% first v0 cpuNs=19030541 bytes=14387984
+2000 x 100 100% first v1 cpuNs=19063073 bytes=14407184
+2000 x 100 100% tick v0 cpuNs=19059699 bytes=14387984
+2000 x 100 100% tick v1 cpuNs=8821236 bytes=11494240
+2000 x 100 100% unordered v0 cpuNs=63699295 bytes=14387984
+2000 x 100 100% unordered v1 cpuNs=64647877 bytes=14407184
+2000 x 100 groupHeapBytes=1056471 flatHeapBytes=1048607
+2000 x 100 groupHeapBytes=1056471 flatHeapBytes=1048607
+2000 x 100 groupHeapBytes=1056471 flatHeapBytes=1048607

@@ -214,6 +214,8 @@ data class BookDownloadCount(
     val downloaded: Int
 )
 
+data class TrackPath(val sourceId: String, val localFilePath: String?)
+
 /**
  * One playable source of an Edition (ADR-0007). The row is re-parented from
  * `bookId` to `editionId` (the bookId column is kept during the expand

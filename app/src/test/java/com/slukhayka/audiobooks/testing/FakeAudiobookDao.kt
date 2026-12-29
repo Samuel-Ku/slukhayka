@@ -27,6 +27,7 @@ import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.db.EmbeddingVectorEntity
 import com.slukhayka.audiobooks.data.db.BookDownloadCount
+import com.slukhayka.audiobooks.data.db.TrackPath
 import com.slukhayka.audiobooks.data.db.DescriptionRow
 import com.slukhayka.audiobooks.data.db.PersonNameRow
 import com.slukhayka.audiobooks.data.db.TitleRow
@@ -178,6 +179,9 @@ class FakeAudiobookDao(
         booksState.value.any { it.workId == workId }
 
     override suspend fun getAllAudiobooksOnce(): List<BookRow> = booksState.value.map { it.toBookRow() }
+
+    override suspend fun getResumeCandidates(workId: String, mergeKey: String?): List<BookRow> =
+        getAllAudiobooksOnce().filter { it.workId == workId || (mergeKey != null && it.mergeKey == mergeKey) }
 
     override suspend fun getPersonalAudiobooksOnce(): List<BookRow> {
         val personal = libraryEntriesState.value
@@ -487,6 +491,15 @@ class FakeAudiobookDao(
             sourcesState.value.any { it.id == track.sourceId && it.bookId == bookId }
         }
     }
+
+    override suspend fun bookIdsWithLocalPaths(): List<String> {
+        val withPaths = tracksState.value.filter { it.localFilePath != null }.map { it.sourceId }.toSet()
+        val books = booksState.value.map { it.id }.toSet()
+        return sourcesState.value.filter { it.id in withPaths && it.bookId in books }.map { it.bookId }.distinct()
+    }
+
+    override suspend fun trackPathsForBook(bookId: String): List<TrackPath> =
+        getTracksForBookSync(bookId).map { TrackPath(it.sourceId, it.localFilePath) }
 
     override suspend fun getTracksForBookSync(bookId: String): List<SourceTrackEntity> {
         val sourceIds = sourcesState.value.filter { it.bookId == bookId }.map { it.id }.toSet()
@@ -2031,6 +2044,16 @@ class FakeAudiobookDao(
         feedSnapshotsState.value
             .filter { it.sourceId == sourceId && it.feedKey == feedKey }
             .sortedBy { it.pageCursor }
+
+    override fun observeCollectiveSourceSnapshots(sourceIds: List<String>): Flow<List<FeedSnapshotEntity>> =
+        feedSnapshotsState.map { rows -> rows.filter {
+            it.pageCursor.isEmpty() && it.sourceId in sourceIds && it.feedKey.startsWith("collective-")
+        }.sortedWith(compareBy<FeedSnapshotEntity> { it.sourceId }.thenBy { it.feedKey }) }
+
+    override suspend fun getCollectiveSourceSnapshots(sourceId: String): List<FeedSnapshotEntity> =
+        feedSnapshotsState.value.filter {
+            it.pageCursor.isEmpty() && it.sourceId == sourceId && it.feedKey.startsWith("collective-")
+        }.sortedBy { it.feedKey }
 
     override suspend fun clearFeedSnapshots(sourceId: String, feedKey: String) {
         feedSnapshotsState.update { current ->

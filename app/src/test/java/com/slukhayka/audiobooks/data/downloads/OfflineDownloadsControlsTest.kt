@@ -292,15 +292,17 @@ class OfflineDownloadsControlsTest {
         val target = ChapterEntity(id = "book.1", bookId = h.bookId, chapterIndex = 0,
             title = "Chapter", durationSeconds = 120L, editionId = "test-edition-ctrl")
         val other = target.copy(id = "book.1.extra", bookId = "other", editionId = "other-edition")
-        dao.insertChapters(listOf(target, other, other.copy(id = "book.10", chapterIndex = 1)))
+        val embedded = target.copy(id = "book.1.mp3.part", chapterIndex = 1)
+        val neighbour = other.copy(id = "book.1.mp3.part.extra", chapterIndex = 2)
+        dao.insertChapters(listOf(target, embedded, other, other.copy(id = "book.10", chapterIndex = 1), neighbour))
 
         fun scratch(id: String): List<String> {
             val partial = DownloadResumePolicy.resumeTempName(id, "track")
             return listOf(partial, "$partial.etag", DownloadResumePolicy.resumeTempName(id, "orphan") + ".etag",
                 "$id.mp3.tmp", "$id.mp3.100.tmp", "$id.mp3.previous-session.7.tmp")
         }
-        val removed = scratch(target.id)
-        val retained = scratch(other.id) + scratch("book.10") + listOf(
+        val removed = scratch(target.id) + scratch(embedded.id)
+        val retained = scratch(other.id) + scratch(neighbour.id) + scratch("book.10") + listOf(
             "book.1.mp3", "book.1.notes.tmp", "book.1.mp3.notes.tmp",
             "book.1.bad.mp3.resume", "book.1.bad.mp3.resume.etag"
         )

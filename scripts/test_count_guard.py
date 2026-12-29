@@ -12,7 +12,7 @@ CI цього не бачив — видалений тест просто не 
 Що читається. `git merge-base <base> <head>` — це і є та база, з якою гілку
 порівнюють: `git diff` від верхівки base-гілки показав би тести, додані в main
 після відгалуження, «видаленими» (і дав би червоне на PR, що взагалі не чіпав
-тестів). Далі `git diff --name-status -z --find-renames <merge-base> <head>`:
+тестів). Далі `git diff --raw --no-abbrev -z --find-renames <merge-base> <head>`:
 `-z` тому, що інакше git цитує non-ASCII шляхи, і файл `…/ЛокальTest.kt` мовчки
 випав би з перевірки. Для кожного зміненого, перейменованого чи видаленого
 `app/src/test/java/**/*Test.kt` — множини імен функцій під `@Test`,
@@ -41,6 +41,7 @@ CI цього не бачив — видалений тест просто не 
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import subprocess
 import sys
@@ -111,40 +112,54 @@ def merge_base(repo: Path, base: str, head: str) -> str:
     return result.stdout.strip()
 
 
-def show(repo: Path, revision_id: str, path: str) -> str:
-    """The file's content at a revision; an unreadable object is an unknown."""
-    result = git(repo, "show", f"{revision_id}:{path}")
-    if result.returncode != 0:
-        raise Unknown(
-            f"cannot read {path!r} at {revision_id[:12]} — {result.stderr.strip()}"
+def read_tests(repo: Path, objects: list[str]) -> dict[str, list[str]]:
+    """Read each distinct blob once. Git reports missing objects even on exit 0."""
+    unique = list(dict.fromkeys(objects))
+    if not unique:
+        return {}
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo), "cat-file", "--batch"],
+            input="".join(f"{oid}\n" for oid in unique).encode("ascii"),
+            capture_output=True,
         )
-    return result.stdout
+    except OSError as error:
+        raise Unknown(f"cannot run git: {error}") from error
+    if result.returncode:
+        raise Unknown(f"cannot read test blobs: {result.stderr.decode(errors='replace')}")
+    stream = io.BytesIO(result.stdout)
+    tests = {}
+    for oid in unique:
+        header = stream.readline().split()
+        if len(header) != 3 or header[:2] != [oid.encode(), b"blob"] or not header[2].isdigit():
+            raise Unknown(f"cannot read test blob {oid}")
+        data = stream.read(int(header[2]))
+        if stream.read(1) != b"\n":
+            raise Unknown(f"cannot read complete test blob {oid}")
+        try:
+            tests[oid] = test_names(data.decode().replace("\r\n", "\n").replace("\r", "\n"))
+        except UnicodeDecodeError as error:
+            raise Unknown(f"cannot read test blob {oid}: {error}") from error
+    return tests
 
 
 def changed_files(repo: Path, base: str, head: str) -> list[tuple[str, str, str]]:
-    """`(status, old_path, new_path)` for every path the range touches."""
-    result = git(repo, "diff", "--name-status", "-z", "--find-renames", base, head)
+    """Original path and both object IDs for changed tests, empty IDs for absent sides."""
+    result = git(repo, "diff", "--raw", "--no-abbrev", "-z", "--find-renames", base, head)
     if result.returncode != 0:
         raise Unknown(result.stderr.strip() or "git diff failed")
-    # With -z the output is NUL-separated: `M\0path\0`, `R100\0old\0new\0`. A
-    # quoted non-ASCII path would silently miss TEST_ROOT — the reason for -z.
-    fields = result.stdout.split("\0")
-    changes: list[tuple[str, str, str]] = []
-    index = 0
-    while index + 1 < len(fields):
-        status = fields[index]
-        if not status:
-            index += 1
-            continue
-        if status[0] in "RC":
-            if index + 2 >= len(fields):
-                break
-            old, new = fields[index + 1], fields[index + 2]
-            changes.append((status, old, new))
-            index += 3
-        else:
-            changes.append((status, fields[index + 1], fields[index + 1]))
-            index += 2
+    fields = iter(result.stdout.rstrip("\0").split("\0")) if result.stdout else iter(())
+    changes = []
+    try:
+        for record in fields:
+            _, _, old, new, status = record.split()
+            source = next(fields)
+            target = next(fields) if status[0] in "RC" else source
+            if any(path.startswith(TEST_ROOT) and path.endswith(TEST_SUFFIX) for path in (source, target)):
+                # Added tests cannot lose a declaration. Count them without reading either side.
+                changes.append((source, "" if status == "A" else old, "" if status in ("A", "D") else new))
+    except (ValueError, StopIteration, IndexError) as error:
+        raise Unknown("cannot read git diff records") from error
     return changes
 
 
@@ -158,23 +173,12 @@ def guard(repo: Path, base: str, head: str) -> int:
             raise Unknown(f"cannot read the commit bodies — {bodies.stderr.strip()}")
         declared = declared_removals(bodies.stdout)
         changes = changed_files(repo, root, head)
-        touched = 0
+        touched = len(changes)
+        tests = read_tests(repo, [oid for _, old, new in changes for oid in (old, new) if oid])
         undeclared: list[tuple[str, str]] = []
-        for status, old_path, new_path in changes:
-            candidates = [path for path in (old_path, new_path) if path.startswith(TEST_ROOT) and path.endswith(TEST_SUFFIX)]
-            if not candidates:
-                continue
-            touched += 1
-            # An added file has no previous side; treating a missing base blob
-            # as "no tests" is exactly the fail-open this guard refuses — but a
-            # genuinely added path is not a read failure.
-            before = [] if status.startswith("A") else test_names(show(repo, root, old_path))
-            after: list[str] = []
-            if not status.startswith("D"):
-                # An added file has nothing before it; a rename/modify must be
-                # readable on both sides, which show() enforces.
-                after = test_names(show(repo, head, new_path)) if not status.startswith("A") else []
-            still_there = set(after)
+        for old_path, old, new in changes:
+            before = tests[old] if old else []
+            still_there = set(tests[new]) if new else set()
             for name in before:
                 if name in still_there:
                     continue

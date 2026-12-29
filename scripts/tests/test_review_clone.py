@@ -51,6 +51,8 @@ class CloneTest(unittest.TestCase):
     """Справжній git-репозиторій із локальним `origin` — і жодного дотику до свого."""
 
     def setUp(self):
+        # A pre-commit hook may point even git init --bare at the caller's repository.
+        self.git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self._tmp = tempfile.TemporaryDirectory(prefix="review-clone-")
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
@@ -96,7 +98,7 @@ class CloneTest(unittest.TestCase):
     # --- інструменти -------------------------------------------------------
     def git(self, *args, cwd=None, check=True):
         result = subprocess.run(
-            ["git", *args], cwd=str(cwd or self.repo),
+            ["git", *args], cwd=str(cwd or self.repo), env=self.git_env,
             capture_output=True, text=True, check=False,
         )
         if check and result.returncode != 0:
@@ -111,7 +113,7 @@ class CloneTest(unittest.TestCase):
         return self.git("rev-parse", *args, cwd=cwd).stdout.strip()
 
     def review(self, *args, expect=0, repo=None, cwd=None, env=None):
-        environment = {**os.environ, "REVIEW_CLONE_REPO": str(repo or self.repo)}
+        environment = {**self.git_env, "REVIEW_CLONE_REPO": str(repo or self.repo)}
         if env:
             environment.update(env)
         result = subprocess.run(
@@ -257,6 +259,16 @@ class NormalCaseTest(CloneTest):
         self.assertIn("origin/%s" % BRANCH, result.stdout)
         self.assertEqual(self.tip, self.rev("HEAD", cwd=self.copy))
 
+    def test_the_printed_cleanup_is_without_force_for_exactly_this_copy(self):
+        self.copy = self.base / "огляд з пробілом і апострофом ' тут"
+        result = self.clone()
+        cleanup = [line for line in result.stdout.splitlines() if line.startswith("прибрати: ")]
+        self.assertEqual(1, len(cleanup))
+        self.assertEqual(["git", "worktree", "remove", str(self.copy)],
+                         shlex.split(cleanup[0].split(": ", 1)[1]))
+        self.git("worktree", "remove", str(self.copy))
+        self.assertFalse(self.copy.exists())
+
 
 class ShallowTest(CloneTest):
     """Репо shallow: база непевна, поки історію не поглиблено (#1326)."""
@@ -390,12 +402,74 @@ class UnknownTest(CloneTest):
         self.assertNotIn(str(self.copy),
                          self.git("worktree", "list", "--porcelain").stdout)
 
+    def test_failed_checkout_through_symlink_removes_only_the_clean_copy(self):
+        alias = self.base / "alias"
+        alias.symlink_to(self.repo.parent, target_is_directory=True)
+        self.copy = alias / "огляд з пробілом"
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        result = self.clone(expect=2)
+        self.assertIn("напівкопію прибрано", result.stderr)
+        self.assertFalse(self.copy.exists())
+        self.assertNotIn(str(self.copy.resolve()), self.git("worktree", "list", "--porcelain", "-z").stdout)
+
+    def test_failed_checkout_does_not_unlock_another_owners_copy(self):
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(
+            "#!/bin/sh\ngit worktree unlock . && git worktree lock --reason other-owner .\nexit 1\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+        self.clone(expect=2)
+        self.assertTrue(self.copy.is_dir())
+        self.assertIn("locked other-owner", self.git("worktree", "list", "--porcelain").stdout)
+
+    def test_successful_checkout_preserves_a_replaced_lock(self):
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(
+            "#!/bin/sh\ngit worktree unlock . && git worktree lock --reason other-owner .\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+        result = self.clone(expect=2)
+        self.assertIn("не підтверджено", result.stderr)
+        self.assertIn("locked other-owner", self.git("worktree", "list", "--porcelain").stdout)
+
+    def test_failed_checkout_keeps_files_created_by_hook(self):
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\necho evidence > evidence.log\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        self.clone(expect=2)
+        self.assertEqual("evidence", (self.copy / "evidence.log").read_text().strip())
+
+        self.assertIn("locked review-clone-", self.git("worktree", "list", "--porcelain").stdout)
+
+    def test_silent_remove_does_not_claim_success(self):
+        hook = self.repo / ".git" / "hooks" / "post-checkout"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        fake = self.base / "git"
+        fake.write_text(
+            '#!/bin/sh\nif [ "$3 $4" = "worktree remove" ]; then exit 0; fi\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n', encoding="utf-8",
+        )
+        fake.chmod(0o755)
+        result = self.clone(expect=2, env={"PATH": f"{self.base}:{self.git_env['PATH']}"})
+        self.assertTrue(self.copy.is_dir())
+        self.assertIn("прибрати не вдалося", result.stderr)
+
     def test_the_usage_is_named_and_bad_arguments_refuse(self):
         self.assertEqual(0, self.review("--help", expect=0).returncode)
         for arguments in ([], ["--dir"], [BRANCH, "--dir", str(self.copy), "зайвий"]):
             with self.subTest(arguments=arguments):
                 result = subprocess.run(
-                    [str(REVIEW_CLONE), *arguments], cwd=str(self.repo),
+                    [str(REVIEW_CLONE), *arguments], cwd=str(self.repo), env=self.git_env,
                     capture_output=True, text=True, check=False,
                 )
                 self.assertEqual(2, result.returncode, result.stderr)

@@ -36,9 +36,10 @@ class PersonBookmarksSyncController(
         val remoteRows = remote.pull(uid).filterNot { (it.kind to it.personId) in deletedKeys }
         if (!isCurrentAccount(uid)) return
         val remoteByKey = remoteRows.associateBy { it.kind to it.personId }
+        val localByKey = if (remoteRows.isEmpty()) emptyMap() else local.firstBookmarksByKey()
         for (row in remoteRows) {
             if (!isCurrentAccount(uid)) return
-            val existing = local.firstOrNull { it.kind == row.kind && it.id == row.personId }
+            val existing = localByKey[row.kind to row.personId]
             if (existing == null || row.updatedAtServerMs > existing.updatedAt) {
                 bookmarks.upsertRemote(PersonBookmarkEntity(
                     kind = row.kind, id = row.personId, displayName = row.displayName,
@@ -90,4 +91,10 @@ class PersonBookmarksSyncController(
         if (!isCurrentAccount(uid)) return
         if (remote.remove(uid, kind, personId) && isCurrentAccount(uid)) pendingDeletes.remove(uid, kind, personId)
     }
+}
+
+internal fun List<PersonBookmarkEntity>.firstBookmarksByKey(): Map<Pair<String, String>, PersonBookmarkEntity> {
+    val index = HashMap<Pair<String, String>, PersonBookmarkEntity>(size)
+    for (bookmark in this) index.putIfAbsent(bookmark.kind to bookmark.id, bookmark)
+    return index
 }

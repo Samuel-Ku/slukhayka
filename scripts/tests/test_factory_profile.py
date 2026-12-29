@@ -1,10 +1,12 @@
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -17,6 +19,13 @@ class FactoryProfileTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
+        # Git URL rewrites in the runner's user config are not fixture data.
+        environment = patch.dict(os.environ, {
+            "HOME": str(self.root / "home"),
+            "XDG_CONFIG_HOME": str(self.root / "config"),
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def git(self, checkout, *args):
         subprocess.run(["git", "-C", str(checkout), *args], capture_output=True, check=True)
@@ -101,6 +110,19 @@ class FactoryProfileTest(unittest.TestCase):
         second, _ = self.installation("second")
         self.git(first / "checkout", "remote", "set-url", "--push", "origin", str(second / "origin.git"))
         self.assert_rejected(first, profile, "configured Git remote")
+
+    def test_local_url_rewrite_is_rejected(self):
+        home, profile = self.installation("rewrite")
+        profile.update(
+            repository="Samuel-Ku/slukhayka",
+            git_remote="https://github.com/Samuel-Ku/slukhayka.git",
+            adapters={"intake": "github", "executor": "dsh"},
+            credential_refs=["FACTORY_GITHUB_READ_TOKEN"],
+        )
+        self.git(home / "checkout", "remote", "set-url", "origin", profile["git_remote"])
+        self.git(home / "checkout", "config", "url.ssh://git@github.com/.insteadOf",
+                 "https://github.com/")
+        self.assert_rejected(home, profile, "configured Git remote")
 
     def test_shared_state_through_alias_is_rejected(self):
         first, profile = self.installation("first")

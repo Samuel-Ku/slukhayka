@@ -497,10 +497,9 @@ def delete_branch(name, sha):
     `--force-with-lease` пінить ref на доведений sha: якщо гілка рушила після
     збору фактів, видалення відмовляє, а не зносить нову роботу.
 
-    Спершу пробуємо `origin` (у CI це HTTPS із токеном, і він працює). Якщо не
-    вдався — та сама дія по HTTPS із токеном `gh`: SSH цієї машини зламаний
-    (власник `/etc/ssh/ssh_config.d/20-omarchy-keepalive.conf`), і без цього
-    документована ручна команда не могла б видалити нічого.
+    Під час ручного видалення спершу пробуємо `origin`. Якщо push не вдався,
+    повторюємо його через HTTPS із тим самим lease та обліковими даними `gh`.
+    Нічний звіт не викликає цю функцію.
     """
     lease = f"--force-with-lease=refs/heads/{name}:{sha}"
     result = git("push", lease, "origin", "--delete", name, check=False)
@@ -1205,7 +1204,7 @@ def render_report(facts, decisions, deleted_payload, *, stale_days, narrative, n
         lines.append(f"Чистку відкладено: {refused}")
     elif dry_run:
         if deletions:
-            lines.append("Сухий прогін. Буде видалено:")
+            lines.append("Гілок не видаляли. Кандидати на перевірку:")
             lines += [f"- {branch_label(d)} — {d['reason']}" for d in deletions]
         else:
             lines.append("Сухий прогін: поглинутих гілок немає.")
@@ -1490,6 +1489,12 @@ def publish_report_pr(markdown, *, path=REPORT_PATH, branch=REPORT_BRANCH):
     return (int(match.group(1)) if match else 0), ""
 
 
+def deleted_names(payload):
+    if not payload or payload.get("dry_run") or payload.get("refused"):
+        return []
+    return [row["name"] for row in payload.get("applied", []) if row.get("ok")]
+
+
 def cmd_report(args):
     facts = load_facts(args, collect_facts)
     now = datetime.now(timezone.utc)
@@ -1537,7 +1542,7 @@ def cmd_report(args):
                 }
                 for d in decisions
             ],
-            "deleted_tonight": [d["name"] for d in decisions if d["action"] == "delete"],
+            "deleted_tonight": deleted_names(deleted_payload),
         }
         narrative = llm_narrative(
             payload, token, args.llm_url, args.llm_model,

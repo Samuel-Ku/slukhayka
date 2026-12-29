@@ -1,0 +1,14 @@
+# The project listens to PRs only. Build the PWA without deploying it.
+image: Ubuntu2404
+only_commits:
+  files:
+    - web/
+    - sources.json
+    - appveyor.yml
+install:
+  - sh: node --version
+  - sh: cd web && npm ci --no-audit --no-fund
+build_script:
+  - sh: cd "$APPVEYOR_BUILD_FOLDER/web" && npm run build
+test_script:
+  - sh: test -s "$APPVEYOR_BUILD_FOLDER/web/dist/index.html" && test -s "$APPVEYOR_BUILD_FOLDER/web/dist/sw.js"

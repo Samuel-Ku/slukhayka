@@ -725,8 +725,11 @@ jobs:
           if [ "$ROOM_COHORT" = "non-native" ]; then
             shard_args+=("-Ptest.hostedRobolectric=true")
           fi
-          # Chaquopy discards the configuration cache for testDebugUnitTest.
+          # Pure JVM needs only Chaquopy's Java API. Other partitions still package Python.
           EXTRA_FLAGS="--no-configuration-cache"
+          if [ "${{ matrix.id }}" = "pure-jvm" ]; then
+            EXTRA_FLAGS="--configuration-cache --configuration-cache-problems=fail"
+          fi
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             EXTRA_FLAGS+=" -Proborazzi.test.record=true"
             echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
@@ -785,6 +788,11 @@ jobs:
             rm -rf /tmp/robolectric-*
           done
 
+          # A task marked incompatible can discard the entry even on a successful build.
+          if [ "${{ matrix.id }}" = "pure-jvm" ] && grep -Fq 'Configuration cache entry discarded' "$attempt_log"; then
+            echo "::error::Pure JVM discarded its configuration cache"
+            exit 1
+          fi
           # The clean-tree check IS the gate: a fresh record must reproduce the
           # committed files byte for byte. It MUST run AFTER the record above —
           # placed before it (#977) it inspected a pristine checkout and passed

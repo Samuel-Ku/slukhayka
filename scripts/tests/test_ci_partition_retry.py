@@ -42,3 +42,28 @@ class PartitionRetryTest(unittest.TestCase):
     def test_early_native_failure_still_retries_only_on_robolectric(self):
         self.assertEqual(self.run_attempt("SIGSEGV"), (0, 2))
         self.assertEqual(self.run_attempt("SIGSEGV", robolectric=False), (42, 1))
+
+    def test_only_pure_jvm_requires_a_reusable_configuration(self):
+        workflow = WORKFLOW.read_text()
+        start = workflow.index('          EXTRA_FLAGS="--no-configuration-cache"')
+        end_if = "          fi\n"
+        flags = workflow[start:workflow.index(end_if, start) + len(end_if)]
+        check = workflow.index("          done\n", workflow.index("          attempt=1\n")) + len("          done\n")
+        gate = workflow[check:workflow.index(end_if, check) + len(end_if)]
+        script = flags + 'echo "$EXTRA_FLAGS"\n' + gate
+        for partition, message, status, expected in (
+            ("pure-jvm", "stored.", 0, "--configuration-cache --configuration-cache-problems=fail"),
+            ("pure-jvm", "reused.", 0, "--configuration-cache --configuration-cache-problems=fail"),
+            ("pure-jvm", "discarded with 8072 problems.", 1, "--configuration-cache --configuration-cache-problems=fail"),
+            ("room-native-sdk35", "discarded.", 0, "--no-configuration-cache"),
+        ):
+            with self.subTest(partition=partition, message=message), tempfile.TemporaryDirectory() as root:
+                attempt_log = Path(root) / "attempt.log"
+                attempt_log.write_text("BUILD SUCCESSFUL\nConfiguration cache entry " + message + "\n")
+                result = subprocess.run(
+                    ["bash", "-ec", script.replace("${{ matrix.id }}", partition)],
+                    env=dict(os.environ, attempt_log=str(attempt_log)),
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[0], expected)

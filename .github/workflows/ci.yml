@@ -750,9 +750,11 @@ jobs:
           attempt=1
           max_attempts=2
           retry_window_s=900
+          set -o pipefail
+          attempt_log="$RUNNER_TEMP/gradle-attempt.log"
           while true; do
             attempt_started=$(date +%s)
-            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS "${shard_args[@]}" --no-daemon --stacktrace; then
+            if ./gradlew ${{ matrix.tasks }} $EXTRA_FLAGS "${shard_args[@]}" --no-daemon --stacktrace 2>&1 | tee "$attempt_log"; then
               break
             else
               status=$?
@@ -761,6 +763,12 @@ jobs:
             echo "${{ matrix.name }}: attempt ${attempt} failed after ${attempt_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
             if [ "$attempt" -ge "$max_attempts" ] || [ "${{ matrix.needs-robolectric }}" != "true" ]; then
               exit $status
+            fi
+            # Clearing Robolectric's native libraries cannot repair source
+            # errors or an exhausted heap. Keep the original failure status.
+            if grep -Eq 'Terminating due to java.lang.OutOfMemoryError|java.lang.OutOfMemoryError: (Java heap space|GC overhead limit exceeded)|^e: file:///.*\.kts?:[0-9]+|^.*\.java:[0-9]+: error:' "$attempt_log"; then
+              echo "Compilation or heap failure. Skipping native retry." >> "$GITHUB_STEP_SUMMARY"
+              exit "$status"
             fi
             if [ "$attempt_elapsed" -gt "$retry_window_s" ]; then
               echo "::error::${{ matrix.name }}: спроба тривала ${attempt_elapsed}s (> ${retry_window_s}s) — друга повна спроба не влізе у 60-хвилинну стелю джоба, тож не повторюю (діагноз: #1461). Якщо це флейк — перезапусти ногу вручну."

@@ -8,6 +8,7 @@ object BookRecommendationText {
     private const val MAX_DESCRIPTION_CHARS = 1_200
     private val html = Regex("<[^>]+>")
     private val quotedHtml = Regex("<\\s*/?\\s*(?:q|blockquote)(?=[\\s/>]|$)", RegexOption.IGNORE_CASE)
+    private val doubleQuotes = setOf('"', '“', '”', '„', '«', '»', '‹', '›')
     private val whitespace = Regex("\\s+")
     private val sourceSuffix = Regex("\\s*[-–—|]\\s*([Аа]удіокниг(?:а|и)?|[Сс]лухати онлайн|4read).*$")
 
@@ -72,6 +73,7 @@ object BookRecommendationText {
                 (start > 0 && !description[start - 1].isWhitespace())) continue
             val prefix = description.substring(0, start).trimEnd()
             if (prefix.lastOrNull() in listOf('"', '\'', '“', '‘', '«', '‹', '„', '‚')) continue
+            if (prefix.count { it in doubleQuotes } % 2 == 1) continue
             // Cleaning must not hide quoted/markup/control characters within operation URLs.
             val rawStart = rawDescription.indexOf(instruction)
             if (rawStart < 0 || rawStart != rawDescription.lastIndexOf(instruction)) continue

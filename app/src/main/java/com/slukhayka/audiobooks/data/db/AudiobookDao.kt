@@ -2825,15 +2825,25 @@ interface AudiobookDao {
         sourceIds: List<String> = emptyList(), sourceActive: Int = 0): Flow<List<Long>>
 
 
-    @Query("""SELECT * FROM (SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,
+    // CROSS JOIN keeps the key lookup outside both indexed edition lookups.
+    // A library entry shadows a direct work id even if it points to another work.
+    @Query("""
+        WITH selected AS (
+            SELECT id, mergeKey FROM works WHERE id IN (:keys) OR mergeKey IN (:keys)
+        )
+        SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,
             COALESCE(ef.durationSeconds, CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END) AS durationSeconds, COALESCE(NULLIF(e.narrator,''), NULLIF(ef.narratorId,'')) AS narrator
-        FROM edition_facets ef JOIN works w ON w.id=ef.workId LEFT JOIN editions e ON e.id=ef.editionId
+        FROM selected w CROSS JOIN edition_facets ef ON ef.workId=w.id
+        LEFT JOIN editions e ON e.id=ef.editionId
         UNION
         SELECT w.id AS workId, w.mergeKey, e.id AS editionId, e.language,
             CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END AS durationSeconds, NULLIF(e.narrator,'') AS narrator
-        FROM editions e LEFT JOIN library_entries le ON le.id=e.workId
-        JOIN works w ON w.id=COALESCE(le.workId, e.workId)
-        WHERE NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)) WHERE workId IN (:keys) OR mergeKey IN (:keys)""")
+        FROM selected w CROSS JOIN editions e ON e.workId IN (
+            SELECT w.id WHERE NOT EXISTS (SELECT 1 FROM library_entries le WHERE le.id=w.id)
+            UNION ALL
+            SELECT le.id FROM library_entries le WHERE le.workId=w.id
+        )
+        WHERE NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)""")
     suspend fun catalogEditionMetadataForKeys(keys: List<String>): List<CatalogEditionMetadata>
 
 

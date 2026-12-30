@@ -33,6 +33,7 @@ import {
 } from "./catalogAvailability";
 import { sourceNeedsBrowserSession } from "./bookPlaybackAvailability";
 import {
+  browserSourceHome,
   isScamSourceKey,
   SOURCE_METADATA,
   SOURCE_ORDER,
@@ -1203,10 +1204,6 @@ export function cardResultState(
   return sessionRequired ? "browser-required" : "audio-missing";
 }
 
-function sourceHome(source: SourceId): string {
-  return SOURCE_METADATA[source].homeUrl;
-}
-
 /** A card's body opens details; its neighbouring actions alone start playback or save. */
 export function CatalogCardRow({
   deferPreflight,
@@ -1227,7 +1224,24 @@ export function CatalogCardRow({
   onSave?: (alreadySaved: boolean) => void;
 }) {
   const t = useTranslate();
-  const [state, setState] = useState<CardActionState>("idle");
+  // A verdict describes one uninterrupted set of sources. A → empty → A
+  // must not revive it. The active click has its own pair-level lifetime.
+  const sourceKey = JSON.stringify([
+    editionId,
+    ...new Set(sources.map((s) => JSON.stringify([s.sourceId, s.url])).sort()),
+  ]);
+  const scope = useMemo(() => ({ sourceKey }), [sourceKey]);
+  const [status, setStatus] = useState<{
+    scope: typeof scope;
+    state: CardActionState;
+    sessionSource?: SourceId;
+  }>();
+  const state =
+    status?.state === "checking" || status?.scope === scope
+      ? status.state
+      : "idle";
+  const setState = (state: CardActionState, sessionSource?: SourceId) =>
+    setStatus({ scope, state, sessionSource });
   const [saved, setSaved] = useState(false);
   const [ranking, setRanking] = useState<{
     editionId: string;
@@ -1238,7 +1252,7 @@ export function CatalogCardRow({
     ranking?.input === sources && ranking.editionId === editionId
       ? ranking.ranked
       : sources;
-  const [sessionSource, setSessionSource] = useState<SourceId | null>(null);
+
   const active = useRef<Map<EditionSourceAttempt, AbortController> | null>(
     null
   );
@@ -1306,7 +1320,7 @@ export function CatalogCardRow({
     };
   }, [editionId, sources]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const row = rowRef.current;
     if (
       deferPreflight ||
@@ -1319,7 +1333,12 @@ export function CatalogCardRow({
     let checked = false;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (checked || !entries.some((entry) => entry.isIntersecting)) return;
+        if (
+          checked ||
+          active.current ||
+          !entries.some((entry) => entry.isIntersecting)
+        )
+          return;
         checked = true;
         observer.disconnect();
         const controller = new AbortController();
@@ -1360,12 +1379,21 @@ export function CatalogCardRow({
             verdict,
             observedAt: Date.now(),
           });
-          setState((current) =>
-            current === "idle"
-              ? verdict === "session-required"
-                ? "browser-required"
-                : verdict
-              : current
+          // One automatic probe cannot rule out another playable source.
+          if (
+            sources.some(
+              (s) =>
+                !isScamSourceKey(s.sourceId) &&
+                (s.sourceId !== source || s.url !== primaryUrl)
+            )
+          )
+            return;
+          const state =
+            verdict === "session-required" ? "browser-required" : verdict;
+          setStatus((current) =>
+            current?.scope === scope && current.state !== "idle"
+              ? current
+              : { scope, state, sessionSource: source }
           );
         })();
       },
@@ -1373,11 +1401,12 @@ export function CatalogCardRow({
     );
     observer.observe(row);
     return () => {
+      checked = true;
       observer.disconnect();
       preflightAbort.current?.abort();
       preflightAbort.current = null;
     };
-  }, [deferPreflight, editionId, source, primaryUrl]);
+  }, [deferPreflight, scope, source, primaryUrl]);
 
   if (!source || !primarySource) return null;
 
@@ -1389,7 +1418,6 @@ export function CatalogCardRow({
   const play = (): void => {
     preflightAbort.current?.abort();
     stop();
-    setSessionSource(null);
     const action = new Map<EditionSourceAttempt, AbortController>();
     const details = new Map<EditionSourceAttempt, BookDetail>();
     // A scam source (4read) never enters the playback race: its audio is not
@@ -1458,14 +1486,13 @@ export function CatalogCardRow({
               observedAt: Date.now(),
             });
           }
-          if (result.verdict === "session-required")
-            setSessionSource(result.candidate?.sourceId ?? null);
           setState(
             result.verdict === "timeout"
               ? "temporary-failure"
               : result.verdict === "session-required"
                 ? "browser-required"
-                : result.verdict
+                : result.verdict,
+            result.candidate?.sourceId
           );
           return;
         }
@@ -1506,6 +1533,9 @@ export function CatalogCardRow({
       });
   };
 
+  const sessionSource =
+    state === "browser-required" ? status?.sessionSource : undefined;
+  const home = sessionSource && browserSourceHome(sessionSource);
   return (
     <BookRow
       innerRef={(node) => {
@@ -1573,18 +1603,15 @@ export function CatalogCardRow({
           {state === "browser-required" && (
             <EmptyStateRow message={t("sessionRequired")}>
               {" "}
-              <a
-                href={sourceHome(sessionSource ?? source)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("openSourceLabel", {
-                  label:
-                    SOURCES.find(
-                      (item) => item.id === (sessionSource ?? source)
-                    )?.label ?? "",
-                })}
-              </a>
+              {sessionSource && home && (
+                <a href={home} target="_blank" rel="noreferrer">
+                  {t("openSourceLabel", {
+                    label:
+                      SOURCES.find((item) => item.id === sessionSource)
+                        ?.label ?? "",
+                  })}
+                </a>
+              )}
             </EmptyStateRow>
           )}
         </>

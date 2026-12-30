@@ -116,3 +116,20 @@ export const SOURCE_METADATA: Record<
 export function sourceContentLanguage(sourceId: SourceId): string {
   return SOURCE_METADATA[sourceId].contentLanguage;
 }
+
+// Browser-only entries can have a single registered page host but no
+// catalogue home. Never derive a recovery link from an incoming book URL.
+export function browserSourceHome(id: SourceId): string | undefined {
+  const facts = factsOf(id);
+  const hosts = facts?.browserProfile?.pageHosts;
+  const home =
+    facts?.homeUrl ||
+    (hosts?.length === 1 ? `https://${hosts[0]}/` : undefined);
+  if (!home) return undefined;
+  try {
+    const url = new URL(home);
+    return url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}

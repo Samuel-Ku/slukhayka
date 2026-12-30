@@ -41,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 
@@ -51,7 +52,8 @@ async function start(
   const open = vi.fn();
   const row = (items: UnifiedSource[]) => (
     <CatalogCardRow
-      card={detail(items[0].url)}
+      card={detail(items[0]?.url ?? a.url)}
+      onSave={vi.fn()}
       editionId="edition"
       sources={items}
       onPlay={play}
@@ -184,4 +186,118 @@ it("keeps details scoped to the winning pair when URLs coincide", async () => {
     expect.objectContaining({ title: a.sourceId }),
     0
   );
+});
+
+const gated: UnifiedSource = {
+  sourceId: "ukrainianaudiobooks",
+  url: "https://ukrainianaudiobooks.com/book",
+};
+const session = /потребує сесії/;
+const missing = /Джерело не віддає аудіо/;
+const failed = /Джерело тимчасово не відповідає/;
+const offline = /Немає мережі/;
+
+it("links the session verdict to the registered HTTPS home and drops it on replacement", async () => {
+  const { update } = await start([gated]);
+  const href = screen
+    .getByText("Відкрити Ukrainian Audiobooks")
+    .closest("a")
+    ?.getAttribute("href");
+  update([a]);
+  expect(screen.queryByText(session)).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(href).toBe("https://ukrainianaudiobooks.com/");
+});
+
+it("uses the registered home for a session fallback, never the card URL", async () => {
+  vi.mocked(api.book).mockResolvedValue(null);
+  const { update } = await start([
+    a,
+    { ...gated, url: "https://elsewhere.invalid/" },
+  ]);
+  update([{ ...gated, url: "https://elsewhere.invalid/" }, a]);
+  expect(screen.getByRole<HTMLAnchorElement>("link").href).toBe(
+    "https://ukrainianaudiobooks.com/"
+  );
+});
+
+it.each(["replace URL", "empty and return", "add source"])(
+  "expires completed errors on source set change: %s",
+  async (mode) => {
+    vi.mocked(api.book).mockResolvedValue({ ...detail(a.url), chapters: [] });
+    const { update } = await start();
+    expect(screen.getByText(missing)).toBeTruthy();
+    update([{ ...a }]);
+    expect(screen.getByText(missing)).toBeTruthy();
+    if (mode === "empty and return") update([]);
+    update(
+      mode === "replace URL" ? [latest] : mode === "add source" ? [a, b] : [a]
+    );
+    expect(screen.queryByText(missing)).toBeNull();
+  }
+);
+
+it("clears offline and temporary verdicts but keeps the saved Edition", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const { update, click } = await start();
+  expect(screen.getByText(offline)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Зберегти:/ }));
+  update([latest]);
+  expect(screen.queryByText(offline)).toBeNull();
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  vi.mocked(api.book).mockResolvedValue(null);
+  await click();
+  expect(screen.getByText(failed)).toBeTruthy();
+  update([b]);
+  expect(screen.queryByText(failed)).toBeNull();
+  expect(screen.getByRole("button", { pressed: true })).toBeTruthy();
+});
+
+it("expires a preflight verdict and ignores a late preflight after replacement", async () => {
+  let intersect!: () => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(fn: (items: { isIntersecting: boolean }[]) => void) {
+        intersect = () => fn([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
+  const pending = deferred<BookDetail | null>();
+  vi.mocked(api.book).mockReturnValueOnce(pending.promise);
+  const row = (s: UnifiedSource[]) => (
+    <CatalogCardRow
+      editionId="edition"
+      card={detail(a.url)}
+      sources={s}
+      onOpenBook={vi.fn()}
+      onPlay={vi.fn()}
+    />
+  );
+  const view = render(row([gated]));
+  await act(async () => intersect());
+  expect(screen.getByText(session)).toBeTruthy();
+  view.rerender(row([gated, b]));
+  await act(async () => intersect());
+  expect(screen.queryByText(session)).toBeNull();
+  view.rerender(row([a]));
+  await act(async () => intersect());
+  view.rerender(row([latest]));
+  vi.mocked(availability.writeAvailabilityAssertion).mockClear();
+  await act(async () => pending.resolve(null));
+  expect(screen.queryByText(failed)).toBeNull();
+  expect(availability.writeAvailabilityAssertion).not.toHaveBeenCalled();
+});
+
+it("does not apply an old failure to a newly expanded set", async () => {
+  const pending = deferred<BookDetail | null>();
+  vi.mocked(api.book).mockReturnValueOnce(pending.promise);
+  const { update, click, play } = await start();
+  update([b, a]);
+  await act(async () => pending.resolve(null));
+  expect(screen.queryByText(failed)).toBeNull();
+  await click();
+  expect(play).toHaveBeenCalledOnce();
 });

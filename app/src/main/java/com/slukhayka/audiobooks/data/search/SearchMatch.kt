@@ -29,8 +29,8 @@ internal object SearchMatch {
         }
     }
 
-    fun alternativeMatch(tokens: List<String>, fields: List<String>): Result? {
-        val result = matchNormalized(tokens, fields) ?: return null
+    fun alternativeMatch(tokens: List<String>, fields: List<String>, words: List<String>? = null): Result? {
+        val result = matchNormalized(tokens, fields, words) ?: return null
         if (result.correction != null) return null
         return Result(result.rank + 24, tokens.joinToString(" "))
     }
@@ -45,9 +45,14 @@ internal object SearchMatch {
         } }
     }
 
-    private fun matchNormalized(queryTokens: List<String>, fields: List<String>): Result? {
+    fun matchNormalized(
+        queryTokens: List<String>,
+        fields: List<String>,
+        preparedWords: List<String>? = null,
+        latinPrefixes: MutableMap<String, Boolean>? = null
+    ): Result? {
         if (queryTokens.isEmpty()) return null
-        val words = fields.flatMap { it.split(' ') }
+        val words = preparedWords ?: fields.flatMap { it.split(' ') }
         val corrected = queryTokens.toMutableList()
         var edits = 0
         var transliterated = false
@@ -69,7 +74,14 @@ internal object SearchMatch {
             if (queryTokens.size > 1 && fields[1].contains(queryTokens.joinToString(""))) {
                 return Result(3)
             }
-            val latinMatch = words.firstOrNull { transliteratedPrefix(token, it, phraseTransliteration) }
+            val latinMatch = if (latinTransliterationToken(token, if (phraseTransliteration) 1 else 4)) {
+                words.firstOrNull { word ->
+                    // Only shared across rows of a single-token query.
+                    latinPrefixes?.get(word) ?: transliteratedPrefix(token, word, phraseTransliteration).also {
+                        if (latinPrefixes != null && latinPrefixes.size < 4096) latinPrefixes[word] = it
+                    }
+                }
+            } else null
             if (latinMatch != null) {
                 corrected[i] = latinMatch
                 transliterated = true
@@ -150,20 +162,21 @@ internal object SearchMatch {
         if (token.any(Char::isDigit) || word.any(Char::isDigit)) false
         else if (token.length < 5) oneEdit(token, word)
         else (token.length - 1..token.length + 1).any { length ->
-            length > 0 && length <= word.length && oneEdit(token, word.take(length))
+            length > 0 && length <= word.length && oneEdit(token, word, length)
         }
 
     /** At most one insertion, deletion, substitution or adjacent transposition. */
-    private fun oneEdit(a: String, b: String): Boolean {
-        if (kotlin.math.abs(a.length - b.length) > 1 || a == b) return false
+    private fun oneEdit(a: String, b: String, length: Int = b.length): Boolean {
+        if (kotlin.math.abs(a.length - length) > 1) return false
         var i = 0
-        while (i < minOf(a.length, b.length) && a[i] == b[i]) i++
+        while (i < minOf(a.length, length) && a[i] == b[i]) i++
         return when {
-            a.length < b.length -> a.substring(i) == b.substring(i + 1)
-            a.length > b.length -> a.substring(i + 1) == b.substring(i)
-            a.substring(i + 1) == b.substring(i + 1) -> true
-            i + 1 < a.length && a[i] == b[i + 1] && a[i + 1] == b[i] ->
-                a.substring(i + 2) == b.substring(i + 2)
+            a.length < length -> a.regionMatches(i, b, i + 1, a.length - i)
+            a.length > length -> a.regionMatches(i + 1, b, i, length - i)
+            i == length -> false
+            a.regionMatches(i + 1, b, i + 1, length - i - 1) -> true
+            i + 1 < length && a[i] == b[i + 1] && a[i + 1] == b[i] ->
+                a.regionMatches(i + 2, b, i + 2, length - i - 2)
             else -> false
         }
     }

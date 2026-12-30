@@ -23,6 +23,7 @@
  *   stays visible.
  */
 
+import type { SearchProgress } from "../api/searchStream";
 import { api } from "../api/client";
 import {
   readWarmEntry,
@@ -103,7 +104,8 @@ export interface CatalogSessionDeps {
   search(
     query: string,
     source: SourceId | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    progress: SearchProgress
   ): Promise<UnifiedWorkPage | null>;
   readEntry<T>(key: string): Promise<WarmEntry<T> | null>;
   writeEntry<T>(key: string, value: T, isCurrent: () => boolean): Promise<void>;
@@ -153,7 +155,7 @@ export interface CatalogSession {
 
 const DEFAULT_DEPS: CatalogSessionDeps = {
   feed: (cursor, source, signal) => api.workFeed(cursor, source, signal),
-  search: (query, source, signal) => api.workSearch(query, source, signal),
+  search: (...args) => api.workSearch(...args),
   readEntry: (key) => readWarmEntry(key),
   writeEntry: (key, value, isCurrent) => writeWarm(key, value, isCurrent),
   now: () => Date.now(),
@@ -351,13 +353,25 @@ export function createCatalogSession(
     const runController = new AbortController();
     controller = runController;
 
-    const page = await withBudget(runController, () =>
-      deps.search(
-        normalized,
-        intentSource === "all" ? undefined : intentSource,
-        runController.signal
-      )
-    );
+    let interrupted: UnifiedWorkPage | null = null;
+    const page =
+      (await withBudget(runController, () =>
+        deps.search(
+          normalized,
+          intentSource === "all" ? undefined : intentSource,
+          runController.signal,
+          (partial, missing) => {
+            if (!stillCurrent(current) || runController.signal.aborted) return;
+            interrupted = { works: partial.works, failedSources: missing };
+            search = {
+              phase: "pending",
+              works: partial.works,
+              failedSources: partial.failedSources ?? [],
+            };
+            emit();
+          }
+        )
+      )) ?? interrupted;
     if (!stillCurrent(current)) return;
     if (page === null) {
       search = { phase: "failed", works: [], failedSources: [] };

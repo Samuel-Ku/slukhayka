@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.ui.library
 
+import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
 import com.slukhayka.audiobooks.data.duration.DurationBuckets
 
 /**
@@ -204,9 +205,10 @@ fun projectLibraryBooks(
     sort: LibrarySort,
     query: String,
     gridMode: Boolean,
-    denseTitle: String
+    denseTitle: String,
+    searchCache: LibrarySearchCache? = null
 ): LibraryProjection {
-    val visible = filterAndSortLibrary(books, filter, sort, query)
+    val visible = filterAndSortLibrary(books, filter, sort, query, searchCache)
     // Spec-56 T3 (#730): the resume card is chosen from the WHOLE library, not
     // from the filtered rows — narrowing the list must not lose the book the
     // listener is in the middle of.

@@ -67,6 +67,7 @@ object SlugMatch {
         'ё' to listOf("e", "yo")
     )
 
+    private const val MAX_FORMS = 4
     private const val VOWELS = "aeiouy"
 
     /**
@@ -90,25 +91,43 @@ object SlugMatch {
             }
             // Bound the blow-up: keep the first four forms per step; the
             // dropped tails are re-derived by the fuzzy/skeleton rules.
-            forms = if (next.size > 4) next.take(4).toSet() else next
+            forms = if (next.size > MAX_FORMS) next.take(MAX_FORMS).toSet() else next
         }
         return forms.filter { it.isNotEmpty() }.toSet()
     }
 
-    /** Later letters can push an initial out of the four forms, so only reject here. */
-    private fun canStartWith(normalized: String, initial: Char): Boolean {
-        for (char in normalized) {
-            val options = MULTI[char] ?: return char == initial
-            if (options.all { it.isEmpty() }) continue
-            return options.any { it.firstOrNull() == initial }
-        }
-        return false
-    }
-
+    /**
+     * Track the zero-based rank of the first matching form in [variants].
+     * Each letter's options are prefix-free, so distinct paths stay distinct
+     * and only one option can match while there is more prefix to consume.
+     * If the prefix ends inside an option, keep the earliest match. Even then
+     * later letters multiply its rank and can push it past the cap.
+     */
     internal fun hasVariantPrefix(word: String, prefix: String): Boolean {
-        val normalized = word.lowercase()
-        if (prefix.isNotEmpty() && !canStartWith(normalized, prefix.first())) return false
-        return variants(normalized).any { it.startsWith(prefix) }
+        if (prefix.isEmpty()) return variants(word).isNotEmpty()
+        var rank = 0
+        var offset = 0
+        for (char in word.lowercase()) {
+            val options = MULTI[char]
+            if (options == null) {
+                if (offset < prefix.length && char != prefix[offset]) return false
+                offset++
+            } else {
+                rank *= options.size
+                if (offset < prefix.length) {
+                    val remaining = prefix.length - offset
+                    val index = options.indexOfFirst {
+                        prefix.regionMatches(offset, it, 0, minOf(remaining, it.length))
+                    }
+                    if (index < 0) return false
+                    rank += index
+                    offset += options[index].length
+                }
+                if (rank >= MAX_FORMS) return false
+            }
+            if (rank == 0 && offset >= prefix.length) return true
+        }
+        return offset >= prefix.length
     }
 
     /** The consonant frame of a Latin token; empty for vowel-only tokens. */

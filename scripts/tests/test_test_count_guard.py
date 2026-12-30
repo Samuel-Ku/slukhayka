@@ -109,6 +109,21 @@ class TestCountGuardTest(unittest.TestCase):
             env=env if env is not None else self.env,
         )
 
+    def test_one_batch_keeps_identical_blobs_and_unusual_paths_distinct(self):
+        other = TEST_DIR / "Збіг\nTest.kt"
+        self.write_test(["first", "second", "third"], other)
+        self.commit("duplicate test content")
+        self.base = self.rev()
+        for path in (TEST_PATH, other):
+            self.write_test(["first", "third"], path)
+        self.commit("two removals")
+        trace = self.root / "git.trace"
+        result = self.run_guard(env={**self.env, "GIT_TRACE": str(trace)})
+        self.assertEqual(1, result.returncode, result.stderr)
+        for path in (TEST_PATH, other):
+            self.assertIn(f"removed test: {path}: second", result.stdout)
+        self.assertEqual(1, trace.read_text().count("git cat-file --batch"))
+
     def test_removing_a_test_without_a_declared_removal_fails(self):
         self.write_test(["first", "third"])
         self.commit("drop the second test")

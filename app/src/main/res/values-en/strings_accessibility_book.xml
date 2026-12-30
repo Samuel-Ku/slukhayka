@@ -21,6 +21,7 @@
     <string name="book_detail_play_action">%1$s: “%2$s”</string>
     <string name="book_detail_add_bookmark">Add a bookmark to “%1$s”</string>
     <string name="book_detail_add_bookmark_short">Add bookmark</string>
+    <string name="book_detail_bookmark_unavailable">Unavailable: this book has no saved position yet. Start listening to add a bookmark.</string>
     <string name="book_detail_current_edition">Current narration</string>
     <string name="book_detail_other_edition">Another narration</string>
     <string name="book_detail_open_edition">Open narration by %1$s for “%2$s”, source %3$s</string>

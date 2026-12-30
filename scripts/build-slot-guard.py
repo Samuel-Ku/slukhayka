@@ -273,13 +273,23 @@ def main(argv: list[str] | None = None) -> int:
         )
         return REFUSED
 
+    # Команда може вже працювати, поки Popen ще не повернув її PID.
+    monitoring = False
+    pending_signal = None
+
     def on_signal(signum, _frame):
-        raise Interrupted(signum)
+        nonlocal pending_signal
+        if pending_signal is None:
+            pending_signal = signum
+            if monitoring:
+                raise Interrupted(signum)
 
     for signum in CLEANUP_SIGNALS:
         signal.signal(signum, on_signal)
 
     started = time.monotonic()
+    if pending_signal is not None:
+        return 128 + pending_signal
     try:
         proc = subprocess.Popen(command, start_new_session=True)
     except FileNotFoundError:
@@ -290,6 +300,9 @@ def main(argv: list[str] | None = None) -> int:
         return USAGE
 
     try:
+        monitoring = True
+        if pending_signal is not None:
+            raise Interrupted(pending_signal)
         while True:
             try:
                 proc.wait(timeout=thresholds.poll_seconds)

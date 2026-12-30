@@ -13,3 +13,14 @@ control	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707953487	failure	
 after	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707949920	success	3825	0	7060	10	6337	2	4407	5062
 after	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707956588	success	3636	0	8950	10	6337	0	4440	4440
 after	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707959611	success	3737	0	5712	10	6337	0	4118	4118
+first-pr	https://github.com/Samuel-Ku/slukhayka/actions/runs/52720300536	success	3237	0	7539	10	6356	0	4566	4566
+experiment	https://github.com/Samuel-Ku/slukhayka/actions/runs/52720492818	success	5560	0	5906	10	6348	2	2765	3179
+experiment	https://github.com/Samuel-Ku/slukhayka/actions/runs/52720883774	success	4650	0	5820	10	6337	2	2478	2958
+experiment	https://github.com/Samuel-Ku/slukhayka/actions/runs/52733490897	success	3353	0	6034	10	6337	1	3214	3474
+experiment	https://github.com/Samuel-Ku/slukhayka/actions/runs/52737337617	success	4680	0	6556	10	6337	1	3115	3867
+experiment	https://github.com/Samuel-Ku/slukhayka/actions/runs/52737882006	failure	5243	0	5070	10	6328	0	2960	2960
+two-workers	https://github.com/Samuel-Ku/slukhayka/actions/runs/52748836750	success	3991	0	6596	10	6328	0	3270	3270
+two-workers	https://github.com/Samuel-Ku/slukhayka/actions/runs/52759018504	success	3106	0	6568	10	6328	0	3714	3714
+experiment	https://github.com/Samuel-Ku/slukhayka/actions/runs/52766948771	failure	2963	0	6122	10	6367	1	3803	3803
+main-2196	https://github.com/Samuel-Ku/slukhayka/actions/runs/52771950521	success	3753	429	7409	10	6404	0	4503	4503
+final-2196	https://github.com/Samuel-Ku/slukhayka/actions/runs/52777504573	success	3133	0	5397	10	6367	0	3058	3058

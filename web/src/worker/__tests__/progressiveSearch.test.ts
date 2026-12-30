@@ -264,3 +264,55 @@ it("rejects a reference before a full page", async () => {
   ).toBeNull();
   expect(progress).not.toHaveBeenCalled();
 });
+
+it.each(["replace", "nested", "late"])(
+  "isolates mutable progress pages like full frames (%s)",
+  async (mutation) => {
+    const results = ids.map((sourceId, i) => ({
+      sourceId,
+      cards: i === 0 ? cards.slice(0, 1) : [],
+      failed: i === 2,
+    }));
+    async function observe(reuse: boolean) {
+      const lines = await frames(results, [0, 1, 2], reuse);
+      const pages: UnifiedWorkPage[] = [];
+      const seen: unknown[] = [];
+      const final = await readSearchStream(
+        new Response(lines.join("\n") + "\n"),
+        (page, missing) => {
+          pages.push(page);
+          seen.push(structuredClone({ page, missing }));
+          if (mutation === "replace") page.works = [];
+          if (
+            mutation === "nested" ||
+            (mutation === "late" && pages.length === 2)
+          ) {
+            const work = (mutation === "late" ? pages[0] : page).works[0];
+            work.title = "Зміна";
+            work.editions[0].narrator = "Зміна";
+            work.editions[0].sources[0].url = "Зміна";
+          }
+        }
+      );
+      expect(pages).toHaveLength(2);
+      if (mutation === "late") pages[1].works[0].title = "Після завершення";
+      return { seen, pages, final };
+    }
+    const full = await observe(false);
+    expect(full.final?.works[0].title).toBe(cards[0].title);
+    expect(await observe(true)).toStrictEqual(full);
+  }
+);
+
+it("uses the latest full frame after a change of Works", async () => {
+  const results = ids.map((sourceId, i) => ({
+    sourceId,
+    cards: cards.slice(i, i === 2 ? i : i + 1),
+    failed: false,
+  }));
+  const compact = await frames(results, [0, 1, 2], true);
+  expect(JSON.parse(compact[2]).page.reuseWorks).toBe(true);
+  expect(await interrupted(compact, 3)).toStrictEqual(
+    await interrupted(await frames(results, [0, 1, 2], false), 3)
+  );
+});

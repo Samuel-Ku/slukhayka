@@ -130,7 +130,7 @@ class PlaybackFallbackResolverTest {
     }
 
     @Test
-    fun `slow dropped duplicate sources keep first row and stop after three attempts`() = runTest {
+    fun `slow failures try distinct editions on one source in order and stop after three attempts`() = runTest {
         val calls = mutableListOf<String>()
         val resolver = PlaybackFallbackResolver(
             siblingsFor = { key, failed ->
@@ -145,7 +145,7 @@ class PlaybackFallbackResolverTest {
             },
         )
         assertNull(resolver.resolve(book(), 3, 0, "4read"))
-        assertEquals(listOf("z", "z", "z"), calls)
+        assertEquals(listOf("z", "a", "b"), calls)
     }
 
     @Test

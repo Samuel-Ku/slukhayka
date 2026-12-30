@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -578,6 +579,8 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.waitForIdle()
         chapter.assertIsFocused()
+        awaitAccessibleWindow()
+        chapter.assertIsFocused()
         chapter.assert(SemanticsMatcher("restored chapter is fully visible in the list") { node ->
             node.boundsInRoot.height >= node.size.height - 1f
         })
@@ -587,8 +590,6 @@ class MainActivityAccessibilityTest {
                     node.config.getOrNull(SemanticsProperties.HideFromAccessibility) == null
                 }
             )
-        awaitAccessibleWindow()
-        chapter.assertIsFocused()
         auditWindow()
 
         composeTestRule.onNodeWithTag("book_detail_back_button").assertDoesNotExist()
@@ -646,11 +647,30 @@ class MainActivityAccessibilityTest {
         } catch (failure: AccessibilityViewCheckException) {
             // Use the failing ATF snapshot, not a second read of a changing window.
             val targets = failure.results.joinToString("\n") { result ->
-                val node = result.element
-                "${node?.packageName} ${node?.className} ${node?.boundsInScreen} " +
-                    "${node?.resourceName} ${node?.contentDescription ?: node?.text}"
+                val node = result.element ?: return@joinToString result.message.toString()
+                val parent = node.parentView ?: node
+                buildString {
+                    appendLine("${node.packageName} ${node.className} ${node.boundsInScreen}")
+                    appendLine("Parent ${parent.className} ${parent.boundsInScreen} scroll=${parent.isScrollable}")
+                    for (i in 0 until parent.childViewCount) {
+                        val child = parent.getChildView(i)
+                        appendLine("  ${child.boundsInScreen} ${child.className} ${child.contentDescription ?: child.text}")
+                        if (child == node) {
+                            for (j in 0 until child.childViewCount) {
+                                val leaf = child.getChildView(j)
+                                appendLine("    ${leaf.boundsInScreen} ${leaf.contentDescription ?: leaf.text}")
+                            }
+                        }
+                    }
+                }
             }
-            throw AssertionError("Accessibility targets:\n$targets", failure)
+            val actions = composeTestRule.onAllNodes(hasClickAction(), useUnmergedTree = true)
+                .fetchSemanticsNodes().joinToString("\n") { action ->
+                    val tag = action.config.getOrNull(SemanticsProperties.TestTag)
+                    val label = action.config.getOrNull(SemanticsProperties.ContentDescription)
+                    "$tag $label ${action.boundsInWindow} size=${action.size}"
+                }
+            throw AssertionError("Accessibility targets:\n$targets\nCompose actions:\n$actions", failure)
         }
     }
 

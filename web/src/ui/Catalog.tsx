@@ -1067,9 +1067,15 @@ function UnifiedWorkRow({
   const t = useTranslate();
   // Only a listener's choice overrides the current availability ranking.
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [editions, setEditions] = useState(() =>
-    rankEditionsForPlayback(work.editions)
-  );
+  // A new search snapshot is actionable before its availability reads finish.
+  const [ranking, setRanking] = useState<{
+    input: UnifiedEdition[];
+    ranked: UnifiedEdition[];
+  }>();
+  const editions =
+    ranking?.input === work.editions
+      ? ranking.ranked
+      : rankEditionsForPlayback(work.editions);
   useEffect(() => {
     let alive = true;
     setSelectedId((id) =>
@@ -1112,7 +1118,11 @@ function UnifiedWorkRow({
         };
       })
     ).then((resolved) => {
-      if (alive) setEditions(rankEditionsForPlayback(resolved));
+      if (alive)
+        setRanking({
+          input: work.editions,
+          ranked: rankEditionsForPlayback(resolved),
+        });
     });
     return () => {
       alive = false;
@@ -1216,7 +1226,15 @@ export function CatalogCardRow({
   const t = useTranslate();
   const [state, setState] = useState<CardActionState>("idle");
   const [saved, setSaved] = useState(false);
-  const [rankedSources, setRankedSources] = useState(sources);
+  const [ranking, setRanking] = useState<{
+    editionId: string;
+    input: UnifiedSource[];
+    ranked: UnifiedSource[];
+  }>();
+  const rankedSources =
+    ranking?.input === sources && ranking.editionId === editionId
+      ? ranking.ranked
+      : sources;
   const [sessionSource, setSessionSource] = useState<SourceId | null>(null);
   const generation = useRef(0);
   const activeAbort = useRef<AbortController | null>(null);
@@ -1240,8 +1258,10 @@ export function CatalogCardRow({
     ).then((resolved) => {
       if (!alive) return;
       const now = Date.now();
-      setRankedSources(
-        resolved
+      setRanking({
+        editionId,
+        input: sources,
+        ranked: resolved
           .map((entry, index) => ({ ...entry, index }))
           .sort(
             (left, right) =>
@@ -1249,8 +1269,8 @@ export function CatalogCardRow({
                 availabilitySortRank(right.assertion, now) ||
               left.index - right.index
           )
-          .map((entry) => entry.candidate)
-      );
+          .map((entry) => entry.candidate),
+      });
     });
     return () => {
       alive = false;

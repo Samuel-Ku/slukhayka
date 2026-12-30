@@ -79,7 +79,7 @@ async function search(
 }
 
 describe("W3.4 global search", () => {
-  async function narrationSearch() {
+  async function narrationSearch(initial = "BC") {
     const user = userEvent.setup();
     const open = vi.fn(),
       save = vi.fn(),
@@ -98,7 +98,12 @@ describe("W3.4 global search", () => {
     await user.click(screen.getByRole("button", { name: "Пошук" }));
     await user.type(screen.getByRole("searchbox"), "мор");
     await waitFor(() => expect(send).toBeDefined());
-    const update = (ids: string, workId = "first", final = false) => {
+    const update = (
+      ids: string,
+      workId = "first",
+      final = false,
+      prefix = ""
+    ) => {
       const result: UnifiedWorkPage = {
         works: [
           {
@@ -107,14 +112,16 @@ describe("W3.4 global search", () => {
             editions: [...ids].map((id) => ({
               id,
               narrator: id,
-              sources: [{ sourceId: "sound-books", url: "https://s/" + id }],
+              sources: [
+                { sourceId: "sound-books", url: "https://s/" + prefix + id },
+              ],
             })),
           },
         ],
       };
       act(() => (final ? finish(result) : send(result, ["librivox"])));
     };
-    update("BC");
+    update(initial);
     const select = () =>
       screen.getByRole<HTMLSelectElement>("combobox", {
         name: /Обрати начитку/,
@@ -124,6 +131,88 @@ describe("W3.4 global search", () => {
     const selected = () => select().selectedOptions[0].textContent;
     return { user, open, save, play, update, chooseC, selected };
   }
+
+  function mockPlayback() {
+    vi.spyOn(availability, "probeStreamPlaying").mockResolvedValue(true);
+    vi.spyOn(api, "book").mockImplementation(async (_source, url) => ({
+      url,
+      title: "Море",
+      author: "Автор",
+      genres: [],
+      otherNarrations: [],
+      relatedBooks: [],
+      chapters: [{ title: "1", streamUrl: "https://s/audio" }],
+    }));
+  }
+  it.each(["removed edition", "replaced source"])(
+    "uses only the current snapshot while availability is pending: %s",
+    async (change) => {
+      const { user, open, save, play, update } = await narrationSearch(
+        change === "removed edition" ? "CB" : "AB"
+      );
+      let releaseOld!: () => void, releaseNew!: () => void;
+      const oldRead = new Promise<void>((resolve) => {
+        releaseOld = resolve;
+      });
+      const newRead = new Promise<void>((resolve) => {
+        releaseNew = resolve;
+      });
+      const read = vi.spyOn(availability, "readAvailabilityAssertion");
+      // Prime both rankings, then keep two newer reads in flight.
+      read.mockResolvedValue(null);
+      await act(async () => {
+        update(change === "removed edition" ? "CB" : "AB");
+      });
+      read.mockImplementation(async () => {
+        await oldRead;
+        return null;
+      });
+      update(change === "removed edition" ? "CB" : "AB");
+      read.mockImplementation(async (editionId, sourceId) => {
+        await newRead;
+        return editionId === "B"
+          ? { editionId, sourceId, verdict: "playing", observedAt: Date.now() }
+          : null;
+      });
+      update("AB", "first", false, "latest/");
+      mockPlayback();
+      async function check(id: string) {
+        const url = "https://s/latest/" + id;
+        await user.click(
+          screen.getByRole("button", { name: /Зберегти: Старий/ })
+        );
+        expect(save).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            editions: [
+              expect.objectContaining({ id: "A" }),
+              expect.objectContaining({ id: "B" }),
+            ],
+          }),
+          expect.objectContaining({
+            id,
+            sources: [expect.objectContaining({ url })],
+          })
+        );
+        await user.click(
+          screen.getByRole("button", { name: /Відкрити книгу: Старий/ })
+        );
+        expect(open).toHaveBeenLastCalledWith(url, "sound-books");
+        await user.click(
+          screen.getByRole("button", { name: /Слухати: Старий/ })
+        );
+        await waitFor(() =>
+          expect(play).toHaveBeenLastCalledWith(
+            expect.objectContaining({ url }),
+            0
+          )
+        );
+      }
+      await check("A");
+      await act(async () => releaseNew());
+      await act(async () => releaseOld());
+      await check("B");
+    }
+  );
 
   it("opens, saves and plays C after a late A moves it from second to third", async () => {
     const { user, open, save, play, update, chooseC, selected } =
@@ -141,16 +230,7 @@ describe("W3.4 global search", () => {
       id: "C",
       sources: [{ url: "https://s/C" }],
     });
-    vi.spyOn(availability, "probeStreamPlaying").mockResolvedValue(true);
-    vi.spyOn(api, "book").mockImplementation(async (_source, url) => ({
-      url,
-      title: "Море",
-      author: "Автор",
-      genres: [],
-      otherNarrations: [],
-      relatedBooks: [],
-      chapters: [{ title: "1", streamUrl: "https://s/audio" }],
-    }));
+    mockPlayback();
     await user.click(screen.getByRole("button", { name: /Слухати: Старий/ }));
     await waitFor(() =>
       expect(play).toHaveBeenCalledWith(

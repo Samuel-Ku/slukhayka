@@ -1578,7 +1578,8 @@ internal fun LibraryResultsSummary(
     query: String = "",
     onResetFilter: () -> Unit,
 ) {
-    val clearSearchLabel = stringResource(R.string.a11y_library_clear_search)
+    val hasFilter = filter != LibraryFilter.ALL
+    val hasQuery = query.isNotBlank()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage).padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1588,18 +1589,16 @@ internal fun LibraryResultsSummary(
             text = stringResource(R.string.lib_filtered_results, stringResource(filter.labelRes), countLabel),
             style = PaperInkType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).testTag("library_results_summary").semantics {
-                if (filter == LibraryFilter.ALL && query.isNotBlank() && count == 0) {
-                    customActions = listOf(CustomAccessibilityAction(clearSearchLabel) {
-                        onResetFilter()
-                        true
-                    })
-                }
-            },
+            modifier = Modifier.weight(1f).testTag("library_results_summary"),
         )
-        if (filter != LibraryFilter.ALL) {
+        if (hasFilter || hasQuery) {
+            val resetLabel = when {
+                hasFilter && hasQuery -> stringResource(R.string.lib_reset_search_and_filter)
+                hasQuery -> stringResource(R.string.lib_reset_search)
+                else -> stringResource(R.string.lib_reset_status_filter)
+            }
             TextButton(onClick = onResetFilter, modifier = Modifier.testTag("library_reset_filter")) {
-                Text(stringResource(R.string.lib_reset_status_filter))
+                Text(resetLabel)
             }
         }
     }

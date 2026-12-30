@@ -973,4 +973,7 @@
     <string name="discovery_duration_ten_twenty">10–20 hours</string>
     <string name="discovery_duration_over_twenty">20 hours or more</string>
     <string name="listen_hero_overline">Resume listening</string>
+    <!-- #1979: the results-summary reset names the narrowing it clears. -->
+    <string name="lib_reset_search">Clear search</string>
+    <string name="lib_reset_search_and_filter">Clear search and filter</string>
 </resources>

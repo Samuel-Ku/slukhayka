@@ -853,4 +853,7 @@
     <string name="lib_import_title_label">Tytuł</string>
     <string name="listen_progress_percent_remaining">%1$d%% · %2$s</string>
     <string name="listen_hero_overline">Kontynuuj słuchanie</string>
+    <!-- #1979: the results-summary reset names the narrowing it clears. -->
+    <string name="lib_reset_search">Wyczyść wyszukiwanie</string>
+    <string name="lib_reset_search_and_filter">Wyczyść wyszukiwanie i filtr</string>
 </resources>

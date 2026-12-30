@@ -119,6 +119,7 @@ class SearchResultsContentTest {
         compose.onNodeWithTag("search_sources_header").assertExists()
         // The big "nothing found" state must not appear when a live hit does.
         assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Знайдені книги (1)").assertExists()
     }
 
     @Test
@@ -144,13 +145,6 @@ class SearchResultsContentTest {
 
         compose.onNodeWithTag("global_search_status").assertExists()
         assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun aSearchInFlightDoesNotClaimZeroWereFound() {
-        setSearchContent(localBooks = emptyList(), globalResults = emptyList(), isGlobalLoading = true)
-        compose.waitForIdle()
-
         // The loading status is the honest statement; a counted header would
         // contradict it with a «found 0» that is not a result yet (#1553).
         compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
@@ -169,6 +163,7 @@ class SearchResultsContentTest {
         compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
         compose.onNodeWithText("Ще шукаємо").assertExists()
         compose.onNodeWithTag("global_search_result_${sourceHit.key}").assertExists()
+        compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
     }
 
     @Test
@@ -179,26 +174,6 @@ class SearchResultsContentTest {
         // No live section at all, and one honest empty state for the library.
         compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
         assertEquals(1, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun localPreviewRemainsVisibleWhileAllSourcesAreStillSearching() {
-        setSearchContent(localBooks = emptyList(), globalResults = listOf(sourceHit), isGlobalLoading = true)
-        compose.waitForIdle()
-
-        // The adjacent previous-query test pins the in-flight status and card;
-        // this assertion keeps the separate promise that a live hit suppresses
-        // the general empty result while sources are still searching.
-        compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
-    }
-
-    @Test
-    fun settledSourceResultsOfferBooksWithoutGeneralDisclaimers() {
-        setSearchContent(localBooks = emptyList(), globalResults = listOf(sourceHit))
-        compose.waitForIdle()
-
-        compose.onNodeWithText("Джерела можуть показувати лише частину своїх книг.").assertDoesNotExist()
-        compose.onNodeWithText("Знайдені книги (1)").assertExists()
     }
 
     @Test

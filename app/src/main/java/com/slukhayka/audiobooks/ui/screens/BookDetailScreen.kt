@@ -735,6 +735,14 @@ fun BookDetailScreen(
         hasListeningState = progress != null,
         bookProgress = progressFacts
     )
+    val bookmarkPositionForOpenBook = bookDetailBookmarkPosition(
+        bookId = currentBook.id,
+        chapters = chapters,
+        playerBookId = playerState.currentBook?.id,
+        playerChapterIndex = playerState.currentChapterIndex,
+        playerPositionMs = playerState.currentPositionMs,
+        progress = progress
+    )
     val paneTitle = stringResource(R.string.book_detail_pane_title, detailPresentation.title)
     val onDownloadClick: () -> Unit = {
         when (downloadAction) {
@@ -1046,15 +1054,9 @@ fun BookDetailScreen(
                                     },
                                     onDownload = onDownloadClick,
                                     onAddBookmark = {
-                                        bookmarkPosition = bookDetailBookmarkPosition(
-                                            bookId = currentBook.id,
-                                            chapters = chapters,
-                                            playerBookId = playerState.currentBook?.id,
-                                            playerChapterIndex = playerState.currentChapterIndex,
-                                            playerPositionMs = playerState.currentPositionMs,
-                                            progress = progress
-                                        )
+                                        bookmarkPosition = bookmarkPositionForOpenBook
                                     },
+                                    bookmarkAvailable = bookmarkPositionForOpenBook != null,
                                     // The identity block already names this edition and its language.
                                     resumeChapterLabel = if (playState is BookPlayState.InProgress) {
                                         val time = MainViewModel.formatTime(playState.resumePositionSeconds)

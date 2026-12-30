@@ -477,6 +477,15 @@ CASES = (
         programs=(Program("FAKE_SSH", "FAKE_SSH_LOG"),),
     ),
     StandIn(
+        name="обробники завершення команди у test_run_notify",
+        where=("scripts/tests/test_run_notify.py",),
+        programs=(
+            Program("RunNotifyTest.setUp: self.hook", "sock.sendto"),
+            Program("RunNotifyTest.test_notification_failure_keeps_command_result_without_retry: self.hook",
+                    "echo attempt"),
+        ),
+    ),
+    StandIn(
         name="підставний dsh фікстури test_factory_review_benchmark",
         where=("scripts/tests/test_factory_review_benchmark.py",),
         programs=(Program("FactoryReviewBenchmarkTest.run_benchmark: dsh", "--patch"),),
@@ -971,6 +980,7 @@ class RegistryTest(unittest.TestCase):
              "scripts/tests/test_review_gate.py",
              "scripts/tests/test_review_pass.py",
              "scripts/tests/test_room_ci.py",
+             "scripts/tests/test_run_notify.py",
              "scripts/tests/test_swarm_bootstrap_check.py",
              "scripts/tests/test_test_wrappers.py",
              "scripts/tests/test_wide_window.py"],

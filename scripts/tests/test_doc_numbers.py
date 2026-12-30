@@ -229,6 +229,17 @@ class FixtureMixin(unittest.TestCase):
         return run(["--root", str(self.root)])
 
 
+class SourceCacheTest(unittest.TestCase):
+    def test_same_size_edit_changes_registry_and_options(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(d, "ROOT", Path(tmp)):
+            script = Path(tmp) / "scripts" / "issue_premise.py"
+            script.parent.mkdir()
+            for value in (1, 2):
+                script.write_text(f'PRICES = {{"x": {value}}}\np.add_argument("--v{value}")\n')
+                self.assertEqual(value, d.measured("prices")["x"])
+                self.assertEqual({"-h", "--help", f"--v{value}"}, d.declared_options(script))
+
+
 class RepositoryTest(unittest.TestCase):
     """Справжнє дерево: кожне зараховане число виводиться, і немає чужих."""
 

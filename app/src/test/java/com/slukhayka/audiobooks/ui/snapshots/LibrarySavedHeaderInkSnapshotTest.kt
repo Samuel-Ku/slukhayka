@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -62,8 +64,10 @@ class LibrarySavedHeaderInkSnapshotTest {
                 }
             }
         }
-        composeTestRule.onNodeWithTag("library_saved_people_header").assertExists()
-        composeTestRule.onNodeWithTag("library_saved_bookmarks_header").assertExists()
+        composeTestRule.onNodeWithTag("library_saved_people_header")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
+        composeTestRule.onNodeWithTag("library_saved_bookmarks_header")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/library_saved_section_headers_ink.png"
         )

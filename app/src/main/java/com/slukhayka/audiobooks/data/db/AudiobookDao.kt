@@ -2825,7 +2825,8 @@ interface AudiobookDao {
         sourceIds: List<String> = emptyList(), sourceActive: Int = 0): Flow<List<Long>>
 
 
-    // CROSS JOIN keeps the key lookup outside both indexed edition lookups.
+    // Start each UNION arm with at most one row. An empty table skips even a
+    // blank key matching every work, without suppressing the other arm.
     // A library entry shadows a direct work id even if it points to another work.
     @Query("""
         WITH selected AS (
@@ -2833,12 +2834,14 @@ interface AudiobookDao {
         )
         SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,
             COALESCE(ef.durationSeconds, CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END) AS durationSeconds, COALESCE(NULLIF(e.narrator,''), NULLIF(ef.narratorId,'')) AS narrator
-        FROM selected w CROSS JOIN edition_facets ef ON ef.workId=w.id
+        FROM (SELECT 1 FROM edition_facets LIMIT 1)
+        CROSS JOIN selected w CROSS JOIN edition_facets ef ON ef.workId=w.id
         LEFT JOIN editions e ON e.id=ef.editionId
         UNION
         SELECT w.id AS workId, w.mergeKey, e.id AS editionId, e.language,
             CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END AS durationSeconds, NULLIF(e.narrator,'') AS narrator
-        FROM selected w CROSS JOIN editions e ON e.workId IN (
+        FROM (SELECT 1 FROM editions LIMIT 1)
+        CROSS JOIN selected w CROSS JOIN editions e ON e.workId IN (
             SELECT w.id WHERE NOT EXISTS (SELECT 1 FROM library_entries le WHERE le.id=w.id)
             UNION ALL
             SELECT le.id FROM library_entries le WHERE le.workId=w.id

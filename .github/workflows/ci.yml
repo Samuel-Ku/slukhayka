@@ -581,33 +581,33 @@ jobs:
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-1.ic
             needs-robolectric: true
-            cohort: non-native
+            cohort: non-native-sdk36
             shard: '0'
-            shard-count: '4'
+            shard-count: '3'
           - id: room-robolectric-only-2
             name: Room Robolectric-only (2/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-2.ic
             needs-robolectric: true
-            cohort: non-native
+            cohort: non-native-sdk36
             shard: '1'
-            shard-count: '4'
+            shard-count: '3'
           - id: room-robolectric-only-3
             name: Room Robolectric-only (3/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-3.ic
             needs-robolectric: true
-            cohort: non-native
+            cohort: non-native-sdk36
             shard: '2'
-            shard-count: '4'
+            shard-count: '3'
           - id: room-robolectric-only-4
             name: Room Robolectric-only (4/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-4.ic
             needs-robolectric: true
-            cohort: non-native
-            shard: '3'
-            shard-count: '4'
+            cohort: non-native-isolated
+            shard: '0'
+            shard-count: '1'
           - id: compose-roborazzi
             name: Compose + Roborazzi
             tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
@@ -713,6 +713,9 @@ jobs:
               | paste -sd, -)
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
+            if [ "$ROOM_COHORT" = non-native-sdk36 ]; then
+              shard_args+=("-Ptest.batchSdk36=true")
+            fi
           fi
           # Pure JVM needs only Chaquopy's Java API. Other partitions still package Python.
           EXTRA_FLAGS="--no-configuration-cache"

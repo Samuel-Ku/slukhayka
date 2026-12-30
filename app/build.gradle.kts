@@ -634,7 +634,7 @@ afterEvaluate {
           // Amortize Android startup across a small batch, then discard the
           // sandbox before framework state accumulates across the whole shard.
           maxParallelForks = minOf(2, Runtime.getRuntime().availableProcessors())
-          forkEvery = 4
+          forkEvery = if (providers.gradleProperty("test.batchSdk36").orNull == "true") 4 else 1
         } else {
           maxParallelForks = 1
         }

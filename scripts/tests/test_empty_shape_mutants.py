@@ -148,6 +148,16 @@ class HistoricalStateTest(unittest.TestCase):
         self.assertEqual([], report.findings)
         self.assertEqual(["test_gate.py"], report.killed[0].killed_by)
 
+    def test_all_baselines_run_then_direct_witness_then_fallback(self):
+        other, direct = Path("test_docs.py"), Path("test_gate.py")
+        with mock.patch.object(esm, "paired_modules", return_value=[other, direct]), \
+                mock.patch.object(esm, "_run_module", side_effect=[
+                    (0, ""), (0, ""), (0, ""), (1, "caught"),
+                ]) as run:
+            report = self.check("pinned")
+        self.assertEqual([other, direct, direct, other], [c.args[1] for c in run.call_args_list])
+        self.assertEqual(["test_docs.py"], report.killed[0].killed_by)
+
     def test_the_fixture_gate_is_shaped_like_the_real_one(self):
         """Форма рішення фікстури — та сама, що в справжнього гейта.
 

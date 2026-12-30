@@ -1066,14 +1066,13 @@ GUARDS = (
         test="test_ci_checkout_scope.CheckoutScopeTest.test_checkout_follows_the_same_scope_as_setup",
         protects="На PR без Android-змін матриця JVM не займає машин навіть для пропуску кроків.",
         edits=(
-            # Drop the job guard from the workflow input, preserving all step guards.
+            # Force the matrix to run even when classify says Android is unchanged.
             Edit(
                 file="scripts/tests/test_ci_checkout_scope.py",
                 find=' / ".github/workflows/ci.yml").read_text()',
                 replace=' / ".github/workflows/ci.yml").read_text().replace('
-                        '"    needs: [classify]\\n'
-                        "    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'\\n"
-                        '", "    needs: [classify]\\n", 1)',
+                        '"    needs: [classify]\\n    if: needs.classify.outputs.android == \'true\' ||", '
+                        '"    needs: [classify]\\n    if: true ||", 1)',
             ),
         ),
     ),

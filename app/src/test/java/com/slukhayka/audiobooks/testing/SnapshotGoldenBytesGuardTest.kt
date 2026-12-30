@@ -828,6 +828,11 @@ class SnapshotGoldenBytesGuardTest {
          * strip; the book area below is the same renderer. The six other pins
          * (both `explore_header_*`, `home_feed_phone_fold`, all three player
          * frames) kept their bytes — the «Огляд» canon did not move.
+         *
+         * ## Expanded search re-pinned on 2026-12-29 (#2202)
+         *
+         * The pushed search header now starts with the title. Android handles
+         * Back. The collapsed header and the other pinned frames are unchanged.
          */
         val PINS = listOf(
             Pin(
@@ -838,7 +843,7 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "CatalogRows" + "SnapshotTest",
                 "explore_header_" + "expanded.png",
-                "5d166ac86bb0bee68ff7798efd89f138" + "5401451784c03b258635b773ca51fd03"
+                "4a9c6242d6af9ac0dd21ba1625794d17" + "9c2adb7ae47e7d18078556b460050f9a"
             ),
             Pin(
                 "HomeFeedPhoneFold" + "SnapshotTest",

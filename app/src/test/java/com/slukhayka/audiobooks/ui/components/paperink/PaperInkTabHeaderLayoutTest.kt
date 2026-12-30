@@ -25,9 +25,7 @@ import org.robolectric.annotation.GraphicsMode
  * were centred on the BRAND+TITLE block, so on a root they sat ~8 dp above the
  * title's centre line, and the title itself looked detached from the gear.
  *
- * The contract these two tests pin: the gear (root) and the back arrow
- * (pushed screen) share a centre line with the TITLE, and the wordmark stays
- * above it.
+ * Root actions stay on the brand row. Pushed titles have no Back button.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,7 +66,7 @@ class PaperInkTabHeaderLayoutTest {
     }
 
     @Test
-    fun `the pushed back arrow centres on the pushed title line`() {
+    fun `the pushed title has no duplicate Android Back button`() {
         compose.setContent {
             AudiobookTheme(darkTheme = false) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -87,16 +85,8 @@ class PaperInkTabHeaderLayoutTest {
         }
         compose.waitForIdle()
 
-        val title = compose.onNodeWithTag("pushed_title", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
-        val back = compose.onNodeWithTag("settings_back")
-            .fetchSemanticsNode().boundsInRoot
-        assertEquals(
-            "the back arrow must share the title's centre line: title=${title.center.y} back=${back.center.y}",
-            title.center.y,
-            back.center.y,
-            1f,
-        )
+        compose.onNodeWithTag("pushed_title", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("settings_back", useUnmergedTree = true).assertDoesNotExist()
     }
 
     // F25 review blocker: the Library ROOT has brand + title + SUBTITLE, and

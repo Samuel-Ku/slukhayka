@@ -4,7 +4,6 @@
     <string name="settings_state_selected">Обрано</string>
     <string name="settings_state_not_selected">Не обрано</string>
     <string name="action_cancel">Скасувати</string>
-    <string name="action_back">Назад</string>
     <string name="action_restore">Повернути</string>
     <string name="action_apply">Застосувати</string>
     <string name="action_delete">Видалити</string>

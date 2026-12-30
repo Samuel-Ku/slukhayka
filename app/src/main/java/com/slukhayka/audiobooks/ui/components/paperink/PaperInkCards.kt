@@ -67,6 +67,7 @@ fun PaperInkResumeAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
 ) {
     Button(
         onClick = onClick,
@@ -79,7 +80,7 @@ fun PaperInkResumeAction(
         ),
     ) {
         Icon(
-            imageVector = PaperInkIcons.Play,
+            imageVector = if (isPlaying) PaperInkIcons.Pause else PaperInkIcons.Play,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.background,
             modifier = Modifier.size(PaperInkIconSizes.Chrome),
@@ -216,6 +217,7 @@ fun PaperInkHeroCard(
     cardContentDescription: String? = null,
     eyebrowHeading: Boolean = false,
     artworkAccent: Color? = null,
+    isPlaying: Boolean = false,
     /**
      * Real artwork for the cover slot, or null for the paper letter placeholder.
      *
@@ -366,7 +368,8 @@ fun PaperInkHeroCard(
             }
             Spacer(Modifier.height(if (stacked) 8.dp else 16.dp))
             PaperInkResumeAction(
-                text = stringResource(R.string.lib_continue_label),
+                text = stringResource(if (isPlaying) R.string.book_detail_play_pause else R.string.lib_continue_label),
+                isPlaying = isPlaying,
                 onClick = onPlayClick,
                 modifier = Modifier.fillMaxWidth()
                     .heightIn(min = 54.dp)

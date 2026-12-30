@@ -16,7 +16,7 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.kotlin.dsl.register
 
 plugins {
-  alias(libs.plugins.chaquopy)
+  alias(libs.plugins.chaquopy) apply false
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
@@ -25,6 +25,18 @@ plugins {
   alias(libs.plugins.google.services)
   alias(libs.plugins.firebase.crashlytics)
   alias(libs.plugins.kover)
+}
+
+// Pure JVM tests compile YtDlpProbe against the Java API, but never package
+// Python. Keep the full plugin for Android, IDE sync and mixed task graphs.
+val pureJvmOnly = gradle.startParameter.taskNames
+  .filterNot { it == "--rerun" }
+  .map { it.removePrefix(":").removePrefix("app:") }
+  .let { names ->
+    "testPureJvm" in names && names.all { it == "testPureJvm" || it == "validateTestPartitions" }
+  }
+if (!pureJvmOnly) {
+  pluginManager.apply("com.chaquo.python")
 }
 
 fun intProperty(name: String): Int? = providers.gradleProperty(name).orNull?.toIntOrNull()
@@ -699,11 +711,19 @@ tasks.withType<Test>().configureEach {
 }
 
 // #779 — the in-process Python engine. Version must match buildPython.
-chaquopy {
+if (pureJvmOnly) {
+  // Use only the same API jar as the plugin, without its legacy annotations-java5 dependency.
+  dependencies.add(
+    "implementation",
+    "com.chaquo.python.runtime:chaquopy_java:${libs.versions.chaquopy.get()}@jar",
+  )
+} else {
+  extensions.configure<com.chaquo.python.ChaquopyExtension> {
     defaultConfig {
-        version = "3.14"
-        buildPython("python3.14")
+      version = "3.14"
+      buildPython("python3.14")
     }
+  }
 }
 
 // #779 — Chaquopy 17.0.0 cannot live inside a configuration cache entry: the

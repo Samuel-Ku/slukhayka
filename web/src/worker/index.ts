@@ -238,7 +238,8 @@ export default {
             };
           }
         }),
-        !requestedSource && searchParams.get("stream") === "1"
+        !requestedSource && searchParams.get("stream") === "1",
+        searchParams.get("reuseWorks") === "1"
       );
     }
 

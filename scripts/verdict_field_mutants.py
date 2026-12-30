@@ -97,7 +97,7 @@
 вкоротити змінною — це теж може лише додати відмов.
 
 Хто це тримає. Механізм біжить у наявній джобі `script-tests`
-(`python3 -m unittest discover -s scripts/tests -p "test_*.py"`): його жене
+(`python3 -m scripts.parallel_unittest discover -s scripts/tests -p "test_*.py"`): його жене
 `scripts/tests/test_verdict_field_mutants.py`. Свідок фікстури задає оточення
 підставного інструмента САМ (свіжим словником, як `scripts/tests/test_mutate.py`),
 а не бере успадковане: у CI-раннера в оточенні може бути будь-що — експортована

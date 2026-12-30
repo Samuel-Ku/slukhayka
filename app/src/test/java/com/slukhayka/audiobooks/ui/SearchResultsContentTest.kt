@@ -202,6 +202,60 @@ class SearchResultsContentTest {
     }
 
     @Test
+    fun honestEmptySearchShowsNoPartialStatusOrRetry() {
+        setSearchContent(
+            localBooks = emptyList(),
+            globalResults = emptyList(),
+            globalError = false,
+            onRetrySearch = { error("an honest empty search must not offer retry") },
+            searchQuery = "Кобзар"
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search_no_results").assertExists()
+        compose.onNodeWithTag("search_retry").assertDoesNotExist()
+        compose.onNodeWithText("Результати неповні").assertDoesNotExist()
+        assertEquals(1, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun honestEmptyLiveSearchBesideLocalMatchesOffersNoRetryOrPartialStatus() {
+        setSearchContent(
+            localBooks = listOf(localBook),
+            globalResults = emptyList(),
+            globalError = false,
+            onRetrySearch = { error("an honest empty live search must not offer retry") },
+            searchQuery = "Темна"
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("search_library_header").assertExists()
+        compose.onNodeWithTag("global_search_status").assertExists()
+        compose.onNodeWithTag("search_retry").assertDoesNotExist()
+        compose.onNodeWithText("Результати неповні").assertDoesNotExist()
+        compose.onNodeWithTag("search_no_results").assertDoesNotExist()
+    }
+
+    @Test
+    fun deferredSourcesWithZeroHitsShowPartialStatusAndRetryNotHonestEmpty() {
+        var retries = 0
+        setSearchContent(
+            localBooks = emptyList(),
+            globalResults = emptyList(),
+            globalError = true,
+            onRetrySearch = { retries++ },
+            searchQuery = "Кобзар"
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Результати неповні").assertExists()
+        compose.onNodeWithTag("search_retry").assertExists().performClick()
+        assertEquals(1, retries)
+        assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("search_no_results").assertDoesNotExist()
+    }
+
+    @Test
     fun sourceFailureKeepsCardsVisibleAndExplainsPartialResults() {
         var retries = 0
         setSearchContent(localBooks = emptyList(), globalResults = listOf(sourceHit), globalError = true,

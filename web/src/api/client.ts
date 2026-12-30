@@ -121,7 +121,7 @@ export const api: Api = {
         signal
       );
     try {
-      const response = await fetch(path + "&stream=1", { signal });
+      const response = await fetch(path + "&stream=1&reuseWorks=1", { signal });
       if (!response.ok) return null;
       if (
         response.headers.get("content-type")?.startsWith("application/x-ndjson")

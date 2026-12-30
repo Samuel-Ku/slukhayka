@@ -1,9 +1,15 @@
 package com.slukhayka.audiobooks.ui
 
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.authors.AuthorSummary
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.ui.screens.CanonicalAuthorContent
@@ -37,6 +43,34 @@ class CanonicalAuthorOwnershipTest {
 
     private fun work(id: String, title: String) =
         WorkEntity(id = id, mergeKey = id, title = title, author = "Тарас Шевченко", addedAt = 1L)
+
+    @Test
+    fun `work rows are canonical merged book rows that open the work`() {
+        val owned = work("w1", "Кобзар").copy(
+            coverImageUrl = "https://example.invalid/kobzar.jpg",
+            author = "Тарас Шевченко"
+        )
+        var opened: String? = null
+        compose.setContent {
+            AudiobookTheme {
+                CanonicalAuthorContent(
+                    author = author,
+                    works = listOf(owned),
+                    onWorkClick = { opened = it.id },
+                    ownedWorkIds = setOf("w1")
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        val row = compose.onNodeWithTag("author_work_w1")
+        row.assertHeightIsAtLeast(76.dp)
+        row.assertTextContains("Кобзар")
+        row.assertTextContains("Тарас Шевченко")
+        row.assertHasClickAction()
+        row.performClick()
+        assertEquals("w1", opened)
+    }
 
     @Test
     fun `owned works lead and mirror neighbours are marked`() {

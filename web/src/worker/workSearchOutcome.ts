@@ -55,19 +55,19 @@ export function collectWorkSearchOutcome(
 export async function workSearchResponse(
   ids: SourceId[],
   searches: Promise<WorkSearchSourceResult>[],
-  stream: boolean
+  stream: boolean,
+  reuseWorks = false
 ): Promise<Response> {
-  const snapshot = (
-    results: PromiseSettledResult<WorkSearchSourceResult>[]
-  ) => {
-    const { sources, failedSources } = collectWorkSearchOutcome(ids, results);
-    return { ...mergeWorkFeed(sources), failedSources };
-  };
-  if (!stream)
+  if (!stream) {
+    const { sources, failedSources } = collectWorkSearchOutcome(
+      ids,
+      await Promise.allSettled(searches)
+    );
     return Response.json({
       ok: true,
-      data: snapshot(await Promise.allSettled(searches)),
+      data: { ...mergeWorkFeed(sources), failedSources },
     });
+  }
   let cancelled = false;
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
@@ -77,12 +77,42 @@ export async function workSearchResponse(
     async start(controller) {
       const settled: PromiseSettledResult<WorkSearchSourceResult>[] = [];
       let remaining = searches.length;
-      const publish = () => {
+      let previousWorks: string | undefined;
+      let previousCursor: string | undefined;
+      const publish = (index?: number) => {
         if (cancelled) return;
-        const page = snapshot(settled);
+        const { sources, failedSources } = collectWorkSearchOutcome(
+          ids,
+          settled
+        );
+        const result = index === undefined ? undefined : settled[index];
+        const addsCards =
+          result?.status === "fulfilled" &&
+          !result.value.failed &&
+          result.value.cards.length > 0;
+        // An empty answer still changes missing. A failure changes failedSources.
+        // Neither can change the previous Works or cursor.
+        let page;
+        if (reuseWorks && previousWorks !== undefined && !addsCards) {
+          page = {
+            reuseWorks: true,
+            nextCursor: previousCursor,
+            failedSources,
+          };
+        } else {
+          const { works, nextCursor } = mergeWorkFeed(sources);
+          const encoded =
+            reuseWorks && works.length ? JSON.stringify(works) : undefined;
+          page =
+            encoded !== undefined && encoded === previousWorks
+              ? { reuseWorks: true, nextCursor, failedSources }
+              : { works, nextCursor, failedSources };
+          previousWorks = encoded;
+          previousCursor = nextCursor;
+        }
         // If the connection ends here, pending Sources also failed to answer.
         const missing = ids.filter(
-          (id, i) => !settled[i] || page.failedSources.includes(id)
+          (id, i) => !settled[i] || failedSources.includes(id)
         );
         controller.enqueue(
           encoder.encode(
@@ -93,11 +123,12 @@ export async function workSearchResponse(
       await Promise.all(
         searches.map(async (search, i) => {
           [settled[i]] = await Promise.allSettled([search]);
-          if (--remaining > 0) publish();
+          --remaining;
+          publish(i);
         })
       );
       if (!cancelled) {
-        publish();
+        if (!searches.length) publish();
         controller.close();
       }
     },

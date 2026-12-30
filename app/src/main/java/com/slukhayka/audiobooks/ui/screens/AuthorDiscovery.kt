@@ -41,6 +41,7 @@ import com.slukhayka.audiobooks.data.db.PersonBookmarkKey
 import com.slukhayka.audiobooks.data.db.PersonRole
 import com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarks
 import com.slukhayka.audiobooks.ui.components.AppSectionHeader
+import com.slukhayka.audiobooks.ui.components.BookRow
 import com.slukhayka.audiobooks.ui.components.EmptyState
 import com.slukhayka.audiobooks.ui.components.IndexScreenScaffold
 import com.slukhayka.audiobooks.ui.components.MetadataChip
@@ -268,24 +269,19 @@ fun CanonicalAuthorContent(
     ) {
         // The count lives in the scaffold's subtitle (v1.4 E6, ADR-0033).
         items(orderedWorks, key = WorkEntity::id) { work ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onWorkClick(work) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(PaperInkIcons.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(work.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(work.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val isMirrorNeighbour = ownedWorkIds != null && work.id !in ownedWorkIds
+            BookRow(
+                title = work.title,
+                author = work.author.takeIf { it.isNotBlank() },
+                coverUrl = work.coverImageUrl,
+                onClick = { onWorkClick(work) },
+                testTag = "author_work_${work.id}",
+                footnote = if (isMirrorNeighbour) {
+                    { MetadataChip(text = stringResource(R.string.author_mirror_neighbour)) }
+                } else {
+                    null
                 }
-                if (ownedWorkIds != null && work.id !in ownedWorkIds) {
-                    MetadataChip(text = stringResource(R.string.author_mirror_neighbour))
-                }
-                Icon(PaperInkIcons.ChevronRight, contentDescription = null)
-            }
+            )
         }
     }
 }

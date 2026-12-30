@@ -114,8 +114,8 @@ android {
     targetSdk = 36
     // spec-29 T1 (#210): first release under the permanent applicationId.
     // versionCode grows monotonically across the Слухайка line (v1.0 was 1).
-    versionCode = 30
-    versionName = "1.4.2"
+    versionCode = 37
+    versionName = "1.7"
 
     // Device tests run against their OWN database file (see the runner):
     // a test that wipes and reseeds the database for determinism must never
@@ -607,9 +607,10 @@ afterEvaluate {
           // CI workers contend for memory.
           maxParallelForks = minOf(4, Runtime.getRuntime().availableProcessors())
         } else if (requestedAlias == "testRoomRobolectricOnly") {
-          // Two PR #2075 runs reached the one-hour limit with one worker.
-          // Bound concurrency to two 2 GiB heaps and keep each class isolated.
-          maxParallelForks = minOf(2, Runtime.getRuntime().availableProcessors())
+          // Only the hosted matrix opts into four isolated 2 GiB heaps.
+          // Keep the two-worker ceiling on local and shared build machines.
+          val limit = if (providers.gradleProperty("test.hostedRobolectric").orNull == "true") 4 else 2
+          maxParallelForks = minOf(limit, Runtime.getRuntime().availableProcessors())
           // Robolectric keeps Android framework state for the life of a test
           // JVM. A fresh worker per class prevents that state from accumulating
           // across the long non-native accessibility suite.

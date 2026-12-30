@@ -676,6 +676,10 @@ it as the job's time; the mechanism now refuses that reading — an unlabelled
 local figure is a finding rather than a pass. It does not touch `ci.yml`:
 raising `timeout-minutes` is the owner's call, not a fix for a red number.
 
+CI distributes discovered modules across four processes on Linux. For a
+serial reproduction use `python3 -m unittest discover -s scripts/tests -p "test_*.py"`.
+The profiler also runs serially, so module times do not add up to parallel elapsed time.
+
 Where those seconds go is a separate command: `python3 scripts/suite_time.py`
 reads the same command out of the `script-tests` block, takes the modules from the
 directory by pattern, and measures each module — its tests *and* what sits outside

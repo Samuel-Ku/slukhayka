@@ -43,6 +43,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.MainActivity
 import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
@@ -609,6 +610,12 @@ class MainActivityAccessibilityTest {
         // «Слухати / Огляд / Мої книги / Друзі» and every root header carries
         // the gear. The journey still looked for the removed `tab_settings` tag.
         composeTestRule.onNodeWithTag("open_profile").performClick()
+        composeTestRule.waitUntilExactlyOneExists(
+            hasTestTag("profile_settings"),
+            timeoutMillis = NAV_TIMEOUT_MS
+        )
+        composeTestRule.waitForIdle()
+        awaitAccessibleWindow()
         composeTestRule.onNodeWithTag("profile_settings").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("settings_Profile")
             .performClick()
@@ -637,21 +644,33 @@ class MainActivityAccessibilityTest {
     private fun awaitAccessibleWindow() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.waitForIdle(300L, NAV_TIMEOUT_MS)
-        // A queued achievement can appear as soon as the modal closes. ATF
-        // measures the exposed part of the row underneath the snackbar.
+        // Achievements earned while the modal was open are shown one by one
+        // through the root SnackbarHost. Between two notices the tree is
+        // briefly empty while the next row is claimed from Room, so waiting
+        // only for an empty Snackbar tree can miss the next queued notice; it
+        // then covers a touch target on the next screen and ATF reports only
+        // the exposed strip (the profile nickname field at [42,1769][1038,1810]
+        // failed TouchTargetSizeCheck at 16 dp). `claimNotice` marks seenAt
+        // before composing a notice, so wait until the tree is empty AND every
+        // earned notice has been claimed, then settle any final composition.
         val snackbar = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and
             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
         val notices = composeTestRule.onAllNodes(snackbar, useUnmergedTree = true)
         val visible = notices.fetchSemanticsNodes()
         if (visible.isNotEmpty()) {
             Log.i("AccessibilityJourney", "Snackbar bounds: ${visible.map { it.boundsInWindow }}")
-            composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {
-                notices.fetchSemanticsNodes().isEmpty()
+        }
+        do {
+            composeTestRule.waitUntil(timeoutMillis = NOTICE_TIMEOUT_MS) {
+                notices.fetchSemanticsNodes().isEmpty() &&
+                    runBlocking(Dispatchers.IO) {
+                        App.instance.achievementStore.earned().all { it.seenAt != null }
+                    }
             }
             composeTestRule.waitForIdle()
             automation.waitForIdle(300L, NAV_TIMEOUT_MS)
-            notices.assertCountEquals(0)
-        }
+        } while (notices.fetchSemanticsNodes().isNotEmpty())
+        notices.assertCountEquals(0)
         automation.clearCache()
     }
 
@@ -762,6 +781,8 @@ class MainActivityAccessibilityTest {
         private const val FIXTURE_DURATION_SECONDS = 30L
         private const val FIXTURE_AUDIO_NAME = "accessibility_fixture_stable.wav"
         private const val NAV_TIMEOUT_MS = 20_000L
+        // Several four-second achievement notices can be queued in one journey.
+        private const val NOTICE_TIMEOUT_MS = 60_000L
         private const val PLAYBACK_TIMEOUT_MS = 5_000L
     }
 

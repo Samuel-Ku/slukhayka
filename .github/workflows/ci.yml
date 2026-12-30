@@ -944,7 +944,7 @@ jobs:
             -Pkover.additionalBinaryReportsDir=build/kover/ci \
             -Pkover.instructionThreshold=15 \
             -Pkover.branchThreshold=9 \
-            --no-daemon --stacktrace
+            --max-workers=1 --no-daemon --stacktrace
           python3 scripts/verify_partition_coverage.py app/build/reports/kover/report.xml
 
       - name: Upload Kover HTML report

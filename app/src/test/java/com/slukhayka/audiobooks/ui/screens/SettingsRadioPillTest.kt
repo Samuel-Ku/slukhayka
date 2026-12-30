@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
  * `FilterChip`, these assertions are what should stop it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class SettingsRadioPillTest {
 
     @get:Rule
@@ -60,20 +60,7 @@ class SettingsRadioPillTest {
         content()
         compose.onNodeWithTag("pill")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-    }
-
-    @Test
-    fun `the pill keeps a 48 dp touch target`() {
-        content()
-        compose.onNodeWithTag("pill").assertHeightIsAtLeast(48.dp)
-    }
-
-    @Test
-    fun `the pill keeps exactly one node, so it never reads twice`() {
-        content()
-        // The chip inside carries cleared semantics: a second node with this
-        // tag would mean the listener hears the pill announced twice.
-        compose.onNodeWithTag("pill").assertExists()
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test

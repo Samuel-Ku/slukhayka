@@ -10,10 +10,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class BareDiagnosticLedgerApp : Application()
-
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = BareDiagnosticLedgerApp::class)
+@Config(sdk = [36], application = Application::class)
 class CrashDiagnosticLedgerPersistenceTest {
     private lateinit var context: Context
 

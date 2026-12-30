@@ -24,7 +24,7 @@ import java.net.URL
  * the proxy's own Range semantics are JVM-tested in [com.slukhayka.audiobooks.player.PlaybackProxyTest].
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class HttpFetcherRangeTest {
 
     private lateinit var server: UpstreamStub

@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
  * leave them.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class AbandonUndoTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

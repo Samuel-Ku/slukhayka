@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
  * itself toggles it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ManualBookAddSheetRowsTest {
 
     @get:Rule

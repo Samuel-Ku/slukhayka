@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 
 /** Spec-51 (#693) — the rail and the curator profile are honest shelves. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class PublicCollectionsRailTest {
 
     @get:Rule

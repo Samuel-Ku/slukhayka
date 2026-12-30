@@ -31,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h891dp")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w411dp-h891dp")
 class ListenShelvesScreenTest {
     @get:Rule val compose = createComposeRule()
 

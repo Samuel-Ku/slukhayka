@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
  * Ukrainian hardcodes the composer used to bake in.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ResourceListenCopyTest {
 
     private val cyrillic = Regex("[А-Яа-яІіЇїЄєҐґ]")

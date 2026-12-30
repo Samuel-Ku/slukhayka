@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
  * ABANDONED: completion wins over the mark.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class LibraryAbandonedBadgeTest {
 
     @get:Rule

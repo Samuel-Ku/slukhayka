@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
  * sources, and a down shared base never breaks the screen.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class SourceAudioRefusalScreenTest {
 
     @get:Rule

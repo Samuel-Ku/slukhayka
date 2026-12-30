@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
  * listener on EN/PL must not get the Ukrainian fallback (ADR-0033).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class NotificationSettingsUiTest {
 
     @get:Rule

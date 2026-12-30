@@ -21,6 +21,7 @@
     <string name="book_detail_play_action">%1$s: «%2$s»</string>
     <string name="book_detail_add_bookmark">Додати закладку для «%1$s»</string>
     <string name="book_detail_add_bookmark_short">Додати закладку</string>
+    <string name="book_detail_bookmark_unavailable">Недоступно: у цієї книги ще немає збереженої позиції. Почніть слухати, щоб додати закладку.</string>
     <string name="book_detail_current_edition">Поточна начитка</string>
     <string name="book_detail_other_edition">Інша начитка</string>
     <string name="book_detail_open_edition">Відкрити начитку %1$s для «%2$s», джерело %3$s</string>

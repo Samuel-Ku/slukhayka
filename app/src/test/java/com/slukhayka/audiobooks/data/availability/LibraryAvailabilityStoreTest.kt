@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * and a blank mergeKey is never a state.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class LibraryAvailabilityStoreTest {
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()

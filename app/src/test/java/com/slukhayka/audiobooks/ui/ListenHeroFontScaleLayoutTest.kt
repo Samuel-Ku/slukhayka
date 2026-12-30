@@ -101,6 +101,9 @@ class ListenHeroFontScaleLayoutTest {
         assertTrue("the cover must not create a tall empty header", cover.bottom - cover.top <= 60.dp)
         assertTrue("the title must start at the cover's leading edge", title.left <= cover.left + 1.dp)
         assertTrue("book progress must be readable above the chapter", label.bottom <= chapter.top)
+        assertNarratorBelowCover()
+        assertPlayButtonClearOfText()
+        assertChapterFits()
     }
 
     @Test
@@ -117,10 +120,7 @@ class ListenHeroFontScaleLayoutTest {
         assertTrue("the title must not leave a single-character orphan: $lastLineText", lastLineText.length > 1)
     }
 
-    @Test
-    fun `the narrator moves under the cover and stays inside the card`() {
-        showHeroAtTwoHundredPercent()
-
+    private fun assertNarratorBelowCover() {
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val cover = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
@@ -137,10 +137,7 @@ class ListenHeroFontScaleLayoutTest {
         )
     }
 
-    @Test
-    fun `the play button joins the flow and never covers text`() {
-        showHeroAtTwoHundredPercent()
-
+    private fun assertPlayButtonClearOfText() {
         compose.onNodeWithTag("hero_narrator", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("hero_chapter", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("hero_play", useUnmergedTree = true).assertIsDisplayed()
@@ -167,10 +164,7 @@ class ListenHeroFontScaleLayoutTest {
         )
     }
 
-    @Test
-    fun `the chapter line is not clipped by the card edge`() {
-        showHeroAtTwoHundredPercent()
-
+    private fun assertChapterFits() {
         val panel = compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val chapter = compose.onNodeWithTag("hero_chapter", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()

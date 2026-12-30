@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * device taps were the problem.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ManualBookAddSheetSearchTest {
 
     @get:Rule

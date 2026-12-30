@@ -129,6 +129,7 @@ internal fun BookDetailPrimaryActions(
     onPlay: () -> Unit,
     onDownload: () -> Unit,
     onAddBookmark: () -> Unit,
+    bookmarkAvailable: Boolean = true,
     modifier: Modifier = Modifier,
     editionBook: AudiobookEntity? = null,
     resumeChapterLabel: String? = null,
@@ -166,6 +167,7 @@ internal fun BookDetailPrimaryActions(
     )
     val playAction = stringResource(R.string.book_detail_play_action, playLabel, workTitle)
     val bookmarkAction = stringResource(R.string.book_detail_add_bookmark, workTitle)
+    val bookmarkUnavailable = stringResource(R.string.book_detail_bookmark_unavailable)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -238,6 +240,7 @@ internal fun BookDetailPrimaryActions(
                         actionDescription = bookmarkAction,
                         onClick = onAddBookmark,
                         showLabel = true,
+                        unavailableReason = bookmarkUnavailable.takeIf { !bookmarkAvailable },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -268,6 +271,7 @@ internal fun BookDetailPrimaryActions(
                         actionDescription = bookmarkAction,
                         onClick = onAddBookmark,
                         showLabel = false,
+                        unavailableReason = bookmarkUnavailable.takeIf { !bookmarkAvailable },
                         modifier = Modifier.size(if (compactControls) 48.dp else 54.dp),
                     )
                 }
@@ -407,11 +411,14 @@ private fun BookDetailBookmarkButton(
     actionDescription: String,
     onClick: () -> Unit,
     showLabel: Boolean,
+    unavailableReason: String?,
     modifier: Modifier = Modifier
 ) {
     val paperInk = LocalPaperInkDesign.current
+    val enabled = unavailableReason == null
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         shape = if (paperInk) {
             RoundedCornerShape(AppDimens.RadiusPill)
         } else {
@@ -424,12 +431,16 @@ private fun BookDetailBookmarkButton(
             .then(if (paperInk) Modifier.horizonPanel(RoundedCornerShape(50)) else Modifier)
             .heightIn(min = 50.dp)
             .testTag("bookmark_button")
-            .semantics { contentDescription = actionDescription }
+            .semantics {
+                contentDescription = actionDescription
+                unavailableReason?.let { stateDescription = it }
+            }
     ) {
         Icon(
             imageVector = PaperInkIcons.BookmarkAdd,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
+            tint = if (enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         )
         if (showLabel) {
             Spacer(modifier = Modifier.width(6.dp))

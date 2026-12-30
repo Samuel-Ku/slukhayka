@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTextContains
@@ -426,6 +427,48 @@ class BookDetailAccessibilityTest {
                 .assertExists()
                 .assertHeightIsAtLeast(24.dp)
         }
+    }
+
+    @Test
+    fun bookmarkActionIsUnavailableWithReasonWhenPositionIsMissing() {
+        var bookmarkClicks = 0
+        var available by mutableStateOf(false)
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                Surface {
+                    BookDetailPrimaryActions(
+                        workTitle = book.title,
+                        playLabel = "Слухати",
+                        streamOnly = false,
+                        downloadAction = BookDetailDownloadAction.Start,
+                        downloadProgress = 0f,
+                        onPlay = {},
+                        onDownload = {},
+                        onAddBookmark = { bookmarkClicks += 1 },
+                        bookmarkAvailable = available,
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("bookmark_button")
+            .assertIsNotEnabled()
+            .assertContentDescriptionEquals("Додати закладку для «${book.title}»")
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Недоступно: у цієї книги ще немає збереженої позиції. Почніть слухати, щоб додати закладку."
+                )
+            )
+            .performClick()
+        composeTestRule.runOnIdle { assertEquals(0, bookmarkClicks) }
+
+        composeTestRule.runOnIdle { available = true }
+        composeTestRule.onNodeWithTag("bookmark_button")
+            .assertIsEnabled()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            .performClick()
+        composeTestRule.runOnIdle { assertEquals(1, bookmarkClicks) }
     }
 
     @Test

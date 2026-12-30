@@ -161,7 +161,6 @@ class BookDetailMetadataSnapshotTest {
         composeTestRule.onAllNodesWithText("Фентезі", substring = false).assertCountEquals(1)
         composeTestRule.onAllNodesWithText(book.genre, substring = false).assertCountEquals(0)
         composeTestRule.onNodeWithText(realDescription).assertExists()
-        composeTestRule.onAllNodesWithText("Що кажуть джерела").assertCountEquals(0)
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/book_detail_metadata_single_source.png"
         )

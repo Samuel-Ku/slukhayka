@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class SourceWebViewSessionIntegrationTest {
     // #948 — Robolectric's CookieManager is NOT a stable singleton across calls.
     // ShadowCookieManager keeps its store behind a static, and its @Resetter

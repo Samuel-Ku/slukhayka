@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
  * honestly unreachable and skipped before any network.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class HttpFetcherReachabilityTest {
 
     @Test

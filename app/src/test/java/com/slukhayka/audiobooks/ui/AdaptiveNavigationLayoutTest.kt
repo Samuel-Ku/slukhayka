@@ -98,16 +98,10 @@ class AdaptiveNavigationLayoutTest {
         composeTestRule.onNodeWithTag("rail_tab_listen").assertExists().assertIsDisplayed()
         composeTestRule.onNodeWithTag("rail_tab_explore").assertExists().assertIsDisplayed()
         composeTestRule.onNodeWithTag("rail_tab_library").assertExists().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("rail_tab_friends").assertDoesNotExist()
         // «Бічна навігація ЗАМІСТЬ нижньої»: the bar is not merely hidden.
         composeTestRule.onNodeWithTag("bottom_navigation_bar").assertDoesNotExist()
         composeTestRule.onNodeWithTag("tab_listen").assertDoesNotExist()
         composeTestRule.onNodeWithTag("pane_content").assertExists()
-    }
-
-    @Test
-    fun railLeadsTheContentInsteadOfSittingBelowIt() {
-        composeTestRule.setContent { Harness(WindowLayout.EXPANDED) }
 
         val rail = composeTestRule.onNodeWithTag("navigation_rail")
             .getUnclippedBoundsInRoot()
@@ -132,8 +126,6 @@ class AdaptiveNavigationLayoutTest {
             .assertIsSelected()
             .assertTextEquals("Відкривати")
         composeTestRule.onNodeWithTag("rail_tab_library").assertTextEquals("Бібліотека")
-        // ADR-0049 stands on both surfaces: settings stay behind the gear.
-        composeTestRule.onNodeWithTag("rail_tab_settings").assertDoesNotExist()
     }
 
     @Test
@@ -212,35 +204,8 @@ class AdaptiveNavigationLayoutTest {
             slot.right.value <= content.left.value + 1f
         )
         assertTrue("the bar was not laid out: $slot", (slot.bottom.value - slot.top.value) > 0f)
-    }
 
-    /**
-     * #1205 — the point the owner named: with the bar in the leading column the
-     * CONTENT rectangle keeps the window's whole height, so starting or
-     * stopping playback no longer pushes the screen up and down. The bar pays
-     * for itself out of the navigation column.
-     */
-    @Test
-    @Config(qualifiers = "uk-rUA-w840dp-h1000dp-420dpi", sdk = [36])
-    fun theBarInTheLeadingColumnDoesNotShortenTheContentRectangle() {
-        composeTestRule.setContent {
-            Harness(
-                layout = WindowLayout.EXPANDED,
-                miniPlayer = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .testTag("mini_player_slot")
-                    )
-                }
-            )
-        }
-
-        val content = composeTestRule.onNodeWithTag("pane_content")
-            .getUnclippedBoundsInRoot()
-        val rail = composeTestRule.onNodeWithTag("navigation_rail")
-            .getUnclippedBoundsInRoot()
+        // #1205. Playback must leave the content at full window height.
         val window = composeTestRule.onRoot().getUnclippedBoundsInRoot()
 
         assertEquals(

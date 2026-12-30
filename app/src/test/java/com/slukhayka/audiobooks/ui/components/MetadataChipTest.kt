@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * that must NOT fall through to the source/text slots — is the rest.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class MetadataChipTest {
 
     @get:Rule

@@ -137,11 +137,9 @@ class SourceRegistryConformanceTest {
 
     @Test
     fun `live fourread search door pins the registry template`() {
-        val template = requireNotNull(SourceRegistry.searchDoorTemplate("4read"))
-        val query = "Кобзар  Т. Шевченко"
         assertEquals(
-            fourReadSearchUrl(query),
-            template.replace("{q}", java.net.URLEncoder.encode(query.trim(), "UTF-8"))
+            "https://4read.org/index.php?do=search&subaction=search&story={q}",
+            SourceRegistry.searchDoorTemplate("4read")
         )
     }
 

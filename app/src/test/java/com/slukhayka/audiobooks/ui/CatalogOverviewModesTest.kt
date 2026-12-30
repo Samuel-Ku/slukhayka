@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CatalogOverviewModesTest {
     @get:Rule val compose = createComposeRule()

@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * are about, so this is where they are tested.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ShowcasePublicationTest {
 
     /** A stand-in catalogue: names for the ids it knows, null for the rest. */

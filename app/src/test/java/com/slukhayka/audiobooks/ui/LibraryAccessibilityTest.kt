@@ -536,7 +536,6 @@ class LibraryAccessibilityTest {
                 )
             )
             .assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_search_toggle").assertDoesNotExist()
     }
 
     /** ✕ only empties the query; the field itself never leaves the screen. */

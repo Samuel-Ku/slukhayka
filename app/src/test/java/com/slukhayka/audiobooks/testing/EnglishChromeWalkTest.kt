@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * back into a half-blind walk.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "en-rUS", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "en-rUS", sdk = [36])
 class EnglishChromeWalkTest {
 
     @get:Rule

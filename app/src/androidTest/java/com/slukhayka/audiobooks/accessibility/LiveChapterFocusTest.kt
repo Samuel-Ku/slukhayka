@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -77,7 +76,7 @@ class LiveChapterFocusTest {
         rule.waitUntilExactlyOneExists(hasTestTag("settings_screen"), 20_000)
         rule.onNodeWithTag("settings_Profile").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("profile_screen_heading"), 20_000)
-        rule.onNodeWithContentDescription("Назад").performClick()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitUntil(20_000) {
             rule.onAllNodesWithTag("settings_Profile").fetchSemanticsNodes().singleOrNull()
                 ?.config?.getOrNull(SemanticsProperties.Focused) == true

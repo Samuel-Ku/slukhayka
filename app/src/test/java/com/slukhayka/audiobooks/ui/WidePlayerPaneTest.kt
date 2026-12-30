@@ -10,6 +10,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -35,6 +36,7 @@ import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.PlaybackProgressEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
+import com.slukhayka.audiobooks.ui.library.ListenComposer.BlockId
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -83,6 +85,7 @@ class WidePlayerPaneTest {
      * be asserted at zero and pass vacuously.
      */
     private lateinit var hostActivity: Activity
+    private lateinit var backDispatcher: OnBackPressedDispatcher
 
     private val book = AudiobookEntity(
         id = "wide-pane-book",
@@ -265,7 +268,7 @@ class WidePlayerPaneTest {
     ): MainViewModel {
         val app = ApplicationProvider.getApplicationContext<App>()
         val viewModel = MainViewModel(app)
-        val backDispatcher = OnBackPressedDispatcher()
+        backDispatcher = OnBackPressedDispatcher()
 
         val audio = app.filesDir.resolve("wide-player-pane.wav")
         audio.writeBytes(silentWav(seconds = 2))
@@ -467,6 +470,56 @@ class WidePlayerPaneTest {
             player.right.value - player.left.value,
             1f
         )
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+    fun `Back closes the player before leaving the saved section`() {
+        val viewModel = composeRootWithAPausedBook()
+        awaitTag("library_sections_menu")
+        compose.onNodeWithTag("library_sections_menu").performClick()
+        awaitTag("library_section_saved")
+        compose.onNodeWithTag("library_section_saved").performClick()
+        awaitTag("library_saved_people_header")
+        compose.onNodeWithTag("library_section_back", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { viewModel.setShowFullPlayer(true) }
+        awaitTag("full_player_screen")
+        compose.runOnIdle { backDispatcher.onBackPressed() }
+        awaitGone("full_player_screen")
+        compose.runOnIdle {
+            assertFalse(viewModel.showFullPlayer.value)
+            assertEquals(SelectedTab.LIBRARY, viewModel.selectedTab.value)
+        }
+        compose.onNodeWithTag("library_saved_people_header", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { backDispatcher.onBackPressed() }
+        awaitGone("library_saved_people_header")
+        awaitTag("library_search")
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+    fun `hiding and restoring the Listen hero keeps one transport`() {
+        val dao = AudiobookDatabase.getDatabase(ApplicationProvider.getApplicationContext<App>())
+            .audiobookDao()
+        runBlocking {
+            dao.insertAudiobooks(listOf(book))
+            dao.insertChapters(listOf(chapter))
+            dao.upsertWork(WorkEntity(book.id, book.id, book.title, book.author))
+            dao.upsertLibraryEntry(book.id, book.id, false, 1L, 0f)
+            dao.savePlaybackProgress(PlaybackProgressEntity(book.id, book.id, currentPositionSeconds = 5L))
+        }
+        val viewModel = composeRootWithAPausedBook()
+        compose.runOnIdle { viewModel.selectTab(SelectedTab.LISTEN) }
+        awaitTag("listen_hero_panel")
+        awaitGone("mini_player_bar")
+        compose.runOnIdle { viewModel.listenShelves.hideBlock(BlockId.HERO) }
+        awaitGone("listen_hero_panel")
+        awaitTag("mini_player_bar")
+        compose.onAllNodesWithTag("mini_player_bar", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithTag("mini_player_play_pause", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { viewModel.listenShelves.unhideBlock(BlockId.HERO) }
+        awaitTag("listen_hero_panel")
+        awaitGone("mini_player_bar")
     }
 
     /**

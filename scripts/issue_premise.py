@@ -202,11 +202,12 @@
 
       python3 scripts/issue_premise.py --measure-bare-trees
 
-  На `origin/main` (`f93ab4a6`, 2026-12-29) числа такі, і це **дані з реєстру**
+  На `origin/main` (`93b6d7c1`, 2026-12-29) числа такі, і це **дані з реєстру**
   `PRICES` (нижче), а не проза: шапка мусить дорівнювати реєстру, і розходження
   ловить `scripts/doc_numbers.py` — і цей файл, і `docs/agents/issue-tracker.md`
   стоять у його `SCANNED`, а рядки нижче — у `FIGURES`. Реєстр переміряно
-  2026-12-29 на `f93ab4a6` після появи `docs/discovery/2026-12-29-library-playback`.
+  2026-12-29 на `93b6d7c1` після появи `2026-12-29-library-playback` у #2185.
+  До того додалися `.buildkite` і `.circleci` у #2175.
   На `3d4fb485` додалося шість єдиних коротких імен, серед них
   `.ui-craft`. Попередній вимір 2026-12-19 на `fdeed0f6`: після `f6cc8bd7` злито #1948 і #1988 — додалися
   `scripts/factory/web-qa` і `scripts/factory/web-quality` (два нові єдині
@@ -982,7 +983,7 @@ NEIGHBOUR_CLASSES = (
 # `origin/main` (раннер фетчить merge-ref). Джерело, яке кличе git, дало б в
 # обох середовищах нуль і почервонило б усе, що на нього спирається, — тому
 # гейт читає ДАНІ, а правдивість даних перевіряє окремий свідок на дереві.
-PRICE_REF = "f93ab4a6"
+PRICE_REF = "93b6d7c1"
 PRICE_DATE = "2026-12-29"
 PRICE_COMMAND = "python3 scripts/issue_premise.py --measure-bare-trees"
 

@@ -65,6 +65,8 @@ must redden it. Do not weaken either to make a run green.
 6. Before you add anything, delete what's dead.
 7. Send big reads to a sub-Bot. Keep only short summaries in our chat.
 8. If I correct you twice, turn it into a check or a rule you can't skip.
+9. When waiting on a PR in T3, use watch_pull_request once and end the turn. On wake, verify the current head and checks. Never poll CI or renew a live watch.
+10. Let subagents report completion. Do not poll task_status or list_agents. Use task_status only after a delegated task wakes you. If no work remains, use the host's native wait or yield.
 
 ## Voice
 
@@ -150,6 +152,13 @@ freshness, CI, conflicts and verdict renewal read
 `docs/agents/work-coordination.md`; for a recurring PR queue or DSH handoff
 read `docs/agents/pr-loop.md`.
 
+## Dependent commands
+
+For a known set of commands with prerequisites, use
+`python3 scripts/work_queue.py PLAN.json` instead of polling for each result.
+See [the queue example](docs/agents/swarm.md#черга-команд). Keep shared build
+slots and issue reservations in force.
+
 ## Remote worker
 
 Механічну роботу, якій не потрібен цей екран, виконуй на воркері, а не
@@ -158,6 +167,12 @@ read `docs/agents/pr-loop.md`.
 команди без тікета — `scripts/swarm/remote-run.sh`: preflight, стрім логу,
 віддалений PID, прибирання групи на обриві й `--kill-orphans`; межі — у тому ж
 `swarm.md`.
+
+For long commands, use native background task completion in T3. In a separate
+terminal, `python3 scripts/run_notify.py [--callback PATH] -- COMMAND ...`
+delivers a local completion event, including for `remote-run.sh`. See
+[command notifications](docs/agents/swarm.md#сповіщення-про-завершення-команди).
+A launch receipt is not a command result.
 
 ## Testing and verification
 

@@ -221,7 +221,7 @@ class CatalogReturnNavigationTest {
         rule.onNodeWithTag("discovery_collection_search").assertTextContains("Маруся")
         rule.onNodeWithTag(memberTag).assertIsDisplayed()
         saveScreen("1826-collection-index-return.png")
-        rule.onNodeWithContentDescription(rule.activity.getString(com.slukhayka.audiobooks.R.string.secondary_action_back)).performClick()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         waitForVisible("collections_index_screen")
         rule.onNodeWithTag("discovery_collection_search").assertDoesNotExist()
     }

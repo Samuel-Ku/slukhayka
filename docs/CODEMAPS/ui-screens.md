@@ -57,7 +57,7 @@ app/src/main/java/com/slukhayka/audiobooks/ui/library/ResumeStart.kt      53 lin
 
 | Screen | Opened from | Purpose |
 |---|---|---|
-| `ListenScreen` | Tab «Слухати» (first tab, spec-9) | Listening panel: 8 reorderable blocks (continue, next-in-series, recently added, …) via `ListenComposer`; «відкрити джерело» CTA for WebView sources |
+| `ListenScreen` | Tab «Слухати» (first tab, spec-9) | Listening panel: a fixed first slot for Continue and eight reorderable shelves via `ListenComposer`; «відкрити джерело» CTA for WebView sources |
 | `HomeScreen` | Tab «Огляд» | Storefront: sections, genres, series, top-100, people, duration buckets, smart collections, union catalog, source feeds — every shelf is the canonical PosterCard/CycleCard, the feed rows the canonical BookRow |
 | `LibraryScreen` | Tab «Медіатека» | Own library: works/editions, downloads, favourites, listening stats |
 | `BookDetailScreen` | Any book card | Work page: editions (rendition cards, ADR-0011), chapters, «Інші начитки», related books, series-universe header |
@@ -78,8 +78,9 @@ app/src/main/java/com/slukhayka/audiobooks/ui/library/ResumeStart.kt      53 lin
 
 - `LibraryModel` — `LibraryBook` UI model mapping DB rows (editions, sources,
   download state) to cards.
-- `ListenComposer` — the spec-15 «Слухати» block engine: 8 named blocks,
-  reorderable/hideable via `ListenPrefsStore`; `BlockId` set is unit-tested.
+- `ListenComposer` — the spec-15 «Слухати» block engine: Continue stays first even with a legacy
+  order. All nine blocks can be hidden. When Continue is hidden or unavailable,
+  the mini-player provides transport for the active book.
 - `BookPlayButton` / `BookTimeline` / `ResumeStart` / `OutcomeMessages` —
   small card widgets: play affordance, chapter progress bar, resume-position
   decision, and per-action user-facing message strings.

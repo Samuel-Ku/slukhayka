@@ -6,19 +6,22 @@ import java.io.File
  * #1772 (unslop wave 1) — the scanner behind [IconSizeTokenGuardTest].
  *
  * The audit counted 69 literal icon sizes across 30 UI files against 13 uses of
- * `PaperInkIconSizes`. The direction has ONE scale (Inline 20 · Chrome 22 ·
- * Navigation 23 · Header 24 · Transport 28 · Play 30); a literal `18.dp` next to
- * it is how icon rhythm drifts, one call site at a time.
+ * `PaperInkIconSizes`. The shared scale names each role, so size changes can
+ * be reviewed at the role definition rather than at individual call sites.
  *
  * This object answers two questions about a UI source tree: which
  * `Icon(...)` / `PaperInkIcon(...)` calls size their glyph with a literal `dp`
- * value (named `size = …` or `Modifier.size(…)`), and how many such call sites
- * each file has. The guard spends those counts as a per-file budget.
+ * value (named `size = …`, `Modifier.size(…)`, or a width/height sizing
+ * modifier), and how many such call sites each file has. The guard spends those
+ * counts as a per-file budget.
  *
  * Deliberately NOT a Kotlin parser: it locates the call, walks its balanced
- * parentheses, and looks for a literal size inside the argument text. That is
- * enough for the guard's job — a new literal at a new call site — and cheap
- * enough to run on every test pass.
+ * parentheses, finds each `size = …` / `.size(…)` / `.width(…)` / `.height(…)`
+ * sizing expression, and looks for a dp literal or an `x.dp` conversion inside
+ * that expression. A whole expression is inspected, so `if (paperInk) 18.dp
+ * else 24.dp` is visible; non-sizing modifiers such as `padding(14.dp)` are not.
+ * The named limit is resolution: a size passed as a named `Dp` value, through a
+ * helper function or a non-icon token object cannot be followed by this scan.
  */
 internal object IconSizeGuard {
 
@@ -26,7 +29,11 @@ internal object IconSizeGuard {
     data class Offender(val file: String, val call: String, val literal: String)
 
     private val CALL = Regex("""\b(PaperInkIcon|Icon)\s*\(""")
-    private val LITERAL = Regex("""(?:size\s*=\s*|size\()\s*\d+(?:\.\d+)?\.dp""")
+    private val SIZE_START = Regex(
+        """(?:\bsize\s*=\s*|\.\s*(?:size|width|height|requiredSize|requiredWidth|requiredHeight)\s*\()"""
+    )
+    private val DP_LITERAL = Regex("""\b\d+(?:\.\d+)?\.dp\b""")
+    private val DP_CONVERSION = Regex("""\b[A-Za-z_]\w*\s*\.dp\b""")
 
     /** Scans the UI source tree rooted at [sourceRoot] (…/com/slukhayka/audiobooks). */
     fun offenders(sourceRoot: File): List<Offender> {
@@ -48,9 +55,69 @@ internal object IconSizeGuard {
         val code = maskNonCode(file.readText())
         val relative = file.relativeTo(sourceRoot).invariantSeparatorsPath
         return calls(code).mapNotNull { (call, argumentText) ->
-            val literal = LITERAL.find(argumentText) ?: return@mapNotNull null
-            Offender(relative, call, literal.value.trim())
+            val literal = offendingSize(argumentText) ?: return@mapNotNull null
+            Offender(relative, call, literal)
         }
+    }
+
+    /**
+     * The first sizing expression in one icon call that names a dp literal or an
+     * `x.dp` conversion, or null when every sizing expression uses a token.
+     */
+    private fun offendingSize(argumentText: String): String? {
+        var from = 0
+        while (from < argumentText.length) {
+            val start = SIZE_START.find(argumentText, from) ?: return null
+            val named = start.value.contains('=')
+            val open = start.range.last
+            val (snippet, end) = if (named) {
+                val end = namedExpressionEnd(argumentText, open + 1)
+                argumentText.substring(open + 1, end).trim() to end
+            } else {
+                val close = matchingClose(argumentText, open)
+                argumentText.substring(open + 1, close).trim() to close
+            }
+            if (DP_LITERAL.containsMatchIn(snippet) || DP_CONVERSION.containsMatchIn(snippet)) {
+                return snippet
+            }
+            from = end + 1
+        }
+        return null
+    }
+
+    /** End of a named `size = expression` argument: the first top-level comma. */
+    private fun namedExpressionEnd(text: String, start: Int): Int {
+        var depth = 0
+        var index = start
+        while (index < text.length) {
+            when (text[index]) {
+                '(', '{', '[' -> depth++
+                ')', '}', ']' -> {
+                    if (depth == 0) return index
+                    depth--
+                }
+                ',' -> if (depth == 0) return index
+            }
+            index++
+        }
+        return text.length
+    }
+
+    /** The closing parenthesis matching [open] in balanced [text]. */
+    private fun matchingClose(text: String, open: Int): Int {
+        var depth = 0
+        var index = open
+        while (index < text.length) {
+            when (text[index]) {
+                '(', '{', '[' -> depth++
+                ')', '}', ']' -> {
+                    depth--
+                    if (depth == 0) return index
+                }
+            }
+            index++
+        }
+        return text.length
     }
 
     /** Pairs each icon call with its balanced argument text. */

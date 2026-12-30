@@ -29,6 +29,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.catalog.CatalogPerson
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.theme.PaperInkPalette
@@ -237,7 +238,7 @@ fun PeopleContent(
                                     imageVector = PaperInkIcons.Person,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(PaperInkIconSizes.Inline)
                                 )
                             }
                         },
@@ -258,7 +259,7 @@ fun PeopleContent(
                                 imageVector = PaperInkIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(PaperInkIconSizes.Inline)
                             )
                         },
                         testTag = "person_${person.path.hashCode()}",

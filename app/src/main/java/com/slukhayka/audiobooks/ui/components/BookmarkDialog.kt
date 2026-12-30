@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 
 @Composable
 fun BookmarkDialog(
@@ -55,7 +56,7 @@ fun BookmarkDialog(
                         imageVector = Icons.Default.BookmarkAdd,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Transport)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(

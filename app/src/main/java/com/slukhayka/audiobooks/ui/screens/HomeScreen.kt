@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.data.collections.withCoverFallback
@@ -1002,7 +1003,7 @@ fun HomeHeader(
                                 imageVector = PaperInkIcons.Refresh,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(PaperInkIconSizes.Chrome),
                             )
                         }
                     }
@@ -1657,7 +1658,7 @@ fun WorkFeedFilters(
                         },
                         label = {
                             if (compact) {
-                                Icon(PaperInkIcons.Filter, null, Modifier.size(if (paperInk) 18.dp else 24.dp))
+                                Icon(PaperInkIcons.Filter, null, Modifier.size(if (paperInk) PaperInkIconSizes.CompactAction else PaperInkIconSizes.Header))
                             } else {
                                 Text(
                                     filtersLabel,
@@ -1672,7 +1673,7 @@ fun WorkFeedFilters(
                                 imageVector = PaperInkIcons.Filter,
                                 contentDescription = null,
                                 modifier = Modifier.size(
-                                    if (paperInk) 18.dp else FilterChipDefaults.IconSize
+                                    if (paperInk) PaperInkIconSizes.CompactAction else FilterChipDefaults.IconSize
                                 )
                             )
                         } },

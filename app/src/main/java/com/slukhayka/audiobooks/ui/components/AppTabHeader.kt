@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 
 /**
@@ -86,7 +87,7 @@ fun AppTabHeader(
                         Image(
                             painter = painterResource(R.drawable.ic_brand_khvoia),
                             contentDescription = null,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.BrandMark)
                         )
                         Text(
                             text = stringResource(R.string.app_name),

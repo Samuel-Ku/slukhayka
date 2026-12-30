@@ -717,7 +717,7 @@ def candidates(body: str, repo: Path = REPO_ROOT) -> list[Candidate]:
     ]
 
 
-def git_output(args: list[str], repo: Path = REPO_ROOT) -> tuple[int, str, str]:
+def git_output(args: list[str], repo: Path = REPO_ROOT, *, stdin: str | None = None) -> tuple[int, str, str]:
     """`git` у названому репозиторії.
 
     `repo` — не дрібниця: у CI чекаут не має `origin/main` (раннер фетчить
@@ -732,6 +732,7 @@ def git_output(args: list[str], repo: Path = REPO_ROOT) -> tuple[int, str, str]:
     """
     proc = subprocess.run(
         [git_executable(), *args],
+        input=stdin,
         cwd=str(repo),
         capture_output=True,
         text=True,
@@ -758,6 +759,22 @@ def main_has_path(ref: str, path: str, repo: Path = REPO_ROOT) -> bool:
     """
     code, _, _ = git_output(["cat-file", "-e", f"{ref}:{path}"], repo)
     return code == 0
+
+
+def exact_paths(ref: str, paths: list[str], repo: Path) -> set[str]:
+    """Один запит на всі точні шляхи. За неповної відповіді перевіряємо по одному."""
+    if len(paths) > 1 and not any("\n" in path or "\r" in path for path in paths):
+        code, out, _ = git_output(
+            ["cat-file", "--batch-check=%(objecttype)"], repo,
+            stdin="".join(f"{ref}:{path}\n" for path in paths),
+        )
+        lines = out.splitlines()
+        if code == 0 and len(lines) == len(paths) and all(
+            line in ("blob", "tree", "commit", "tag") or line == f"{ref}:{path} missing"
+            for path, line in zip(paths, lines)
+        ):
+            return {path for path, line in zip(paths, lines) if not line.endswith(" missing")}
+    return {path for path in paths if main_has_path(ref, path, repo)}
 
 
 # Тип запису в дереві. Не косметика: коротка форма шукає хвіст по всьому
@@ -811,20 +828,14 @@ def _parse_tree(out: str) -> list[Match]:
 
 
 def tree_entries(ref: str, repo: Path = REPO_ROOT) -> tuple[Match, ...]:
-    """Усе дерево ref із типами — одне `ls-tree` на виклик, для **виміру**.
-
-    Вердикт лишається зі своїм `ls-tree` на кожен шлях (`main_matches_suffix`):
-    тести пінять саме його аргументи (`-t`, без `--name-only`). Спільними тут
-    лишаються `LS_TREE_LINE_RE`, межа сегмента й `TREE` — тобто означення
-    класу, а не спосіб його прочитати.
-    """
+    """Усе дерево ref із типами для перевірки коротких шляхів і вимірів."""
     code, out, _ = git_output(["ls-tree", "-r", "-t", ref], repo)
     if code != 0:
         return ()
     return tuple(_parse_tree(out))
 
 
-def main_matches_suffix(ref: str, suffix: str, repo: Path = REPO_ROOT) -> list[Match]:
+def main_matches_suffix(ref: str, suffix: str, repo: Path = REPO_ROOT, *, read_tree=tree_entries) -> list[Match]:
     """Записи дерева ref, що закінчуються на `suffix` на межі сегмента, з типом.
 
     Потрібне для короткої форми: тіло issue пише `ci.yml`, а файл лежить у
@@ -850,16 +861,13 @@ def main_matches_suffix(ref: str, suffix: str, repo: Path = REPO_ROOT) -> list[M
     (`_bare_tree_class`, `tree_entries`) такої підпори не має: на помилці git
     він порахує менше, і це названа межа, а не повнота.
     """
-    code, out, _ = git_output(["ls-tree", "-r", "-t", ref], repo)
-    if code != 0:
-        return []
     return sorted(
-        (match for match in _parse_tree(out) if _is_suffix_match(match.path, suffix)),
+        (match for match in read_tree(ref, repo) if _is_suffix_match(match.path, suffix)),
         key=lambda match: match.path,
     )
 
 
-def infer_extension(ref: str, path: str, repo: Path = REPO_ROOT) -> list[Match]:
+def infer_extension(ref: str, path: str, repo: Path = REPO_ROOT, *, read_tree=tree_entries) -> list[Match]:
     """Шлях без розширення, який насправді є файлом із розширенням.
 
     `web/README` у тілі — це `web/README.md` у дереві. Дописуються лише
@@ -874,7 +882,7 @@ def infer_extension(ref: str, path: str, repo: Path = REPO_ROOT) -> list[Match]:
     """
     found: dict[str, Match] = {}
     for extension in DOC_EXTENSIONS:
-        for match in main_matches_suffix(ref, path + extension, repo):
+        for match in main_matches_suffix(ref, path + extension, repo, read_tree=read_tree):
             found[match.path] = match
     return sorted(found.values(), key=lambda match: match.path)
 
@@ -1110,7 +1118,7 @@ def bare_tree_names(groups: dict[str, list[Match]], top_level: frozenset[str]) -
     return _bare_tree_class(groups, top_level, dotted=True, include_root=False, unique=True)
 
 
-def judge(candidate: Candidate, ref: str, repo: Path = REPO_ROOT) -> Verdict:
+def judge(candidate: Candidate, ref: str, repo: Path = REPO_ROOT, *, exact: bool, read_tree) -> Verdict:
     """Вердикт про один шлях: повний шлях, потім коротка форма.
 
     Порядок саме такий, і він не косметичний: спершу питається точний шлях
@@ -1166,7 +1174,7 @@ def judge(candidate: Candidate, ref: str, repo: Path = REPO_ROOT) -> Verdict:
       «є» — таке ім'я майже завжди файл, і правило звужене до випадку, який
       справді дав хибне «премиса є».
     """
-    if main_has_path(ref, candidate.path, repo):
+    if exact:
         # Точний шлях — найсильніший доказ, і він не залежить від того, чи є в
         # дереві ще щось із таким хвостом.
         if candidate.marked_new:
@@ -1177,13 +1185,13 @@ def judge(candidate: Candidate, ref: str, repo: Path = REPO_ROOT) -> Verdict:
             )
         return Verdict(candidate, 0, f"є в {ref}")
 
-    matches = main_matches_suffix(ref, candidate.path, repo)
+    matches = main_matches_suffix(ref, candidate.path, repo, read_tree=read_tree)
     if not matches and not Path(candidate.path).suffix:
         # Посилання без розширення на наявний файл: тіло пише `web/README`, а
         # файл — `web/README.md`. Дописуємо лише відомі розширення й лише коли
         # без них не знайшлося нічого: інакше `web/prototype` (тека, якої в
         # `main` немає навмисно) став би «є» через вигаданий `web/prototype.md`.
-        matches = infer_extension(ref, candidate.path, repo)
+        matches = infer_extension(ref, candidate.path, repo, read_tree=read_tree)
     if candidate.marked_new:
         if matches:
             return Verdict(
@@ -1259,7 +1267,21 @@ def check_body(body: str, ref: str, repo: Path = REPO_ROOT) -> tuple[int, list[V
                 "це невідомість, а не зелене світло",
             )
         ]
-    verdicts = [judge(candidate, ref, repo) for candidate in found]
+    # Лише на час перевірки одного тіла. Для точних шляхів дерево не потрібне.
+    exact = exact_paths(detail, [item.path for item in found], repo)
+
+    entries = ()
+
+    def read_tree(_ref, repo):
+        nonlocal entries
+        if not entries:  # Не запам’ятовувати невдале читання як порожнє дерево.
+            entries = tree_entries(detail, repo)
+        return entries
+
+    verdicts = [
+        judge(item, ref, repo, exact=item.path in exact, read_tree=read_tree)
+        for item in found
+    ]
     worst = max((v.code for v in verdicts), default=0)
     return worst, verdicts
 

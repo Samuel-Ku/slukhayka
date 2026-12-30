@@ -208,7 +208,7 @@ class FakeTree:
         self.calls.append(path)
         return path in self.paths
 
-    def suffixes(self, ref, suffix, repo=None):
+    def suffixes(self, ref, suffix, repo=None, *, read_tree=None):
         self.calls.append(f"suffix:{suffix}")
         return sorted(
             (ip.Match(p, self._kind(p)) for p in self.paths
@@ -234,7 +234,7 @@ def judge_body(body, paths, ref="origin/main", trees=()):
     """
     tree = FakeTree(paths, trees)
     with mock.patch.object(ip, "resolve_main_ref", return_value=(True, "0" * 40)), mock.patch.object(
-        ip, "main_has_path", tree
+        ip, "exact_paths", lambda ref, paths, repo: {p for p in paths if tree(ref, p, repo)}
     ), mock.patch.object(ip, "main_matches_suffix", tree.suffixes), mock.patch.object(
         ip, "_top_level_entries", tree.top_level
     ), mock.patch.object(
@@ -1545,6 +1545,29 @@ class RealGitTest(unittest.TestCase):
                 repo = build_repo(base, {"AGENTS.md": "x"})
             self.assertFalse(index.exists())
             self.assertTrue((repo / ".git" / "index").is_file())
+
+    def test_short_paths_share_one_tree_only_within_the_same_body(self):
+        with mock.patch.object(ip, "tree_entries", wraps=ip.tree_entries) as read:
+            self.assertEqual(0, ip.check_body("`docs/voice.md`", "origin/main", self.repo)[0])
+            self.assertEqual(0, read.call_count)
+            for count in (1, 2):
+                code, verdicts = ip.check_body(
+                    "`PlayerPane.kt` і `issue-tracker.md`", "origin/main", self.repo
+                )
+                self.assertEqual([0, 0], [item.code for item in verdicts])
+                self.assertEqual(0, code)
+                self.assertEqual(count, read.call_count)
+
+    def test_batch_checks_files_directories_and_missing_paths(self):
+        paths = ["docs/voice.md", "docs", "voice.md"]
+        with mock.patch.object(ip, "git_output", wraps=ip.git_output) as git:
+            self.assertEqual(set(paths[:2]), ip.exact_paths("HEAD", paths, self.repo))
+            self.assertEqual(1, git.call_count)
+        with mock.patch.object(ip, "git_output", side_effect=[
+            (0, "tree\n", ""), (0, "", ""), (0, "", ""), (1, "", "")
+        ]) as git:
+            self.assertEqual(set(paths[:2]), ip.exact_paths("HEAD", paths, self.repo))
+            self.assertEqual(4, git.call_count)
 
     def test_ref_reads_as_a_commit(self):
         ok, revision = ip.resolve_main_ref("origin/main", self.repo)

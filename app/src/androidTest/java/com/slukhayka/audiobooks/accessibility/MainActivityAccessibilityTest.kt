@@ -637,6 +637,21 @@ class MainActivityAccessibilityTest {
     private fun awaitAccessibleWindow() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.waitForIdle(300L, NAV_TIMEOUT_MS)
+        // A queued achievement can appear as soon as the modal closes. ATF
+        // measures the exposed part of the row underneath the snackbar.
+        val snackbar = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and
+            SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
+        val notices = composeTestRule.onAllNodes(snackbar, useUnmergedTree = true)
+        val visible = notices.fetchSemanticsNodes()
+        if (visible.isNotEmpty()) {
+            Log.i("AccessibilityJourney", "Snackbar bounds: ${visible.map { it.boundsInWindow }}")
+            composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {
+                notices.fetchSemanticsNodes().isEmpty()
+            }
+            composeTestRule.waitForIdle()
+            automation.waitForIdle(300L, NAV_TIMEOUT_MS)
+            notices.assertCountEquals(0)
+        }
         automation.clearCache()
     }
 

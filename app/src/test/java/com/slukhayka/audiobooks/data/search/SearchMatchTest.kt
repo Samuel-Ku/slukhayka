@@ -105,6 +105,19 @@ class SearchMatchTest {
     }
 
     @Test
+    fun `a typo can end at the word boundary without consuming the next letter`() {
+        fun indexed(query: String, word: String) =
+            SearchMatch.matchIndexed(listOf(query), word, "", "", "")
+
+        assertEquals(SearchMatch.Result(2, "їжак"), indexed("їжка", "їжак"))
+        assertEquals(SearchMatch.Result(2, "їжак"), indexed("їжаку", "їжак"))
+        assertEquals(SearchMatch.Result(2, "їжачок"), indexed("їжчок", "їжачок"))
+        assertEquals(SearchMatch.Result(2, "їжачкові"), indexed("їжачок", "їжачкові"))
+        assertNull(indexed("іжачу", "їжачкові"))
+        assertNull(indexed("їжчок", "їжачок٢"))
+    }
+
+    @Test
     fun `numeric tokens keep direct prefixes without corrections`() {
         assertEquals(1, title("12345", "123456")?.rank)
         assertNull(title("12345", "12344"))

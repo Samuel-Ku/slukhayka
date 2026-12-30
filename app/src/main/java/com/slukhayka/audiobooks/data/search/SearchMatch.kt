@@ -150,20 +150,21 @@ internal object SearchMatch {
         if (token.any(Char::isDigit) || word.any(Char::isDigit)) false
         else if (token.length < 5) oneEdit(token, word)
         else (token.length - 1..token.length + 1).any { length ->
-            length > 0 && length <= word.length && oneEdit(token, word.take(length))
+            length > 0 && length <= word.length && oneEdit(token, word, length)
         }
 
     /** At most one insertion, deletion, substitution or adjacent transposition. */
-    private fun oneEdit(a: String, b: String): Boolean {
-        if (kotlin.math.abs(a.length - b.length) > 1 || a == b) return false
+    private fun oneEdit(a: String, b: String, length: Int = b.length): Boolean {
+        if (kotlin.math.abs(a.length - length) > 1) return false
         var i = 0
-        while (i < minOf(a.length, b.length) && a[i] == b[i]) i++
+        while (i < minOf(a.length, length) && a[i] == b[i]) i++
         return when {
-            a.length < b.length -> a.substring(i) == b.substring(i + 1)
-            a.length > b.length -> a.substring(i + 1) == b.substring(i)
-            a.substring(i + 1) == b.substring(i + 1) -> true
-            i + 1 < a.length && a[i] == b[i + 1] && a[i + 1] == b[i] ->
-                a.substring(i + 2) == b.substring(i + 2)
+            a.length < length -> a.regionMatches(i, b, i + 1, a.length - i)
+            a.length > length -> a.regionMatches(i + 1, b, i, length - i)
+            i == length -> false
+            a.regionMatches(i + 1, b, i + 1, length - i - 1) -> true
+            i + 1 < length && a[i] == b[i + 1] && a[i + 1] == b[i] ->
+                a.regionMatches(i + 2, b, i + 2, length - i - 2)
             else -> false
         }
     }

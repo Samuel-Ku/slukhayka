@@ -478,7 +478,7 @@ fun PaperInkPosterCard(
                     PaperInkIcon(
                         imageVector = PaperInkIcons.Wave,
                         contentDescription = null,
-                        size = 16.dp,
+                        size = PaperInkIconSizes.CompactDisclosure,
                         tint = colorScheme.onTertiaryContainer,
                     )
                     Text(text = "слухаєш", style = PaperInkType.Micro, color = colorScheme.onTertiaryContainer)

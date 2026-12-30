@@ -34,6 +34,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.privacy.WebViewSessionPrivacy
 import com.slukhayka.audiobooks.data.privacy.BrowserDnsProxy
@@ -662,7 +663,7 @@ fun WebSourceBrowserScreen(
                             imageVector = PaperInkIcons.Plus,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.CompactDisclosure)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
@@ -699,7 +700,7 @@ fun WebSourceBrowserScreen(
                             PaperInkIcon(
                                 imageVector = PaperInkIcons.ChevronRight,
                                 contentDescription = null,
-                                size = 16.dp,
+                                size = PaperInkIconSizes.CompactDisclosure,
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                             Text(
@@ -960,7 +961,7 @@ fun WebSourceBrowserScreen(
                                     imageVector = PaperInkIcons.Alert,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(PaperInkIconSizes.Inline)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
@@ -1305,7 +1306,7 @@ fun WebSourceBrowserScreen(
                                 imageVector = PaperInkIcons.Alert,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(PaperInkIconSizes.Inline)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -1400,7 +1401,7 @@ private fun WebViewRouteGateCard(
                         imageVector = PaperInkIcons.Alert,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Inline)
                     )
                 } else {
                     CircularProgressIndicator(

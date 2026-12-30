@@ -1612,7 +1612,7 @@ fun BookDetailScreen(
                                 imageVector = PaperInkIcons.Star,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(PaperInkIconSizes.CompactAction)
                             )
                             Spacer(modifier = Modifier.size(6.dp))
                             Text(

@@ -499,14 +499,26 @@ object PaperInkIcons {
  * stroke, which is the weight of the 12-13 sp label type beside it.
  */
 object PaperInkIconSizes {
-    /** Compact disclosure next to metadata. */
+    /** Poster dismiss badge on a cover card (measured 12 dp). */
+    val DismissBadge = 12.dp
+
+    /** Metadata or status glyph beside detail/micro labels (measured 14 dp). */
+    val Meta = 14.dp
+
+    /** Header brand wave beside the wordmark (measured 15 dp). */
+    val BrandMark = 15.dp
+
+    /** Compact inline glyphs at 16 dp: disclosures, state marks and compact actions. */
     val CompactDisclosure = 16.dp
 
-    /** Compact text actions on the book page. */
+    /** Compact inline glyphs at 18 dp: compact actions and metadata. */
     val CompactAction = 18.dp
 
     /** Inline with label/body type: chips, metadata rows. */
     val Inline = 20.dp
+
+    /** Mini-player play/pause control (measured 21 dp). */
+    val MiniTransport = 21.dp
 
     /** Chrome actions in headers and rows (the prototype's `.ico`). */
     val Chrome = 22.dp
@@ -516,6 +528,9 @@ object PaperInkIconSizes {
 
     /** Screen headers and player tool buttons. */
     val Header = 24.dp
+
+    /** Play action in a compact list row (measured 26 dp). */
+    val RowPlay = 26.dp
 
     /** Transport controls (chapter skip, replay). */
     val Transport = 28.dp

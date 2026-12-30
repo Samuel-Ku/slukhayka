@@ -393,7 +393,7 @@ fun EmptyStateRow(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(PaperInkIconSizes.Inline)
                 )
             }
         }

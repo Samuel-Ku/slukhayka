@@ -1689,7 +1689,7 @@ private fun PlayerIdentity(
             onClick = onBookmark,
             modifier = Modifier.size(48.dp).focusRequester(bookmarkFocus).focusable().testTag("add_bookmark_chip"),
         ) {
-            Icon(PaperInkIcons.BookmarkAdd, stringResource(R.string.a11y_player_tool_bookmark), Modifier.size(28.dp))
+            Icon(PaperInkIcons.BookmarkAdd, stringResource(R.string.a11y_player_tool_bookmark), Modifier.size(PaperInkIconSizes.Transport))
         }
     }
 }
@@ -1778,7 +1778,7 @@ private fun PlayerTopBar(
             Icon(
                 PaperInkIcons.ChevronDown,
                 contentDescription = stringResource(R.string.a11y_player_close),
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(PaperInkIconSizes.Play)
             )
         }
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {

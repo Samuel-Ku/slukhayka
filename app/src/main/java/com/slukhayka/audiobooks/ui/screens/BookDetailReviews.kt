@@ -77,8 +77,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.reviews.ListenerReview
 import com.slukhayka.audiobooks.data.reviews.ListenerReviewLimits
@@ -104,7 +106,7 @@ import java.util.Locale
 fun ReviewStarsRow(
     rating: Int,
     modifier: Modifier = Modifier,
-    starSize: Int = 16,
+    starSize: Dp = PaperInkIconSizes.CompactDisclosure,
     interactive: Boolean = false,
     onRatingChange: (Int) -> Unit = {}
 ) {
@@ -144,7 +146,7 @@ fun ReviewStarsRow(
 }
 
 @Composable
-private fun StarIcon(filled: Boolean, size: Int, modifier: Modifier = Modifier) {
+private fun StarIcon(filled: Boolean, size: Dp, modifier: Modifier = Modifier) {
     Icon(
         imageVector = if (filled) PaperInkIcons.Star else PaperInkIcons.StarOutline,
         contentDescription = null,
@@ -153,7 +155,7 @@ private fun StarIcon(filled: Boolean, size: Int, modifier: Modifier = Modifier) 
         } else {
             MaterialTheme.colorScheme.secondary
         },
-        modifier = modifier.size(size.dp)
+        modifier = modifier.size(size)
     )
 }
 
@@ -278,7 +280,7 @@ fun ReviewCard(
                         imageVector = PaperInkIcons.Upload,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Meta)
                     )
                     Spacer(modifier = Modifier.size(4.dp))
                     Text(
@@ -324,7 +326,7 @@ fun ReviewCard(
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .semantics { contentDescription = editLabel }
                     ) {
-                        Icon(PaperInkIcons.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(PaperInkIcons.Edit, contentDescription = null, modifier = Modifier.size(PaperInkIconSizes.CompactDisclosure))
                         Spacer(modifier = Modifier.size(2.dp))
                         Text(
                             stringResource(R.string.book_detail_review_edit_action),
@@ -347,7 +349,7 @@ fun ReviewCard(
                             PaperInkIcons.Trash,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.CompactDisclosure)
                         )
                     }
                 } else {
@@ -364,7 +366,7 @@ fun ReviewCard(
                             PaperInkIcons.More,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(PaperInkIconSizes.CompactAction)
                         )
                     }
                     androidx.compose.material3.DropdownMenu(
@@ -428,7 +430,7 @@ fun NarrationRatingRow(
     modifier: Modifier = Modifier
 ) {
     if (average == null && !canRate) return
-    val starSize = if (compact) 12 else 14
+    val starSize = if (compact) PaperInkIconSizes.DismissBadge else PaperInkIconSizes.Meta
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -523,7 +525,7 @@ fun NarrationRatingRow(
                                 PaperInkIcons.Trash,
                                 contentDescription = stringResource(R.string.book_detail_narration_rating_delete),
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(PaperInkIconSizes.CompactDisclosure)
                             )
                         }
                     }
@@ -613,7 +615,7 @@ private fun NarrationStarScale(rating: Int?, onRate: (Int) -> Unit) {
         for (position in 1..count) {
             StarIcon(
                 filled = position <= shown,
-                size = 30,
+                size = PaperInkIconSizes.Play,
                 modifier = Modifier.testTag("rating_star_$position")
             )
         }
@@ -715,7 +717,7 @@ fun ListenerReviewFormSheet(
             )
             ReviewStarsRow(
                 rating = selectedRating,
-                starSize = 26,
+                starSize = PaperInkIconSizes.RowPlay,
                 interactive = true,
                 onRatingChange = { selectedRating = it },
                 modifier = Modifier.testTag("review_form_stars")

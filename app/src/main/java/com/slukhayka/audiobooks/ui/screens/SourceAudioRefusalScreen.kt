@@ -35,6 +35,7 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
 import com.slukhayka.audiobooks.data.source.SourceAudioRefusal
 import com.slukhayka.audiobooks.data.source.sourceDisplayName
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import kotlinx.coroutines.launch
 
 /**
@@ -133,7 +134,7 @@ fun SourceAudioRefusalScreen(
                         imageVector = Icons.Outlined.Block,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(24.dp)
+                        modifier = Modifier.width(PaperInkIconSizes.Header)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(

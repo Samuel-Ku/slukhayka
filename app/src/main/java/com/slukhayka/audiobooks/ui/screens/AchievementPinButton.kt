@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 /**
@@ -67,7 +68,7 @@ fun AchievementPinButton(
             imageVector = if (isPinned) PaperInkIcons.Star else PaperInkIcons.StarOutline,
             contentDescription = null,
             tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(PaperInkIconSizes.Header)
         )
     }
 }

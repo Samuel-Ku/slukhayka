@@ -34,6 +34,7 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.theme.*
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 
 @Composable
 fun PlayerDebugOverlay(
@@ -83,7 +84,7 @@ fun PlayerDebugOverlay(
                         imageVector = Icons.Default.BugReport,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(PaperInkIconSizes.Inline)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -202,7 +203,7 @@ fun PlayerDebugOverlay(
                                         imageVector = Icons.Default.ContentCopy,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(PaperInkIconSizes.Meta)
                                     )
                                 }
                             }
@@ -293,7 +294,7 @@ fun PlayerDebugOverlay(
                                             imageVector = Icons.Default.ContentCopy,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(PaperInkIconSizes.Meta)
                                         )
                                     }
                                 }
@@ -344,7 +345,7 @@ fun PlayerDebugOverlay(
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(PaperInkIconSizes.Meta)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(stringResource(R.string.debug_retry_audio), fontSize = 12.sp)

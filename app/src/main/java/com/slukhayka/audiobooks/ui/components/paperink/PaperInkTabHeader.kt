@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.ui.components.paperink
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -108,8 +110,11 @@ fun PaperInkTabHeader(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tab_header_brand"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PaperInkIcon(PaperInkIcons.Wave, contentDescription = null,
-                    size = PaperInkIconSizes.Transport, tint = colorScheme.primary)
+                Image(
+                    painter = painterResource(R.drawable.ic_brand_khvoia),
+                    contentDescription = null,
+                    modifier = Modifier.size(PaperInkIconSizes.Transport),
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.horizon_wordmark),

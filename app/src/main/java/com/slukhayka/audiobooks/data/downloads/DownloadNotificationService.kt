@@ -167,7 +167,7 @@ class DownloadNotificationService : Service() {
         )
         val displayTitle = if (author.isNotBlank()) "$title — $author" else title
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_khvoia)
             .setContentTitle(getString(R.string.download_notification_title, displayTitle))
             .setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(tapPending)
@@ -202,7 +202,7 @@ class DownloadNotificationService : Service() {
         )
         val displayTitle = if (author.isNotBlank()) "$title — $author" else title
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_khvoia)
             .setContentTitle(getString(R.string.download_notification_title, displayTitle))
             .setContentText(getString(textRes))
             .setOngoing(false) // swipe allowed when paused

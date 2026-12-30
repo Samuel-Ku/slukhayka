@@ -174,7 +174,7 @@ object SourceWatchNotifier {
             NotificationManagerCompat.from(context).notify(
                 notificationIdFor(mergeKey),
                 NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(com.slukhayka.audiobooks.R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(com.slukhayka.audiobooks.R.drawable.ic_notification_khvoia)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setContentIntent(pending)

@@ -833,12 +833,18 @@ class SnapshotGoldenBytesGuardTest {
          *
          * The pushed search header now starts with the title. Android handles
          * Back. The collapsed header and the other pinned frames are unchanged.
+         *
+         * ## Header marks re-pinned on 2026-12-30 (#2221)
+         *
+         * Canonical record 52736893982 changed only the brand mark in these
+         * five pinned frames. The surrounding title and controls kept their
+         * pixel positions.
          */
         val PINS = listOf(
             Pin(
                 "CatalogRows" + "SnapshotTest",
                 "explore_header_" + "collapsed.png",
-                "64505c69e3adeb070b28a8dd202585a1" + "0de3c70db4d48dbb3645aeab25082c51"
+                "730e855dd8d855a5e0d408de8b2daa5c" + "0ac3749f4f53b2310a2156f066add1b2"
             ),
             Pin(
                 "CatalogRows" + "SnapshotTest",
@@ -848,22 +854,22 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "HomeFeedPhoneFold" + "SnapshotTest",
                 "home_feed_" + "phone_fold.png",
-                "ce0169cc131632bdff506b59d2278269" + "7f883abdb3a60ec5beffacabef3f1a1e"
+                "8ce2fc02b0227d0203f3fa8d578386c0" + "008d896fa18d75399d8f5b9db3b60d41"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "browsing.png",
-                "7423051b42c865ad1b064ade3c8c38ba" + "67be4ac253045cb85879cba7646a9993"
+                "fa819c912c9489a845fc34664b25f371" + "8010b98e71406d4d0c5ac97dabd28ac2"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "dense.png",
-                "fded049d9fc71207a5b85f2ddab9a6c6" + "87a26f4a4d2d1920deeaad017ce884ca"
+                "2e95cfe9fc0cc4adbd45c0fed00a777d" + "ef29f5ed09f76ca6aa3711c40d359701"
             ),
             Pin(
                 "LibraryRedesign" + "SnapshotTest",
                 "library_redesign_" + "grid.png",
-                "46b486fa349a519ad3722332eb745124" + "01bc517a538a0e1f8b47da618e1cd7be"
+                "c481c90d0ea5711c918c60ec55a3cdfd" + "fe083d6cbc88fe6198d0b0a06cef762e"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",

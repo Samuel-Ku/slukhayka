@@ -246,7 +246,7 @@ it("reuses only identical Works and preserves every interrupted prefix in any so
         );
       }
       for (let count = 0; count <= 3; count++) {
-        expect(await interrupted(compact, count)).toEqual(
+        expect(await interrupted(compact, count)).toStrictEqual(
           await interrupted(full, count)
         );
       }

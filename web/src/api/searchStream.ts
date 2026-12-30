@@ -30,14 +30,11 @@ export async function readSearchStream(
       buffer = lines.pop()!;
       for (const line of lines) {
         const { page: frame, missing, done } = JSON.parse(line);
-        const page =
-          frame?.reuseWorks === true
-            ? {
-                works: previous?.works,
-                nextCursor: frame.nextCursor,
-                failedSources: frame.failedSources,
-              }
-            : frame;
+        let page = frame;
+        if (frame?.reuseWorks === true) {
+          const { reuseWorks, ...metadata } = frame;
+          page = { ...metadata, works: previous?.works };
+        }
         if (!Array.isArray(page?.works) || !Array.isArray(missing)) return null;
         if (done === true) return page;
         previous = page;

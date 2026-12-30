@@ -247,10 +247,13 @@ def discover(root: Path) -> list[TestClass]:
         # the partition list — and from CI, which runs exactly this list.
         class_names = declared_test_classes(text) or [path.stem]
         # Mixing SDKs can load the same native font ZIP twice in one JVM.
-        # Leave implicit SDKs, method overrides and ambiguous files isolated.
+        # App.onCreate launches IO that can outlive the sandbox. Only batch
+        # classes that explicitly use the framework Application instead.
         batch_sdk36 = (
             partition == "room-robolectric" and not room_native
             and len(class_names) == 1
+            and text.count("@Config(") == 1
+            and "application = android.app.Application::class" in text
             and len(re.findall(r"\bsdk\s*=", text)) == 1
             and bool(re.search(
                 r"@Config\([^)]*\bsdk\s*=\s*\[\s*36\s*\]",

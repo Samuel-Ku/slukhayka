@@ -60,7 +60,7 @@ import org.robolectric.annotation.Config
  * Ukrainian resources the fixtures live in.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
 class FeedSearchCanonicalRowTest {
 
     @get:Rule

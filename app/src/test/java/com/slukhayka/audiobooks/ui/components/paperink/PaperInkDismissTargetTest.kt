@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * reachable.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-w411dp-h891dp", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w411dp-h891dp", sdk = [36])
 class PaperInkDismissTargetTest {
 
     @get:Rule

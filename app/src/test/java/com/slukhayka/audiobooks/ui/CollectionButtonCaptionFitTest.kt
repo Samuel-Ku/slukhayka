@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "pl-rPL-w320dp-h1000dp", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "pl-rPL-w320dp-h1000dp", sdk = [36])
 class CollectionButtonCaptionFitTest {
     @get:Rule val rule = createComposeRule()
     private val context = ApplicationProvider.getApplicationContext<Context>()

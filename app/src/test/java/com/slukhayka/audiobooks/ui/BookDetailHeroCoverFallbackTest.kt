@@ -29,7 +29,7 @@ import java.io.File
  * themselves are checked on a device.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class BookDetailHeroCoverFallbackTest {
 
     private val sourceRoot: File =

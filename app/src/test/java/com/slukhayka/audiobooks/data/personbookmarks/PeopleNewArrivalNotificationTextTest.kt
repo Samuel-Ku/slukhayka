@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * got Ukrainian.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class PeopleNewArrivalNotificationTextTest {
 
     private fun texts(count: Int, people: List<String> = emptyList()): PeopleNewArrivalNotificationText =

@@ -410,7 +410,15 @@ jobs:
       # which is the point: mechanical violations stop reaching review.
       - name: Run Android Lint
         if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
-        run: ./gradlew :app:lintDebug
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/lint.log"
+          if ! ./gradlew :app:lintDebug 2>&1 | tee "$log"; then
+            grep -q 'Received status code 429 from server' "$log" || exit 1
+            echo "::warning::Dependency download rate limited. Retrying lint once in 30 seconds."
+            sleep 30
+            ./gradlew :app:lintDebug
+          fi
 
   # #1702 — the build-time half of the R8 guard. `assembleMinifiedDebug` runs
   # the same R8 + resource shrinking as `release` on the debug package, needs
@@ -583,7 +591,7 @@ jobs:
             needs-robolectric: true
             cohort: non-native-sdk36
             shard: '0'
-            shard-count: '3'
+            shard-count: '2'
           - id: room-robolectric-only-2
             name: Room Robolectric-only (2/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
@@ -591,23 +599,23 @@ jobs:
             needs-robolectric: true
             cohort: non-native-sdk36
             shard: '1'
-            shard-count: '3'
+            shard-count: '2'
           - id: room-robolectric-only-3
             name: Room Robolectric-only (3/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-3.ic
             needs-robolectric: true
-            cohort: non-native-sdk36
-            shard: '2'
-            shard-count: '3'
+            cohort: non-native-isolated
+            shard: '0'
+            shard-count: '2'
           - id: room-robolectric-only-4
             name: Room Robolectric-only (4/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-4.ic
             needs-robolectric: true
             cohort: non-native-isolated
-            shard: '0'
-            shard-count: '1'
+            shard: '1'
+            shard-count: '2'
           - id: compose-roborazzi
             name: Compose + Roborazzi
             tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"

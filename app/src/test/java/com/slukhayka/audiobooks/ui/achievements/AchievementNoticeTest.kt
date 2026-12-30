@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
  * added later is covered automatically, so this guard cannot rot.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class AchievementNoticeTest {
 
     @Test

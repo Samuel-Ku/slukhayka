@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 
 /** The overview exposes the Sluhay action only when the caller provides it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class HomeWebDoorsTest {
 
     @get:Rule

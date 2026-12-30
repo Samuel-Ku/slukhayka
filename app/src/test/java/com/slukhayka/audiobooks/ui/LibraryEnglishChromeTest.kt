@@ -41,7 +41,7 @@ import org.robolectric.annotation.Config
  * root and PaneTitle too; this slice used to keep a narrower private copy.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "en-rUS", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "en-rUS", sdk = [36])
 class LibraryEnglishChromeTest {
 
     @get:Rule

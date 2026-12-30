@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** Spec-51 (#692) — «Добірки з цією книгою»: honest stars, honest emptiness. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class CollectionsWithBookBlockTest {
 
     @get:Rule

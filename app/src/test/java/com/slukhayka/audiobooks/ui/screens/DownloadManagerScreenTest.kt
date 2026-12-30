@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
  * production one — only the test viewport was too small.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
 class DownloadManagerScreenTest {
 
     @get:Rule

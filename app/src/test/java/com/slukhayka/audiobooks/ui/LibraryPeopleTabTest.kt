@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * - Person click callback fires
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class LibraryPeopleTabTest {
 
     @get:Rule

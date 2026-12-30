@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
  * there is no sync path to test.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class SourceWatchStoreTest {
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()

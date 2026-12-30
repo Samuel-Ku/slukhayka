@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-w600dp-h800dp", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w600dp-h800dp", sdk = [36])
 class DiscoveryCollectionStatusJourneyTest {
     @get:Rule val rule = createComposeRule()
     @Test fun `browser result for English rendition does not label filtered Ukrainian rendition`() {

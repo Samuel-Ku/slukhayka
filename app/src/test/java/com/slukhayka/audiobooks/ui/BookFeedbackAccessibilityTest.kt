@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w320dp-h640dp")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w320dp-h640dp")
 class BookFeedbackAccessibilityTest {
     @get:Rule val compose = createComposeRule()
     @Test fun distinctRatingsAndRetryStayReachableAtTwoHundredPercent() {

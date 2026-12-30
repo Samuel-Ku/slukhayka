@@ -31,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-w1200dp-h1000dp", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w1200dp-h1000dp", sdk = [36])
 class CollectionAvailabilityJourneyTest {
     @get:Rule val rule = createComposeRule()
 

@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
  * and the honest progress/stop of a separate-books run.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA")
 class PlaylistSelectionCardTest {
 
     @get:Rule

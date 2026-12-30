@@ -40,18 +40,20 @@ class TestPartitionsCliTest(unittest.TestCase):
         target.write_text("", encoding="utf-8")
 
     def test_only_unambiguous_sdk36_classes_share_a_worker(self):
+        plain = "application = android.app.Application::class"
         for name, config in [
-            ("PinnedTest", "@Config(sdk = [36])"),
+            ("PinnedTest", f"@Config({plain}, sdk = [36])"),
+            ("AppTest", "@Config(sdk = [36])"),
             ("ImplicitTest", ""),
             ("OtherTest", "@Config(sdk = [35])"),
-            ("MixedTest", "@Config(sdk = [36, 35])"),
+            ("MixedTest", f"@Config({plain}, sdk = [36, 35])"),
         ]:
             self.write_test("example", name, "import org.robolectric.RobolectricTestRunner\n" + config)
         args = ("list", "--partition", "room-robolectric", "--cohort")
         self.assertEqual(self.run_cli(*args, "non-native-sdk36").stdout.splitlines(),
                          ["example.PinnedTest"])
         self.assertCountEqual(self.run_cli(*args, "non-native-isolated").stdout.splitlines(),
-                              ["example.ImplicitTest", "example.OtherTest", "example.MixedTest"])
+                              ["example.AppTest", "example.ImplicitTest", "example.OtherTest", "example.MixedTest"])
 
     def seed_three_partitions(self) -> None:
         self.write_test("com.slukhayka.audiobooks.player", "SmartRewindTest")

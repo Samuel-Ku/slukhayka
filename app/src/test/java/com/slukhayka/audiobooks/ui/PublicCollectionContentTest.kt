@@ -53,7 +53,7 @@ import org.robolectric.annotation.Config
  * locale is explicit instead of inherited from the host.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class PublicCollectionContentTest {
 
     @get:Rule

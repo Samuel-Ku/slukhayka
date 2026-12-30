@@ -377,8 +377,9 @@ load no native Room at all.
 
 Each native cohort uses a fresh JVM per class (`forkEvery = 1`, up to four
 workers). Robolectric-only uses two workers. CI batches up to four classes per JVM
-only on the three shards pinned to SDK 36. The fourth shard and local runs
-isolate each class to avoid reopening the native font ZIP across SDKs.
+on two shards pinned to SDK 36 with an explicit `android.app.Application`.
+The other two shards and local runs isolate each class to avoid reopening
+the native font ZIP across SDKs or leaking startup jobs between classes.
 The combined legacy task still isolates every class. CI keeps the cohorts
 apart: `jvm-partitions` gives each cohort its own leg, and the
 `Kover aggregate gate` then requires two worker probes in two distinct JVMs

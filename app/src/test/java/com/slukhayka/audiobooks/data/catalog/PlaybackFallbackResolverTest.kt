@@ -22,7 +22,7 @@ class PlaybackFallbackResolverTest {
     @Test
     fun `another source of the same Edition works without a known narrator or a second card`() = runTest {
         val resolver = PlaybackFallbackResolver(
-            allBooks = { error("No library-wide lookup for an existing Edition source") },
+            siblingsFor = { _, _ -> error("No library-wide lookup for an existing Edition source") },
             chaptersFor = { error("No network resolution") },
             sameEditionChapters = { listOf(chapters("self", "sluhayua", 1, "sluhay.com.ua")) },
         )
@@ -55,7 +55,7 @@ class PlaybackFallbackResolverTest {
             )
         )
         val resolver = PlaybackFallbackResolver(
-            allBooks = { error("No library-wide lookup for an existing Edition source") },
+            siblingsFor = { _, _ -> error("No library-wide lookup for an existing Edition source") },
             chaptersFor = { error("No network resolution") },
             sameEditionChapters = { listOf(local) },
         )
@@ -73,7 +73,7 @@ class PlaybackFallbackResolverTest {
             it.copy(track = it.track!!.copy(url = "https://reasd.org/notice/4read-notice.mp3"))
         }
         val resolver = PlaybackFallbackResolver(
-            allBooks = { emptyList() }, chaptersFor = { emptyList() },
+            siblingsFor = { _, _ -> emptyList() }, chaptersFor = { emptyList() },
             refusedSourceIds = { setOf("sluhayua") },
             sameEditionChapters = {
                 listOf(
@@ -97,7 +97,7 @@ class PlaybackFallbackResolverTest {
                     it.copy(track = it.track!!.copy(url = url, localFilePath = local.absolutePath))
                 }
                 val resolver = PlaybackFallbackResolver(
-                    allBooks = { emptyList() }, chaptersFor = { emptyList() },
+                    siblingsFor = { _, _ -> emptyList() }, chaptersFor = { emptyList() },
                     sameEditionChapters = { listOf(denied) },
                 )
                 assertNull(resolver.resolve(book(), 1, 0, "audiobookmp3"))
@@ -119,7 +119,7 @@ class PlaybackFallbackResolverTest {
     fun `a refusal made during resolution is respected`() = runTest {
         var refused = emptySet<String>()
         val resolver = PlaybackFallbackResolver(
-            allBooks = { listOf(row("sb", "sound-books.net")) },
+            siblingsFor = { _, _ -> listOf(row("sb", "sound-books.net")) },
             chaptersFor = {
                 refused = setOf("soundbooks")
                 chapters("sb", "soundbooks", 3, "sound-books.net")
@@ -127,6 +127,43 @@ class PlaybackFallbackResolverTest {
             refusedSourceIds = { refused },
         )
         assertNull(resolver.resolve(book(), 3, 0, "4read"))
+    }
+
+    @Test
+    fun `slow dropped duplicate sources keep first row and stop after three attempts`() = runTest {
+        val calls = mutableListOf<String>()
+        val resolver = PlaybackFallbackResolver(
+            siblingsFor = { key, failed ->
+                assertEquals("mk1", key)
+                assertEquals("self", failed)
+                listOf("z", "a", "b", "c").map { row(it, "sound-books.net") }
+            },
+            chaptersFor = { id ->
+                calls += id
+                kotlinx.coroutines.delay(500)
+                throw java.io.IOException("offline")
+            },
+        )
+        assertNull(resolver.resolve(book(), 3, 0, "4read"))
+        assertEquals(listOf("z", "z", "z"), calls)
+    }
+
+    @Test
+    fun `cancellation stops before trying another sibling`() = runTest {
+        var calls = 0
+        val resolver = PlaybackFallbackResolver(
+            siblingsFor = { _, _ -> listOf(row("z", "sound-books.net"), row("a", "sound-books.net")) },
+            chaptersFor = {
+                calls++
+                throw kotlinx.coroutines.CancellationException()
+            },
+        )
+        try {
+            resolver.resolve(book(), 3, 0, "4read")
+            error("Cancellation swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(1, calls)
+        }
     }
 
     private fun row(
@@ -188,7 +225,7 @@ class PlaybackFallbackResolverTest {
     ) {
         var resolutions = 0
         fun resolver(maxResolutions: Int = 3) = PlaybackFallbackResolver(
-            allBooks = { books },
+            siblingsFor = { key, failed -> books.filter { it.mergeKey == key && it.id != failed } },
             chaptersFor = { id ->
                 resolutions++
                 playable[id] ?: emptyList()

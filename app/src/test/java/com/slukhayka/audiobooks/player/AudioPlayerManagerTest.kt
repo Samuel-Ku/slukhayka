@@ -2260,7 +2260,7 @@ class AudioPlayerManagerTest {
     fun `Soundbooks compatible alternate resumes at 34 minutes 15 seconds after source refresh fails`() {
         var resolutions = 0
         val mirror = recovery1972Tracks(listOf(2400L, 1200L), "sluhayua", "sluhay.com.ua")
-        val resolver = PlaybackFallbackResolver(allBooks = { listOf(recovery1972Row()) },
+        val resolver = PlaybackFallbackResolver(siblingsFor = { _, _ -> listOf(recovery1972Row()) },
             chaptersFor = { resolutions++; mirror })
         playerTest(healer = HealerSeam { _, _, _ -> null },
             fallback = FallbackSeam { current, count, index, failed -> resolver.resolve(current, count, index, failed) }) { manager, factory ->
@@ -2292,7 +2292,7 @@ class AudioPlayerManagerTest {
             }
             val row = recovery1972Row(narrator = if (case == "different-voice") "Інший читач" else "Читач", count = durations.size)
             val mirror = recovery1972Tracks(durations, "sluhayua", "sluhay.com.ua")
-            val resolver = PlaybackFallbackResolver(allBooks = { listOf(row) }, chaptersFor = {
+            val resolver = PlaybackFallbackResolver(siblingsFor = { _, _ -> listOf(row) }, chaptersFor = {
                 resolutions++
                 if (case == "unavailable") throw java.io.IOException("mirror unavailable")
                 mirror

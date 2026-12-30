@@ -86,4 +86,100 @@ class SourceContentAssessmentStoreTest {
         assertEquals(3, probes)
     }
 
+    @Test fun listenerRecheckRequiresExplicitHeardEvidenceAndDistinguishesEveryFinding() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("source_content_assessments", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = SourceContentAssessmentStore(context)
+        store.report("soundbooks", "edition", SourceContentFinding.EXCERPT, 10L, "Listener heard only chapter one")
+        val suspected = store.get("soundbooks", "edition")!!
+        assertEquals(SourceContentConfidence.SUSPECTED, suspected.confidence)
+        assertEquals(SourceContentFinding.EXCERPT, suspected.finding)
+        assertEquals(10L, suspected.checkedAtMillis)
+        assertEquals("Listener heard only chapter one", suspected.evidence)
+        assertEquals(false, suspected.confirmedMismatch)
+        assertEquals(true, suspected.needsRecheck)
+
+        val blankRecheck = store.beginRecheck("soundbooks", "edition")
+        assertFalse(store.completeAfterListening(blankRecheck, SourceContentFinding.FULL_TEXT, "   ", 20L))
+        assertEquals(suspected, store.get("soundbooks", "edition"))
+
+        val stale = store.beginRecheck("soundbooks", "edition")
+        val current = store.beginRecheck("soundbooks", "edition")
+        assertFalse(store.completeAfterListening(stale, SourceContentFinding.WRONG_WORK, "Heard a different novel", 30L))
+        assertTrue(store.completeAfterListening(current, SourceContentFinding.FULL_TEXT, "Heard all chapters complete", 30L))
+        val confirmed = store.get("soundbooks", "edition")!!
+        assertEquals(SourceContentConfidence.CONFIRMED, confirmed.confidence)
+        assertEquals("Heard all chapters complete", confirmed.evidence)
+        assertTrue(confirmed.verifiedClean)
+        assertFalse(confirmed.confirmedMismatch)
+        assertFalse(confirmed.needsRecheck)
+
+        for (finding in SourceContentFinding.values()) {
+            val source = "source-$finding"
+            val recheck = store.beginRecheck(source, "edition")
+            assertTrue(store.completeAfterListening(recheck, finding, "Heard result $finding", 40L))
+            val row = store.get(source, "edition")!!
+            assertEquals(finding, row.finding)
+            assertEquals(SourceContentConfidence.CONFIRMED, row.confidence)
+            assertEquals(40L, row.checkedAtMillis)
+            assertEquals("Heard result $finding", row.evidence)
+            assertEquals(
+                finding == SourceContentFinding.ADVERTISEMENT || finding == SourceContentFinding.WRONG_WORK,
+                row.confirmedMismatch
+            )
+            assertEquals(
+                finding == SourceContentFinding.FULL_TEXT ||
+                    finding == SourceContentFinding.EXCERPT ||
+                    finding == SourceContentFinding.ABRIDGED,
+                row.verifiedClean
+            )
+            assertEquals(
+                finding == SourceContentFinding.DUPLICATE_AUDIO ||
+                    finding == SourceContentFinding.MISSING_CHAPTER,
+                row.needsRecheck
+            )
+        }
+    }
+
+    @Test fun automaticStructureCheckNeverConfirmsOrReplacesListenerEvidence() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("source_content_assessments", Context.MODE_PRIVATE).edit().clear().commit()
+        val assessments = SourceContentAssessmentStore(context)
+        val now = 100L
+        val one = ProfileChapter("Розділ 1", "https://example.test/one.mp3", 10L)
+        val two = ProfileChapter("Розділ 2", "https://example.test/two.mp3", 10L)
+        val candidate = VerifiedSourceProfile(
+            "soundbooks",
+            "edition",
+            true,
+            com.slukhayka.audiobooks.data.source.SourceAccessCandidate("soundbooks"),
+            BookProfile(chapters = listOf(one, two.copy(streamUrl = one.streamUrl)))
+        )
+        val publisher = VerifiedSourceProfilePublisher(
+            null,
+            CleanProfileProber { _, _ -> CleanProfileProbeVerdict.PLAYABLE },
+            contentAssessments = assessments,
+            nowMillis = { now }
+        )
+        assertEquals(ProfilePublication.LOCAL_ONLY, publisher.publish(candidate))
+        val structural = assessments.get("soundbooks", "edition")!!
+        assertEquals(SourceContentFinding.DUPLICATE_AUDIO, structural.finding)
+        assertEquals(SourceContentConfidence.SUSPECTED, structural.confidence)
+        assertFalse(structural.confirmedMismatch)
+
+        assessments.report("soundbooks", "edition", SourceContentFinding.WRONG_WORK, 150L, "Listener complaint")
+        val reported = assessments.get("soundbooks", "edition")!!
+        assertEquals(SourceContentConfidence.SUSPECTED, reported.confidence)
+        assertTrue(assessments.completeAfterListening(
+            assessments.beginRecheck("soundbooks", "edition"),
+            SourceContentFinding.WRONG_WORK,
+            "Heard the opening chapter of another book",
+            160L
+        ))
+        val confirmed = assessments.get("soundbooks", "edition")!!
+        assertEquals(SourceContentConfidence.CONFIRMED, confirmed.confidence)
+        assertEquals("Heard the opening chapter of another book", confirmed.evidence)
+        publisher.publish(candidate.copy(profile = BookProfile(chapters = listOf(one, two))))
+        assertEquals(confirmed, assessments.get("soundbooks", "edition"))
+    }
 }

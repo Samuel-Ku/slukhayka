@@ -60,6 +60,18 @@ class ResumeLibraryBookTest {
             assertEquals("b", resume("ed-c"))
             dao.savePlaybackProgress(PlaybackProgressEntity("ed-a", "a", lastListenedAt = 10))
             assertEquals("a", resume("ed-c"))
+
+            add("Z", "duplicate", " Key ")
+            add("A", "alias", " Key ")
+            val withTies = dao.getAllAudiobooksOnce()
+            for (failed in listOf("a", "A", "missing")) {
+                for (key in listOf(" Key ", " key ", "Key", "lost", "other")) {
+                    assertEquals(
+                        withTies.filter { it.id != failed && it.mergeKey == key },
+                        dao.getPlaybackSiblings(key, failed),
+                    )
+                }
+            }
         } finally {
             db.close()
         }

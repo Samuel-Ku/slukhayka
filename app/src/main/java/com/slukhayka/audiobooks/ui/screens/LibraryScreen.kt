@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
 import com.slukhayka.audiobooks.ui.components.ChapterDragAutoScroll
 import com.slukhayka.audiobooks.ui.components.ChapterDragHandle
 import androidx.compose.ui.draw.clip
@@ -65,7 +66,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +84,7 @@ import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.RootSearchField
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader
 import com.slukhayka.audiobooks.data.catalog.CatalogPerson
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
@@ -454,6 +455,7 @@ fun LibraryScreen(
     // shape on to the renderer, so the entries and the layout can never be
     // built from two different assumptions (the old `browsing = false` had to
     // be written twice and kept in step by hand).
+    val searchCache = if (query.isBlank()) null else remember(libraryBooks) { LibrarySearchCache() }
     val libraryProjection = remember(libraryBooks, filter, sort, query, gridMode, denseTitle) {
         projectLibraryBooks(
             books = libraryBooks,
@@ -461,7 +463,8 @@ fun LibraryScreen(
             sort = sort,
             query = query,
             gridMode = gridMode,
-            denseTitle = denseTitle
+            denseTitle = denseTitle,
+            searchCache = searchCache
         )
     }
     // The dense header's total is CHROME (a composable read of the string
@@ -892,22 +895,25 @@ fun LibraryScreen(
                     val importedState by viewModel.importedEntriesState.collectAsState()
                     val importedEntries = importedState.items
                     if (importedEntries.isEmpty()) {
-                        EmptyState(
-                            icon = Icons.Outlined.Inbox,
-                            title = stringResource(R.string.lib_imported_empty_title),
-                            body = stringResource(R.string.lib_imported_empty_body),
-                            modifier = Modifier.testTag("library_imported_empty")
-                                .importedEntriesStatus(importedState, viewModel::refreshImportedEntries)
-                        )
+                        ImportedEntriesStatus(importedState, viewModel::refreshImportedEntries) {
+                            EmptyState(
+                                icon = Icons.Outlined.Inbox,
+                                title = stringResource(R.string.lib_imported_empty_title),
+                                body = stringResource(R.string.lib_imported_empty_body),
+                                modifier = Modifier.testTag("library_imported_empty")
+                            )
+                        }
                     } else {
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .testTag("library_imported_list")
-                                .importedEntriesStatus(importedState, viewModel::refreshImportedEntries),
+                                .testTag("library_imported_list"),
                             contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
                         ) {
+                            if (importedState !is ImportedEntriesLoader.State.Ready) {
+                                item { ImportedEntriesStatus(importedState, viewModel::refreshImportedEntries) }
+                            }
                             item {
                                 Text(
                                     text = stringResource(R.string.lib_imported_explain),
@@ -1531,33 +1537,37 @@ internal fun LibrarySearchField(
     )
 }
 
-/** Status only: the existing empty/list drawing and child controls keep their geometry. */
 @Composable
-internal fun Modifier.importedEntriesStatus(
-    state: com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State,
-    onRetry: () -> Unit
-): Modifier {
-    val loading = state is com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.Loading ||
-        state == com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.NotLoaded
-    val failed = state is com.slukhayka.audiobooks.data.entries.ImportedEntriesLoader.State.Failed
-    if (!loading && !failed) return this
-    val title = stringResource(R.string.lib_section_imported)
-    val status = stringResource(if (loading) R.string.secondary_loading else R.string.secondary_state_error)
-    val retry = stringResource(R.string.home_search_retry)
-    val describe: androidx.compose.ui.semantics.SemanticsPropertyReceiver.() -> Unit = {
-        stateDescription = status
-        liveRegion = LiveRegionMode.Polite
-        if (loading) {
-            progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate
+internal fun ImportedEntriesStatus(
+    state: ImportedEntriesLoader.State,
+    onRetry: () -> Unit,
+    ready: @Composable () -> Unit = {},
+) {
+    when (state) {
+        is ImportedEntriesLoader.State.Ready -> ready()
+        else -> {
+            val failed = state is ImportedEntriesLoader.State.Failed
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!failed) CircularProgressIndicator(Modifier.testTag("library_imported_loading"))
+                Text(
+                    text = stringResource(if (failed) R.string.secondary_state_error else R.string.secondary_loading),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                if (failed) {
+                    TextButton(onClick = onRetry, modifier = Modifier.testTag("library_imported_retry")) {
+                        Text(stringResource(R.string.home_search_retry))
+                    }
+                }
+            }
         }
-        if (failed) customActions = listOf(CustomAccessibilityAction(retry) { onRetry(); true })
     }
-    return if (state.items.isEmpty()) clearAndSetSemantics {
-        // The visible empty placeholder is retained during the visual pause,
-        // but must never announce a successful empty read while pending/failed.
-        contentDescription = title
-        describe()
-    } else semantics(properties = describe)
 }
 
 @Composable

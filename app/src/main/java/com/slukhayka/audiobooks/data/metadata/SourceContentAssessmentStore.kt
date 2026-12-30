@@ -50,6 +50,31 @@ class SourceContentAssessmentStore(context: Context) : SourceContentAssessmentLo
         true
     }
 
+    /**
+     * Confirms a recheck only from explicit heard evidence supplied by the
+     * listener. Transport and structural checks use their own SUSPECTED-only
+     * path and can never reach CONFIRMED through this door.
+     */
+    fun completeAfterListening(
+        recheck: Recheck,
+        finding: SourceContentFinding,
+        heardEvidence: String,
+        at: Long
+    ): Boolean {
+        if (heardEvidence.isBlank()) return false
+        return complete(
+            recheck,
+            SourceContentAssessment(
+                sourceId = recheck.sourceId,
+                editionId = recheck.editionId,
+                finding = finding,
+                confidence = SourceContentConfidence.CONFIRMED,
+                checkedAtMillis = at,
+                evidence = heardEvidence
+            )
+        )
+    }
+
     internal fun automaticCheckpoint(sourceId: String, editionId: String): Recheck = synchronized(prefs) {
         Recheck(sourceId, editionId, prefs.getLong("revision:${key(sourceId, editionId)}", 0L))
     }

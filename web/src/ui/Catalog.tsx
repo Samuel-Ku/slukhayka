@@ -209,7 +209,6 @@ export function Catalog({
   const searchWorks =
     sessionState.search.phase === "idle" ? null : sessionState.search.works;
   const searchFailedSources = sessionState.search.failedSources;
-  const searchFailed = !intentPending && sessionState.search.phase === "failed";
   // #1581 — a failed search must not be a dead end: the same explicit-refresh
   // path the feed's «Оновити» uses starts a NEW generation, so repeating the
   // SAME query is a real retry (a plain re-render is a documented no-op).
@@ -359,6 +358,12 @@ export function Catalog({
   const visibleSearch = sessionState.visibleSearch.filter(
     (work) => !tombstoned.has(work.mergeKey)
   );
+  const searchFailed =
+    !intentPending &&
+    (sessionState.search.phase === "failed" ||
+      (sessionState.search.phase === "ready" &&
+        searchFailedSources.length > 0 &&
+        visibleSearch.length === 0));
   const languageOptions = availableLanguagesOf(
     [...(works ?? []), ...(searchWorks ?? [])],
     contentLanguages
@@ -901,7 +906,7 @@ export function Catalog({
           )}
 
           {query.trim().length >= CATALOG_SEARCH_MIN_CHARS ? (
-            searching ? (
+            searching && (intentPending || visibleSearch.length === 0) ? (
               <EmptyStateRow message={t("searching")} />
             ) : searchFailed ? (
               // #621 — an empty successful search and a failed search are
@@ -925,6 +930,7 @@ export function Catalog({
                   title={t("allSources")}
                   count={visibleSearch.length}
                 />
+                {searching && <EmptyStateRow message={t("searching")} />}
                 {/* #1508 — a short list is not the whole answer: the Sources that
                 failed are named, with the same vocabulary as Android. */}
                 {searchFailedSources.length > 0 && (
@@ -934,6 +940,7 @@ export function Catalog({
                   {visibleSearch.map((work) => (
                     <UnifiedWorkRow
                       key={work.id}
+                      deferPreflight={searching}
                       work={work}
                       onOpenBook={onOpenBook}
                       onPlay={onPlay}
@@ -1045,11 +1052,13 @@ export { appendWorks } from "./catalogSession";
 
 /** One Work card with explicit Edition selection; changing it never mutates progress. */
 function UnifiedWorkRow({
+  deferPreflight,
   work,
   onOpenBook,
   onPlay,
   onSaveWork,
 }: {
+  deferPreflight?: boolean;
   work: UnifiedWork;
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
@@ -1121,6 +1130,7 @@ function UnifiedWorkRow({
     <>
       <CatalogCardRow
         card={card}
+        deferPreflight={deferPreflight}
         editionId={edition.id}
         sources={edition.sources}
         onOpenBook={onOpenBook}
@@ -1180,6 +1190,7 @@ function sourceHome(source: SourceId): string {
 
 /** A card's body opens details; its neighbouring actions alone start playback or save. */
 export function CatalogCardRow({
+  deferPreflight,
   card,
   editionId,
   sources,
@@ -1187,6 +1198,7 @@ export function CatalogCardRow({
   onPlay,
   onSave,
 }: {
+  deferPreflight?: boolean;
   card: CatalogCard;
   editionId: string;
   sources: UnifiedSource[];
@@ -1206,6 +1218,7 @@ export function CatalogCardRow({
   const rowRef = useRef<HTMLLIElement | null>(null);
   const primarySource = rankedSources[0];
   const source = primarySource?.sourceId;
+  const primaryUrl = primarySource?.url;
 
   useEffect(() => {
     let alive = true;
@@ -1239,7 +1252,13 @@ export function CatalogCardRow({
 
   useEffect(() => {
     const row = rowRef.current;
-    if (!row || !primarySource || typeof IntersectionObserver === "undefined")
+    if (
+      deferPreflight ||
+      !row ||
+      !source ||
+      !primaryUrl ||
+      typeof IntersectionObserver === "undefined"
+    )
       return;
     let checked = false;
     const observer = new IntersectionObserver(
@@ -1254,7 +1273,7 @@ export function CatalogCardRow({
             AvailabilityVerdict,
             "playing" | "verified-profile"
           > | null = null;
-          if (sourceNeedsBrowserSession(primarySource.sourceId)) {
+          if (sourceNeedsBrowserSession(source)) {
             verdict = "session-required";
           } else if (
             typeof navigator !== "undefined" &&
@@ -1263,8 +1282,8 @@ export function CatalogCardRow({
             verdict = "no-network";
           } else {
             const detail = await api.book(
-              primarySource.sourceId,
-              primarySource.url,
+              source,
+              primaryUrl,
               controller.signal
             );
             if (controller.signal.aborted) return;
@@ -1281,7 +1300,7 @@ export function CatalogCardRow({
           if (!verdict || controller.signal.aborted) return;
           void writeAvailabilityAssertion({
             editionId,
-            sourceId: primarySource.sourceId,
+            sourceId: source,
             verdict,
             observedAt: Date.now(),
           });
@@ -1302,7 +1321,7 @@ export function CatalogCardRow({
       preflightAbort.current?.abort();
       preflightAbort.current = null;
     };
-  }, [editionId, primarySource]);
+  }, [deferPreflight, editionId, source, primaryUrl]);
 
   if (!source || !primarySource) return null;
 

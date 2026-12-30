@@ -77,6 +77,30 @@ async function search(
 }
 
 describe("W3.4 global search", () => {
+  it("keeps loading beside early Works and never calls an incomplete empty page a miss", async () => {
+    let finish!: (result: UnifiedWorkPage) => void;
+    vi.mocked(api.workSearch)
+      .mockImplementationOnce((_query, _source, _signal, progress) => {
+        progress!(page, ["librivox"]);
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      })
+      .mockResolvedValueOnce({ works: [], failedSources: ["librivox"] });
+    const user = userEvent.setup();
+    render(<Catalog onOpenBook={vi.fn()} onPlay={vi.fn(async () => true)} />);
+    await search(user, "мор");
+    expect(screen.getByText("Шукаємо…")).toBeTruthy();
+    expect(screen.queryByText("Нічого не знайшли.")).toBeNull();
+    finish(page);
+    await waitFor(() => expect(screen.queryByText("Шукаємо…")).toBeNull());
+    await user.type(screen.getByRole("searchbox"), "е");
+    expect(
+      await screen.findByText("Джерело не відповіло — спробуйте пізніше.")
+    ).toBeTruthy();
+    expect(screen.queryByText("Нічого не знайшли.")).toBeNull();
+  });
+
   it("a complete search shows no partial-result warning", async () => {
     const user = userEvent.setup();
     render(<Catalog onOpenBook={vi.fn()} onPlay={vi.fn(async () => true)} />);

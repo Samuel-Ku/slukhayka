@@ -1,10 +1,9 @@
 package com.slukhayka.audiobooks.accessibility
 
 import android.app.Application
-import android.graphics.Rect
-import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Log
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityViewCheckResult
+import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityViewCheckException
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
 import org.hamcrest.BaseMatcher
 import org.hamcrest.Description
@@ -277,20 +276,20 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.waitForIdle()
 
-        // ATF measures only the visible slice of a scrollable button. Reveal
-        // a clipped trailing action so the audit measures its actual target.
-        for (tag in listOf("listen_find_next_book", "listen_manage_shelves")) {
-            val node = composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().singleOrNull()
-                ?: continue
-            if (node.boundsInRoot.height > 0 && node.boundsInRoot.height < node.size.height - 1f) {
-                val action = composeTestRule.onNodeWithTag(tag)
-                action.performScrollTo()
-                composeTestRule.waitForIdle()
-                action.assert(SemanticsMatcher("fully visible listening action") {
-                    it.boundsInRoot.height >= it.size.height - 1f
-                })
-            }
-        }
+        // listen_screen exists even while the database is loading. Wait for
+        // the seeded book before locating the last action in the lazy list.
+        composeTestRule.waitUntilExactlyOneExists(
+            hasTestTag("listen_hero_panel"), timeoutMillis = NAV_TIMEOUT_MS
+        )
+        composeTestRule.onNodeWithTag("listen_screen")
+            .performScrollToNode(hasTestTag("listen_manage_shelves"))
+        val manage = composeTestRule.onNodeWithTag("listen_manage_shelves")
+        manage.performScrollTo()
+        composeTestRule.waitForIdle()
+        manage.assertIsDisplayed().assert(SemanticsMatcher("fully visible shelf action") {
+            it.boundsInRoot.height >= it.size.height - 1f
+        })
+        awaitAccessibleWindow()
 
         // The accessibility framework walks EVERY window, including the
         // system navigation/status bars, and then reports THEIR touch targets
@@ -316,9 +315,7 @@ class MainActivityAccessibilityTest {
         composeTestRule.enableAccessibilityChecks(
             AccessibilityValidator().setSuppressingResultMatcher(systemUi)
         )
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
 
         // #1066 — the same blind-tap trap as the speed chip: the bottom bar
         // is composed asynchronously, so clicking it before it exists switches
@@ -340,9 +337,7 @@ class MainActivityAccessibilityTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("library_book_item_$fixtureBookId").assertIsDisplayed()
         }
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
         composeTestRule.onNodeWithTag("library_book_item_$fixtureBookId")
             .assertIsDisplayed()
             .performClick()
@@ -367,9 +362,7 @@ class MainActivityAccessibilityTest {
         // that window without weakening a single assertion: the check, the
         // click and everything after it are unchanged.
         composeTestRule.waitForIdle()
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
         composeTestRule.waitForIdle()
         // A late rendition update can move the chapter after the audit. Wait
         // for its visible bounds to settle, then inject one real touch.
@@ -449,9 +442,7 @@ class MainActivityAccessibilityTest {
                 "00:15 із 00:30"
             )
         )
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
 
         // #1066 — wait for the trigger to EXIST before tapping it, the way
         // every other interaction in this file does. Tapping blind was the one
@@ -487,9 +478,7 @@ class MainActivityAccessibilityTest {
         composeTestRule.waitUntil(timeoutMillis = PLAYBACK_TIMEOUT_MS) {
             kotlin.math.abs(currentViewModel().playerState.value.playbackSpeed - 1.25f) < 0.01f
         }
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
         composeTestRule.onNodeWithContentDescription("Закрити налаштування швидкості")
             .performClick()
         waitUntilGone("speed_sheet")
@@ -511,9 +500,7 @@ class MainActivityAccessibilityTest {
             )
         composeTestRule.onNodeWithTag("sleep_timer_option_0")
             .assertIsSelected()
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
         composeTestRule.onNodeWithTag("sleep_timer_option_5")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
             .performClick()
@@ -524,9 +511,7 @@ class MainActivityAccessibilityTest {
         }
         waitUntilGone("sleep_timer_sheet")
         waitUntilFocused("sleep_timer_chip")
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
 
         val bookmarkTrigger = composeTestRule.onNodeWithTag("add_bookmark_chip")
         bookmarkTrigger.performClick()
@@ -551,9 +536,7 @@ class MainActivityAccessibilityTest {
                         ) == true
                 }
             )
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
         composeTestRule.onNodeWithTag("save_bookmark_button")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
             .performClick()
@@ -569,9 +552,7 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.onNodeWithText("Закладку додано на", substring = true)
             .assertIsDisplayed()
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
 
         composeTestRule.onNodeWithTag("close_player_button")
             .performClick()
@@ -606,27 +587,9 @@ class MainActivityAccessibilityTest {
                     node.config.getOrNull(SemanticsProperties.HideFromAccessibility) == null
                 }
             )
-        // Compose can settle before Android publishes the virtual nodes for
-        // the restored window. Read current bounds after the modal exit.
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        automation.waitForIdle(300L, NAV_TIMEOUT_MS)
-        automation.clearCache()
+        awaitAccessibleWindow()
         chapter.assertIsFocused()
-        try {
-            composeTestRule.onRoot().tryPerformAccessibilityChecks()
-        } catch (failure: Exception) {
-            val targets = buildString {
-                fun collect(node: AccessibilityNodeInfo) {
-                    if (node.isClickable && node.isVisibleToUser) {
-                        val bounds = Rect().also(node::getBoundsInScreen)
-                        appendLine("$bounds ${node.className} focused=${node.isFocused} ${node.contentDescription ?: node.text}")
-                    }
-                    for (i in 0 until node.childCount) node.getChild(i)?.let(::collect)
-                }
-                automation.rootInActiveWindow?.let(::collect)
-            }
-            throw AssertionError("Clickable targets after closing player:\n$targets", failure)
-        }
+        auditWindow()
 
         composeTestRule.onNodeWithTag("book_detail_back_button").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
@@ -639,9 +602,7 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.onNodeWithTag("library_book_item_$fixtureBookId")
             .assertIsFocused()
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
 
         // v1.8 (#865/#860) + #898: Settings is not a bottom-bar tab — the bar is
         // «Слухати / Огляд / Мої книги / Друзі» and every root header carries
@@ -669,9 +630,28 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.onNodeWithTag("settings_Profile")
             .assertIsFocused()
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        auditWindow()
+    }
+
+    private fun awaitAccessibleWindow() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.waitForIdle(300L, NAV_TIMEOUT_MS)
+        automation.clearCache()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun auditWindow() {
+        try {
+            composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        } catch (failure: AccessibilityViewCheckException) {
+            // Use the failing ATF snapshot, not a second read of a changing window.
+            val targets = failure.results.joinToString("\n") { result ->
+                val node = result.element
+                "${node?.packageName} ${node?.className} ${node?.boundsInScreen} " +
+                    "${node?.resourceName} ${node?.contentDescription ?: node?.text}"
+            }
+            throw AssertionError("Accessibility targets:\n$targets", failure)
+        }
     }
 
     private fun currentViewModel(): MainViewModel =

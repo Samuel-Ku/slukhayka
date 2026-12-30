@@ -132,12 +132,11 @@ class LibraryListRowInteractionBoundsTest {
             width(drawn),
             TOLERANCE.value
         )
+        assertCoverAndTextFit()
+        assertRowAction()
     }
 
-    @Test
-    fun cover_and_text_fit_the_full_row_at_default_width() {
-        showTheRow()
-
+    private fun assertCoverAndTextFit() {
         val row = rowBounds()
         val title = composeTestRule.onNodeWithTag(TITLE_TAG, useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
@@ -181,10 +180,7 @@ class LibraryListRowInteractionBoundsTest {
      * book: removing the dense row must not cost the row-body node that
      * TalkBack and the journeys click.
      */
-    @Test
-    fun the_whole_row_is_still_one_action() {
-        showTheRow()
-
+    private fun assertRowAction() {
         composeTestRule.onNodeWithTag(ROW_TAG, useUnmergedTree = true)
             .assertHasClickAction()
             .assert(

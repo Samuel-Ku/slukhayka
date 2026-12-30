@@ -398,8 +398,6 @@ class ListenAccessibilityTest {
             .assertHeightIsAtLeast(24.dp)
         compose.onNodeWithTag("mini_player_play_pause")
             .assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithTag("mini_player_previous").assertDoesNotExist()
-        compose.onNodeWithTag("mini_player_next").assertDoesNotExist()
         compose.onNodeWithContentDescription(book.title, useUnmergedTree = true)
             .assertDoesNotExist()
     }

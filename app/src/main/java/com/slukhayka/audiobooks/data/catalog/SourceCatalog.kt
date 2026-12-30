@@ -1282,8 +1282,11 @@ class SourceCatalog(
                 if (live == null) local else local.copy(language = live.language)
             } + liveBooks
         }
-        val localCards = orderSearchResults(mergeGlobalSearchResults(localBooks), cleanQuery, localSearch.narratorsByUrl)
-            .visibleInContentLanguages(localSelection)
+        fun rank(books: List<SourceBook>) =
+            orderSearchResults(mergeGlobalSearchResults(books), cleanQuery, localSearch.narratorsByUrl)
+
+        val localRanked = rank(localBooks)
+        val localCards = localRanked.visibleInContentLanguages(localSelection)
         currentCoroutineContext().ensureActive()
         Log.d("SourceCatalog", "search path=local_pending local=${localBooks.size} visible=${localCards.size}")
         onUpdate(GlobalSearchUpdate(localCards, isSearchingSources = true))
@@ -1315,7 +1318,12 @@ class SourceCatalog(
                 book.copy(seriesTitle = series, seriesIndex = book.seriesIndex ?: numbers.singleOrNull())
             }
         }
-        val received = mutableListOf<SourceSearchOutcome>()
+        // Guard all preview state with updateMutex. Empty replies still report progress and failures.
+        val received = mutableListOf<SourceBook>()
+        var hasFailures = false
+        var ranked = localRanked
+        var previewSelection = localSelection
+        var preview = localCards
         val outcomes = sourceAdapters
             .filterNot { SourceRegistry.isScam(it.sourceId) }
             .map { adapter -> async {
@@ -1323,12 +1331,17 @@ class SourceCatalog(
                 val outcome = response.copy(books = retainSeries(response.books))
                 updateMutex.withLock {
                     currentCoroutineContext().ensureActive()
-                    received += outcome
-                    val preview = orderSearchResults(
-                        mergeGlobalSearchResults(withLiveClaims(received.flatMap { it.books })), cleanQuery, localSearch.narratorsByUrl
-                    ).visibleInContentLanguages(contentLanguageSelection.value)
-                    onUpdate(GlobalSearchUpdate(preview, isSearchingSources = true,
-                        hasSourceFailures = received.any { it.failed }))
+                    hasFailures = hasFailures || outcome.failed
+                    if (outcome.books.isNotEmpty()) {
+                        received += outcome.books
+                        ranked = rank(withLiveClaims(received))
+                    }
+                    val selection = contentLanguageSelection.value
+                    if (outcome.books.isNotEmpty() || selection != previewSelection) {
+                        preview = ranked.visibleInContentLanguages(selection)
+                        previewSelection = selection
+                    }
+                    onUpdate(GlobalSearchUpdate(preview, isSearchingSources = true, hasSourceFailures = hasFailures))
                 }
                 outcome
             } }
@@ -1344,8 +1357,6 @@ class SourceCatalog(
         } catch (failure: Exception) {
             Log.w("SourceCatalog", "search gap-fill skipped", failure)
         }
-        // An adapter claim owns its Source language; an unbound local rendition must not replace it.
-        val matched = withLiveClaims(live)
         // ADR-0040 — search cards carrying a claimed genre land a
         // SEARCH-rank genre document through the one facet door (fill-gap;
         // an enumeration document always supersedes it by provenance rank,
@@ -1358,8 +1369,8 @@ class SourceCatalog(
         } catch (e: Exception) {
             Log.w("SourceCatalog", "search genre assertions skipped", e)
         }
-        val merged = mergeGlobalSearchResults(matched)
-        val ordered = orderSearchResults(merged, cleanQuery, localSearch.narratorsByUrl)
+        // The first claim wins, so settle in adapter order, independent of preview arrival order.
+        val ordered = if (live.isEmpty()) localRanked else rank(withLiveClaims(live))
         // Spec-30 T2 (#217) + T3 (#218): resolve the Edition-scoped duration
         // first, then the Work-level cover, and write that canonical shape to
         // the shared cache (ADR-0020). The replacement cache retains every
@@ -1389,7 +1400,7 @@ class SourceCatalog(
             selected
         }
         currentCoroutineContext().ensureActive()
-        Log.d("SourceCatalog", "search path=settled local=${localBooks.size} live=${live.size} merged=${merged.size} visible=${visible.size} failed=$failures")
+        Log.d("SourceCatalog", "search path=settled local=${localBooks.size} live=${live.size} merged=${ordered.size} visible=${visible.size} failed=$failures")
         onUpdate(GlobalSearchUpdate(visible, isSearchingSources = false, hasSourceFailures = failures > 0))
         visible
     }

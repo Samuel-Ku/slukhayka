@@ -1,0 +1,4 @@
+<resources>
+    <string name="media_seek_back">Back 15 seconds</string>
+    <string name="media_seek_forward">Forward 30 seconds</string>
+</resources>

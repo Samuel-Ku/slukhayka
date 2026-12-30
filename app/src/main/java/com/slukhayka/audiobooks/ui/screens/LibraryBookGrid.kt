@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.slukhayka.audiobooks.ui.components.paperink.LocalDockContentInset
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.availability.AvailabilityView
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
@@ -142,7 +143,7 @@ internal fun LibraryBookGrid(
                     start = sidePadding,
                     end = sidePadding,
                     top = 8.dp,
-                    bottom = AppDimens.SpaceAboveMiniPlayer
+                    bottom = AppDimens.SpaceAboveMiniPlayer + LocalDockContentInset.current
                 ),
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.SpaceMd),
                 verticalArrangement = Arrangement.spacedBy(AppDimens.SpaceMd)

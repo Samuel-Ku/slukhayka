@@ -1,0 +1,4 @@
+<resources>
+    <string name="media_seek_back">Cofnij o 15 sekund</string>
+    <string name="media_seek_forward">Przewiń o 30 sekund</string>
+</resources>

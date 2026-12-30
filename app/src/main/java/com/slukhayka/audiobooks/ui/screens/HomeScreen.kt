@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
+import com.slukhayka.audiobooks.ui.components.paperink.LocalDockContentInset
 import com.slukhayka.audiobooks.ui.components.CycleCard
 import com.slukhayka.audiobooks.ui.components.MetadataChip
 import com.slukhayka.audiobooks.ui.components.PosterCard
@@ -73,6 +74,7 @@ import kotlinx.coroutines.withContext
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.App
+import com.slukhayka.audiobooks.data.collections.withCoverFallback
 import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
@@ -420,7 +422,7 @@ fun HomeScreen(
                         }
                     },
                 state = if (inSearchMode) searchListState else if (catalogMode) catalogListState else collectionListState,
-                contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
+                contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer + LocalDockContentInset.current)
             ) {
 
             if (inSearchMode) {
@@ -508,7 +510,9 @@ fun HomeScreen(
                                 val workId = workIds[book.key] ?: book.result.key
                                 val ownEditions = editionsByWork[workId] ?: editionsByMergeKey[book.result.mergeKey].orEmpty()
                                 val provenWorkId = workIds[book.key]
-                                book.copy(result = canonicalCards[book.key] ?: provenWorkId?.let { book.result.copy(catalogWorkId = it) } ?: book.result,
+                                val result = canonicalCards[book.key]?.withCoverFallback(book.result.coverImageUrl)
+                                    ?: provenWorkId?.let { book.result.copy(catalogWorkId = it) } ?: book.result
+                                book.copy(result = result,
                                     completed = if (provenWorkId != null) provenWorkId in completedKeys else book.result.key in completedKeys,
                                     genres = if (provenWorkId != null) genres[workId].orEmpty() else book.genres,
                                     languages = if (provenWorkId != null) ownEditions.mapNotNull { row -> row.language?.takeIf(String::isNotBlank) }.toSet() else book.languages,

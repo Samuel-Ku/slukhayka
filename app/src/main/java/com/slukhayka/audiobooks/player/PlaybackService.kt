@@ -5,17 +5,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.os.Process
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.NotificationIntents
+import com.slukhayka.audiobooks.R
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.diagnostics.DiagnosticPlaybackService
+import com.slukhayka.audiobooks.ui.displayAuthor
+import com.slukhayka.audiobooks.ui.displayNarrator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,6 +83,7 @@ class PlaybackService : MediaSessionService() {
     // thread, like every other playback caller.
     private val resumeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         App.instance.crashContextTracker.updatePlaybackService(DiagnosticPlaybackService.STARTED)
@@ -87,12 +97,17 @@ class PlaybackService : MediaSessionService() {
         )
         val localSessionPlayer by lazy {
             val manager = App.instance.playerManager
-            sessionTransportPlayer(manager.player, { manager.play() }, manager::pause)
+            sessionTransportPlayer(
+                manager.player, { manager.play() }, manager::pause,
+                previousChapter = manager::previousChapter,
+                nextChapter = manager::nextChapter,
+            )
         }
         mediaSession = mediaSessionFactory?.invoke(this)
             ?: MediaSession.Builder(this, localSessionPlayer)
                 .setSessionActivity(sessionActivity)
                 .setCallback(PlaybackResumptionCallback())
+                .setCustomLayout(seekButtons())
                 .build()
         if (mediaSessionFactory == null) {
             // ADR-0024 (#362): while a cast session is live, the CastPlayer owns
@@ -181,7 +196,54 @@ class PlaybackService : MediaSessionService() {
      * sets them again for the resumption, and that second prepare is the price
      * of letting the manager own the queue.
      */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun seekButtons(): List<CommandButton> = listOf(
+        CommandButton.Builder()
+            .setSessionCommand(rewindCommand)
+            .setDisplayName(getString(R.string.media_seek_back))
+            .setIconResId(R.drawable.ic_media_rewind)
+            .build(),
+        CommandButton.Builder()
+            .setSessionCommand(forwardCommand)
+            .setDisplayName(getString(R.string.media_seek_forward))
+            .setIconResId(R.drawable.ic_forward_10)
+            .build(),
+    )
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private inner class PlaybackResumptionCallback : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            if (!session.isMediaNotificationController(controller)) {
+                return super.onConnect(session, controller)
+            }
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(rewindCommand)
+                        .add(forwardCommand)
+                        .build()
+                )
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val manager = App.instance.playerManager
+            when (customCommand) {
+                rewindCommand -> manager.skipBackward()
+                forwardCommand -> manager.skipForward()
+                else -> return super.onCustomCommand(session, controller, customCommand, args)
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onPlaybackResumption(
             session: MediaSession,
             controller: MediaSession.ControllerInfo
@@ -202,6 +264,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private val rewindCommand = SessionCommand("slukhayka.rewind", Bundle.EMPTY)
+        private val forwardCommand = SessionCommand("slukhayka.forward", Bundle.EMPTY)
+
+
         /**
          * Intent that starts this service and makes Media3 attach the session
          * (the default `onStartCommand` treats `Intent.ACTION_PLAY` as a media
@@ -265,7 +331,47 @@ internal fun sessionTransportPlayer(
     player: Player,
     play: () -> Unit,
     pause: () -> Unit,
+    previousChapter: (() -> Unit)? = null,
+    nextChapter: (() -> Unit)? = null,
 ): Player = object : ForwardingPlayer(player) {
+    private val sessionListeners = mutableMapOf<Player.Listener, Player.Listener>()
+
+    private fun Player.Commands.withChapterCommands(): Player.Commands = buildUpon()
+        .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, previousChapter != null)
+        .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, previousChapter != null)
+        .addIf(Player.COMMAND_SEEK_TO_NEXT, nextChapter != null)
+        .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, nextChapter != null)
+        .build()
+
+    override fun getAvailableCommands(): Player.Commands =
+        super.getAvailableCommands().withChapterCommands()
+
+    override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+
+    override fun addListener(listener: Player.Listener) {
+        val sessionListener = sessionListeners.getOrPut(listener) {
+            object : Player.Listener by listener {
+                override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                    listener.onAvailableCommandsChanged(availableCommands.withChapterCommands())
+                }
+            }
+        }
+        super.addListener(sessionListener)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        sessionListeners.remove(listener)?.let { super.removeListener(it) }
+    }
+
+    override fun seekToPrevious() = previousChapter?.invoke() ?: super.seekToPrevious()
+
+    override fun seekToPreviousMediaItem() =
+        previousChapter?.invoke() ?: super.seekToPreviousMediaItem()
+
+    override fun seekToNext() = nextChapter?.invoke() ?: super.seekToNext()
+
+    override fun seekToNextMediaItem() = nextChapter?.invoke() ?: super.seekToNextMediaItem()
+
     override fun play() = play.invoke()
 
     override fun pause() = pause.invoke()
@@ -274,3 +380,8 @@ internal fun sessionTransportPlayer(
         if (playWhenReady) play.invoke() else pause.invoke()
     }
 }
+
+/** Android renders the artist field as the subtitle of its media card. */
+internal fun AudiobookEntity.mediaSessionArtist(): String =
+    listOf(displayAuthor.trim(), displayNarrator.trim()).filter(String::isNotEmpty).distinct()
+        .joinToString(" · ").ifEmpty { title }

@@ -52,17 +52,24 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkType
 internal val LocalJoinedDock = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 @Composable
-internal fun ListeningDock(joined: Boolean, content: @Composable () -> Unit) {
-    if (!joined) {
-        content()
-        return
-    }
-    androidx.compose.runtime.CompositionLocalProvider(LocalJoinedDock provides true) {
-        androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp)
-                .horizonPanel(RoundedCornerShape(32.dp)),
-        ) { content() }
+internal fun ListeningDock(
+    joined: Boolean,
+    backdrop: DockBackdrop? = null,
+    content: @Composable () -> Unit,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalJoinedDock provides joined,
+        LocalDockBackdrop provides backdrop,
+    ) {
+        if (joined) {
+            DockGlass(
+                Modifier.fillMaxWidth().navigationBarsPadding()
+                    .padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp),
+                radiusDp = 32,
+            ) { Column { content() } }
+        } else {
+            content()
+        }
     }
 }
 
@@ -94,6 +101,9 @@ fun PaperInkMiniPlayerBar(
     rewindDescription: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val metaColor = if (LocalJoinedDock.current && LocalDockBackdrop.current != null) {
+        colorScheme.onSurface
+    } else colorScheme.onSurfaceVariant
     val clampedProgress = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier.fillMaxWidth().heightIn(min = PaperInkDimens.MiniPlayerHeight)
@@ -172,7 +182,7 @@ fun PaperInkMiniPlayerBar(
                         text = meta,
                         modifier = Modifier.padding(top = 2.dp),
                         style = PaperInkType.Label,
-                        color = colorScheme.onSurfaceVariant,
+                        color = metaColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -249,6 +259,7 @@ fun PaperInkNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val glassBackdrop = LocalDockBackdrop.current != null
     if (LocalJoinedDock.current) {
         androidx.compose.material3.HorizontalDivider(
             modifier = Modifier.padding(horizontal = PaperInkDimens.SpaceLg),
@@ -260,70 +271,80 @@ fun PaperInkNavigationBar(
     } else {
         items.size
     }
-    androidx.compose.foundation.layout.Column(
-        modifier = modifier.fillMaxWidth().then(
-            if (LocalJoinedDock.current) Modifier
-            else Modifier.padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp)
-                .horizonPanel(RoundedCornerShape(if (perRow == items.size) 30.dp else 26.dp))
-        )
-            .padding(4.dp).heightIn(min = 56.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        items.withIndex().chunked(perRow).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                row.forEach { (index, item) ->
-                    val selected = index == selectedIndex
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (selected) colorScheme.primary.copy(alpha = .15f) else Color.Transparent)
-                            .selectable(
-                                selected = selected,
-                                role = Role.Tab,
-                                onClick = { onSelect(index) },
-                            )
-                            .then(if (item.testTag != null) Modifier.testTag(item.testTag) else Modifier)
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(
+    val tabs: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(4.dp).heightIn(min = 56.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            items.withIndex().chunked(perRow).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    row.forEach { (index, item) ->
+                        val selected = index == selectedIndex
+                        Column(
                             modifier = Modifier
-                                .width(50.dp)
-                                .height(24.dp),
-                            contentAlignment = Alignment.Center,
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(if (selected) colorScheme.primary.copy(alpha = .15f) else Color.Transparent)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(index) },
+                                )
+                                .then(if (item.testTag != null) Modifier.testTag(item.testTag) else Modifier)
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = null,
-                                tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(23.dp),
+                            Box(
+                                modifier = Modifier
+                                    .width(50.dp)
+                                    .height(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                            // F13 — the label follows the reader's text size. The
+                            // old 1.3× cap clipped the scale itself, which §7 of
+                            // the direction forbids; the two-row layout above
+                            // (now from >1.3×) is what makes 200 % fit.
+                            Text(
+                                text = item.label,
+                                style = PaperInkType.Label,
+                                color = when {
+                                    glassBackdrop -> colorScheme.onSurface
+                                    selected -> colorScheme.primary
+                                    else -> colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                modifier = if (item.testTag != null) {
+                                    Modifier.testTag("${item.testTag}_label")
+                                } else {
+                                    Modifier
+                                },
                             )
                         }
-                        // F13 — the label follows the reader's text size. The
-                        // old 1.3× cap clipped the scale itself, which §7 of
-                        // the direction forbids; the two-row layout above
-                        // (now from >1.3×) is what makes 200 % fit.
-                        Text(
-                            text = item.label,
-                            style = PaperInkType.Label,
-                            color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            textAlign = TextAlign.Center,
-                            modifier = if (item.testTag != null) {
-                                Modifier.testTag("${item.testTag}_label")
-                            } else {
-                                Modifier
-                            },
-                        )
                     }
                 }
             }
         }
+    }
+    if (LocalJoinedDock.current) {
+        Box(modifier.fillMaxWidth()) { tabs() }
+    } else {
+        DockGlass(
+            modifier.fillMaxWidth()
+                .padding(start = PaperInkDimens.SpacePage, end = PaperInkDimens.SpacePage, bottom = 8.dp),
+            radiusDp = if (perRow == items.size) 30 else 26,
+        ) { tabs() }
     }
 }

@@ -13,7 +13,8 @@ package com.slukhayka.audiobooks.data.collections
 data class CollectionEntry(
     val author: String,
     val title: String? = null,
-    val note: String? = null
+    val note: String? = null,
+    val sourceCoverUrl: String? = null
 )
 
 /** One curated collection: stable [id], display [name], a source-of-list

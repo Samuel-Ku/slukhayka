@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -13,7 +14,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.testing.TestDataFactory
 import com.slukhayka.audiobooks.ui.screens.ListenHeroCard
+import com.slukhayka.audiobooks.ui.screens.ListenPageInset
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,7 +94,7 @@ class ListenHeroNormalTextOverlapTest {
         assertTrue("cover must be centered", kotlin.math.abs(
             (cover.left + cover.right - panel.left - panel.right).value
         ) <= 2f)
-        assertTrue("title must use the leading margin", title.left <= panel.left + 1.dp)
+        assertEquals("title follows the page inset", (panel.left + ListenPageInset).value, title.left.value, 1f)
         val narrator = compose.onNodeWithTag("hero_narrator", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val play = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
@@ -111,21 +114,17 @@ class ListenHeroNormalTextOverlapTest {
     }
 
     @Test
-    fun `a wrapped title takes its extra space from the cover`() {
+    fun `a wrapped title preserves the square cover and keeps play visible`() {
         val title = mutableStateOf("Левеня")
         showHeroAtDefaultTextSize { title.value }
         fun cover() = compose.onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        fun play() = compose.onNodeWithTag("hero_play", useUnmergedTree = true)
-            .getUnclippedBoundsInRoot()
 
         val shortCover = cover()
-        val shortPlay = play()
-        assertTrue("a single-line title leaves a full-size cover", shortCover.right - shortCover.left >= 160.dp)
+        assertEquals((shortCover.right - shortCover.left).value, (shortCover.bottom - shortCover.top).value, 1f)
         compose.runOnIdle { title.value = book.title }
-        val longCover = cover()
-        assertTrue(longCover.bottom - longCover.top < shortCover.bottom - shortCover.top)
-        assertTrue("the full resume action stays in view", play().bottom <= shortPlay.bottom + 2.dp)
+        assertEquals(shortCover, cover())
+        compose.onNodeWithTag("hero_play", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

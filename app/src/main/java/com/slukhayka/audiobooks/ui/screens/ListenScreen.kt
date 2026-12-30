@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.slukhayka.audiobooks.ui.components.paperink.LocalDockContentInset
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
@@ -60,6 +61,7 @@ import com.slukhayka.audiobooks.ui.components.paperink.PaperInkSectionHeader
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
 import com.slukhayka.audiobooks.ui.displayAuthor
+import com.slukhayka.audiobooks.ui.displayNarrator
 import com.slukhayka.audiobooks.ui.library.LibraryBook
 import com.slukhayka.audiobooks.ui.library.ListenComposer
 import com.slukhayka.audiobooks.ui.library.ListenContent
@@ -114,7 +116,8 @@ internal fun ListenScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(bottom = LocalDockContentInset.current),
                 contentAlignment = Alignment.Center
             ) {
                 // The state owns exactly the height left under the header.
@@ -132,11 +135,7 @@ internal fun ListenScreen(
             .fillMaxSize()
             .horizonBackground()
             .testTag("listen_screen"),
-        // Міні-плеєр на цьому екрані сховано (є hero-картка «Продовжити
-        // слухати»), тож резервувати під нього 120 dp нема сенсу. Нижній
-        // проміжок дає сама кнопка «Керувати полицями» — рівно такий, як над
-        // нею, тож список не додає нічого.
-        contentPadding = PaddingValues(bottom = 0.dp)
+        contentPadding = PaddingValues(bottom = LocalDockContentInset.current)
     ) {
         // v1.4 C5 (#568) — the LAST tab to get the one header model. It used to
         // render a bare gear in a Row: no title, so «Слухати» was the only root
@@ -718,7 +717,6 @@ fun ListenHeroCard(
 
     // Use the shelf's Coil path. A corrupt local drawable can crash
     // painterResource (#997), so imports without a URL keep the fallback.
-    var accent by remember(book.id, book.coverImageUrl) { mutableStateOf<Color?>(null) }
     val heroCover: (@Composable () -> Unit)? =
         if (!book.coverImageUrl.isNullOrBlank()) {
             {
@@ -726,8 +724,7 @@ fun ListenHeroCard(
                     book = book,
                     semantics = BookCoverSemantics.Decorative,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                    onImageLoaded = { accent = extractArtworkAccent(it) },
+                    contentScale = ContentScale.Crop,
                     // The hero states title/author below the art; a typographic
                     // fallback there would repeat them (and collide at 200 %).
                     typographicFallback = false,
@@ -741,11 +738,9 @@ fun ListenHeroCard(
         PaperInkHeroCard(
             title = book.title,
             author = book.displayAuthor,
-            narrator = if (book.narrator.isNotBlank()) {
-                stringResource(R.string.book_detail_narrator_label, book.narrator)
-            } else {
-                ""
-            },
+            narrator = book.displayNarrator.takeIf(String::isNotBlank)?.let {
+                stringResource(R.string.book_detail_narrator_label, it)
+            }.orEmpty(),
             chapterLabel = if (book.totalChapters > 0) {
                 stringResource(
                     R.string.listen_chapter_of,
@@ -764,7 +759,7 @@ fun ListenHeroCard(
             isPlaying = isPlaying,
             onPlayClick = if (isPlaying) onPauseClick else onResumeClick,
             modifier = Modifier
-                .padding(horizontal = ListenPageInset, vertical = PaperInkDimens.SpaceMd)
+                .padding(bottom = PaperInkDimens.SpaceMd)
                 .testTag("listen_hero_panel"),
             progressLabel = listenedLabel,
             shortProgressLabel = percent?.let { stringResource(R.string.listen_progress_percent, it) },
@@ -774,7 +769,7 @@ fun ListenHeroCard(
             cardContentDescription = stringResource(R.string.a11y_open_work, book.title),
             eyebrow = stringResource(R.string.listen_hero_overline),
             eyebrowHeading = true,
-            artworkAccent = accent,
+            textInset = ListenPageInset,
             cover = heroCover
         )
     }

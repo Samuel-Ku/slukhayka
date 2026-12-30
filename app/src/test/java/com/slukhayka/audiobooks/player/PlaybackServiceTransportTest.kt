@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.player
 
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
@@ -31,6 +32,39 @@ class PlaybackServiceTransportTest {
     @Test
     fun `session playWhenReady false cancels buffering autoplay and true can restore it`() =
         exerciseTransport { it.playWhenReady = false }
+
+    @Test
+    fun `media session offers chapter navigation even with only one engine item`() {
+        val engine = ExoPlayer.Builder(ApplicationProvider.getApplicationContext()).build()
+        try {
+            var previous = 0
+            var next = 0
+            val transport = sessionTransportPlayer(
+                engine, {}, {},
+                previousChapter = { previous++ },
+                nextChapter = { next++ },
+            )
+
+            assertTrue(transport.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+            assertTrue(transport.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+            transport.seekToPrevious()
+            transport.seekToPreviousMediaItem()
+            transport.seekToNext()
+            transport.seekToNextMediaItem()
+            assertEquals(2, previous)
+            assertEquals(2, next)
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
+    fun `media card subtitle includes the reader of the playing edition when known`() {
+        val book = TestDataFactory.dataBooks().first().copy(author = "Мейсон Койл", narrator = "Олександр")
+        assertEquals("Мейсон Койл · Олександр", book.mediaSessionArtist())
+        assertEquals("Мейсон Койл", book.copy(narrator = "").mediaSessionArtist())
+        assertEquals("Мейсон Койл", book.copy(narrator = "audiobookcoua narrator").mediaSessionArtist())
+    }
 
     private fun exerciseTransport(pause: (Player) -> Unit) {
         val dispatcher = StandardTestDispatcher()

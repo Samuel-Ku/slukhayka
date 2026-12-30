@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
+import com.slukhayka.audiobooks.ui.components.paperink.LocalDockContentInset
 import com.slukhayka.audiobooks.ui.components.ChapterDragAutoScroll
 import com.slukhayka.audiobooks.ui.components.ChapterDragHandle
 import androidx.compose.ui.draw.clip
@@ -723,7 +724,7 @@ fun LibraryScreen(
                     LazyColumn(
                         // #962 — "the rest of the column", not the whole window.
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
+                        contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer + LocalDockContentInset.current, top = 8.dp)
                     ) {
                         item {
                             LibrarySavedSectionHeader(
@@ -836,7 +837,7 @@ fun LibraryScreen(
                     LazyColumn(
                         // #962 — as above: the grid's siblings take the rest.
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
+                        contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer + LocalDockContentInset.current)
                     ) {
                         // F30b (spec §5) — «Мій рік» moved here from the top of
                         // the books list: the year is a STATISTIC, so it opens
@@ -909,7 +910,7 @@ fun LibraryScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .testTag("library_imported_list"),
-                            contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
+                            contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer + LocalDockContentInset.current, top = 8.dp)
                         ) {
                             if (importedState !is ImportedEntriesLoader.State.Ready) {
                                 item { ImportedEntriesStatus(importedState, viewModel::refreshImportedEntries) }
@@ -3750,7 +3751,7 @@ fun LibraryReadingYearSection(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("library_year"),
-                    contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer, top = 8.dp)
+                    contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer + LocalDockContentInset.current, top = 8.dp)
                 ) {
                     item {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

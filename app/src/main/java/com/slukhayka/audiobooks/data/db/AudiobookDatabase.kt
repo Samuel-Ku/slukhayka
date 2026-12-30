@@ -229,14 +229,18 @@ abstract class AudiobookDatabase : RoomDatabase() {
             }
         }
 
-        // editions.workId is the legacy audiobook id. Match the DAO's latest
-        // progress per book, or link a sole unplayed rendition without guessing.
+        // Work-level YouTube Editions need a Source to prove ownership. Only
+        // progress for this entry can disambiguate multiple owned renditions.
         private const val AUDIO_EVIDENCE =
             "FROM library_entries e LEFT JOIN editions ed ON ed.id = (" +
                 "SELECT candidate.id FROM editions candidate " +
-                "LEFT JOIN playback_progress played ON played.editionId = candidate.id AND played.bookId = candidate.workId " +
-                "WHERE candidate.workId = e.id AND (played.editionId IS NOT NULL OR " +
-                "NOT EXISTS (SELECT 1 FROM editions other WHERE other.workId = candidate.workId AND other.id <> candidate.id)) " +
+                "LEFT JOIN playback_progress played ON played.editionId = candidate.id AND played.bookId = e.id " +
+                "WHERE (candidate.workId = e.id OR (candidate.workId = e.workId AND EXISTS (" +
+                "SELECT 1 FROM sources s WHERE s.bookId = e.id AND s.editionId = candidate.id))) " +
+                "AND (played.editionId IS NOT NULL OR NOT EXISTS (" +
+                "SELECT 1 FROM editions other WHERE other.id <> candidate.id AND " +
+                "(other.workId = e.id OR (other.workId = e.workId AND EXISTS (" +
+                "SELECT 1 FROM sources s WHERE s.bookId = e.id AND s.editionId = other.id))))) " +
                 "ORDER BY played.lastListenedAt DESC, candidate.id LIMIT 1) " +
                 "LEFT JOIN playback_progress p ON p.editionId = ed.id AND p.bookId = e.id"
 

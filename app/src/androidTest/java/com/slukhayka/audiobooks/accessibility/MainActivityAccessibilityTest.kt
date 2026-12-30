@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.accessibility
 
 import android.app.Application
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Log
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityViewCheckResult
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
@@ -39,6 +41,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.slukhayka.audiobooks.MainActivity
 import com.slukhayka.audiobooks.data.EditionId
@@ -603,9 +606,27 @@ class MainActivityAccessibilityTest {
                     node.config.getOrNull(SemanticsProperties.HideFromAccessibility) == null
                 }
             )
-        // #766 B — attach the tree to the failure: the report is the ONE
-        // channel the harness already retrieves.
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        // Compose can settle before Android publishes the virtual nodes for
+        // the restored window. Read current bounds after the modal exit.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.waitForIdle(300L, NAV_TIMEOUT_MS)
+        automation.clearCache()
+        chapter.assertIsFocused()
+        try {
+            composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        } catch (failure: Exception) {
+            val targets = buildString {
+                fun collect(node: AccessibilityNodeInfo) {
+                    if (node.isClickable && node.isVisibleToUser) {
+                        val bounds = Rect().also(node::getBoundsInScreen)
+                        appendLine("$bounds ${node.className} focused=${node.isFocused} ${node.contentDescription ?: node.text}")
+                    }
+                    for (i in 0 until node.childCount) node.getChild(i)?.let(::collect)
+                }
+                automation.rootInActiveWindow?.let(::collect)
+            }
+            throw AssertionError("Clickable targets after closing player:\n$targets", failure)
+        }
 
         composeTestRule.onNodeWithTag("book_detail_back_button").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()

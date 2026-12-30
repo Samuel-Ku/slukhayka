@@ -25,7 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.slukhayka.audiobooks.ui.theme.horizonPanel
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
@@ -64,24 +64,15 @@ fun PaperInkTabHeader(
     // Focus contract: a screen that left for a sub-screen returns focus to its
     // own title, exactly as the legacy header did.
     returnFocusRequester: FocusRequester? = null,
-    // A pushed screen (Settings, a catalogue index) needs a visible way back,
-    // not only system Back.
+    // Expose dismissal to accessibility services without drawing a second Back button.
     onBackClick: (() -> Unit)? = null,
     // F10 review (200 % text, then 320 dp, then 180 %): a compact pushed
     // header may wrap to three lines — short titles still take one, longer
     // ones grow the header instead of ellipsizing (min 56 dp stays the floor;
     // the legacy contract was 112 dp at 200 %). The pushed screen passes 3.
     maxTitleLines: Int? = null,
-    // #1235 — a wide window's list pane is 192–208 dp. Under that width the
-    // back control and the screen's actions take their own row and the title
-    // keeps the pane's full width (two lines, then ellipsis). Only the
-    // geometry changes: the title node, its heading semantics, its entry focus
-    // and the back control's name are identical in both layouts.
+    // Put optional actions above the title in a narrow pane.
     narrow: Boolean = false,
-    // The same test tags the legacy pushed header carried, so the migration
-    // does not rename a contract a test or TalkBack already knows.
-    backTestTag: String = "settings_back",
-    backContentDescription: String? = null,
     subtitleTestTag: String? = null,
     // A compact ROOT header (a landscape phone) deliberately keeps only the
     // title line; a pushed compact screen names its honest count under it.
@@ -90,8 +81,7 @@ fun PaperInkTabHeader(
     showProfile: Boolean = onSettingsClick != null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val branded = !compact && showBrandMark
-    val backDescription = backContentDescription ?: stringResource(R.string.action_back)
+    val branded = !compact && showBrandMark && onBackClick == null
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -100,7 +90,13 @@ fun PaperInkTabHeader(
                 horizontal = if (narrow) 10.dp else PaperInkDimens.SpacePage,
                 vertical = if (compact) 4.dp else 8.dp,
             )
-            .testTag("tab_header_root"),
+            .testTag("tab_header_root")
+            .semantics {
+                if (onBackClick != null) dismiss {
+                    onBackClick()
+                    true
+                }
+            },
         // F25 review: a no-brand header (e.g. the Library section view) has
         // less content than the 104 dp floor, and a plain Column top-aligns
         // it — the title then sat 8 dp above the header's centre. Centring the
@@ -112,27 +108,21 @@ fun PaperInkTabHeader(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tab_header_brand"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onBackClick != null) {
-                    PushedBackControl(onBackClick = onBackClick, description = backDescription,
-                        testTag = backTestTag, tint = colorScheme.onSurface)
-                    Spacer(Modifier.weight(1f))
-                } else {
-                    PaperInkIcon(PaperInkIcons.Wave, contentDescription = null,
-                        size = PaperInkIconSizes.Transport, tint = colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.horizon_wordmark),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = colorScheme.onSurface,
-                        modifier = Modifier.weight(1f).then(
-                            if (brandAsTitle) Modifier.testTag(headingTestTag ?: "brand_title")
-                                .semantics { heading(); contentDescription = title }
-                            else Modifier
-                        ),
-                    )
-                }
+                PaperInkIcon(PaperInkIcons.Wave, contentDescription = null,
+                    size = PaperInkIconSizes.Transport, tint = colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.horizon_wordmark),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).then(
+                        if (brandAsTitle) Modifier.testTag(headingTestTag ?: "brand_title")
+                            .semantics { heading(); contentDescription = title }
+                        else Modifier
+                    ),
+                )
                 if (showProfile && LocalHeaderProfile.current != null) ProfileButton()
                 else SettingsGear(onSettingsClick, colorScheme)
             }
@@ -140,28 +130,19 @@ fun PaperInkTabHeader(
             Spacer(Modifier.size(4.dp))
         }
         if (compact && narrow) {
-            // #1235 — navigation and actions on their own line; the title then
-            // takes the pane's full width instead of the strip the 48 dp back
-            // target used to leave in a 192–208 dp pane.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = PaperInkDimens.TouchTarget),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!branded && onBackClick != null) {
-                    PushedBackControl(
-                        onBackClick = onBackClick,
-                        description = backDescription,
-                        testTag = backTestTag,
-                        tint = colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                if (actions != null) actions()
-                if (!branded) {
-                    if (showProfile && onBackClick == null && LocalHeaderProfile.current != null) ProfileButton()
-                    else SettingsGear(onSettingsClick, colorScheme)
+            if (actions != null || onSettingsClick != null || showProfile) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PaperInkDimens.TouchTarget),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (actions != null) actions()
+                    if (!branded) {
+                        if (showProfile && onBackClick == null && LocalHeaderProfile.current != null) ProfileButton()
+                        else SettingsGear(onSettingsClick, colorScheme)
+                    }
                 }
             }
             HeaderTitle(
@@ -178,15 +159,6 @@ fun PaperInkTabHeader(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!branded && onBackClick != null) {
-                    PushedBackControl(
-                        onBackClick = onBackClick,
-                        description = backDescription,
-                        testTag = backTestTag,
-                        tint = colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.width(PaperInkDimens.SpaceMd))
-                }
                 Column(
                     modifier = Modifier.weight(1f),
                 ) {
@@ -261,31 +233,6 @@ private fun HeaderSubtitle(
             style = PaperInkType.Meta,
             color = colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag(subtitleTestTag ?: "tab_header_subtitle"),
-        )
-    }
-}
-
-@Composable
-private fun PushedBackControl(
-    onBackClick: () -> Unit,
-    description: String,
-    testTag: String,
-    tint: androidx.compose.ui.graphics.Color,
-) {
-    Box(
-        modifier = Modifier
-            .size(PaperInkDimens.TouchTarget)
-            .horizonPanel(CircleShape)
-            .clickable(onClick = onBackClick)
-            .testTag(testTag)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        PaperInkIcon(
-            imageVector = PaperInkIcons.ChevronLeft,
-            contentDescription = null,
-            size = PaperInkIconSizes.Chrome,
-            tint = tint,
         )
     }
 }

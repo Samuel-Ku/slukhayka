@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
@@ -46,7 +45,7 @@ import org.robolectric.annotation.GraphicsMode
  * a «Папір і голос» root.
  *
  * The contract every index screen inherits from [IndexScreenScaffold]: the
- * paper/ink scheme of the app, an adaptive title with a visible 48 dp back button, the honest count riding the header as its
+ * paper/ink scheme of the app, an adaptive title without a Back button, the honest count riding the header as its
  * subtitle, a heading that takes entry focus, and the #1235 narrow-pane
  * geometry.
  */
@@ -81,9 +80,7 @@ class IndexScreenScaffoldTest {
         compose.onNodeWithTag("secondary_screen_subtitle")
             .assertIsDisplayed()
             .assertTextEquals("4 серії")
-        // The back control is the same 48 dp target with its Ukrainian name.
-        compose.onNodeWithContentDescription("Назад")
-            .assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Назад").assertDoesNotExist()
     }
 
     @Test
@@ -134,7 +131,7 @@ class IndexScreenScaffoldTest {
     }
 
     @Test
-    fun `the narrow list pane keeps back and actions on their own row and the title full width`() {
+    fun `the narrow list pane keeps actions on their own row and the title full width`() {
         compose.setContent {
             AudiobookTheme(darkTheme = false) {
                 Box(Modifier.width(208.dp).fillMaxHeight()) {
@@ -161,9 +158,7 @@ class IndexScreenScaffoldTest {
         val title = compose.onNodeWithTag("secondary_screen_heading", useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
-        val back = compose.onNodeWithTag("secondary_screen_back", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("secondary_screen_back", useUnmergedTree = true).assertDoesNotExist()
         val action = compose.onNodeWithTag("index_header_action", useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
@@ -171,17 +166,9 @@ class IndexScreenScaffoldTest {
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
 
-        assertEquals(
-            "the back and the action share their own row: back=${back.centerY()} " +
-                "action=${action.centerY()}",
-            back.centerY(),
-            action.centerY(),
-            1f
-        )
         assertTrue(
-            "the title starts below the navigation row: title.top=${title.top} " +
-                "back.bottom=${back.bottom}",
-            title.top.value >= back.bottom.value - 1f
+            "the title starts below the action row",
+            title.top.value >= action.bottom.value - 1f
         )
         assertTrue(
             "the title keeps the pane's width at 208 dp, was ${title.width()} dp",
@@ -270,7 +257,4 @@ class IndexScreenScaffoldTest {
     }
 
     private fun androidx.compose.ui.unit.DpRect.width(): Float = right.value - left.value
-
-    private fun androidx.compose.ui.unit.DpRect.centerY(): Float =
-        (top.value + bottom.value) / 2f
 }

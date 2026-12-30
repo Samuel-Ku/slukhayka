@@ -10,6 +10,14 @@ live here side by side: the legacy `Color`/`Type`/`Dimens` + v1.4 components
 before changing colors, typography or any cross-screen component; for the 2026
 direction the contract lives in the design spec, not in this map.
 
+## Android Back
+
+Use system Back for screen navigation. Keep app headers free of Back buttons,
+including compact and wide layouts, library sections and collection pages.
+Keep the heading, focus restoration and accessibility dismissal available.
+Browser history controls belong to the embedded browser toolbar and stay in place.
+See the [Android navigation rule](../prototypes/paper-glass/DESIGN.md#повернення-в-android).
+
 ## Key Files
 
 ```
@@ -25,7 +33,7 @@ app/src/main/java/com/slukhayka/audiobooks/ui/theme/ColorContrast.kt  (contrast 
 app/src/main/java/com/slukhayka/audiobooks/ui/components/paperink/PaperInkCards.kt      (ScreenTitle, SectionHeader, Progress, HeroCard, PosterCard, BookRow)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/paperink/PaperInkChrome.kt     (PaperInkMiniPlayerBar, PaperInkNavigationBar/NavItem)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/paperink/PaperInkCover.kt     (flat paper cover + ground)
-app/src/main/java/com/slukhayka/audiobooks/ui/components/paperink/PaperInkTabHeader.kt (tab header with wordmark, optional gear/back)
+app/src/main/java/com/slukhayka/audiobooks/ui/components/paperink/PaperInkTabHeader.kt (tab header with wordmark and optional settings action)
 
 app/src/main/java/com/slukhayka/audiobooks/ui/components/PosterCard.kt        ~370 lines  (v1.4 C2 — the ONE 120×168 poster)
 app/src/main/java/com/slukhayka/audiobooks/ui/components/BookRow.kt            ~330 lines  (v1.4 C3 — the ONE flat list row)

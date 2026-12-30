@@ -345,7 +345,8 @@ fun LibraryScreen(
     // The pinned status row scrolls itself to a rare filter the listener just
     // picked, so an active «Локальні» is never selected off-screen.
     val statusRowScrollState = rememberScrollState()
-    BackHandler(enabled = activeTab != 0) { activeTab = 0 }
+    val playerOpen by viewModel.showFullPlayer.collectAsState()
+    BackHandler(enabled = activeTab != 0 && !playerOpen) { activeTab = 0 }
     // #867 — the triage queue is read when its subsection opens (and re-read
     // after every action), so the list is never a stale promise.
     LaunchedEffect(activeTab) {
@@ -556,23 +557,7 @@ fun LibraryScreen(
                 compact = landscapePhone,
                 onSettingsClick = onOpenSettings,
                 actions = {
-                    if (activeTab != 0) {
-                        // A section is open: one explicit way back to the books
-                        // (system back does the same).
-                        IconButton(
-                            onClick = { activeTab = 0 },
-                            modifier = Modifier
-                                .size(AppDimens.TouchTarget)
-                                .testTag("library_section_back")
-                        ) {
-                            Icon(
-                                imageVector = PaperInkIcons.ChevronLeft,
-                                contentDescription = stringResource(
-                                    com.slukhayka.audiobooks.R.string.a11y_library_back_to_books
-                                )
-                            )
-                        }
-                    } else {
+                    if (activeTab == 0) {
                         LibraryHeaderActions(
                             bookmarksCount = allBookmarks.size,
                             peopleCount = bookmarkedPeople.size,

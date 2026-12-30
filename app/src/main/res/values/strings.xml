@@ -653,7 +653,6 @@
     <string name="submission_badge_in_shared_base">У спільній базі</string>
     <string name="submission_badge_rejected">Відхилено</string>
     <string name="a11y_open_settings">Налаштування</string>
-    <string name="a11y_close_page">Закрити сторінку</string>
     <string name="person_work_in_library">У Медіатеці</string>
     <string name="settings_group_profile">Профіль</string>
     <!-- #885 (wave 3) — the prototype's row carries a 12 px description

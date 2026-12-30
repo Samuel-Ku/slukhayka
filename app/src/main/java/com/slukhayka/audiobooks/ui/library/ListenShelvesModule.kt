@@ -19,6 +19,10 @@ internal data class ListenShelvesState(
 ) {
     val heroBook: AudiobookEntity?
         get() = managementBlocks.firstOrNull { it.id == BlockId.HERO }?.books?.firstOrNull()?.book
+
+    /** #1975 — the HERO card is in [displayBlocks], so the tab really draws it. */
+    val heroVisible: Boolean
+        get() = displayBlocks.any { it.id == BlockId.HERO }
 }
 
 internal class ListenShelvesModule(

@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.collections.CollectionMatcher
@@ -25,7 +26,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "uk-rUA-w1000dp-h800dp", sdk = [36])
 class CollectionsIndexJourneyTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     @Before @After fun resetHideChoice() {
         ApplicationProvider.getApplicationContext<Context>()
             .getSharedPreferences("catalog_overview", Context.MODE_PRIVATE).edit().remove("hide_finished").commit()
@@ -64,8 +65,7 @@ class CollectionsIndexJourneyTest {
         rule.onNodeWithText("Роман 50").assertIsDisplayed().performClick()
         assertEquals("book50", opened)
         rule.onAllNodes(hasText("Роман 1", substring = false) and hasAnyAncestor(hasTestTag("left_pane"))).assertCountEquals(0)
-        val back = ApplicationProvider.getApplicationContext<Context>().getString(R.string.secondary_action_back)
-        rule.onNode(hasContentDescription(back) and hasAnyAncestor(hasTestTag("left_pane"))).performClick()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithTag("collection_see_all_classics").performClick()
         left("discovery_collection_search").assertTextContains("роман 50")
         rule.onNodeWithText("Роман 50").assertIsDisplayed()

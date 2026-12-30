@@ -1412,14 +1412,22 @@ open class App : Application() {
     val appLocalePrefs: AppLocalePrefs by lazy { AppLocalePrefs(this) }
 
     /**
-     * Spec-51 (#742) T2: the one-time First Language Choice — after the first
-     * sync that writes any rendition, the listener answers once which
+     * Spec-51 (#742) T2: the one-time First Language Choice — from the local
+     * catalogue or its bundled snapshot, the listener answers once which
      * languages to show (the spec-45 prompt's fires-once discipline, the
      * multilingual question). One app-scoped owner; sync call sites run
      * [FirstLanguageChoiceEngine.evaluate] when they complete.
      */
     val firstLanguageChoice: FirstLanguageChoiceEngine by lazy {
-        FirstLanguageChoiceEngine(contentLanguagePrefs) { audiobookDao.knownEditionLanguages() }
+        FirstLanguageChoiceEngine(contentLanguagePrefs) {
+            audiobookDao.knownEditionLanguages().ifEmpty {
+                // A fresh install already has a signed catalogue. Room imports it later.
+                runCatching {
+                    val text = assets.open(CatalogSnapshot.ASSET).bufferedReader().use { it.readText() }
+                    CatalogSnapshot.parse(text).languages()
+                }.getOrElse { emptyList() }
+            }
+        }
     }
 
     /** Source Catalog: browse/sync/search + chapter materialisation. */

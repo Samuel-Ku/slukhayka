@@ -10,9 +10,13 @@
     <string name="content_language_all">All</string>
     <string name="content_language_chip_label">Language: %1$s</string>
     <!-- Spec-51 (#742) T2: the one-time First Language Choice. -->
-    <string name="first_language_choice_title">Which languages should books be in?</string>
-    <string name="first_language_choice_body">Pick the narration languages — you can change this later in settings. Books with an unknown language always stay visible.</string>
+    <string name="first_language_choice_welcome">Welcome to Slukhayka</string>
+    <string name="first_language_choice_title">Which languages do you listen in?</string>
+    <string name="first_language_choice_body">Choose narration languages. Books without a language label will still appear. You can change this in Settings.</string>
+    <string name="first_language_choice_clear">Deselect all</string>
+    <string name="first_language_choice_hint">Choose at least one language</string>
+    <string name="first_language_choice_skip">Skip</string>
     <string name="first_language_choice_ukrainian_only">Ukrainian only</string>
-    <string name="first_language_choice_all">All</string>
-    <string name="first_language_choice_done">Done</string>
+    <string name="first_language_choice_all">All languages</string>
+    <string name="first_language_choice_done">Go to catalog</string>
 </resources>

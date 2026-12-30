@@ -1560,7 +1560,6 @@ class MainViewModel @JvmOverloads constructor(
         // books before the listener ever saw the question (idempotent: the
         // persisted marker lets it fire at most once ever).
         viewModelScope.launch(Dispatchers.IO) {
-            delay(1_500)
             App.instance.firstLanguageChoice.evaluate()
         }
         // Spec-45 (#405) R6 (#513): a content-language change re-filters the

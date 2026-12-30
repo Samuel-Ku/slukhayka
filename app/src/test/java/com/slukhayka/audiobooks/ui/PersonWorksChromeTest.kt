@@ -68,6 +68,50 @@ class PersonWorksChromeTest {
     }
 
     @Test
+    fun returnToOpenedCatalogueOnlyWorkScrollsToAndFocusesItsWork() {
+        val works = List(40) {
+            fixtureWorks.last().copy(workId = "other-$it", title = "Other work $it")
+        } + fixtureWorks.last()
+        val restored = mutableListOf<String>()
+        var opened: PersonWorkRow? = null
+        composeTestRule.setContent {
+            PersonWorksSurface {
+                PersonWorksContent(
+                    works, isLoading = false, loadFailed = false, onBookClick = {},
+                    onOpenCatalogueWork = { opened = it },
+                    restoreFocusBookId = "work-b", onBookFocusRestored = { restored += it }
+                )
+            }
+        }
+        val catalogueRow = composeTestRule.onNodeWithTag("person_work_work-b")
+            .assertIsFocused()
+        composeTestRule.runOnIdle { assertEquals(listOf("work-b"), restored) }
+        catalogueRow.performClick()
+        composeTestRule.runOnIdle { assertEquals("work-b", opened?.workId) }
+    }
+
+    @Test
+    fun narrationReturnIsNotStolenByCatalogueWorkWithSameId() {
+        val works = listOf(
+            fixtureWorks.last().copy(workId = "card-2", title = "Catalogue collision")
+        ) + List(40) {
+            fixtureWorks.last().copy(workId = "other-$it", title = "Other work $it")
+        } + fixtureWorks.first()
+        val restored = mutableListOf<String>()
+        composeTestRule.setContent {
+            PersonWorksSurface {
+                PersonWorksContent(
+                    works, isLoading = false, loadFailed = false, onBookClick = {},
+                    onOpenCatalogueWork = {},
+                    restoreFocusBookId = "card-2", onBookFocusRestored = { restored += it }
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("person_work_work-a").assertIsFocused()
+        composeTestRule.runOnIdle { assertEquals(listOf("card-2"), restored) }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS", sdk = [36])
     fun englishRunRendersCanonicalRowsAndNoUkrainianChrome() {
         var opened: String? = null

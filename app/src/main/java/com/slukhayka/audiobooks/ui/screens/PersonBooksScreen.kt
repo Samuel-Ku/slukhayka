@@ -144,8 +144,18 @@ fun PersonWorksContent(
 ) {
     val requester = remember { FocusRequester() }
     val target = remember(works, restoreFocusBookId) {
-        if (restoreFocusBookId == null) -1
-        else works.indexOfFirst { row -> row.narrations.any { it.id == restoreFocusBookId } }
+        val token = restoreFocusBookId
+        if (token.isNullOrEmpty()) {
+            -1
+        } else {
+            // #1235 — a catalogue-only Work has no narration and returns by
+            // its work id; a Work with narrations returns by its narration id.
+            // Match the narration first so a colliding work id cannot steal
+            // the row that a narration token names.
+            works.indexOfFirst { row -> row.narrations.any { it.id == token } }
+                .takeIf { it >= 0 }
+                ?: works.indexOfFirst { row -> row.workId == token }
+        }
     }
     LaunchedEffect(restoreFocusBookId, target, listState, isLoading) {
         if (restoreFocusBookId == null || target < 0 || isLoading) return@LaunchedEffect

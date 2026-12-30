@@ -18,8 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -136,10 +136,12 @@ class LibraryUxTest {
                 }
             }
         }
+        val context = ApplicationProvider.getApplicationContext<Context>()
         compose.onNodeWithText("Слухаю · 0 книжок").assertIsDisplayed()
-        val summary = compose.onNodeWithTag("library_results_summary").fetchSemanticsNode()
-        assertTrue(summary.config.getOrNull(SemanticsActions.CustomActions).isNullOrEmpty())
-        compose.onNodeWithTag("library_reset_filter").performClick()
+        compose.onNodeWithTag("library_reset_filter")
+            .assertIsDisplayed()
+            .assertTextEquals(context.getString(R.string.lib_reset_search_and_filter))
+            .performClick()
         books.forEach { compose.onNodeWithText(it.book.title).assertIsDisplayed() }
         compose.runOnIdle {
             assertEquals(LibraryFilter.ALL, filter)
@@ -149,7 +151,7 @@ class LibraryUxTest {
     }
 
     @Test
-    fun queryOnlyEmptyResultOffersSemanticResetWithoutAnotherVisibleButton() {
+    fun queryOnlyEmptyResultShowsVisibleResetAndReturnsEveryBook() {
         val books = buildLibraryBooks(TestDataFactory.dataBooks().take(3), emptyList(), emptyMap())
         var query by mutableStateOf("zzzzzz-no-match")
         var resetCount = 0
@@ -168,15 +170,15 @@ class LibraryUxTest {
                 }
             }
         }
-        compose.onNodeWithTag("library_reset_filter").assertDoesNotExist()
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val actions = compose.onNodeWithTag("library_results_summary").fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(context.getString(R.string.a11y_library_clear_search), actions.single().label)
-        compose.runOnIdle { assertTrue(actions.single().action()) }
+        compose.onNodeWithText("Усі · 0 книжок").assertIsDisplayed()
+        compose.onNodeWithTag("library_reset_filter")
+            .assertIsDisplayed()
+            .assertTextEquals(context.getString(R.string.lib_reset_search))
+            .performClick()
         books.forEach { compose.onNodeWithText(it.book.title).assertIsDisplayed() }
         compose.runOnIdle { assertEquals("", query); assertEquals(1, resetCount) }
-        assertTrue(compose.onNodeWithTag("library_results_summary").fetchSemanticsNode().config
-            .getOrNull(SemanticsActions.CustomActions).isNullOrEmpty())
+        compose.onNodeWithTag("library_reset_filter").assertDoesNotExist()
     }
 
     @Test

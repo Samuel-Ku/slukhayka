@@ -1,5 +1,5 @@
 import type { SourceId } from "./types";
-import type { SourceCards } from "./workFeed";
+import { mergeWorkFeed, type SourceCards } from "./workFeed";
 
 /**
  * #1508 — the pieces of a multi-source search, including the ones that FAILED.
@@ -48,4 +48,64 @@ export function collectWorkSearchOutcome(
     });
   });
   return { sources, failedSources };
+}
+
+// A snapshot replaces the previous page. Replaying in registry order keeps
+// the 30-Work limit, Edition grouping and source priority identical to JSON.
+export async function workSearchResponse(
+  ids: SourceId[],
+  searches: Promise<WorkSearchSourceResult>[],
+  stream: boolean
+): Promise<Response> {
+  const snapshot = (
+    results: PromiseSettledResult<WorkSearchSourceResult>[]
+  ) => {
+    const { sources, failedSources } = collectWorkSearchOutcome(ids, results);
+    return { ...mergeWorkFeed(sources), failedSources };
+  };
+  if (!stream)
+    return Response.json({
+      ok: true,
+      data: snapshot(await Promise.allSettled(searches)),
+    });
+  let cancelled = false;
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+    },
+    async start(controller) {
+      const settled: PromiseSettledResult<WorkSearchSourceResult>[] = [];
+      let remaining = searches.length;
+      const publish = () => {
+        if (cancelled) return;
+        const page = snapshot(settled);
+        // If the connection ends here, pending Sources also failed to answer.
+        const missing = ids.filter(
+          (id, i) => !settled[i] || page.failedSources.includes(id)
+        );
+        controller.enqueue(
+          encoder.encode(
+            JSON.stringify({ page, missing, done: remaining === 0 }) + "\n"
+          )
+        );
+      };
+      await Promise.all(
+        searches.map(async (search, i) => {
+          [settled[i]] = await Promise.allSettled([search]);
+          if (--remaining > 0) publish();
+        })
+      );
+      if (!cancelled) {
+        publish();
+        controller.close();
+      }
+    },
+  });
+  return new Response(body, {
+    headers: {
+      "content-type": "application/x-ndjson; charset=utf-8",
+      "cache-control": "no-store, no-transform",
+    },
+  });
 }

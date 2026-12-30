@@ -21,7 +21,7 @@ import {
 } from "./registry";
 import type { CatalogCard, SourceId } from "./types";
 import { mergeWorkFeed } from "./workFeed";
-import { collectWorkSearchOutcome } from "./workSearchOutcome";
+import { workSearchResponse } from "./workSearchOutcome";
 import { decodeWorkFeedCursor, encodeWorkFeedCursor } from "./workFeedCursor";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
@@ -213,7 +213,8 @@ export default {
           entry.adapter.search
       );
       const requestedIds = entries.map(([id]) => id as SourceId);
-      const settled = await Promise.allSettled(
+      return workSearchResponse(
+        requestedIds,
         entries.map(async ([id, entry]) => {
           const searchEntry = entry as Required<
             Pick<SourceEntry, "searchUrl" | "searchHeaders">
@@ -251,15 +252,9 @@ export default {
               failed: true,
             };
           }
-        })
+        }),
+        !requestedSource && searchParams.get("stream") === "1"
       );
-      const outcome = collectWorkSearchOutcome(requestedIds, settled);
-      // The full answer always carries `failedSources` (possibly empty): the
-      // client never has to guess whether absence means "all good".
-      return ok({
-        ...mergeWorkFeed(outcome.sources),
-        failedSources: outcome.failedSources,
-      });
     }
 
     if (pathname === "/api/search" || pathname === "/api/search-all") {

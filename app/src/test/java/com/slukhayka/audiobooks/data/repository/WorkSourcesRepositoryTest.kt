@@ -9,6 +9,7 @@ import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkSourceEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -206,6 +208,296 @@ class WorkSourcesRepositoryTest {
         assertEquals("soundbooks", primary.assessmentSourceId)
         assertEquals(edition.id, alternate.editionId)
         assertEquals("alternate-copy", alternate.assessmentSourceId)
+    }
+
+    @Test
+    fun `same provider different edition never borrows another edition physical source`() = runBlocking {
+        val catalog = catalog()
+        val work = WorkEntity(
+            id = "w-different-edition",
+            mergeKey = "книга|автор",
+            title = "Книга",
+            author = "Автор",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
+        val sharedUrl = "https://sound-books.net/shared.html"
+        libraryBook("lib-current-edition", "Книга", sharedUrl, workId = work.id)
+        dao.insertEdition(
+            EditionEntity(id = "edition-current", workId = "lib-current-edition", narrator = "", addedAt = 0L)
+        )
+        dao.insertEdition(
+            EditionEntity(id = "edition-other", workId = work.id, narrator = "", addedAt = 0L)
+        )
+        dao.insertSources(
+            listOf(
+                SourceEntity(
+                    id = "soundbooks-edition-current",
+                    bookId = "lib-current-edition",
+                    editionId = "edition-current",
+                    type = "soundbooks",
+                    url = sharedUrl
+                )
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "w-different-edition|soundbooks|other-edition",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = sharedUrl,
+                editionId = "edition-other",
+                addedAt = 0L
+            )
+        )
+
+        val row = catalog.sourcesForBook("lib-current-edition").single()
+
+        assertNull(row.assessmentSourceId)
+        assertNull(row.editionId)
+    }
+
+    @Test
+    fun `same edition different url never falls back to provider key`() = runBlocking {
+        val catalog = catalog()
+        val work = WorkEntity(
+            id = "w-different-url",
+            mergeKey = "книга|автор",
+            title = "Книга",
+            author = "Автор",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
+        val primaryUrl = "https://sound-books.net/primary.html"
+        val alternateUrl = "https://sound-books.net/alternate.html"
+        libraryBook("lib-different-url", "Книга", primaryUrl, workId = work.id)
+        dao.insertEdition(
+            EditionEntity(id = "edition-url", workId = work.id, narrator = "", addedAt = 0L)
+        )
+        dao.insertSources(
+            listOf(
+                SourceEntity(
+                    id = "soundbooks-edition-url",
+                    bookId = "lib-different-url",
+                    editionId = "edition-url",
+                    type = "soundbooks",
+                    url = primaryUrl
+                )
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "w-different-url|soundbooks|alternate",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = alternateUrl,
+                editionId = "edition-url",
+                addedAt = 0L
+            )
+        )
+
+        val row = catalog.sourcesForBook("lib-different-url").single()
+
+        assertNull(row.assessmentSourceId)
+        assertNull(row.editionId)
+    }
+
+    @Test
+    fun `ambiguous physical identity suppresses assessment actions`() = runBlocking {
+        val catalog = catalog()
+        val work = WorkEntity(
+            id = "w-ambiguous",
+            mergeKey = "книга|автор",
+            title = "Книга",
+            author = "Автор",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
+        val url = "https://sound-books.net/ambiguous.html"
+        libraryBook("lib-ambiguous", "Книга", url, workId = work.id)
+        dao.insertEdition(
+            EditionEntity(id = "edition-ambiguous", workId = work.id, narrator = "", addedAt = 0L)
+        )
+        dao.insertSources(
+            listOf(
+                SourceEntity(
+                    id = "soundbooks-edition-ambiguous",
+                    bookId = "lib-ambiguous",
+                    editionId = "edition-ambiguous",
+                    type = "soundbooks",
+                    url = url
+                ),
+                SourceEntity(
+                    id = "soundbooks-second-copy",
+                    bookId = "lib-ambiguous",
+                    editionId = "edition-ambiguous",
+                    type = "soundbooks",
+                    url = url
+                )
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "w-ambiguous|soundbooks|ambiguous",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = url,
+                editionId = "edition-ambiguous",
+                addedAt = 0L
+            )
+        )
+
+        val row = catalog.sourcesForBook("lib-ambiguous").single()
+
+        assertNull(row.assessmentSourceId)
+        assertNull(row.editionId)
+    }
+
+    @Test
+    fun `row ordering retains exact identity with duplicate providers and urls`() = runBlocking {
+        val catalog = catalog()
+        val work = WorkEntity(
+            id = "w-duplicate-identity",
+            mergeKey = "книга|автор",
+            title = "Книга",
+            author = "Автор",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
+        val primaryUrl = "https://sound-books.net/primary.html"
+        val alternateUrl = "https://sound-books.net/alternate.html"
+        libraryBook("lib-duplicate-identity", "Книга", primaryUrl, workId = work.id)
+        dao.insertEdition(
+            EditionEntity(id = "edition-identity", workId = work.id, narrator = "", addedAt = 0L)
+        )
+        dao.insertSources(
+            listOf(
+                SourceEntity(
+                    id = "soundbooks-edition-identity",
+                    bookId = "lib-duplicate-identity",
+                    editionId = "edition-identity",
+                    type = "soundbooks",
+                    url = primaryUrl
+                ),
+                SourceEntity(
+                    id = "soundbooks-extra",
+                    bookId = "lib-duplicate-identity",
+                    editionId = "edition-identity",
+                    type = "soundbooks",
+                    url = alternateUrl
+                ),
+                SourceEntity(
+                    id = "sluhay-edition-identity",
+                    bookId = "lib-duplicate-identity",
+                    editionId = "edition-identity",
+                    type = "sluhay",
+                    url = primaryUrl
+                )
+            )
+        )
+        dao.insertTracks(
+            listOf(
+                SourceTrackEntity(
+                    id = "primary-download-track",
+                    sourceId = "soundbooks-edition-identity",
+                    trackIndex = 0,
+                    url = primaryUrl,
+                    isDownloaded = true
+                )
+            )
+        )
+        listOf(
+            WorkSourceEntity(
+                id = "w-duplicate-identity|soundbooks|primary",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = primaryUrl,
+                editionId = "edition-identity",
+                addedAt = 0L
+            ),
+            WorkSourceEntity(
+                id = "w-duplicate-identity|soundbooks|alternate",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = alternateUrl,
+                editionId = "edition-identity",
+                addedAt = 0L
+            ),
+            WorkSourceEntity(
+                id = "w-duplicate-identity|sluhay|primary",
+                workId = work.id,
+                sourceId = "sluhay",
+                sourceUrl = primaryUrl,
+                editionId = "edition-identity",
+                addedAt = 0L
+            )
+        ).forEach { dao.upsertWorkSource(it) }
+
+        val rows = catalog.sourcesForBook("lib-duplicate-identity")
+
+        assertEquals(3, rows.size)
+        assertEquals("soundbooks", rows.first().sourceId)
+        assertEquals(primaryUrl, rows.first().url)
+        assertEquals("soundbooks", rows.first().assessmentSourceId)
+        rows.forEach { row ->
+            assertEquals("edition-identity", row.editionId)
+        }
+        assertEquals(
+            "soundbooks",
+            rows.single { it.sourceId == "soundbooks" && it.url == primaryUrl }.assessmentSourceId
+        )
+        assertEquals(
+            "soundbooks-extra",
+            rows.single { it.sourceId == "soundbooks" && it.url == alternateUrl }.assessmentSourceId
+        )
+        assertEquals(
+            "sluhay",
+            rows.single { it.sourceId == "sluhay" && it.url == primaryUrl }.assessmentSourceId
+        )
+    }
+
+    @Test
+    fun `legacy canonical primary source is the only null edition row accepted`() = runBlocking {
+        val catalog = catalog()
+        val work = WorkEntity(
+            id = "w-legacy-primary",
+            mergeKey = "книга|автор",
+            title = "Книга",
+            author = "Автор",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
+        val url = "https://sound-books.net/legacy.html"
+        libraryBook("lib-legacy-primary", "Книга", url, workId = work.id)
+        dao.insertEdition(
+            EditionEntity(id = "edition-legacy", workId = "lib-legacy-primary", narrator = "", addedAt = 0L)
+        )
+        dao.insertSources(
+            listOf(
+                SourceEntity(
+                    id = "soundbooks-edition-legacy",
+                    bookId = "lib-legacy-primary",
+                    editionId = null,
+                    type = "soundbooks",
+                    url = url
+                )
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "w-legacy-primary|soundbooks|legacy",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = url,
+                editionId = "edition-legacy",
+                addedAt = 0L
+            )
+        )
+
+        val row = catalog.sourcesForBook("lib-legacy-primary").single()
+
+        assertEquals("edition-legacy", row.editionId)
+        assertEquals("soundbooks", row.assessmentSourceId)
     }
 
     @Test

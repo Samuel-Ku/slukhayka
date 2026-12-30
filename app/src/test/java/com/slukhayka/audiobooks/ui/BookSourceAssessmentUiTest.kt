@@ -166,6 +166,39 @@ class BookSourceAssessmentUiTest {
     }
 
     @Test
+    fun blockedRowKeepsRecheckAndCanOpenItsExactSource() {
+        var opened: BookDetailSourcePresentation? = null
+        var rechecked: Pair<String, SourceContentFinding>? = null
+        val blocked = source(
+            assessment = SourceContentAssessment(
+                "soundbooks", "edition-1", SourceContentFinding.WRONG_WORK,
+                SourceContentConfidence.CONFIRMED, 1_701_786_600_000L, "Heard opening of another book"
+            )
+        )
+        val actions = SourceAssessmentActions(
+            onReport = { _, _, _ -> },
+            onRecheckAfterListening = { target, finding, _ ->
+                rechecked = listOfNotNull(target.assessmentSourceId, target.editionId, target.url)
+                    .joinToString("|") to finding
+            },
+            onOpenSource = { opened = it }
+        )
+        render(blocked, actions)
+
+        compose.onNodeWithTag("source_open_soundbooks").performClick()
+        assertEquals(blocked.url, opened?.url)
+        assertEquals("soundbooks", opened?.assessmentSourceId)
+        assertEquals("edition-1", opened?.editionId)
+        compose.onNodeWithTag("source_recheck_after_listening_soundbooks").performClick()
+        compose.onNodeWithTag("source_finding_FULL_TEXT").performScrollTo().performClick()
+        compose.onNodeWithTag("source_recheck_heard").performScrollTo().performClick()
+        compose.onNodeWithTag("source_recheck_confirm").performClick()
+
+        assertEquals("soundbooks|edition-1|${blocked.url}", rechecked?.first)
+        assertEquals(SourceContentFinding.FULL_TEXT, rechecked?.second)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS", sdk = [36])
     fun sourceAssessmentChromeUsesEnglishResources() {
         val actions = SourceAssessmentActions(
@@ -175,6 +208,7 @@ class BookSourceAssessmentUiTest {
         render(source(), actions, workTitle = "Book")
 
         compose.onNodeWithText("Not checked yet", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Open source", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Report a problem", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Recheck after listening", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("source_report_problem_soundbooks").performClick()

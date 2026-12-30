@@ -508,6 +508,11 @@ fun BookDetailScreen(
                 if (sourceId != null && editionId != null) {
                     viewModel.confirmSourceContentAfterListening(sourceId, editionId, finding, evidence)
                 }
+            },
+            onOpenSource = { source ->
+                if (source.url.isNotBlank()) {
+                    viewModel.openWebSource(source.sourceId, source.url, source.name)
+                }
             }
         )
     }

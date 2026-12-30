@@ -18,6 +18,7 @@
     <string name="book_source_confidence_confirmed">Підтверджено</string>
     <string name="book_source_checked_at">Перевірено %1$s</string>
     <string name="book_source_evidence">Підстава: %1$s</string>
+    <string name="book_source_open_action">Відкрити джерело</string>
     <string name="book_source_report_action">Повідомити про проблему</string>
     <string name="book_source_recheck_action">Перевірити після прослуховування</string>
     <string name="book_source_report_dialog_title">Повідомити про проблему</string>

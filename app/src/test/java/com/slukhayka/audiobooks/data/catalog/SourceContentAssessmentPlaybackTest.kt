@@ -10,6 +10,8 @@ import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.data.db.EditionEntity
 import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
+import com.slukhayka.audiobooks.data.db.WorkEntity
+import com.slukhayka.audiobooks.data.db.WorkSourceEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentStore
 import com.slukhayka.audiobooks.data.metadata.SourceContentFinding
@@ -52,6 +54,14 @@ class SourceContentAssessmentPlaybackTest {
     private suspend fun seedTwoSources(bookId: String, editionId: String) {
         val primaryUrl = "https://sound-books.net/$bookId.html"
         val alternateUrl = "https://sound-books.net/$bookId-alt.html"
+        val work = WorkEntity(
+            id = "$bookId-work",
+            mergeKey = "книга|автор",
+            title = "Книга",
+            author = "Автор",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
         dao.insertAudiobooks(
             listOf(
                 AudiobookEntity(
@@ -63,11 +73,11 @@ class SourceContentAssessmentPlaybackTest {
                     coverDrawableRes = 0,
                     sourceUrl = primaryUrl,
                     genre = ""
-                )
+                ).also { it.workId = work.id }
             )
         )
         dao.insertEdition(
-            EditionEntity(id = editionId, workId = bookId, narrator = "", totalChapters = 1)
+            EditionEntity(id = editionId, workId = work.id, narrator = "", totalChapters = 1)
         )
         dao.insertChapters(
             listOf(
@@ -113,6 +123,26 @@ class SourceContentAssessmentPlaybackTest {
                     trackIndex = 0,
                     url = "https://audio.test/$bookId-alt.mp3"
                 )
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "$bookId|soundbooks|primary",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = primaryUrl,
+                editionId = editionId,
+                addedAt = 0L
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "$bookId|soundbooks|alternate",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = alternateUrl,
+                editionId = editionId,
+                addedAt = 0L
             )
         )
     }
@@ -168,6 +198,46 @@ class SourceContentAssessmentPlaybackTest {
             )
             assertTrue(catalog.storedEditionSources(bookId).isEmpty())
             assertNull(catalog.getPlayableChapters(bookId).single().track)
+        }
+
+    @Test
+    fun `blocked source row remains addressable for exact recheck and clears after heard confirmation`() =
+        runBlocking {
+            val bookId = "book-3"
+            val editionId = "edition-3"
+            seedTwoSources(bookId, editionId)
+            val catalog = SourceCatalog(
+                dao,
+                emptyList(),
+                LibraryImport(dao, context, emptyList()),
+                contentAssessments = store
+            )
+            assertTrue(
+                store.completeAfterListening(
+                    store.beginRecheck("soundbooks", editionId),
+                    SourceContentFinding.WRONG_WORK,
+                    "Heard a different book",
+                    20L
+                )
+            )
+            assertEquals(1, catalog.storedEditionSources(bookId).size)
+
+            val blockedRow = catalog.sourcesForBook(bookId)
+                .single { it.assessmentSourceId == "soundbooks" }
+            assertEquals(editionId, blockedRow.editionId)
+            assertEquals(SourceContentFinding.WRONG_WORK, store.get("soundbooks", editionId)!!.finding)
+
+            assertTrue(
+                store.completeAfterListening(
+                    store.beginRecheck(blockedRow.assessmentSourceId!!, blockedRow.editionId!!),
+                    SourceContentFinding.FULL_TEXT,
+                    "Heard the full recording on the same row",
+                    30L
+                )
+            )
+            assertEquals(2, catalog.storedEditionSources(bookId).size)
+            assertNotNull(catalog.getPlayableChapters(bookId).single().track)
+            assertTrue(store.get("soundbooks", editionId)!!.verifiedClean)
         }
 
     @Test

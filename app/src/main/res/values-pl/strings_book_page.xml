@@ -18,6 +18,7 @@
     <string name="book_source_confidence_confirmed">Potwierdzono</string>
     <string name="book_source_checked_at">Sprawdzono %1$s</string>
     <string name="book_source_evidence">Podstawa: %1$s</string>
+    <string name="book_source_open_action">Otwórz źródło</string>
     <string name="book_source_report_action">Zgłoś problem</string>
     <string name="book_source_recheck_action">Sprawdź po wysłuchaniu</string>
     <string name="book_source_report_dialog_title">Zgłoś problem</string>

@@ -43,7 +43,8 @@ import com.slukhayka.audiobooks.ui.screens.formatCheckedAt
 /** Device-local listener actions for one exact Source × Edition row. */
 class SourceAssessmentActions(
     val onReport: (BookDetailSourcePresentation, SourceContentFinding, String) -> Unit,
-    val onRecheckAfterListening: (BookDetailSourcePresentation, SourceContentFinding, String) -> Unit
+    val onRecheckAfterListening: (BookDetailSourcePresentation, SourceContentFinding, String) -> Unit,
+    val onOpenSource: (BookDetailSourcePresentation) -> Unit = {}
 )
 
 private val reportableFindings = listOf(
@@ -128,6 +129,7 @@ internal fun SourceAssessmentBlock(
         if (actions != null && targetReady) {
             AssessmentActionsRow(
                 source = source,
+                onOpenSource = { actions.onOpenSource(source) },
                 onReport = { showReport = true },
                 onRecheck = { showRecheck = true }
             )
@@ -159,6 +161,7 @@ internal fun SourceAssessmentBlock(
 @Composable
 private fun AssessmentActionsRow(
     source: BookDetailSourcePresentation,
+    onOpenSource: () -> Unit,
     onReport: () -> Unit,
     onRecheck: () -> Unit
 ) {
@@ -166,6 +169,16 @@ private fun AssessmentActionsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        if (source.url.isNotBlank()) {
+            TextButton(
+                onClick = onOpenSource,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("source_open_${source.sourceId}")
+            ) {
+                Text(stringResource(R.string.book_source_open_action))
+            }
+        }
         TextButton(
             onClick = onReport,
             modifier = Modifier

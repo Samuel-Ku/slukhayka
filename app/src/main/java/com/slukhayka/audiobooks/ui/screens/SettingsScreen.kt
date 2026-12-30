@@ -38,7 +38,6 @@ import com.slukhayka.audiobooks.ui.theme.ContentDensity
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
-import kotlinx.coroutines.launch
 
 /** Settings keeps its title in view while the preference groups scroll. */
 @Composable
@@ -101,16 +100,30 @@ internal fun SettingsScreen(
     }
 
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    // #1873 — the mini player is the host's bottomBar. When it appears while the
-    // listener is already at the end of this list, the host re-pays the inset,
-    // the viewport shrinks, and the last rows slide out of sight under the
-    // newly drawn bar — the bar becomes the reason a row cannot be read.
-    // Keep the end anchored where it was: a viewport that shrank by Δ means
-    // today's max grew by the same Δ, so the max the listener was at is
-    // `maxValue - Δ`. Nothing is added to the content, so the clearance stays
-    // the bar's own height and disappears with the bar.
-    var viewportHeight by remember { mutableIntStateOf(0) }
+    // #1873/#1765 — the mini player is the host's bottomBar, and a text-size
+    // change reflows the list. Either change moves `maxValue`; when the
+    // listener was pinned at the previous end, the last rows slide out of
+    // sight unless the list follows the new max. Remember the previous max
+    // (armed after the first layout so the initial list does not jump) and
+    // compare the listener's offset with it before each change: an end-pinned
+    // listener re-anchors to the new max, while a mid-list offset stays where
+    // the listener put it. Nothing is added to the content, so the clearance
+    // stays the bar's own height and disappears with the bar.
+    var laidOut by remember { mutableStateOf(false) }
+    var previousMax by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.maxValue }.collect { max ->
+            if (!laidOut) return@collect
+            val oldMax = previousMax
+            if (oldMax < 0) {
+                previousMax = max
+            } else if (max != oldMax) {
+                val wasAtEnd = scrollState.value >= oldMax - 1
+                previousMax = max
+                if (wasAtEnd) scrollState.scrollTo(max)
+            }
+        }
+    }
     PaperInkThemedContent {
         Column(
             Modifier
@@ -132,15 +145,11 @@ internal fun SettingsScreen(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        val shrankBy = viewportHeight - size.height
-                        if (viewportHeight > 0 && shrankBy > 0) {
-                            val maxBefore = (scrollState.maxValue - shrankBy).coerceAtLeast(0)
-                            if (scrollState.value >= maxBefore - 1) {
-                                scope.launch { scrollState.scrollTo(scrollState.maxValue) }
-                            }
+                    .onSizeChanged {
+                        if (!laidOut) {
+                            laidOut = true
+                            previousMax = scrollState.maxValue
                         }
-                        viewportHeight = size.height
                     }
                     .verticalScroll(scrollState)
                     .padding(horizontal = PaperInkDimens.SpacePage)

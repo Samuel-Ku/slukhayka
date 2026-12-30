@@ -34,6 +34,18 @@ class LibrarySearchTest {
     )
 
     @Test
+    fun firstDescriptionComparisonAndReplacementUseTheCurrentText() {
+        val original = book("same", "Твір", "Автор").copy(description = "х".repeat(1021) + "ВІ!")
+        val replacement = original.copy(description = "х".repeat(1021) + "КИ!")
+        val cache = LibrarySearchCache()
+        assertEquals(listOf(original), listOf(original).matchingLibraryQuery("ві!", cache))
+        assertTrue(listOf(original).matchingLibraryQuery("ки!", cache).isEmpty())
+        assertEquals(listOf(replacement), listOf(replacement).matchingLibraryQuery("ки!", cache))
+        assertTrue(listOf(replacement).matchingLibraryQuery("ві!", cache).isEmpty())
+        assertEquals(listOf(original), listOf(original).matchingLibraryQuery("ві!", cache))
+    }
+
+    @Test
     fun cachedLiteralDescriptionKeepsCasePunctuationAndTheFullTail() {
         val cache = LibrarySearchCache()
         val rows = listOf("ОСІНЬ.İςſ", "𐐀 КИЇВ", "я".repeat(1500) + " СЛІД!").mapIndexed { i, description ->

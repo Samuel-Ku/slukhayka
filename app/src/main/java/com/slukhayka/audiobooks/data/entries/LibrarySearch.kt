@@ -53,16 +53,26 @@ internal fun <T> List<T>.matchingLibraryRows(query: String, cache: LibrarySearch
         }
         if (clean.length == 1) continue
         val narrator = book.narrator.takeUnless { it.isSourceNarratorPlaceholder() }.orEmpty()
+        val cached = cache?.cachedFields(book)
+        val prepare = cached == null && cache != null && book.description.length <= 1024
         if (book.seriesTitle?.contains(clean, ignoreCase = true) == true ||
             book.genre.contains(clean, ignoreCase = true) ||
-            (cache?.descriptionContains(book, literal) ?: book.description.contains(clean, ignoreCase = true)) ||
-            narrator.contains(clean, ignoreCase = true)
+            narrator.contains(clean, ignoreCase = true) ||
+            (prepare && clean in book.description)
         ) {
             metadata += row
             continue
         }
+        // After a case-sensitive miss, fold once for this comparison and later keystrokes.
+        val description = if (prepare) book.description.literalFold() else cached?.description
+        val inDescription = if (description != null && literal != null) literal in description
+            else book.description.contains(clean, ignoreCase = true)
+        if (inDescription) {
+            metadata += row
+            continue
+        }
         if (tokens.isEmpty()) continue
-        val fields = cache?.fields(book, narrator) ?: LibraryFields(book, narrator)
+        val fields = cache?.fields(book, narrator, description) ?: LibraryFields(book, narrator)
         val words = fields.words ?: fields.values.flatMap { it.split(' ') }
         val match = SearchMatch.matchNormalized(tokens, fields.values, words, latinPrefixes)
             ?: alternate?.let { SearchMatch.alternativeMatch(it, fields.values, words) }
@@ -131,10 +141,9 @@ class LibrarySearchCache {
         return words
     }
 
-    internal fun descriptionContains(book: AudiobookEntity, literal: String?): Boolean? =
-        if (literal == null) null else entries[book]?.description?.contains(literal)
+    internal fun cachedFields(book: AudiobookEntity): LibraryFields? = entries[book]
 
-    internal fun fields(book: AudiobookEntity, narrator: String): LibraryFields {
+    internal fun fields(book: AudiobookEntity, narrator: String, description: String?): LibraryFields {
         // Series projections are mutable and excluded from entity equality.
         val old = entries[book]
         if (old != null && old.series == book.seriesTitle && old.index == book.seriesIndex) return old
@@ -143,7 +152,6 @@ class LibrarySearchCache {
             remainingChars += old.chars
             remainingWords += old.words?.size ?: 0
         }
-        val description = book.description.takeIf { it.length <= 1024 && it.length <= remainingChars }?.literalFold()
         val fields = LibraryFields(book, narrator, description)
         if (entries.size < 6000 && fields.chars <= remainingChars) {
             entries[book] = fields

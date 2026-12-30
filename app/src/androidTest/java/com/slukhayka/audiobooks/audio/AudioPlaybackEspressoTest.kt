@@ -1,15 +1,11 @@
 package com.slukhayka.audiobooks.audio
 
 import android.app.Application
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
@@ -58,9 +54,7 @@ import java.util.UUID
  *  3. Tapping a chapter row triggers `playAudiobook(...)` and shows the
  *     full-screen `PlayerScreen` overlay.
  *  4. `AudioPlayerManager.playerState.isPlaying` flips to `true` within a
- *     ~3 second budget once the chapter has been prepared.
- *  5. A golden-record screenshot of the Player screen is captured to the
- *     test app's filesDir under `golden/player_screen.png` for CI to fetch.
+ *     bounded wait once the chapter has been prepared.
  *
  * Why this is an instrumented Espresso test, not a Robolectric test:
  *  - `AudioPlayerManager` builds a real ExoPlayer (`Player` interface) and
@@ -76,7 +70,7 @@ import java.util.UUID
  *    `init` that syncs the catalogue from 4read.org and writes
  *    hardcoded rows pointing at archive.org MP3s. Reusing those rows would
  *    (a) couple the test to network reachability, (b) fail the
- *    `assert playerState.isPlaying == true within 3 s` assertion once the
+ *    `assert playerState.isPlaying == true` assertion once the
  *    archive.org fetch stalls. The fixture row shipped here sidesteps both.
  *  - We copy the asset MP3 into the test app's `filesDir` and point the
  *    seeded Source TRACK's `localFilePath` at that file (ADR-0007: the
@@ -125,7 +119,6 @@ class AudioPlaybackEspressoTest {
     private val fixtureAudio: File
         get() = File(app.filesDir, "fixture_short-$fixtureId.mp3")
     private val fixtureBookTitle: String = "Emulator Fixture Audiobook $fixtureId"
-    private val goldenRelPath: String = "golden/player_screen.png"
     private var failingAudio: NanoHTTPD? = null
     private val failedAudioRequests = AtomicInteger()
 
@@ -314,21 +307,9 @@ class AudioPlaybackEspressoTest {
             .onNodeWithTag("player_play_pause_button")
             .assertIsDisplayed()
 
-        // 5. The hard assertion: AudioPlayerManager.playerState.isPlaying
-        //    must be `true` within ~3 seconds of the chapter tap. It runs
-        //    BEFORE the golden capture on purpose: the fixture MP3 is a
-        //    three-second file, and a cold-JIT `captureToImage()` can outlast
-        //    it, so capturing first turned a slow screenshot into a false
-        //    "playback never started". The screenshot is best-effort and the
-        //    player screen is still on screen afterwards.
         composeTestRule.waitUntil(timeoutMillis = PLAY_TIMEOUT_MS) {
             currentIsPlaying()
         }
-
-        // 6. Golden record: captured after the assertion so the screenshot
-        //    shows the player with the real playback state, never a stalled
-        //    one caused by the capture itself.
-        captureGoldenScreenshot()
     }
 
     @Test
@@ -496,31 +477,6 @@ class AudioPlaybackEspressoTest {
         val viewModel = ViewModelProvider(activity)
             .get(MainViewModel::class.java)
         return viewModel.playerState.value.isPlaying
-    }
-
-    /**
-     * Captures the root PlayerScreen semantics tree via the Compose-test API
-     * and writes it to `filesDir/golden/player_screen.png`. CI fetches this
-     * artifact (e.g. via `adb pull`) and treats it as the golden record; an
-     * out-of-band diff step compares it against a checked-in baseline.
-     *
-     * Failures here never cause the test to fail: `captureToImage()` and
-     * bitmap compression are best-effort, the audio assertion is the real
-     * gate.
-     */
-    private fun captureGoldenScreenshot() {
-        runCatching {
-            val image = composeTestRule
-                .onAllNodesWithTag("full_player_screen")
-                .onFirst()
-                .captureToImage()
-                .asAndroidBitmap()
-            val target = File(app.filesDir, goldenRelPath)
-            target.parentFile?.mkdirs()
-            target.outputStream().use { out ->
-                image.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
     }
 
     companion object {

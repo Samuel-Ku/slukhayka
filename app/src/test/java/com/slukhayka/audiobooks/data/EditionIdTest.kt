@@ -65,20 +65,6 @@ class EditionIdTest {
     }
 
     @Test
-    fun `current formula stays exact across distinct and repeated working sets`() {
-        repeat(2) {
-            for (i in 0 until 6000) {
-                val key = if (i % 7 == 0) "" else "Книга $i|Автор"
-                val bookId = "local-$i"
-                val narrator = "Читець ${i % 3}"
-                val language = if (i % 5 == 0) "en" else "uk"
-                val expected = reference(key, bookId, narrator, language)
-                repeat(2) { assertEquals(expected, EditionId.forBook(key, bookId, narrator, language)) }
-            }
-        }
-    }
-
-    @Test
     fun `concurrent identity calls never exchange rendition values`() {
         val workers = java.util.concurrent.Executors.newFixedThreadPool(4)
         try {

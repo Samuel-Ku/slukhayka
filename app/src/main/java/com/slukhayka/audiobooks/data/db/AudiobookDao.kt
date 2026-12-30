@@ -243,6 +243,17 @@ interface AudiobookDao {
     @Query(BOOK_SELECT)
     suspend fun getAllAudiobooksOnce(): List<BookRow>
 
+    // Preserve the old table scan order explicitly. Filter before LIMIT so local
+    // imports never take a slot, even when their URL contains only whitespace.
+    @Query(
+        BOOK_SELECT + """
+        WHERE (a.totalDurationSeconds <= 0 OR a.totalDurationSeconds = :legacySeconds)
+          AND trim(a.sourceUrl, :whitespace) != ''
+        ORDER BY a.rowid LIMIT :limit
+        """
+    )
+    suspend fun durationCandidates(legacySeconds: Long, whitespace: String, limit: Int): List<BookRow>
+
     // A nonblank key requires both links. Keep the old audiobook scan order
     // because equal source IDs resolve through the first matching row.
     @Query(

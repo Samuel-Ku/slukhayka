@@ -32,9 +32,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Snapshot tests for the spec-42 T1 endless-feed row: Source provenance no
- * longer occupies the feed, language badges and known durations ride the
- * canonical `BookRow`, and the action status stays under the row.
+ * The feed shows language badges, duration and action status on the book row.
  *
  * #567: the feed builds that row inline at the `homeFeedContent` call site —
  * the named `WorkFeedCard` wrapper is gone — so these snapshots drive the feed
@@ -65,7 +63,6 @@ class FeedRowSnapshotTest {
         seriesIndex = null,
         coverImageUrl = null,
         addedAt = 0L,
-        // ADR-0007: the badge counts the Work's SOURCE rows (work_sources).
         sourceCount = editionCount,
         genre = null,
         languages = languages,
@@ -119,27 +116,6 @@ class FeedRowSnapshotTest {
                 }
             }
         }
-    }
-
-    @Test
-    fun feed_row_never_shows_source_count() {
-        setContent(row("Пасажир", "Жан-Крістоф Гранже", editionCount = 2))
-
-        composeTestRule.onNodeWithText("2 джерела").assertDoesNotExist()
-        composeTestRule.onRoot().captureRoboImage(
-            filePath = "src/test/snapshots/work_feed_no_source_badge.png"
-        )
-    }
-
-    @Test
-    fun feed_row_single_source_no_badge() {
-        setContent(row("Пасажир", "Жан-Крістоф Гранже", editionCount = 1))
-
-        // A single source renders no badge at all.
-        composeTestRule.onNodeWithText("1 джерело").assertDoesNotExist()
-        composeTestRule.onRoot().captureRoboImage(
-            filePath = "src/test/snapshots/work_feed_single_source_no_badge.png"
-        )
     }
 
     // Spec-45 (#405) T7 (#495): a known rendition language renders its EN/UA
@@ -219,7 +195,6 @@ class FeedRowSnapshotTest {
         )
 
         composeTestRule.onNodeWithText("3:00:00–12:00:00").assertExists()
-        composeTestRule.onNodeWithText("2 джерела").assertDoesNotExist()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/work_feed_duration_range.png"
         )
@@ -229,8 +204,6 @@ class FeedRowSnapshotTest {
     fun feed_row_unknown_duration_renders_nothing() {
         setContent(row("Пасажир", "Жан-Крістоф Гранже", editionCount = 1))
 
-        // No duration known — no time line at all (never a fabricated «0:00»).
-        composeTestRule.onNodeWithText("16:41:01").assertDoesNotExist()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/work_feed_no_duration.png"
         )

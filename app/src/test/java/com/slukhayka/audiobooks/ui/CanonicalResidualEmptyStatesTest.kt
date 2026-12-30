@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
  * contract the surface already had — the message and the next action.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
 class CanonicalResidualEmptyStatesTest {
 
     @get:Rule

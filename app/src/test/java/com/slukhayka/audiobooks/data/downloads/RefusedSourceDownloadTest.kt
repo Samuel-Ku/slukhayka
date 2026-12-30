@@ -250,7 +250,9 @@ class RefusedSourceDownloadTest {
                 calls.incrementAndGet()
                 entered.complete(Unit)
                 check(release.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "controlled HTTP latch not released" }
-                return SizedStreamResult(200, SizedStream(ByteArray(128000) { 7 }.inputStream(), 128000L))
+                // Different chapters must not enter the unrelated hash-sharing path.
+                val bytes = ByteArray(128000) { url[it % url.length].code.toByte() }
+                return SizedStreamResult(200, SizedStream(bytes.inputStream(), 128000L))
             }
             override fun getRangeStream(url: String, extraHeaders: Map<String, String>): RangeResponse? =
                 error("a fresh synthetic download must not send Range")

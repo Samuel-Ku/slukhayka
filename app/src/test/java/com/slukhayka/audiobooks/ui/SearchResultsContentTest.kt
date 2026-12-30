@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 // uk-rUA + a tall viewport so both sections compose and are measurable.
-@Config(qualifiers = "uk-rUA-w411dp-h4000dp-normal-long-notround-any-420dpi-keyshidden-nonav", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w411dp-h4000dp-normal-long-notround-any-420dpi-keyshidden-nonav", sdk = [36])
 class SearchResultsContentTest {
 
     @get:Rule
@@ -119,6 +119,7 @@ class SearchResultsContentTest {
         compose.onNodeWithTag("search_sources_header").assertExists()
         // The big "nothing found" state must not appear when a live hit does.
         assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Знайдені книги (1)").assertExists()
     }
 
     @Test
@@ -144,13 +145,6 @@ class SearchResultsContentTest {
 
         compose.onNodeWithTag("global_search_status").assertExists()
         assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun aSearchInFlightDoesNotClaimZeroWereFound() {
-        setSearchContent(localBooks = emptyList(), globalResults = emptyList(), isGlobalLoading = true)
-        compose.waitForIdle()
-
         // The loading status is the honest statement; a counted header would
         // contradict it with a «found 0» that is not a result yet (#1553).
         compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
@@ -169,6 +163,7 @@ class SearchResultsContentTest {
         compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
         compose.onNodeWithText("Ще шукаємо").assertExists()
         compose.onNodeWithTag("global_search_result_${sourceHit.key}").assertExists()
+        compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
     }
 
     @Test
@@ -182,23 +177,57 @@ class SearchResultsContentTest {
     }
 
     @Test
-    fun localPreviewRemainsVisibleWhileAllSourcesAreStillSearching() {
-        setSearchContent(localBooks = emptyList(), globalResults = listOf(sourceHit), isGlobalLoading = true)
+    fun honestEmptySearchShowsNoPartialStatusOrRetry() {
+        setSearchContent(
+            localBooks = emptyList(),
+            globalResults = emptyList(),
+            globalError = false,
+            onRetrySearch = { error("an honest empty search must not offer retry") },
+            searchQuery = "Кобзар"
+        )
         compose.waitForIdle()
 
-        // The adjacent previous-query test pins the in-flight status and card;
-        // this assertion keeps the separate promise that a live hit suppresses
-        // the general empty result while sources are still searching.
-        compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
+        compose.onNodeWithTag("search_no_results").assertExists()
+        compose.onNodeWithTag("search_retry").assertDoesNotExist()
+        compose.onNodeWithText("Результати неповні").assertDoesNotExist()
+        assertEquals(1, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
     }
 
     @Test
-    fun settledSourceResultsOfferBooksWithoutGeneralDisclaimers() {
-        setSearchContent(localBooks = emptyList(), globalResults = listOf(sourceHit))
+    fun honestEmptyLiveSearchBesideLocalMatchesOffersNoRetryOrPartialStatus() {
+        setSearchContent(
+            localBooks = listOf(localBook),
+            globalResults = emptyList(),
+            globalError = false,
+            onRetrySearch = { error("an honest empty live search must not offer retry") },
+            searchQuery = "Темна"
+        )
         compose.waitForIdle()
 
-        compose.onNodeWithText("Джерела можуть показувати лише частину своїх книг.").assertDoesNotExist()
-        compose.onNodeWithText("Знайдені книги (1)").assertExists()
+        compose.onNodeWithTag("search_library_header").assertExists()
+        compose.onNodeWithTag("global_search_status").assertExists()
+        compose.onNodeWithTag("search_retry").assertDoesNotExist()
+        compose.onNodeWithText("Результати неповні").assertDoesNotExist()
+        compose.onNodeWithTag("search_no_results").assertDoesNotExist()
+    }
+
+    @Test
+    fun deferredSourcesWithZeroHitsShowPartialStatusAndRetryNotHonestEmpty() {
+        var retries = 0
+        setSearchContent(
+            localBooks = emptyList(),
+            globalResults = emptyList(),
+            globalError = true,
+            onRetrySearch = { retries++ },
+            searchQuery = "Кобзар"
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Результати неповні").assertExists()
+        compose.onNodeWithTag("search_retry").assertExists().performClick()
+        assertEquals(1, retries)
+        assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("search_no_results").assertDoesNotExist()
     }
 
     @Test

@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
  * of inherited from the host.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class AddToCollectionSheetTest {
 
     @get:Rule

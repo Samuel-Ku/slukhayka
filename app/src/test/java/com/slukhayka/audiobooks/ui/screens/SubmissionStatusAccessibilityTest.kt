@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 
 /** #1823 — the status is announced, and a refusal is not neutral. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class SubmissionStatusAccessibilityTest {
 
     @get:Rule

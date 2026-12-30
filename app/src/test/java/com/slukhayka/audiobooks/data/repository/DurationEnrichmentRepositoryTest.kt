@@ -306,6 +306,25 @@ class DurationEnrichmentRepositoryTest {
     // ---------------------------------------------------------------------
 
     @Test
+    fun `filter before limiting and keep duplicate URLs in scan order`() {
+        val first = book("z", -1)
+        val duplicate = book("b", DurationBuckets.FABRICATED_LEGACY_SECONDS, first.sourceUrl)
+        val books = listOf(
+            book("known", 1), book("local", 0, ""), book("spaces", 0, " \t\n\u00A0\u2007\u202F\u3000"),
+            first, duplicate, book("a", 0), book("c", 0), book("d", 0), book("e", 0)
+        )
+        runBlocking { dao.insertAudiobooks(books) }
+        val adapter = FakeBookAdapter(DIRECT_SOURCE, emptyMap())
+        runEnrich(repo(adapter))
+        assertEquals(books.drop(3).take(5).map { it.sourceUrl }, adapter.fetchedUrls)
+        for (limit in listOf(-1, 0)) {
+            adapter.fetchedUrls.clear()
+            runEnrich(repo(adapter), batchLimit = limit)
+            assertEquals(listOf(first.sourceUrl), adapter.fetchedUrls)
+        }
+    }
+
+    @Test
     fun `the pass respects its batch limit`() {
         runBlocking {
             insertLibraryBooks((1..5).map { book("b$it", 0L) })

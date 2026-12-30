@@ -53,7 +53,7 @@ import kotlin.math.abs
  * it at the source — no icon parameter, no `Icon(...)` in the panel body.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA-w411dp-h891dp")
 class EmptyStatePanelTest {
 
     @get:Rule

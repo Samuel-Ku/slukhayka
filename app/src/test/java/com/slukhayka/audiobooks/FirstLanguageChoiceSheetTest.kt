@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * window is hosted (the LibraryFilterSheet pattern).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class FirstLanguageChoiceSheetTest {
 
     @get:Rule

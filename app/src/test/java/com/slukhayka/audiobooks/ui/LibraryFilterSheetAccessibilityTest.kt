@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * "Uchwyt" / "Zamknij" (Polish) in the tree.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class LibraryFilterSheetAccessibilityTest {
 
     @get:Rule

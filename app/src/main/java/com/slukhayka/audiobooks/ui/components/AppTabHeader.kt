@@ -1,23 +1,20 @@
 package com.slukhayka.audiobooks.ui.components
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import com.slukhayka.audiobooks.R
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,9 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.slukhayka.audiobooks.ui.icons.PaperInkIcon
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
-import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.theme.AppDimens
 
 /**
@@ -84,21 +79,15 @@ fun AppTabHeader(
                     )
                     .semantics { heading() }
             ) {
-                // #885 (wave 3) — the prototype's brand lockup is a small
-                // muted EYEBROW ABOVE the title (`.sl-wordmark`: 12 px, 800,
-                // `.35px` tracking, `--sl-muted`, with a 15 px accent icon),
-                // not a filled circle beside it. The circle was a shape the
-                // prototype never had, so it is replaced rather than restyled.
                 if (showBrandMark && !compact) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        PaperInkIcon(
-                            imageVector = PaperInkIcons.Wave,
+                        Image(
+                            painter = painterResource(R.drawable.ic_brand_khvoia),
                             contentDescription = null,
-                            size = PaperInkIconSizes.BrandMark,
-                            tint = MaterialTheme.colorScheme.primary
+                            modifier = Modifier.size(PaperInkIconSizes.BrandMark)
                         )
                         Text(
                             text = stringResource(R.string.app_name),

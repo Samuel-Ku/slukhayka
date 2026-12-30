@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * honest outcome — including the refusal and the retry — is visible.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ReadingYearSectionTest {
 
     @get:Rule

@@ -87,78 +87,44 @@ class BookDetailSectionHeadersTest {
     )
 
     @Test
-    fun source_section_heading_is_the_canonical_section_header() {
+    fun rendered_book_detail_sections_use_the_canonical_section_header() {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Column {
                         BookDetailSourceSection(presentation(source("4read", isCurrent = true)))
-                    }
-                }
-            }
-        }
-
-        // One source → the singular heading, rendered by AppSectionHeader.
-        composeTestRule.onNodeWithText("Джерело")
-            .assert(hasTestTag(SectionHeaderTags.SECTION))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
-    }
-
-    @Test
-    fun plural_source_heading_is_the_same_canonical_header() {
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Column {
                         BookDetailSourceSection(
                             presentation(source("4read", isCurrent = true), source("sluhay"))
                         )
+                        CollectionsWithBookBlock(
+                            rows = listOf(
+                                CollectionWithBookRow(
+                                    documentId = "doc-1",
+                                    title = "Магія",
+                                    pseudonym = "Слухач",
+                                    average = 4.5,
+                                    ratingCount = 2
+                                )
+                            ),
+                            onOpen = {}
+                        )
+                        BookDetailCanonicalSummary(presentation(source("4read", isCurrent = true)))
                     }
                 }
             }
         }
 
+        // Singular and plural source labels, collection heading and page H1
+        // share one themed render while retaining their separate semantics.
+        composeTestRule.onNodeWithText("Джерело")
+            .assert(hasTestTag(SectionHeaderTags.SECTION))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
         composeTestRule.onNodeWithText("Джерела")
             .assert(hasTestTag(SectionHeaderTags.SECTION))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
-    }
-
-    @Test
-    fun collections_with_this_book_heading_is_the_canonical_section_header() {
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    CollectionsWithBookBlock(
-                        rows = listOf(
-                            CollectionWithBookRow(
-                                documentId = "doc-1",
-                                title = "Магія",
-                                pseudonym = "Слухач",
-                                average = 4.5,
-                                ratingCount = 2
-                            )
-                        ),
-                        onOpen = {}
-                    )
-                }
-            }
-        }
-
         composeTestRule.onNodeWithText("Добірки з цією книгою")
             .assert(hasTestTag(SectionHeaderTags.SECTION))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
-    }
-
-    @Test
-    fun the_work_title_is_a_heading_but_not_a_section_header() {
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    BookDetailCanonicalSummary(presentation(source("4read", isCurrent = true)))
-                }
-            }
-        }
-
         val title = composeTestRule.onNodeWithTag("book_detail_title")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
             .fetchSemanticsNode()

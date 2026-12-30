@@ -209,7 +209,7 @@ def discover_parts(root: Path = ROOT,
     не розібрав, могла звузити набір, і розклад по модулях міряв би не той набір.
     """
     words = list(tokens if tokens is not None else command(root))
-    if len(words) < 4 or words[1] != "-m" or words[2] != "unittest" or words[3] != "discover":
+    if len(words) < 4 or words[1] != "-m" or words[2] not in ("unittest", "scripts.parallel_unittest") or words[3] != "discover":
         raise SuiteTimeError(
             "команда джоби не є `… -m unittest discover …`: %s" % " ".join(words)
         )

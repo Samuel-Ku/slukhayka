@@ -20,6 +20,9 @@ export async function readSearchStream(
   signal?.addEventListener("abort", cancel);
   const decoder = new TextDecoder();
   let buffer = "";
+  // Callers may mutate any progress page, including its nested Editions.
+  // Keep only the immutable wire snapshot. Parse it again only on reuse.
+  let lastFullLine: string | undefined;
   try {
     while (!signal?.aborted) {
       const chunk = await reader.read();
@@ -28,9 +31,16 @@ export async function readSearchStream(
       const lines = buffer.split("\n");
       buffer = lines.pop()!;
       for (const line of lines) {
-        const { page, missing, done } = JSON.parse(line);
+        const { page: frame, missing, done } = JSON.parse(line);
+        let page = frame;
+        if (frame?.reuseWorks === true) {
+          if (!lastFullLine) return null;
+          const { reuseWorks, ...metadata } = frame;
+          page = { ...metadata, works: JSON.parse(lastFullLine).page.works };
+        }
         if (!Array.isArray(page?.works) || !Array.isArray(missing)) return null;
         if (done === true) return page;
+        if (frame.reuseWorks !== true) lastFullLine = line;
         progress(page, missing);
       }
     }

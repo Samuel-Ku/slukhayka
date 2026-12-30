@@ -73,12 +73,11 @@ class DurationEnrichment(
         // Reserve the pass atomically: a concurrent trigger loses the CAS and
         // backs off, so overlapping passes can never fetch the same batch twice.
         if (!lastEnrichmentRunEpochMs.compareAndSet(lastRun, runAt)) return@withContext 0
-        val candidates = dao.getAllAudiobooksOnce()
-            .filter { book ->
-                !DurationBuckets.hasKnownDuration(book.totalDurationSeconds) &&
-                    book.sourceUrl.isNotBlank()
-            }
-            .take(batchLimit.coerceAtLeast(1))
+        val candidates = dao.durationCandidates(
+            DurationBuckets.FABRICATED_LEGACY_SECONDS,
+            URL_WHITESPACE,
+            batchLimit.coerceAtLeast(1)
+        )
         val cached = durationCache.read(candidates.map { it.durationEditionKey() })
         var enriched = 0
         for (book in candidates) {
@@ -139,6 +138,12 @@ class DurationEnrichment(
     companion object {
         const val MIN_ENRICHMENT_INTERVAL_MS = 6L * 60 * 60 * 1000
         const val DEFAULT_ENRICHMENT_BATCH = 5
+
+        // SQLite trim defaults to ASCII space. Match Kotlin Char.isWhitespace on Android.
+        private const val URL_WHITESPACE =
+            "\t\n\u000B\u000C\r\u001C\u001D\u001E\u001F \u00A0\u1680" +
+                "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A" +
+                "\u2028\u2029\u202F\u205F\u3000"
 
         /**
          * #740 — whether a background pass must NOT fetch this source even if

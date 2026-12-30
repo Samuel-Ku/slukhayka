@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * restarts. An already-narrowed preference IS an answer.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class FirstLanguageChoiceEngineTest {
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()

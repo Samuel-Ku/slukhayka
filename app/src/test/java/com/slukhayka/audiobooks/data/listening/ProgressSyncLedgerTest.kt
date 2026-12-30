@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ProgressSyncLedgerTest {
     @Test
     fun `unattributed legacy marks are ignored and scoped marks survive recreation`() {

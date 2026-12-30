@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * the scanner itself.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class LocalFolderScannerTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

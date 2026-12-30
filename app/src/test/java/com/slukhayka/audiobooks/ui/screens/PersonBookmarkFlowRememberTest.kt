@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
  * run once for the whole composition, without it once per recomposition.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class PersonBookmarkFlowRememberTest {
 
     @get:Rule

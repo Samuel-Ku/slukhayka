@@ -1,9 +1,9 @@
 # Ukrainian-tolerant on-device search benchmark — wayfinder ticket «Ukrainian search» (#51)
 
-Status: resolved 2026-08-10. Measured on JVM (Robolectric, sdk 36) via
-`UkrainianSearchBenchmarkTest` (app/src/test/java/com/example/search/benchmark/).
-All numbers below are produced by the test on this machine and can be
-reproduced with `./gradlew testDebugUnitTest --tests "com.example.search.benchmark.*"`.
+Resolved 2026-08-10. This historical experiment compared test-only
+implementations on Robolectric SDK 36. The [original benchmark and candidates](https://github.com/Samuel-Ku/slukhayka/tree/eb15d10ecb22977f1a4bcd5fe63e088e3d0d5474/app/src/test/java/com/slukhayka/audiobooks/search/benchmark)
+remain available at the measured suite's pre-cleanup revision. Current search
+regressions are checked against the real catalogue in `LocalSearchRoomTest`.
 
 ## Problem
 
@@ -29,7 +29,7 @@ Each approach is a whole-index searcher returning top-5 ids; recall@5 = target i
 Latency: total wall time for all 385 queries after one warm-up (JVM, indicative only —
 Robolectric timings are noisy; on-device SQLite will differ).
 
-Candidate implementations live in `SearchApproaches.kt` (test source set — the
+Candidate implementations lived in `SearchApproaches.kt` (test source set — the
 deliverable is evidence, not a production feature; a future search ticket promotes
 the winner into app/src/main).
 

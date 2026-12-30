@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** Spec-51 (#695) — saving is offered only when the original is really here. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class SaveCollectionForYouButtonTest {
 
     @get:Rule

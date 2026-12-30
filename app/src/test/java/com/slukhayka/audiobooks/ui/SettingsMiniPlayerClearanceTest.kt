@@ -10,6 +10,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.slukhayka.audiobooks.ui.components.TabSaveableHost
 import com.slukhayka.audiobooks.ui.screens.SettingsScreen
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import kotlin.math.abs
@@ -186,7 +190,173 @@ class SettingsMiniPlayerClearanceTest {
         assertLastRowReadable(miniPlayerVisible = false)
     }
 
-    private fun setSettings(
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h568dp-320dpi", sdk = [36])
+    fun `a restored end re-anchors when the bar appeared while the tab was away`() {
+        val showSettings = mutableStateOf(true)
+        val barVisible = mutableStateOf(false)
+        val fontScale = mutableStateOf(1f)
+        setSettingsInTab(showSettings, barVisible, fontScale)
+        scrollToTheEnd()
+        assertLastRowReadable(miniPlayerVisible = false)
+
+        composeTestRule.runOnIdle { showSettings.value = false }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { barVisible.value = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { showSettings.value = true }
+        composeTestRule.waitForIdle()
+
+        assertLastRowReadable(miniPlayerVisible = true)
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h568dp-320dpi", sdk = [36])
+    fun `a restored end re-anchors when text grew while the tab was away`() {
+        val showSettings = mutableStateOf(true)
+        val barVisible = mutableStateOf(false)
+        val fontScale = mutableStateOf(1f)
+        setSettingsInTab(showSettings, barVisible, fontScale)
+        scrollToTheEnd()
+        assertLastRowReadable(miniPlayerVisible = false)
+
+        composeTestRule.runOnIdle { showSettings.value = false }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { fontScale.value = 2f }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { showSettings.value = true }
+        composeTestRule.waitForIdle()
+
+        assertLastRowReadable(miniPlayerVisible = false)
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h568dp-320dpi", sdk = [36])
+    fun `a restored mid-list offset stays off-screen when the bar appeared while away`() {
+        val showSettings = mutableStateOf(true)
+        val barVisible = mutableStateOf(false)
+        val fontScale = mutableStateOf(1f)
+        setSettingsInTab(showSettings, barVisible, fontScale)
+        scrollToTheEnd()
+        val backStep = with(composeTestRule.density) { 150.dp.toPx() }
+        composeTestRule.onNodeWithTag("settings_screen").performTouchInput {
+            swipe(center, center + Offset(0f, backStep), durationMillis = 800)
+        }
+        composeTestRule.waitForIdle()
+        val before = composeTestRule.onNodeWithTag(lastRowTag).getUnclippedBoundsInRoot()
+        val viewportBefore = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
+        assertTrue(
+            "the test must start in the middle, not at the end: row ends at ${before.bottom}, " +
+                "viewport at ${viewportBefore.bottom}",
+            before.bottom.value > viewportBefore.bottom.value + 0.5f
+        )
+
+        composeTestRule.runOnIdle { showSettings.value = false }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { barVisible.value = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { showSettings.value = true }
+        composeTestRule.waitForIdle()
+
+        val after = composeTestRule.onNodeWithTag(lastRowTag).getUnclippedBoundsInRoot()
+        val bar = composeTestRule.onNodeWithTag(barTag).getUnclippedBoundsInRoot()
+        assertTrue(
+            "the last row must stay off-screen: before ${before.bottom}, after ${after.bottom}, " +
+                "bar starts at ${bar.top}",
+            after.bottom.value > bar.top.value + 0.5f
+        )
+        assertTrue(
+            "a restored mid-list offset must not move on its own: before ${before.bottom}, " +
+                "after ${after.bottom}",
+            abs(after.bottom.value - before.bottom.value) <= 0.5f
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h568dp-320dpi", sdk = [36])
+    fun `a clean start with a bar and larger text does not jump to the end`() {
+        val barVisible = mutableStateOf(true)
+        val fontScale = mutableStateOf(2f)
+        setSettings(barVisible, fontScale)
+
+        composeTestRule.onNodeWithTag("settings_Profile").assertIsDisplayed()
+        val row = composeTestRule.onNodeWithTag(lastRowTag).getUnclippedBoundsInRoot()
+        val screen = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
+        assertTrue(
+            "the clean start must stay at the top: last row ends at ${row.bottom}, " +
+                "viewport ends at ${screen.bottom}",
+            row.bottom.value > screen.bottom.value + 0.5f
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h568dp-320dpi", sdk = [36])
+    fun `a max change during an active drag keeps the collector alive and pins after release`() {
+        val barVisible = mutableStateOf(false)
+        val fontScale = mutableStateOf(1f)
+        val dragArmed = mutableStateOf(false)
+        setSettings(barVisible, fontScale, barAfterDragMoves = 1, dragArmed = dragArmed)
+        scrollToTheEnd()
+        assertLastRowReadable(miniPlayerVisible = false)
+
+        composeTestRule.runOnIdle { dragArmed.value = true }
+        composeTestRule.onNodeWithTag("settings_screen").performTouchInput {
+            val step = with(density) { 20.dp.toPx() }
+            down(center)
+            moveBy(Offset(0f, -step))
+            advanceEventTime(1_000)
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        assertTrue("the bar must appear while the finger is still down", barVisible.value)
+        assertLastRowReadable(miniPlayerVisible = true)
+
+        composeTestRule.runOnIdle { fontScale.value = 2f }
+        composeTestRule.waitForIdle()
+        assertLastRowReadable(miniPlayerVisible = true)
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w320dp-h568dp-320dpi", sdk = [36])
+    fun `a max change during a drag away does not interrupt the gesture or yank the list`() {
+        val barVisible = mutableStateOf(false)
+        val fontScale = mutableStateOf(1f)
+        val dragArmed = mutableStateOf(false)
+        setSettings(barVisible, fontScale, barAfterDragMoves = 1, dragArmed = dragArmed)
+        scrollToTheEnd()
+        assertLastRowReadable(miniPlayerVisible = false)
+        val before = composeTestRule.onNodeWithTag(lastRowTag).getUnclippedBoundsInRoot().bottom.value
+
+        composeTestRule.runOnIdle { dragArmed.value = true }
+        composeTestRule.onNodeWithTag("settings_screen").performTouchInput {
+            val upStep = with(density) { 20.dp.toPx() }
+            val downStep = with(density) { 160.dp.toPx() }
+            down(center)
+            moveBy(Offset(0f, -upStep))
+            advanceEventTime(1_000)
+            moveBy(Offset(0f, downStep))
+            advanceEventTime(1_000)
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        assertTrue("the bar must appear while the finger is still down", barVisible.value)
+        val after = composeTestRule.onNodeWithTag(lastRowTag).getUnclippedBoundsInRoot().bottom.value
+        val barTop = composeTestRule.onNodeWithTag(barTag).getUnclippedBoundsInRoot().top.value
+        val moved = with(composeTestRule.density) { 50.dp.toPx() }
+        assertTrue(
+            "the drag must continue after the max change: before $before, after $after",
+            after - before > moved
+        )
+        assertTrue(
+            "the list must not be yanked back to the end: row ends at $after, bar starts at $barTop",
+            after > barTop + 0.5f
+        )
+    }
+
+    private fun setSettingsInTab(
+        showSettings: MutableState<Boolean>,
         barVisible: MutableState<Boolean>,
         fontScale: MutableState<Float> = mutableStateOf(1f),
     ) {
@@ -209,6 +379,77 @@ class SettingsMiniPlayerClearanceTest {
                         }
                     ) { padding ->
                         Box(Modifier.padding(padding)) {
+                            TabSaveableHost(
+                                tabKey = if (showSettings.value) "SETTINGS" else "OTHER"
+                            ) {
+                                if (showSettings.value) {
+                                    SettingsScreen(onOpen = {})
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(10.dp)
+                                            .testTag("other_tab")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun setSettings(
+        barVisible: MutableState<Boolean>,
+        fontScale: MutableState<Float> = mutableStateOf(1f),
+        barAfterDragMoves: Int? = null,
+        dragArmed: MutableState<Boolean> = mutableStateOf(true),
+    ) {
+        composeTestRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = fontScale.value)
+            ) {
+                AudiobookTheme {
+                    Scaffold(
+                        bottomBar = {
+                            if (barVisible.value) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(MiniPlayerSlotHeight)
+                                        .testTag(barTag)
+                                )
+                            }
+                        }
+                    ) { padding ->
+                        Box(
+                            Modifier
+                                .padding(padding)
+                                .then(
+                                    if (barAfterDragMoves == null) {
+                                        Modifier
+                                    } else {
+                                        Modifier.pointerInput(barAfterDragMoves) {
+                                            awaitPointerEventScope {
+                                                var moved = 0
+                                                while (!barVisible.value) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val change = event.changes.firstOrNull { it.pressed }
+                                                        ?: continue
+                                                    if (!dragArmed.value) continue
+                                                    if (change.positionChange() == Offset.Zero) continue
+                                                    moved++
+                                                    if (moved >= barAfterDragMoves) {
+                                                        barVisible.value = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                        ) {
                             SettingsScreen(onOpen = {})
                         }
                     }

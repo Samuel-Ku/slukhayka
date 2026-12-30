@@ -20,6 +20,7 @@ export async function readSearchStream(
   signal?.addEventListener("abort", cancel);
   const decoder = new TextDecoder();
   let buffer = "";
+  let previous: UnifiedWorkPage | undefined;
   try {
     while (!signal?.aborted) {
       const chunk = await reader.read();
@@ -28,9 +29,18 @@ export async function readSearchStream(
       const lines = buffer.split("\n");
       buffer = lines.pop()!;
       for (const line of lines) {
-        const { page, missing, done } = JSON.parse(line);
+        const { page: frame, missing, done } = JSON.parse(line);
+        const page =
+          frame?.reuseWorks === true
+            ? {
+                works: previous?.works,
+                nextCursor: frame.nextCursor,
+                failedSources: frame.failedSources,
+              }
+            : frame;
         if (!Array.isArray(page?.works) || !Array.isArray(missing)) return null;
         if (done === true) return page;
+        previous = page;
         progress(page, missing);
       }
     }

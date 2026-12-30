@@ -5,7 +5,12 @@ import worker from "../index";
 import sluhay from "../fixtures/sluhayua-search.json?raw";
 import knigi from "../fixtures/knigionline-search.html?raw";
 import archive from "../fixtures/librivox-archive-search.json";
-import type { UnifiedWorkPage } from "../types";
+import { readSearchStream } from "../../api/searchStream";
+import {
+  workSearchResponse,
+  type WorkSearchSourceResult,
+} from "../workSearchOutcome";
+import type { SourceId, UnifiedWorkPage } from "../types";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,6 +63,7 @@ it("publishes before LibriVox, then exactly matches JSON including its late dupl
     2
   );
   expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("&stream=1&reuseWorks=1");
   expect(hosts.sort()).toEqual([
     "archive.org",
     "knigi-online.com.ua",
@@ -149,4 +155,112 @@ it("keeps the last complete frame across split UTF-8 and a truncated connection"
     failedSources: ["librivox"],
   });
   session.dispose();
+});
+
+const ids: SourceId[] = ["sluhayua", "librivox", "knigionline"];
+const cards = Array.from({ length: 30 }, (_, i) => ({
+  title: "Твір " + i,
+  author: "Автор",
+  url: "https://example.org/" + i,
+}));
+
+async function frames(
+  results: WorkSearchSourceResult[],
+  order: number[],
+  reuse: boolean
+) {
+  const resolve: ((value: WorkSearchSourceResult) => void)[] = [];
+  const searches = results.map(
+    (_, i) =>
+      new Promise<WorkSearchSourceResult>((done) => {
+        resolve[i] = done;
+      })
+  );
+  const response = await workSearchResponse(ids, searches, true, reuse);
+  for (const i of order) resolve[i](results[i]);
+  return (await response.text()).trim().split("\n");
+}
+
+async function interrupted(lines: string[], count: number) {
+  const progress: unknown[] = [];
+  const body =
+    lines
+      .slice(0, count)
+      .map((line) => line + "\n")
+      .join("") + "{";
+  const final = await readSearchStream(new Response(body), (page, missing) =>
+    progress.push({ page, missing })
+  );
+  return { progress, final };
+}
+
+it("reuses only identical Works and preserves every interrupted prefix in any source order", async () => {
+  for (const last of [
+    { cards: [], failed: true },
+    { cards: [], failed: false },
+    { cards: [{ ...cards[0], narrator: "Інший голос" }], failed: false },
+  ]) {
+    const results = [
+      { sourceId: ids[0], cards, failed: false },
+      {
+        sourceId: ids[1],
+        cards: [{ ...cards[0], title: "Ще один" }],
+        failed: false,
+      },
+      { sourceId: ids[2], ...last },
+    ];
+    for (const order of [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ]) {
+      const full = await frames(results, order, false);
+      const compact = await frames(results, order, true);
+      expect(full).toHaveLength(3);
+      expect(
+        full.every((line) => Array.isArray(JSON.parse(line).page.works))
+      ).toBe(true);
+      expect(compact).toHaveLength(3);
+      expect(compact[0]).toBe(full[0]);
+      compact.forEach((line, i) => {
+        const answered = order.slice(0, i + 1);
+        const failed = answered.filter((j) => results[j].failed);
+        const { page, missing, done } = JSON.parse(line);
+        expect(missing).toEqual(
+          ids.filter((_, j) => !answered.includes(j) || failed.includes(j))
+        );
+        expect(page.failedSources).toEqual(failed.map((j) => ids[j]));
+        expect(done).toBe(i === 2);
+      });
+      if (order[0] === 0 && order[1] === 1) {
+        expect(JSON.parse(compact[1]).page).toEqual({
+          reuseWorks: true,
+          nextCursor: "30",
+          failedSources: [],
+        });
+        expect(JSON.parse(compact[2]).page.reuseWorks).toBe(
+          last.cards.length ? undefined : true
+        );
+      }
+      for (let count = 0; count <= 3; count++) {
+        expect(await interrupted(compact, count)).toEqual(
+          await interrupted(full, count)
+        );
+      }
+    }
+  }
+});
+
+it("rejects a reference before a full page", async () => {
+  const progress = vi.fn();
+  expect(
+    await readSearchStream(
+      new Response('{"page":{"reuseWorks":true},"missing":[],"done":true}\n'),
+      progress
+    )
+  ).toBeNull();
+  expect(progress).not.toHaveBeenCalled();
 });

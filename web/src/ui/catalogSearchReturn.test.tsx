@@ -6,13 +6,15 @@
  * scroll place (Android keeps the screen on the backstack; the web's
  * Catalog remounts, so the tab remembers both).
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { api } from "../api/client";
 import { setUiLocale } from "../i18n/locale";
+import type { SearchProgress } from "../api/searchStream";
+import * as availability from "./catalogAvailability";
 import { Catalog } from "./Catalog";
 import { resetSearchMemory, searchMemory } from "./searchMemory";
 import type { UnifiedWorkPage } from "../worker/types";
@@ -77,6 +79,117 @@ async function search(
 }
 
 describe("W3.4 global search", () => {
+  async function narrationSearch() {
+    const user = userEvent.setup();
+    const open = vi.fn(),
+      save = vi.fn(),
+      play = vi.fn(async () => true);
+    let send!: SearchProgress;
+    let finish!: (page: UnifiedWorkPage) => void;
+    vi.mocked(api.workSearch).mockImplementationOnce(
+      (_q, _s, _signal, progress) => {
+        send = progress!;
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+    );
+    render(<Catalog onOpenBook={open} onSaveWork={save} onPlay={play} />);
+    await user.click(screen.getByRole("button", { name: "Пошук" }));
+    await user.type(screen.getByRole("searchbox"), "мор");
+    await waitFor(() => expect(send).toBeDefined());
+    const update = (ids: string, workId = "first", final = false) => {
+      const result: UnifiedWorkPage = {
+        works: [
+          {
+            ...page.works[0],
+            id: workId,
+            editions: [...ids].map((id) => ({
+              id,
+              narrator: id,
+              sources: [{ sourceId: "sound-books", url: "https://s/" + id }],
+            })),
+          },
+        ],
+      };
+      act(() => (final ? finish(result) : send(result, ["librivox"])));
+    };
+    update("BC");
+    const select = () =>
+      screen.getByRole<HTMLSelectElement>("combobox", {
+        name: /Обрати начитку/,
+      });
+    const chooseC = () =>
+      user.selectOptions(select(), screen.getByRole("option", { name: "C" }));
+    const selected = () => select().selectedOptions[0].textContent;
+    return { user, open, save, play, update, chooseC, selected };
+  }
+
+  it("opens, saves and plays C after a late A moves it from second to third", async () => {
+    const { user, open, save, play, update, chooseC, selected } =
+      await narrationSearch();
+    await chooseC();
+    update("ABC", "first", true);
+    await screen.findByRole("option", { name: "A" });
+    await user.click(
+      screen.getByRole("button", { name: /Відкрити книгу: Старий/ })
+    );
+    expect(open.mock.calls[0][0]).toBe("https://s/C");
+    expect(selected()).toBe("C");
+    await user.click(screen.getByRole("button", { name: /Зберегти: Старий/ }));
+    expect(save.mock.calls[0][1]).toMatchObject({
+      id: "C",
+      sources: [{ url: "https://s/C" }],
+    });
+    vi.spyOn(availability, "probeStreamPlaying").mockResolvedValue(true);
+    vi.spyOn(api, "book").mockImplementation(async (_source, url) => ({
+      url,
+      title: "Море",
+      author: "Автор",
+      genres: [],
+      otherNarrations: [],
+      relatedBooks: [],
+      chapters: [{ title: "1", streamUrl: "https://s/audio" }],
+    }));
+    await user.click(screen.getByRole("button", { name: /Слухати: Старий/ }));
+    await waitFor(() =>
+      expect(play).toHaveBeenCalledWith(
+        expect.objectContaining({ url: "https://s/C" }),
+        0
+      )
+    );
+  });
+
+  it("ranks automatically until chosen, and releases a missing Edition or a different Work", async () => {
+    const { update, chooseC, selected } = await narrationSearch();
+    expect(selected()).toBe("B");
+    await availability.writeAvailabilityAssertion({
+      editionId: "C",
+      sourceId: "sound-books",
+      verdict: "playing",
+      observedAt: Date.now(),
+    });
+    update("BC");
+    await waitFor(() => expect(selected()).toBe("C"));
+    await availability.writeAvailabilityAssertion({
+      editionId: "C",
+      sourceId: "sound-books",
+      verdict: "playing",
+      observedAt: 0,
+    });
+    update("BC");
+    await waitFor(() => expect(selected()).toBe("B"));
+    await chooseC();
+    update("AB");
+    await waitFor(() => expect(selected()).toBe("A"));
+    update("ABC");
+    await screen.findByRole("option", { name: "C" });
+    expect(selected()).toBe("A");
+    await chooseC();
+    update("BC", "other", true);
+    await waitFor(() => expect(selected()).toBe("B"));
+  });
+
   it("keeps loading beside early Works and never calls an incomplete empty page a miss", async () => {
     let finish!: (result: UnifiedWorkPage) => void;
     vi.mocked(api.workSearch)

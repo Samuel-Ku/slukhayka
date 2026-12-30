@@ -1065,12 +1065,16 @@ function UnifiedWorkRow({
   onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => void;
 }) {
   const t = useTranslate();
-  const [editionIndex, setEditionIndex] = useState(0);
+  // Only a listener's choice overrides the current availability ranking.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editions, setEditions] = useState(() =>
     rankEditionsForPlayback(work.editions)
   );
   useEffect(() => {
     let alive = true;
+    setSelectedId((id) =>
+      work.editions.some((edition) => edition.id === id) ? id : null
+    );
     void Promise.all(
       work.editions.map(async (edition) => {
         const resolvedSources = await Promise.all(
@@ -1114,7 +1118,8 @@ function UnifiedWorkRow({
       alive = false;
     };
   }, [work.id, work.editions]);
-  const edition = editions[editionIndex] ?? editions[0];
+  const edition =
+    editions.find((candidate) => candidate.id === selectedId) ?? editions[0];
   const source = edition.sources[0];
   if (!source) return null;
   const card: CatalogCard = {
@@ -1129,6 +1134,7 @@ function UnifiedWorkRow({
   return (
     <>
       <CatalogCardRow
+        key={edition.id}
         card={card}
         deferPreflight={deferPreflight}
         editionId={edition.id}
@@ -1148,12 +1154,12 @@ function UnifiedWorkRow({
           <label>
             {t("narrationSelect")}{" "}
             <select
-              value={editionIndex}
-              onChange={(event) => setEditionIndex(Number(event.target.value))}
+              value={edition.id}
+              onChange={(event) => setSelectedId(event.target.value)}
               aria-label={t("chooseNarrationAria", { title: work.title })}
             >
-              {editions.map((candidate, index) => (
-                <option key={candidate.id} value={index}>
+              {editions.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
                   {candidate.narrator || t("unknownNarrator")}
                 </option>
               ))}
@@ -1219,6 +1225,7 @@ export function CatalogCardRow({
   const primarySource = rankedSources[0];
   const source = primarySource?.sourceId;
   const primaryUrl = primarySource?.url;
+  useEffect(() => () => activeAbort.current?.abort(), []);
 
   useEffect(() => {
     let alive = true;

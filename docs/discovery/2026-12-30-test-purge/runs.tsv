@@ -1,0 +1,15 @@
+series	url	result	wall_s	timer_tail_s	test_jobs_s	jvm_jobs	jvm_cases	first_attempt_failures	jvm_first_s	jvm_with_retries_s
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52608678176	success	6113	1924	7452	10	6346	0	4109	4109
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52608839694	success	6089	1528	5465	10	6346	0	3976	3976
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52610578378	failure	7494	1173	6282	10	6346	0	4829	4829
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52612288690	failure	7396	513	6099	10	6346	0	4387	4387
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52614044651	success	6861	494	5723	10	6346	0	4218	4218
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52615795814	success	6377	10	7793	10	6346	2	4480	6089
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52617510223	success	5702	14	5973	10	6346	0	4230	4230
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52619213618	failure	5100	45	6506	10	6346	1	4232	4768
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52620880499	success	4676	10	6020	10	6346	0	4426	4426
+before	https://github.com/Samuel-Ku/slukhayka/actions/runs/52622520293	success	4618	11	6079	10	6346	0	4442	4442
+control	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707953487	failure	2828	309	6800	10	6346	0	4212	4212
+after	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707949920	success	3825	0	7060	10	6337	2	4407	5062
+after	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707956588	success	3636	0	8950	10	6337	0	4440	4440
+after	https://github.com/Samuel-Ku/slukhayka/actions/runs/52707959611	success	3737	0	5712	10	6337	0	4118	4118

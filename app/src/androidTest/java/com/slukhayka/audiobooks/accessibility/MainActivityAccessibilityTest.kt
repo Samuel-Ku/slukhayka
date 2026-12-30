@@ -620,8 +620,7 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.onNodeWithTag("profile_screen_heading", useUnmergedTree = true)
             .assertIsFocused()
-        composeTestRule.onNodeWithContentDescription("Назад")
-            .performClick()
+        composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeTestRule.waitUntil(timeoutMillis = NAV_TIMEOUT_MS) {
             composeTestRule.onAllNodesWithTag("settings_Profile")
                 .fetchSemanticsNodes()

@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui
 import android.app.Application
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -44,7 +45,11 @@ class ListenShelvesScreenTest {
     private val heroIds = mutableListOf<String?>()
     private var browseClicks = 0
 
-    private fun showScreen() {
+    private fun showScreen(
+        playingBookId: String? = null,
+        onPlay: (String) -> Unit = {},
+        onPause: () -> Unit = {},
+    ) {
         compose.setContent {
             val scope = rememberCoroutineScope()
             val shelves = remember(scope) {
@@ -63,7 +68,9 @@ class ListenShelvesScreenTest {
                     shelves = shelves,
                     onHeroChanged = { heroIds.add(it?.id) },
                     onBookClick = {},
-                    onPlayClick = {},
+                    playingBookId = playingBookId,
+                    onHeroPause = { onPause() },
+                    onPlayClick = { onPlay(it.id) },
                     onBrowseClick = { browseClicks++ },
                     onImportClick = {},
                     onDismissBook = shelves::dismissBook,
@@ -117,23 +124,37 @@ class ListenShelvesScreenTest {
     }
 
     @Test
-    fun `one tap crosses absent shelves and the reverse arrow restores the row`() {
+    fun `hero stays first while ordinary shelves can still swap both ways`() {
         showScreen()
         val progress = TestDataFactory.seedPlaybackProgress(listOf(book)).single().copy(lastListenedAt = now)
         publish(listOf(LibraryBook(book, progress, cumulativePositionSeconds = 30L, totalDurationSeconds = 3600L)))
         openSheet()
         compose.onNodeWithTag("listen_shelf_up_HERO").assertIsNotEnabled()
         compose.onNodeWithTag("listen_shelf_down_SHORT").assertIsNotEnabled()
-        click("listen_shelf_down_HERO")
+        compose.onNodeWithTag("listen_shelf_down_HERO").assertIsNotEnabled()
+        compose.onNodeWithTag("listen_shelf_up_TRAVEL").assertIsNotEnabled()
+        click("listen_shelf_down_TRAVEL")
+        compose.onNodeWithTag("listen_shelf_up_SHORT").assertIsNotEnabled()
+        click("listen_shelf_up_TRAVEL")
         compose.onNodeWithTag("listen_shelf_up_TRAVEL").assertIsNotEnabled()
         closeSheet()
         compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true).assertIsDisplayed()
+    }
 
-        openSheet()
-        compose.onNodeWithTag("listen_shelf_up_TRAVEL").assertIsNotEnabled()
-        click("listen_shelf_up_HERO")
-        compose.onNodeWithTag("listen_shelf_up_HERO").assertIsNotEnabled()
-        closeSheet()
+    @Test
+    fun `playing another book keeps resume on the hero`() {
+        var resumed: String? = null
+        var pauses = 0
+        showScreen(playingBookId = "other-${book.id}", onPlay = { resumed = it }, onPause = { pauses++ })
+        val progress = TestDataFactory.seedPlaybackProgress(listOf(book)).single().copy(lastListenedAt = now)
+        publish(listOf(LibraryBook(book, progress, cumulativePositionSeconds = 30L, totalDurationSeconds = 3600L)))
+        compose.onNodeWithTag("hero_play")
+            .assertContentDescriptionEquals(app.getString(R.string.a11y_resume_work, book.title))
+            .performClick()
+        compose.runOnIdle {
+            assertEquals(book.id, resumed)
+            assertEquals(0, pauses)
+        }
     }
 
     @Test

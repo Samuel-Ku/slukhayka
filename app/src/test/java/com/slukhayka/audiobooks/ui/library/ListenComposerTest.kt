@@ -306,7 +306,7 @@ class ListenComposerTest {
     // --- prefs: order / hidden / dismissed ----------------------------------
 
     @Test
-    fun `user order wins over the default priority`() {
+    fun `legacy order cannot move the hero below travel`() {
         val all = listOf(
             card(book("a", "Книга", totalDurationSeconds = 10 * 3600L), progress("a", position = 100L, lastListenedAt = NOW)),
             card(book("c", "Офлайн", isDownloaded = true, totalDurationSeconds = 10 * 3600L))
@@ -320,7 +320,7 @@ class ListenComposerTest {
         )
 
         assertEquals(
-            listOf(ListenComposer.BlockId.TRAVEL, ListenComposer.BlockId.HERO),
+            listOf(ListenComposer.BlockId.HERO, ListenComposer.BlockId.TRAVEL),
             blocks.map { it.id }
         )
     }

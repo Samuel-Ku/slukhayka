@@ -13,7 +13,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.slukhayka.audiobooks.MainActivity
-import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.SelectedTab
 import java.io.File
@@ -327,12 +326,11 @@ class SettingsNavigationTest {
             "AppLocale" to "app_locale_screen_heading"
         )
         routes.forEach { (destination, heading) ->
-            repeat(3) { backMethod ->
+            repeat(2) { backMethod ->
                 rule.onNodeWithTag("settings_$destination").performScrollTo().performClick()
                 waitFor(heading)
+                rule.onNodeWithTag("settings_back", useUnmergedTree = true).assertDoesNotExist()
                 if (backMethod == 0) {
-                    rule.onNodeWithContentDescription(rule.activity.getString(R.string.action_back)).performClick()
-                } else if (backMethod == 1) {
                     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
                 } else {
                     if (gestureNavigation()) {

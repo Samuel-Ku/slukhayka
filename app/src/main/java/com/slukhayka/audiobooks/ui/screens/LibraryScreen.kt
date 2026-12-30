@@ -3476,7 +3476,8 @@ internal fun LibrarySavedSectionHeader(
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag(testTag),
+            .testTag(testTag)
+            .semantics { heading() },
     )
 }
 

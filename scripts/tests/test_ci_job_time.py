@@ -72,7 +72,7 @@ EXPECTED_CLAIMS = (
 EXPECTED_WINDOW = 5
 EXPECTED_RATIO = 2
 EXPECTED_LIMIT = 480
-EXPECTED_COMMAND = ("python3", "-m", "unittest", "discover", "-s", "scripts/tests",
+EXPECTED_COMMAND = ("python3", "-m", "scripts.parallel_unittest", "discover", "-s", "scripts/tests",
                     "-p", "test_*.py")
 
 # Рядки фікстури: перший несе ліміт, другий — локальний вимір із навантаженням.

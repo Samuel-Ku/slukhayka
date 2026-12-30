@@ -1095,7 +1095,7 @@ jobs:
 
       - name: Run the script unit tests
         if: steps.receipt.outputs.verified != 'true'
-        run: python3 -m unittest discover -s scripts/tests -p "test_*.py"
+        run: python3 -m scripts.parallel_unittest discover -s scripts/tests -p "test_*.py"
 
   # Back on PRs (2026-09): the journey failed 6/6 and was made push-only to
   # stop a constant red mark on pull requests. The cause is fixed — the 40dp

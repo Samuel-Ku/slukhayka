@@ -10,6 +10,7 @@ import com.slukhayka.audiobooks.data.authors.RoomAuthorIndex
 import com.slukhayka.audiobooks.data.EditionId
 import com.slukhayka.audiobooks.data.HASH_BUFFER_SIZE
 import com.slukhayka.audiobooks.data.contentHashOf
+import com.slukhayka.audiobooks.data.sharedAudioOwnership
 import com.slukhayka.audiobooks.data.sha256Hex
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.listening.WorkRelationshipsSync
@@ -1125,65 +1126,69 @@ class LibraryImport(
             // book is incompatible with the new topology. Stage unshared local
             // copies first: a failed Room transaction can restore them, and only
             // a successful transaction makes their deletion final.
-            val sourceIds = dao.getSourcesForBookSync(bookId).map { it.id }.toSet()
-            val stagedFiles = mutableListOf<Pair<File, File>>()
-            var committed = false
-            try {
-                val staged = dao.getTracksForBookSync(bookId)
-                    .mapNotNull { it.localFilePath }
-                    .distinct()
-                    .all { path ->
-                        val referencedOutsideBook = dao.getTracksByFilePath(path).any { it.sourceId !in sourceIds }
-                        if (referencedOutsideBook) return@all true
-                        val original = File(path)
-                        if (!original.exists()) return@all true
-                        val quarantined = File("${original.absolutePath}.repair-${UUID.randomUUID()}")
-                        if (!original.renameTo(quarantined)) return@all false
-                        stagedFiles += original to quarantined
-                        true
-                    }
-                if (!staged) {
-                    stagedFiles.asReversed().forEach { (original, quarantined) -> quarantined.renameTo(original) }
-                    return@withContext null
-                }
-
-                val materialized = MetadataAssertions.materializeChaptersAndTracks(
-                    editionId = edition.id,
-                    sourceId = source.id,
-                    bookId = bookId,
-                    bookTitle = book.title,
-                    chapters = detail.chapters
-                )
-                val tracks = materialized.tracks.map { track ->
-                    track.copy(sourceId = source.id, id = MetadataAssertions.trackId(source.id, track.trackIndex))
-                }
-                val duration = MetadataAssertions.normalizeDurationSeconds(detail.totalDurationSeconds)
-                    ?: MetadataAssertions.normalizeDurationSeconds(detail.chapters.sumOf { it.durationSeconds })
-                    ?: 0L
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    dao.replaceConfirmedChapterStructure(bookId, materialized.chapters, tracks, duration, edition)
-                    committed = true
-                    stagedFiles.forEach { (_, quarantined) ->
-                        // A media scanner can briefly hold the renamed file. Retry the
-                        // final unlink before surfacing success; the DB no longer exposes
-                        // the quarantined name, so it must not become a durable cache.
-                        repeat(3) {
-                            if (!quarantined.exists() || quarantined.delete()) return@forEach
+            val repaired = sharedAudioOwnership.withLock {
+                val sourceIds = dao.getSourcesForBookSync(bookId).map { it.id }.toSet()
+                val stagedFiles = mutableListOf<Pair<File, File>>()
+                var committed = false
+                try {
+                    val staged = dao.getTracksForBookSync(bookId)
+                        .mapNotNull { it.localFilePath }
+                        .distinct()
+                        .all { path ->
+                            val referencedOutsideBook = dao.getTracksByFilePath(path).any { it.sourceId !in sourceIds }
+                            if (referencedOutsideBook) return@all true
+                            val original = File(path)
+                            if (!original.exists()) return@all true
+                            val quarantined = File("${original.absolutePath}.repair-${UUID.randomUUID()}")
+                            if (!original.renameTo(quarantined)) return@all false
+                            stagedFiles += original to quarantined
+                            true
                         }
-                        Log.e("LibraryImport", "Could not delete repaired local copy after retries: ${quarantined.name}")
+                    if (!staged) {
+                        stagedFiles.asReversed().forEach { (original, quarantined) -> quarantined.renameTo(original) }
+                        return@withContext null
                     }
-                    val repaired = dao.getAudiobookById(bookId)?.toAudiobookEntity()
-                    if (repaired != null) onChapterStructureCommitted(repaired)
-                    repaired
+
+                    val materialized = MetadataAssertions.materializeChaptersAndTracks(
+                        editionId = edition.id,
+                        sourceId = source.id,
+                        bookId = bookId,
+                        bookTitle = book.title,
+                        chapters = detail.chapters
+                    )
+                    val tracks = materialized.tracks.map { track ->
+                        track.copy(sourceId = source.id, id = MetadataAssertions.trackId(source.id, track.trackIndex))
+                    }
+                    val duration = MetadataAssertions.normalizeDurationSeconds(detail.totalDurationSeconds)
+                        ?: MetadataAssertions.normalizeDurationSeconds(detail.chapters.sumOf { it.durationSeconds })
+                        ?: 0L
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        dao.replaceConfirmedChapterStructure(bookId, materialized.chapters, tracks, duration, edition)
+                        committed = true
+                        stagedFiles.forEach { (_, quarantined) ->
+                            // A media scanner can briefly hold the renamed file. Retry the
+                            // final unlink before surfacing success; the DB no longer exposes
+                            // the quarantined name, so it must not become a durable cache.
+                            repeat(3) {
+                                if (!quarantined.exists() || quarantined.delete()) return@forEach
+                            }
+                            Log.e("LibraryImport", "Could not delete repaired local copy after retries: ${quarantined.name}")
+                        }
+                        dao.getAudiobookById(bookId)?.toAudiobookEntity()
+                    }
+                } catch (error: Exception) {
+                    // Ownership reads and materialisation may also be cancelled after
+                    // a previous file was quarantined. Restore only before Room commit.
+                    if (!committed) {
+                        stagedFiles.asReversed().forEach { (original, quarantined) -> quarantined.renameTo(original) }
+                    }
+                    throw error
                 }
-            } catch (error: Exception) {
-                // Ownership reads and materialisation may also be cancelled after
-                // a previous file was quarantined. Restore only before Room commit.
-                if (!committed) {
-                    stagedFiles.asReversed().forEach { (original, quarantined) -> quarantined.renameTo(original) }
-                }
-                throw error
             }
+            if (repaired != null) withContext(kotlinx.coroutines.NonCancellable) {
+                onChapterStructureCommitted(repaired)
+            }
+            repaired
         }
     }
 

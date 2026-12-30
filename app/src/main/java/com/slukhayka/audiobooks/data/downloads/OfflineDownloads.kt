@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.contentHashOf
+import com.slukhayka.audiobooks.data.adoptSharedAudio
+import com.slukhayka.audiobooks.data.sharedAudioOwnership
+import kotlinx.coroutines.sync.withLock
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.privacy.PacingPolicy
@@ -585,39 +588,26 @@ class OfflineDownloads(
                                     if (track.contentHash == null) computedHash = computeHash(targetFile)
                                 } else {
                                     // Check URL-based reuse before network (spec-37 T2).
-                                    var urlReused = false
                                     val existingByUrl = dao.getDownloadedTrackByUrl(track.url)
-                                    if (existingByUrl != null && existingByUrl.id != track.id && existingByUrl.localFilePath != null) {
-                                        val existingFile = File(existingByUrl.localFilePath)
-                                        if (existingFile.exists() && existingFile.length() > 100) {
-                                            val existingHash = existingByUrl.contentHash ?: computeHash(existingFile)?.also {
-                                                ensureCurrentRun()
-                                                dao.updateTrackContentHash(existingByUrl.id, it)
-                                            }
-                                            // Share the file without network request.
+                                    if (existingByUrl != null && dao.adoptSharedAudio(track, existingByUrl) {
                                             ensureCurrentRun()
                                             ensureDownloadPermitted(playableChapter.sourceId ?: sourceId, playableChapter)
-                                            dao.updateTrackDownloadState(track.id, true, existingFile.absolutePath)
-                                            if (existingHash != null) {
-                                                ensureCurrentRun()
-                                                dao.updateTrackContentHash(track.id, existingHash)
-                                            }
-                                            chapterOk = true
-                                            isReused = true
-                                            urlReused = true
-                                            // Clean any stale temp.
-                                            if (tempFile.exists()) {
-                                                try { tempFile.delete() } catch (_: Exception) {}
-                                            }
+                                        }) {
+                                        chapterOk = true
+                                        isReused = true
+                                        val existingHash = existingByUrl.contentHash
+                                            ?: computeHash(File(requireNotNull(existingByUrl.localFilePath)))
+                                        if (existingHash != null) {
+                                            ensureCurrentRun()
+                                            dao.updateTrackContentHash(track.id, existingHash)
                                         }
-                                    }
-                                    if (!urlReused) {
-                                        // Need to download — ensure stale files are gone.
                                         if (tempFile.exists()) {
                                             try { tempFile.delete() } catch (_: Exception) {}
                                         }
-                                        if (targetFile.exists() && targetFile.length() <= 100) {
-                                            try { targetFile.delete() } catch (_: Exception) {}
+                                    } else {
+                                        // Need to download — ensure stale files are gone.
+                                        if (tempFile.exists()) {
+                                            try { tempFile.delete() } catch (_: Exception) {}
                                         }
                                         // #387: adopt a kept partial from a previous run
                                         // under this run's session temp. The resume temp
@@ -757,38 +747,44 @@ class OfflineDownloads(
                                                         // Keep uncommitted audio under this generation's temp
                                                         // name throughout hashing and database lookups.
                                                         computedHash = computeHash(tempFile)
-                                                        val duplicateFile = computedHash?.let { hash ->
+                                                        val duplicate = computedHash?.let { hash ->
                                                             ensureCurrentRun()
                                                             dao.getTrackByContentHash(hash)
-                                                                ?.takeIf { it.id != track.id }
-                                                                ?.localFilePath?.let(::File)
-                                                                ?.takeIf { it.exists() && it.absolutePath != targetFile.absolutePath }
                                                         }
                                                         ensureCurrentRun()
                                                         ensureDownloadPermitted(trackSourceId, playableChapter)
-                                                        if (duplicateFile != null) {
-                                                            dao.updateTrackDownloadState(track.id, true, duplicateFile.absolutePath)
+                                                        if (duplicate != null && duplicate.localFilePath != targetFile.absolutePath &&
+                                                            dao.adoptSharedAudio(track, duplicate) {
+                                                                ensureCurrentRun()
+                                                                ensureDownloadPermitted(trackSourceId, playableChapter)
+                                                            }) {
                                                             tempFile.delete()
                                                             isShared = true
                                                             chapterOk = true
                                                         } else {
-                                                            chapterOk = synchronized(resumeLock) {
-                                                                if (!isCurrentGeneration(bookId, generation)) {
-                                                                    throw CancellationException("Superseded download")
+                                                            chapterOk = sharedAudioOwnership.withLock {
+                                                                ensureCurrentRun()
+                                                                if (targetFile.exists() && dao.getTracksByFilePath(targetFile.absolutePath).any { it.id != track.id }) {
+                                                                    throw java.io.IOException("Audio file already shared")
                                                                 }
-                                                                ensureDownloadPermitted(trackSourceId, playableChapter)
-                                                                if (targetFile.exists()) targetFile.delete()
-                                                                if (!tempFile.renameTo(targetFile)) {
-                                                                    throw java.io.IOException("Could not publish downloaded audio")
-                                                                }
-                                                                val length = targetFile.length()
-                                                                val ready = length > 100 && (expected == null || expected < 0 || length == expected)
-                                                                if (!ready || !sourceCatalog.isDownloadContentAllowed(playableChapter)) {
-                                                                    targetFile.delete()
-                                                                    false
-                                                                } else {
-                                                                    publishedFreshBytes = true
-                                                                    true
+                                                                synchronized(resumeLock) {
+                                                                    if (!isCurrentGeneration(bookId, generation)) {
+                                                                        throw CancellationException("Superseded download")
+                                                                    }
+                                                                    ensureDownloadPermitted(trackSourceId, playableChapter)
+                                                                    if (targetFile.exists()) targetFile.delete()
+                                                                    if (!tempFile.renameTo(targetFile)) {
+                                                                        throw java.io.IOException("Could not publish downloaded audio")
+                                                                    }
+                                                                    val length = targetFile.length()
+                                                                    val ready = length > 100 && (expected == null || expected < 0 || length == expected)
+                                                                    if (!ready || !sourceCatalog.isDownloadContentAllowed(playableChapter)) {
+                                                                        targetFile.delete()
+                                                                        false
+                                                                    } else {
+                                                                        publishedFreshBytes = true
+                                                                        true
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -866,6 +862,15 @@ class OfflineDownloads(
                                 chapterOk = false
                             }
                             ensureCurrentRun()
+                            if (!isReused && !isShared && track != null) {
+                                sharedAudioOwnership.withLock {
+                                    ensureCurrentRun()
+                                    // A previously ready target may have lost its last owner while we hashed it.
+                                    chapterOk = chapterOk && targetFile.isFile && targetFile.canRead() &&
+                                        targetFile.length() > READY_FILE_MIN_BYTES
+                                    dao.updateTrackDownloadState(track.id, chapterOk, if (chapterOk) targetFile.absolutePath else null)
+                                }
+                            }
                             if (chapterOk && !isReused && track != null) {
                                 computedHash?.let { dao.updateTrackContentHash(track.id, it) }
                             }
@@ -921,44 +926,6 @@ class OfflineDownloads(
                                 progress = currentProgress,
                                 state = DownloadState.DOWNLOADING
                             )
-                            // ADR-0007: download state lives on the TRACK rows — the
-                            // chapter rows never change on download.
-                            // For URL-reused chapters we already updated the track; for
-                            // hash-shared we also already updated; for fresh downloads
-                            // we need to set the path (which may now be a shared path).
-                            if (!isReused) {
-                                // For non-reused, we set the path to targetFile if ok,
-                                // but if it was hash-shared, the path is already the dup's path.
-                                // To avoid overwriting the shared path, only update if not already shared.
-                                if (!isShared) {
-                                    track?.let {
-                                        ensureCurrentRun()
-                                        dao.updateTrackDownloadState(
-                                            it.id,
-                                            isDownloaded = chapterOk,
-                                            filePath = if (chapterOk) targetFile.absolutePath else null
-                                        )
-                                    }
-                                }
-                                // For hash-shared, the track already points to dup file; nothing more.
-                                // But ensure hash is stored (already done above).
-                                if (isShared) {
-                                    // Already updated to dup path; ensure we don't overwrite
-                                }
-                            } else {
-                                // Reused via URL: track already updated to existing file path above.
-                                // No further update needed, but ensure progress already handled.
-                            }
-                            // For already-existed case, we already ensured hash and chapterOk, but track still needs to be marked as downloaded if not already?
-                            // That case had targetFile exists, so track should already be marked downloaded from previous run. However, if this is a fresh book whose target was already present from a previous download of same book (re-download), we marked chapterOk true but didn't update track. The track may already be marked downloaded, but we should ensure.
-                            if (chapterOk && targetFile.exists() && track != null) {
-                                // If track was already downloaded but hash missing, we already stored hash.
-                                // Ensure track points to file if it was previously null (e.g., after clear but file remains? Not possible).
-                                if (dao.getTrackLocalFilePath(bookId, track.id) == null) {
-                                    ensureCurrentRun()
-                                    dao.updateTrackDownloadState(track.id, true, targetFile.absolutePath)
-                                }
-                            }
                         }
                     }
                 }
@@ -978,21 +945,7 @@ class OfflineDownloads(
                     val duplicate = dao.getTrackByContentHash(hash) ?: continue
                     if (duplicate.id == myTrack.id) continue
                     if (duplicate.localFilePath == null || duplicate.localFilePath == myTrack.localFilePath) continue
-                    val dupFile = File(duplicate.localFilePath)
-                    val myFile = myTrack.localFilePath?.let { File(it) }
-                    if (dupFile.exists() && myFile != null && myFile.exists() && myFile.absolutePath != dupFile.absolutePath) {
-                        // Prefer the older file (duplicate) as canonical.
-                        ensureCurrentRun()
-                        dao.updateTrackDownloadState(myTrack.id, true, dupFile.absolutePath)
-                        if (dao.getTracksByFilePath(myFile.absolutePath).isEmpty()) myFile.delete()
-                        // Count as shared if not already counted? This post-pass sharing
-                        // should be reflected in the result if it wasn't already.
-                        // To avoid double-counting, only increment if myTrack was
-                        // previously counted as downloadedNew.
-                        // For simplicity, we don't adjust counters here; the per-chapter
-                        // hash sharing already counted. This post-pass is for consistency
-                        // of files, not for result reporting.
-                    }
+                    dao.adoptSharedAudio(myTrack, duplicate, releasePrevious = true) { ensureCurrentRun() }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1318,8 +1271,10 @@ class OfflineDownloads(
         return entry?.downloadState == DownloadState.PAUSED
     }
 
-    private suspend fun removeTrackCopy(track: SourceTrackEntity) {
-        val path = track.localFilePath
+    private suspend fun removeTrackCopy(track: SourceTrackEntity) = sharedAudioOwnership.withLock {
+        val current = dao.getTrackById(track.id) ?: return@withLock
+        if (current.sourceId != track.sourceId) return@withLock
+        val path = current.localFilePath
         // A failed lookup must leave both the file and its owner intact.
         val lastCopy = path != null && dao.getTracksByFilePath(path).none { it.id != track.id }
         dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
@@ -1546,38 +1501,40 @@ class OfflineDownloads(
     suspend fun clearAllAudioCache() {
         val baseDir = resolveBaseDir()
         withContext(Dispatchers.IO) {
-            if (baseDir != null) {
-                // Phase 2.5 hotfix (HI-002 / PERF-015): same constant as
-                // getAudioCacheSizeBytes and downloadAudiobookOffline.
-                val audioDir = File(baseDir, OFFLINE_AUDIO_DIR)
-                if (audioDir.exists()) {
-                    audioDir.deleteRecursively()
+            sharedAudioOwnership.withLock {
+                if (baseDir != null) {
+                    // Phase 2.5 hotfix (HI-002 / PERF-015): same constant as
+                    // getAudioCacheSizeBytes and downloadAudiobookOffline.
+                    val audioDir = File(baseDir, OFFLINE_AUDIO_DIR)
+                    if (audioDir.exists()) {
+                        audioDir.deleteRecursively()
+                    }
                 }
-            }
-            for (book in dao.getAllAudiobooksOnce()) {
-                val localSourceIds = dao.getSourcesForBookSync(book.id)
-                    .filter { it.type == LOCAL_SOURCE_TYPE }
-                    .map { it.id }
-                    .toSet()
-                val tracks = dao.getTracksForBookSync(book.id)
-                for (track in tracks) {
-                    // A local copy is not a download: it keeps its path and its
-                    // state even when it shares the book with source tracks.
-                    if (track.sourceId in localSourceIds) continue
-                    dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
-                }
-                // A LOCAL-ONLY book is not this action's business at all. Every
-                // other book is reset — including one whose download flag was
-                // set before its track rows existed (the pre-#1163 shape).
-                val localOnly = localSourceIds.isNotEmpty() &&
-                    tracks.none { it.sourceId !in localSourceIds }
-                if (!localOnly) {
-                    dao.updateDownloadStateWithState(
-                        book.id,
-                        isDownloaded = false,
-                        progress = 0f,
-                        state = DownloadState.IDLE
-                    )
+                for (book in dao.getAllAudiobooksOnce()) {
+                    val localSourceIds = dao.getSourcesForBookSync(book.id)
+                        .filter { it.type == LOCAL_SOURCE_TYPE }
+                        .map { it.id }
+                        .toSet()
+                    val tracks = dao.getTracksForBookSync(book.id)
+                    for (track in tracks) {
+                        // A local copy is not a download: it keeps its path and its
+                        // state even when it shares the book with source tracks.
+                        if (track.sourceId in localSourceIds) continue
+                        dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
+                    }
+                    // A LOCAL-ONLY book is not this action's business at all. Every
+                    // other book is reset — including one whose download flag was
+                    // set before its track rows existed (the pre-#1163 shape).
+                    val localOnly = localSourceIds.isNotEmpty() &&
+                        tracks.none { it.sourceId !in localSourceIds }
+                    if (!localOnly) {
+                        dao.updateDownloadStateWithState(
+                            book.id,
+                            isDownloaded = false,
+                            progress = 0f,
+                            state = DownloadState.IDLE
+                        )
+                    }
                 }
             }
         }

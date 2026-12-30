@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.data.entries
 
 import android.util.Log
+import com.slukhayka.audiobooks.data.sharedAudioOwnership
+import kotlinx.coroutines.sync.withLock
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookRow
@@ -317,23 +319,24 @@ class LibraryEntries(
         dao.getAudiobookById(bookId)?.mergeKey?.takeIf { it.isNotBlank() }?.let { key ->
             runCatching { workRelationshipsSync?.pushTombstone(key) }
         }
-        // ADR-0007: the physical copies live on the TRACK rows.
-        val paths = dao.getTracksForBookSync(bookId).mapNotNull { it.localFilePath }.distinct()
         dao.deleteChaptersForBook(bookId)
         dao.deleteBookmarksForBook(bookId)
         dao.deletePlaybackProgressForBook(bookId)
         // Tracks FIRST — deleteTracksForBook joins the sources table, so the
         // source rows must still exist while it runs (otherwise orphaned track
         // rows would survive the cascade).
-        dao.deleteTracksForBook(bookId)
-        for (path in paths) {
-            // URL and content deduplication can leave another book using the same file.
-            if (dao.getTracksByFilePath(path).isNotEmpty()) continue
-            try {
-                val file = File(path)
-                if (file.exists()) file.delete()
-            } catch (e: Exception) {
-                Log.w("LibraryEntries", "Failed to delete file $path", e)
+        sharedAudioOwnership.withLock {
+            val paths = dao.getTracksForBookSync(bookId).mapNotNull { it.localFilePath }.distinct()
+            dao.deleteTracksForBook(bookId)
+            for (path in paths) {
+                // URL and content deduplication can leave another book using the same file.
+                if (dao.getTracksByFilePath(path).isNotEmpty()) continue
+                try {
+                    val file = File(path)
+                    if (file.exists()) file.delete()
+                } catch (e: Exception) {
+                    Log.w("LibraryEntries", "Failed to delete file $path", e)
+                }
             }
         }
         dao.deleteSourcesForBook(bookId)

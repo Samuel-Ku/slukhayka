@@ -2592,13 +2592,14 @@ interface AudiobookDao {
     )
     fun observeLibraryAuthorIndex(): Flow<List<AuthorSummary>>
 
+    // IN collapses matching aliases before counting. work_facets has one row per workId.
     @Query(
-        "SELECT a.id, a.displayName, a.normalizedName, COUNT(DISTINCT wf.workId) AS workCount " +
-            "FROM author_aliases aa INDEXED BY index_author_aliases_normalizedAlias " +
-            "JOIN author_facets a ON a.id=aa.authorId " +
-            "JOIN work_facets wf ON wf.canonicalAuthorId=a.id " +
-            "WHERE aa.normalizedAlias >= :lowerBound AND aa.normalizedAlias < :upperBound " +
-            "GROUP BY a.id, a.displayName, a.normalizedName " +
+        "SELECT a.id, a.displayName, a.normalizedName, " +
+            "(SELECT COUNT(*) FROM work_facets wf WHERE wf.canonicalAuthorId=a.id) AS workCount " +
+            "FROM author_facets a WHERE a.id IN (" +
+            "SELECT aa.authorId FROM author_aliases aa INDEXED BY index_author_aliases_normalizedAlias " +
+            "WHERE aa.normalizedAlias >= :lowerBound AND aa.normalizedAlias < :upperBound) " +
+            "AND EXISTS (SELECT 1 FROM work_facets wf WHERE wf.canonicalAuthorId=a.id) " +
             "ORDER BY a.normalizedName ASC, a.id ASC LIMIT :limit"
     )
     suspend fun searchAuthors(lowerBound: String, upperBound: String, limit: Int): List<AuthorSummary>

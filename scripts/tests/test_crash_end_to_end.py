@@ -20,9 +20,9 @@ class CrashEndToEndTest(unittest.TestCase):
             "context": {"app_visibility": "background", "playback_state": "playing", "playback_service": "started", "audio_origin": "remote", "cast_active": False},
         }))
         contract = {
-            "red_command": "python3 -m unittest ExampleTest", "red_exit_code": 1,
+            "red_command": "python3 -m unittest example.ExampleTest.test_regression", "red_exit_code": 1,
             "reproduction": "Use the minimal exit fixture.", "hypotheses": ["A", "B", "C"],
-            "evidence": ["The named test was red."], "regression_test": "ExampleTest", "cleanup_plan": "Remove temporary instrumentation.",
+            "evidence": ["The named test was red."], "regression_test": "example.ExampleTest.test_regression", "cleanup_plan": "Remove temporary instrumentation.",
         }
 
         def proven_worker(value):
@@ -31,7 +31,7 @@ class CrashEndToEndTest(unittest.TestCase):
         diagnoses = diagnose_batch({"diagnose": [group], "retained": []}, proven_worker)
         publisher = FakeIssuePublisher()
         publish_queue({"diagnose": [group], "retained": []}, publisher, diagnoses)
-        red = lambda args, **kwargs: type("Result", (), {"returncode": 1})()
+        red = lambda args, **kwargs: type("Result", (), {"returncode": 1, "stderr": 'FAIL: test_regression (example.ExampleTest.test_regression)\nRan 1 test in 0.001s\nFAILED (failures=1)\n'})()
         implementation = gate_contract(42, contract, False, red)
 
         self.assertEqual(["ready-for-agent"], publisher.issues[0].labels)

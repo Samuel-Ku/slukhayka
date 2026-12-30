@@ -72,6 +72,16 @@ class HttpFetcherSearchCancellationTest {
         override fun clone(): Call = ReadingCall(original)
     }
 
+    @Test
+    fun `a body read failure after successful headers marks the walk incomplete`() = runBlocking {
+        val fetcher = object : HttpFetcher() {
+            override fun createTextCall(request: Request): Call = ReadingCall(request).also { it.cancel() }
+        }
+        val result = SourceRequestStatus.observe { fetcher.getText("https://fixture.example/search") }
+        assertEquals("", result.value)
+        assertTrue(result.incomplete)
+    }
+
     @Test(timeout = 10_000)
     fun `only last search subscriber cancels HTTP while its response body is blocked`() = runBlocking {
         val created = java.util.concurrent.atomic.AtomicReference<ReadingCall>()

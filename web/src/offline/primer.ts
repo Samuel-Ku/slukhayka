@@ -36,6 +36,10 @@ export interface PrimerCache {
   delete(request: RequestInfo): Promise<boolean>
 }
 
+function cacheUrl(key: Request | string): string {
+  return typeof key === 'string' ? key : key.url
+}
+
 export class OfflineAudioPrimer {
   private readonly fetchImpl: typeof fetch
   private readonly cacheStorage: CacheStorage | null
@@ -61,8 +65,7 @@ export class OfflineAudioPrimer {
       if (existing !== undefined) return
       const response = await this.fetchImpl(relayUrl)
       if (!shouldCacheResponse(relayUrl, response.status, response.headers.get('Range'))) return
-      await cache.put(relayUrl, response.clone())
-      await this.evictIfOver(cache)
+      await storeAudio(cache, relayUrl, response.clone())
     } catch {
       // degrade-never: a refused prime is not a failure the player must know
     }
@@ -87,7 +90,7 @@ export class OfflineAudioPrimer {
       const keys = await cache.keys()
       const urls = new Set<string>()
       for (const key of keys) {
-        const target = relayTargetOf(String(key))
+        const target = relayTargetOf(cacheUrl(key))
         if (target !== null) urls.add(target)
       }
       return urls
@@ -104,15 +107,12 @@ export class OfflineAudioPrimer {
       return null
     }
   }
+}
 
-  private async evictIfOver(cache: PrimerCache): Promise<void> {
-    try {
-      const keys = (await cache.keys()).map(String)
-      for (const stale of evictToMax(keys, AUDIO_CACHE_MAX_ENTRIES)) {
-        await cache.delete(stale)
-      }
-    } catch {
-      // degrade-never
-    }
+export async function storeAudio(cache: PrimerCache, request: RequestInfo, body: Response): Promise<void> {
+  await cache.put(request, body)
+  const keys = (await cache.keys()).map(cacheUrl)
+  for (const stale of evictToMax(keys, AUDIO_CACHE_MAX_ENTRIES)) {
+    await cache.delete(stale)
   }
 }

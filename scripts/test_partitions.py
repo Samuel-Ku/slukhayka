@@ -141,7 +141,7 @@ def script_test_modules(root: Path, path: str) -> set[str]:
         # (`scripts/factory/dsh-role.py` → `test_factory_dsh_role.py`).
         stem = Path(path).name[:-3].replace("-", "_")
         parent = Path(path).parent.name
-        if stem.startswith("test_"):
+        if path.startswith(SCRIPT_REGISTRY_PREFIX) and stem.startswith("test_"):
             candidates = [f"{stem}.py"]
         else:
             candidates = [f"test_{stem}.py"]
@@ -350,15 +350,12 @@ def select(test_classes: list[TestClass], changed_files: list[str],
     root = root or Path(__file__).resolve().parents[1]
     if not changed_files:
         return {"fullSuite": True, "partitions": {}, "reason": "no changed files"}
-    if any(is_shared_or_unknown(path) for path in changed_files):
-        return {"fullSuite": True, "partitions": {}, "reason": "shared infrastructure changed"}
     if all(is_documentation_only(path) for path in changed_files):
         return {"fullSuite": False, "partitions": {}, "reason": "documentation only"}
 
     selected: dict[str, set[str]] = {}
     checks: set[str] = set()
     modules: set[str] = set()
-    by_fqcn = {test_class.fqcn: test_class for test_class in test_classes}
     for path in changed_files:
         if path.startswith(SCRIPT_CHECK_PREFIX):
             checks.add(SCRIPT_CHECK)
@@ -367,21 +364,36 @@ def select(test_classes: list[TestClass], changed_files: list[str],
                     and path != SCRIPT_REGISTRY_FILE):
                 modules.add(SCRIPT_REGISTRY)
             continue
-        exact_fqcns = changed_test_fqcns(test_classes, path)
-        if exact_fqcns is not None:
-            if not exact_fqcns:
-                return {"fullSuite": True, "partitions": {}, "reason": "unknown changed test"}
-            for fqcn in exact_fqcns:
-                test_class = by_fqcn[fqcn]
-                selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
-            continue
-
         if path.startswith(WEB_CHECK_PREFIX):
             # A web-only diff used to drag the whole Android matrix in through
             # the unknown-path fallback, which is the one answer a lane cannot
             # afford when nothing below web/ needs the JDK. The web tree has
             # its own check in CI; name that check instead.
             checks.add(WEB_CHECK)
+            continue
+
+    # Цілий модуль уже містить `RegistryTest`: обидва імені прогнали б ті самі
+    # одинадцять тестів двічі, і `unittest` цього не зливає.
+    if "scripts.tests.test_fixture_environments" in modules:
+        modules.discard(SCRIPT_REGISTRY)
+    extra = {}
+    if checks:
+        extra["checks"] = sorted(checks)
+    if modules:
+        extra["scriptModules"] = sorted(modules)
+    if any(is_shared_or_unknown(path) for path in changed_files):
+        return {**extra, "fullSuite": True, "partitions": {}, "reason": "shared infrastructure changed"}
+    by_fqcn = {test_class.fqcn: test_class for test_class in test_classes}
+    for path in changed_files:
+        if path.startswith((SCRIPT_CHECK_PREFIX, WEB_CHECK_PREFIX)):
+            continue
+        exact_fqcns = changed_test_fqcns(test_classes, path)
+        if exact_fqcns is not None:
+            if not exact_fqcns:
+                return {**extra, "fullSuite": True, "partitions": {}, "reason": "unknown changed test"}
+            for fqcn in exact_fqcns:
+                test_class = by_fqcn[fqcn]
+                selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
             continue
 
         # In a mixed diff the documentation paths claim nothing; the code paths
@@ -404,7 +416,7 @@ def select(test_classes: list[TestClass], changed_files: list[str],
                 if rendered_by:
                     selected.setdefault("compose-roborazzi", set()).update(rendered_by)
                     continue
-            return {"fullSuite": True, "partitions": {}, "reason": "unmapped changed path"}
+            return {**extra, "fullSuite": True, "partitions": {}, "reason": "unmapped changed path"}
 
         # A change in package P can break a test declared in P or in any
         # package below it, and also one declared in a package above it: a
@@ -424,7 +436,7 @@ def select(test_classes: list[TestClass], changed_files: list[str],
             None,
         )
         if nearest is None:
-            return {"fullSuite": True, "partitions": {}, "reason": "no tests for changed module"}
+            return {**extra, "fullSuite": True, "partitions": {}, "reason": "no tests for changed module"}
         matches = [
             test_class
             for test_class in test_classes
@@ -437,10 +449,6 @@ def select(test_classes: list[TestClass], changed_files: list[str],
         for test_class in matches:
             selected.setdefault(execution_partition(test_class), set()).add(test_class.fqcn)
 
-    # Цілий модуль уже містить `RegistryTest`: обидва імені прогнали б ті самі
-    # одинадцять тестів двічі, і `unittest` цього не зливає.
-    if "scripts.tests.test_fixture_environments" in modules:
-        modules.discard(SCRIPT_REGISTRY)
     surfaces: list[str] = []
     if WEB_CHECK in checks:
         surfaces.append(web_check_description())
@@ -469,10 +477,7 @@ def select(test_classes: list[TestClass], changed_files: list[str],
         },
         "reason": reason,
     }
-    if checks:
-        result["checks"] = sorted(checks)
-    if modules:
-        result["scriptModules"] = sorted(modules)
+    result.update(extra)
     return result
 
 

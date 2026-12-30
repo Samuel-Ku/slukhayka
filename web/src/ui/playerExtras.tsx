@@ -5,7 +5,7 @@
  * create/delete/open. All three are thin views over the pure cores
  * (sleepTimer.ts, bookmarks.ts) — the ADR-0034 two-runtime rule.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AudioEngine } from '../player/audioEngine'
 import { SLEEP_TIMER_OPTIONS, sleepTimerCountdown, type SleepTimerState } from '../player/sleepTimer'
 import type { PlayerBookmark, PlayerBookmarksStore } from '../player/bookmarks'
@@ -179,23 +179,31 @@ export function BookmarksPane({
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const load = (): void => {
-    if (context === null) {
+  const loadId = useRef(0)
+  const load = useCallback(() => {
+    const id = ++loadId.current
+    if (!context) {
       setBookmarks([])
       onCountChange?.(0)
       return
     }
-    void store.forWork(context.workId).then((list) => {
-      setBookmarks(list)
-      onCountChange?.(list.length)
+    void store.forEdition(context.editionId).then((list) => {
+      if (id !== loadId.current) return
+      const compatible = list.filter((bookmark) => bookmark.workId === context.workId)
+      setBookmarks(compatible)
+      onCountChange?.(compatible.length)
     })
-  }
-  useEffect(load, [store, context?.workId, onCountChange])
+  }, [store, context?.workId, context?.editionId, onCountChange])
+  useEffect(() => {
+    load()
+    return () => { loadId.current++ }
+  }, [load])
 
   if (context === null) {
     return <p className="empty-state-message">{t('noBookmarks')}</p>
   }
 
+  const visible = bookmarks.filter((bookmark) => bookmark.editionId === context.editionId && bookmark.workId === context.workId)
   const timeAt = (bookmark: PlayerBookmark): string => formatClock(bookmark.timestampSeconds)
 
   const save = (): void => {
@@ -243,11 +251,11 @@ export function BookmarksPane({
         </button>
         {notice && <span className="bm-notice">{notice}</span>}
       </div>
-      {bookmarks.length === 0 ? (
+      {visible.length === 0 ? (
         <p className="empty-state-message">{t('noBookmarks')}</p>
       ) : (
         <ul className="bm-list">
-          {bookmarks.map((bookmark) => (
+          {visible.map((bookmark) => (
             <li key={bookmark.id} className="bm-row">
               <div className="bm-row-main">
                 <span className="bm-row-time">{timeAt(bookmark)}</span>

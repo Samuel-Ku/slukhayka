@@ -124,7 +124,12 @@ data class PlaybackStarted(
     val bookId: String,
     val chapterIndex: Int,
     val mediaUrl: String,
-    val chapterId: String? = null
+    val chapterId: String? = null,
+    val sourceId: String = "",
+    val providerId: String = "",
+    val sourceUrl: String? = null,
+    val load: Long = 0L,
+    val catalogInstall: Any? = null
 )
 
 /**
@@ -172,6 +177,8 @@ internal interface CastEngineHook {
     fun play()
 
     fun pause()
+
+    fun stopAndClear()
 
     fun seekTo(positionMs: Long)
 
@@ -595,6 +602,9 @@ class AudioPlayerManager(
      * only source of truth for play state and position.
      */
     internal fun activateCastTakeover() {
+        // A pending local resolution or recovery may complete after the receiver takes over.
+        prepareRequestId++
+        prepareTimeoutJob?.cancel()
         releaseAudioEffects()
         shouldAutoPlay = false
         stopActualListening()
@@ -764,6 +774,20 @@ class AudioPlayerManager(
 
     /** The current book's chapter→track pairing (ADR-0007). */
     private var playableChapters: List<SourceCatalog.PlayableChapter> = emptyList()
+
+    private fun replacePlayableQueue(bookId: String, next: List<SourceCatalog.PlayableChapter>) {
+        // CastPlayer and its proxy retain the exact playlist installed at takeover.
+        // Never send an index from a different queue to that receiver.
+        castEngineHook?.takeIf { it.isActive }?.let { hook ->
+            if (_playerState.value.currentBook?.id != bookId || next.size != playableChapters.size ||
+                next.indices.any { i ->
+                    next[i].chapter.id != playableChapters[i].chapter.id ||
+                        next[i].track?.url != playableChapters[i].track?.url
+                }
+            ) hook.stopAndClear()
+        }
+        playableChapters = next
+    }
 
     /** The physical track of the currently loaded chapter (null = no stream). */
     private var currentTrack: SourceTrackEntity? = null
@@ -1132,7 +1156,12 @@ class AudioPlayerManager(
                     bookId = bookId,
                     chapterIndex = _playerState.value.currentChapterIndex,
                     mediaUrl = mediaUrl,
-                    chapterId = _playerState.value.chapters.getOrNull(_playerState.value.currentChapterIndex)?.id
+                    chapterId = _playerState.value.chapters.getOrNull(_playerState.value.currentChapterIndex)?.id,
+                    sourceId = currentTrack?.sourceId.orEmpty(),
+                    providerId = _playerState.value.currentSourceId,
+                    sourceUrl = playableChapters.getOrNull(_playerState.value.currentChapterIndex)?.sourceUrl,
+                    load = loadRequestSequence,
+                    catalogInstall = currentCatalogInstall
                 )
             )
         }
@@ -1224,6 +1253,7 @@ class AudioPlayerManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (isCasting) return
             prepareTimeoutJob?.cancel()
             Log.w("AudioPlayer", "Stream playback error (${error.errorCodeName}) for URL: ${currentTrack?.url}")
             val responseCode = StreamHealPolicy.responseCodeOf(error)
@@ -1597,7 +1627,8 @@ class AudioPlayerManager(
         // #1722 — the 4read session cookie resolved on IO by the caller. The
         // immediate prepare consumes it; null keeps the cached value.
         cookieHeader: String? = null,
-        resumePausedAtEpochMs: Long? = null
+        resumePausedAtEpochMs: Long? = null,
+        catalogInstall: Any? = null
     ) {
         val request = ++structureReloadSequence
         if (expectedChapterStructureVersion != null &&
@@ -1608,6 +1639,7 @@ class AudioPlayerManager(
         checkpointBeforeBookSwitch(book.id)
         resetActualCastReceiverEvidence()
         loadRequestSequence++
+        currentCatalogInstall = catalogInstall
         val requestedChapterId = initialChapterId ?: chapters.getOrNull(initialChapterIndex)?.id
         val loadPlayable = applyCommittedChapterOrder(book.id, playable.ifEmpty {
             chapters.map { SourceCatalog.PlayableChapter(chapter = it, track = null) }
@@ -1630,7 +1662,7 @@ class AudioPlayerManager(
         }
         // ADR-0007: keep the chapter→track pairing for prepare/build; the
         // display list stays the logical chapters.
-        playableChapters = loadPlayable
+        replacePlayableQueue(book.id, loadPlayable)
         var chapterIdx = loadChapters.indexOfFirst { it.id == requestedChapterId }
             .takeIf { it >= 0 } ?: initialChapterIndex.coerceIn(0, (loadChapters.size - 1).coerceAtLeast(0))
         var positionSeconds = initialPositionSeconds
@@ -1795,7 +1827,7 @@ class AudioPlayerManager(
         }
         currentChapter = null
         currentTrack = null
-        playableChapters = emptyList()
+        replacePlayableQueue(book.id, emptyList())
         shouldAutoPlay = false
         pendingResumeSeekMs = -1L
         // A stopped engine ends the listening cycle: the next load starts a
@@ -1823,6 +1855,16 @@ class AudioPlayerManager(
     // A speculative reload can fail while the current engine continues playing.
     private var structureReloadSequence = 0L
     private var loadRequestSequence = 0L
+    private var currentCatalogInstall: Any? = null
+    internal fun captureRetryOwnership(): () -> Boolean {
+        val load = loadRequestSequence
+        val prepare = prepareRequestId
+        return { load == loadRequestSequence && prepare == prepareRequestId }
+    }
+
+    internal fun ownsPlayback(event: PlaybackStarted): Boolean =
+        event.load == loadRequestSequence && event.bookId == _playerState.value.currentBook?.id &&
+            event.sourceId == currentTrack?.sourceId.orEmpty()
 
     private fun reloadAfterStructureChange(book: AudiobookEntity, request: Long) {
         scope.launch(ioDispatcher) {
@@ -1916,12 +1958,13 @@ class AudioPlayerManager(
         }
         // Retain per-chapter fallback choices already installed in this session.
         val installed = playableChapters.associateBy { it.chapter.id }
-        playableChapters = playable.map { fresh ->
+        val next = playable.map { fresh ->
             val old = installed[fresh.chapter.id]
             if (old?.sourceId != null && old.sourceId != fresh.sourceId) {
                 old.copy(chapter = fresh.chapter, track = old.track?.copy(trackIndex = fresh.chapter.chapterIndex))
             } else fresh
         }
+        replacePlayableQueue(bookId, next)
         _playerState.value = state.copy(chapters = playable.map { it.chapter }, currentChapterIndex = index)
         lastPreparedChapterIndex = index
         prepareChapter(index, state.currentPositionMs, state.isPlaying, resetHealBudget = false)
@@ -2098,7 +2141,7 @@ class AudioPlayerManager(
             // resolution is a network extraction, so it runs off the player
             // thread; isBuffering (set above) stays honest and the prepare
             // timeout armed above still bounds the wait.
-            if (YouTubeTracks.isYouTubeWatchUrl(persistedUrl)) {
+            if (!hasLocal && YouTubeTracks.isYouTubeWatchUrl(persistedUrl)) {
                 mp.pause()
                 mp.stop()
                 // Launch on the player's main scope; only the resolution
@@ -2514,24 +2557,25 @@ class AudioPlayerManager(
             _playerState.value = _playerState.value.copy(currentPositionMs = targetMs)
         }
 
+        // A buffering receiver can seek now. Only its status can confirm the new checkpoint.
+        castEngineHook?.takeIf { it.isActive }?.let { hook ->
+            if (_playerState.value.isBuffering) {
+                pendingManualProgressCheckpoint = ManualProgressCheckpoint(prepareRequestId, chapterIdx)
+            } else {
+                saveCurrentProgressToDb()
+            }
+            hook.seekTo(targetMs)
+            return
+        }
+
         // Seek requested while the engine is still preparing/buffering: the
         // player cannot honour it now, so arm the one-shot READY seek instead.
         // Zero also replaces any pending nonzero resume or rebuffer position.
         if (_playerState.value.isBuffering) {
             pendingResumeSeekMs = targetMs
-            if (!isCasting && pendingRewind != null) {
+            if (pendingRewind != null) {
                 pendingManualProgressCheckpoint = ManualProgressCheckpoint(prepareRequestId, chapterIdx)
             }
-            return
-        }
-
-        // Cast keeps its existing receiver protocol; local confirmation follows accepted seek.
-        if (isCasting) saveCurrentProgressToDb()
-
-        // ADR-0024 (#362): a remote seek rides the same history bookkeeping
-        // above; only the engine command routes to the receiver.
-        castEngineHook?.takeIf { it.isActive }?.let { hook ->
-            hook.seekTo(targetMs)
             return
         }
 
@@ -2950,14 +2994,25 @@ class AudioPlayerManager(
         }
     }
 
+    internal fun onCastAutoTransition() {
+        if (isCasting) sleepTimerModule.onChapterCompleted()
+    }
+
     private fun onChapterCompleted(confirmedPositionMs: Long? = null) {
         stopActualListening()
         val nextIdx = _playerState.value.currentChapterIndex + 1
         val chapters = _playerState.value.chapters
+        val state = _playerState.value
+        val finalPosition = confirmedPositionMs?.coerceAtLeast(0L)
+            ?: state.durationMs.takeIf { it > 0L } ?: state.currentPositionMs
+        if (state.isSleepTimerEndOfChapter) {
+            _playerState.value = state.copy(currentPositionMs = finalPosition)
+            sleepTimerModule.onChapterCompleted()
+            if (nextIdx in chapters.indices) return
+        }
         if (nextIdx in chapters.indices) {
             prepareChapter(nextIdx, startPositionMs = 0L, autoPlay = true)
         } else {
-            val finalPosition = confirmedPositionMs?.coerceAtLeast(0L) ?: _playerState.value.durationMs
             _playerState.value = _playerState.value.copy(isPlaying = false, currentPositionMs = finalPosition)
             // Spec-16 T2: reaching the end of the book is a completion — one
             // discrete event per listening cycle (the listener and the progress
@@ -3026,10 +3081,11 @@ class AudioPlayerManager(
                     }
 
                     // Cast ends only on an owned raw receiver FINISHED; UI/site duration is not evidence.
-                    if (!remote && newPos >= state.durationMs) {
+                    if (!remote && !state.isSleepTimerEndOfChapter && state.durationMs > 0L && newPos >= state.durationMs) {
                         onChapterCompleted()
                     } else {
                         _playerState.value = state.copy(currentPositionMs = newPos)
+                        sleepTimerModule.onChapterProgress(state.durationMs, newPos)
                         // A fast player can skip every fifth second between samples.
                         // Leave room for the next tick and the DB's whole-second precision.
                         // An unconfirmed rewind sample is not a scheduled persistence checkpoint.
@@ -3228,6 +3284,7 @@ class AudioPlayerManager(
         structureReloadSequence++
         loadRequestSequence++
         prepareRequestId++
+        castEngineHook?.takeIf { it.isActive }?.stopAndClear()
         // The session is gone: forget the timer state too, not just the ticker.
         sleepTimerModule.reset()
         prepareTimeoutJob?.cancel()

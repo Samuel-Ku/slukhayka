@@ -217,7 +217,7 @@ class ListenPrefsStoreTest {
         assertEquals(
             "the write holds every shelf id, without duplicates",
             ListenComposer.DEFAULT_ORDER.size,
-            movedOrder.toSet().size,
+            movedOrder.size,
         )
         assertEquals(ListenComposer.DEFAULT_ORDER.toSet(), movedOrder.toSet())
         assertEquals("the move survives a process restart", movedOrder, store().order)
@@ -246,8 +246,9 @@ class ListenPrefsStoreTest {
         assertEquals(
             "the write holds every shelf id, without duplicates",
             ListenComposer.DEFAULT_ORDER.size,
-            movedOrder.toSet().size,
+            movedOrder.size,
         )
+        assertEquals(ListenComposer.DEFAULT_ORDER.toSet(), movedOrder.toSet())
         assertEquals("the move survives a process restart", movedOrder, store().order)
     }
 

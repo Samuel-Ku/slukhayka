@@ -553,7 +553,7 @@ GUARDS = (
         edits=(
             Edit(
                 file="scripts/guard_witnesses.py",
-                find="        if edit.file == guard_relative and inside_test(text, edit.find, "
+                find="        if path == guard_path and inside_test(text, edit.find, "
                      "span):\n",
                 replace="        if False:  # mutated\n",
             ),
@@ -881,7 +881,7 @@ GUARDS = (
         edits=(
             Edit(
                 file="scripts/named_boundaries.py",
-                find="            if edit.file == witness_module:\n",
+                find="            if (root / edit.file).resolve() == (root / witness_module).resolve():\n",
                 replace="            if False:  # mutated\n",
             ),
         ),
@@ -993,12 +993,12 @@ GUARDS = (
                 file="scripts/test-changed.sh",
                 find=(
                     "  printf '%s\\n' \"Changed-test selection fell back to the "
-                    "full suite: $reason\"\n"
+                    "full suite: ${mode#full }\"\n"
                     "  run_full_suite\n"
                 ),
                 replace=(
                     "  printf '%s\\n' \"Changed-test selection fell back to the "
-                    "full suite: $reason\"\n"
+                    "full suite: ${mode#full }\"\n"
                     '  exec "$repo_root/scripts/test-all.sh"\n'
                 ),
             ),
@@ -2284,7 +2284,8 @@ def guard_module(root: Path, test: str) -> tuple[Path, tuple[int, int]]:
             continue
         for item in node.body:
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == method:
-                return path, (item.lineno, item.end_lineno or item.lineno)
+                first = item.decorator_list[0] if item.decorator_list else item
+                return path, (first.lineno, item.end_lineno or item.lineno)
         raise GuardError(
             "%s не оголошує %s.%s" % (path.relative_to(root), class_name, method)
         )
@@ -2298,7 +2299,9 @@ def inside_test(text: str, find: str, span: tuple[int, int]) -> bool:
         offset = text.find(find, start)
         if offset < 0:
             return False
-        if span[0] <= text.count("\n", 0, offset) + 1 <= span[1]:
+        first = text.count("\n", 0, offset) + 1
+        last = first + find[:-1].count("\n")
+        if first <= span[1] and last >= span[0]:
             return True
         start = offset + 1
 
@@ -2347,6 +2350,7 @@ def apply_edits(root: Path, guard_relative: str, span: tuple[int, int],
     # mechanism tests in `test_named_boundaries` red on that refusal, and
     # `TMPDIR` on a real path turned all 24 green.
     root = root.resolve()
+    guard_path = (root / guard_relative).resolve()
     for edit in edits:
         path = (root / edit.file).resolve()
         if not path.is_relative_to(root):
@@ -2355,13 +2359,14 @@ def apply_edits(root: Path, guard_relative: str, span: tuple[int, int],
             raise GuardError("мутація %s нічого не змінює: find і replace ті самі" % edit.file)
         if not path.is_file():
             raise GuardError("мутація %s: немає файлу %s" % (edit.file, edit.file))
-        text = texts.get(edit.file)
+        relative = str(path.relative_to(root))
+        text = texts.get(relative)
         if text is None:
             try:
                 text = path.read_text(encoding="utf-8")
             except OSError as error:
                 raise GuardError("мутація %s: %s" % (edit.file, error))
-        if edit.file == guard_relative and inside_test(text, edit.find, span):
+        if path == guard_path and inside_test(text, edit.find, span):
             raise GuardError(
                 "мутація править САМ ТЕСТ сторожа (%s, рядки %d–%d) — «зламай себе, щоб "
                 "довести, що тебе видно» не свідок"
@@ -2373,7 +2378,10 @@ def apply_edits(root: Path, guard_relative: str, span: tuple[int, int],
                 "мутація %s не застосовується: `find` трапляється %d раз(и), а мусить "
                 "рівно раз — код, на який писався запис, змінився" % (edit.file, occurrences)
             )
-        texts[edit.file] = text.replace(edit.find, edit.replace, 1)
+        if path == guard_path and text.count("\n", 0, text.index(edit.find)) + 1 < span[0]:
+            shift = edit.replace.count("\n") - edit.find.count("\n")
+            span = (span[0] + shift, span[1] + shift)
+        texts[relative] = text.replace(edit.find, edit.replace, 1)
     for relative, text in texts.items():
         path = root / relative
         validate(text, path)
@@ -2446,7 +2454,11 @@ def outcome_of(status: int, counts: dict[str, int] | None, output: str) -> Outco
             "прогін виконав %d тест(ів), пропущено %d — виконаного немає, тож вердикту "
             "немає\n%s" % (tests, skipped, tail),
         )
-    if status != 0 or counts["failures"] or counts["errors"]:
+    failed = counts["failures"] > 0 or counts["errors"] > 0
+    if status != int(failed) or any(value < 0 for value in counts.values()):
+        return Outcome("unknown", tests, skipped,
+                       "код %d не узгоджується з артефактом %s\n%s" % (status, counts, tail))
+    if failed:
         return Outcome("red", tests, skipped,
                        "червоний (tests=%d failures=%d errors=%d)\n%s"
                        % (tests, counts["failures"], counts["errors"], tail))

@@ -42,6 +42,14 @@ class AbandonUndoTest {
     }
 
     @Test
+    fun `only the exact absent marker can authorize removing a pass`() {
+        for (note in listOf("x|PLANNED", "0|PLANNED", "|", "0||")) {
+            writeRaw(note)
+            assertNull(note, undo.recall(BOOK_ID))
+        }
+    }
+
+    @Test
     fun `a pass that existed is remembered with its own state`() {
         undo.remember(BOOK_ID, AbandonUndo.BeforeMark(existed = true, state = ReadingState.PLANNED))
 

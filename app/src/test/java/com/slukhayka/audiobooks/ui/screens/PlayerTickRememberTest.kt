@@ -65,6 +65,20 @@ class PlayerTickRememberTest {
     )
 
     @Test
+    fun `old Room emissions cannot replace a newly opened book or its durations`() {
+        val next = state(0L).copy(
+            currentBook = book.copy(id = "b2"),
+            chapters = listOf(chapter(0, 100L).copy(bookId = "b2"))
+        )
+        val observed = mutableListOf<PlayerState>()
+        compose.setContent {
+            val merged = rememberLiveDurationPlayerState(next, book, listOf(chapter(0, 900L)))
+            SideEffect { observed += merged }
+        }
+        compose.runOnIdle { assertSame(next, observed.last()) }
+    }
+
+    @Test
     fun `a position tick does not rebuild the merged duration facts`() {
         val raw = mutableStateOf(state(positionMs = 0L))
         val liveBook = book.copy(totalDurationSeconds = 1_800L)

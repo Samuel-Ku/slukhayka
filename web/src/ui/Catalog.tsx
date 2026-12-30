@@ -66,6 +66,7 @@ import {
 } from "./components";
 import {
   CollectionsIndexPanel,
+  fourreadIndexesAvailable,
   PeopleIndexPanel,
   SeriesIndexPanel,
   Top100IndexPanel,
@@ -143,7 +144,10 @@ export function Catalog({
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
   /** #584 W1.2 — «зберегти»: creates the Library Entry for this Work. */
-  onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => void;
+  onSaveWork?: (
+    work: UnifiedWork,
+    edition: UnifiedEdition
+  ) => Promise<void | false> | void;
   /** #584 W1.3 — tombstones: a hidden Work never returns to Огляд. */
   domainStore?: DomainStore;
   /** #592 W6.1 — the «Для вас» group's data seams. */
@@ -331,7 +335,9 @@ export function Catalog({
   const loadMoreMarker = useRef<HTMLDivElement | null>(null);
   // #584 W1.3 — the listener's deliberate hides: a tombstoned Work never
   // re-enters discovery, whatever the catalog refresh brings back.
-  const [tombstoned, setTombstoned] = useState<ReadonlySet<string>>(new Set());
+  const [tombstoned, setTombstoned] = useState<ReadonlySet<string> | null>(
+    null
+  );
 
   // W3.3 — the facet matcher over the loaded works: durations AND languages
   // compose across dimensions; a real duration only ever comes from the
@@ -351,16 +357,16 @@ export function Catalog({
   // and search Works (a local projection); the UI-only duration and tombstone
   // filters compose on top.
   const visibleWorks = byDurations(
-    sessionState.visibleFeed.filter((work) => !tombstoned.has(work.mergeKey))
+    sessionState.visibleFeed.filter((work) => !tombstoned?.has(work.mergeKey))
   );
   const visibleGenreWorks = filterWorksByLanguage(
     byDurations(
-      (genreWorks ?? []).filter((work) => !tombstoned.has(work.mergeKey))
+      (genreWorks ?? []).filter((work) => !tombstoned?.has(work.mergeKey))
     ),
     contentLanguages
   );
   const visibleSearch = sessionState.visibleSearch.filter(
-    (work) => !tombstoned.has(work.mergeKey)
+    (work) => !tombstoned?.has(work.mergeKey)
   );
   const searchFailed =
     !intentPending &&
@@ -432,7 +438,11 @@ export function Catalog({
   // options. Homepage sections are catalog-grade (24 h); a failure leaves
   // both honestly absent and never breaks the refresh.
   useEffect(() => {
-    if (source !== "all" || query.trim().length >= CATALOG_SEARCH_MIN_CHARS) {
+    if (
+      !fourreadIndexesAvailable() ||
+      source !== "all" ||
+      query.trim().length >= CATALOG_SEARCH_MIN_CHARS
+    ) {
       setCycles(null);
       setGenres(null);
       return;
@@ -495,6 +505,7 @@ export function Catalog({
   useEffect(() => {
     if (
       query.trim().length >= CATALOG_SEARCH_MIN_CHARS ||
+      !fourreadIndexesAvailable() ||
       genreFilter.length === 0
     ) {
       setGenreWorks(null);
@@ -710,46 +721,50 @@ export function Catalog({
                     alignItems: "center",
                   }}
                 >
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("top100", node);
-                    }}
-                    onClick={() => openIndex("top100")}
-                  >
-                    {t("navTop100")}
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("performers", node);
-                    }}
-                    onClick={() => openIndex("performers")}
-                  >
-                    {t("navPerformers")}
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("authors", node);
-                    }}
-                    onClick={() => openIndex("authors")}
-                  >
-                    {t("navAuthors")}
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-chip"
-                    ref={(node) => {
-                      chipRefs.current.set("series", node);
-                    }}
-                    onClick={() => openIndex("series")}
-                  >
-                    {t("navSeries")}
-                  </button>
+                  {fourreadIndexesAvailable() && (
+                    <>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("top100", node);
+                        }}
+                        onClick={() => openIndex("top100")}
+                      >
+                        {t("navTop100")}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("performers", node);
+                        }}
+                        onClick={() => openIndex("performers")}
+                      >
+                        {t("navPerformers")}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("authors", node);
+                        }}
+                        onClick={() => openIndex("authors")}
+                      >
+                        {t("navAuthors")}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-chip"
+                        ref={(node) => {
+                          chipRefs.current.set("series", node);
+                        }}
+                        onClick={() => openIndex("series")}
+                      >
+                        {t("navSeries")}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="nav-chip"
@@ -776,12 +791,13 @@ export function Catalog({
             works !== null &&
             !failed &&
             domainStore !== undefined &&
+            tombstoned !== null &&
             linkStore !== undefined &&
             listening !== undefined &&
             recommendationPrefs !== undefined &&
             participation !== undefined && (
               <ForYouGroup
-                works={works}
+                works={visibleWorks}
                 domainStore={domainStore}
                 linkStore={linkStore}
                 listening={listening}
@@ -1066,7 +1082,10 @@ function UnifiedWorkRow({
   work: UnifiedWork;
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
-  onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => void;
+  onSaveWork?: (
+    work: UnifiedWork,
+    edition: UnifiedEdition
+  ) => Promise<void | false> | void;
 }) {
   const t = useTranslate();
   // Only a listener's choice overrides the current availability ranking.
@@ -1156,11 +1175,7 @@ function UnifiedWorkRow({
         onOpenBook={onOpenBook}
         onPlay={onPlay}
         onSave={
-          onSaveWork === undefined
-            ? undefined
-            : (saved) => {
-                if (!saved) onSaveWork(work, edition);
-              }
+          onSaveWork === undefined ? undefined : () => onSaveWork(work, edition)
         }
       />
       {editions.length > 1 && (
@@ -1221,7 +1236,7 @@ export function CatalogCardRow({
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
   /** #584 W1.2 — the «зберегти» slot renders only when the action is real. */
-  onSave?: (alreadySaved: boolean) => void;
+  onSave?: () => Promise<void | false> | void;
 }) {
   const t = useTranslate();
   // A verdict describes one uninterrupted set of sources. A → empty → A
@@ -1246,6 +1261,8 @@ export function CatalogCardRow({
   const setActionState = (state: CardActionState, sessionSource?: SourceId) =>
     setStatus({ scope: committedScope.current, state, sessionSource });
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [ranking, setRanking] = useState<{
     editionId: string;
     input: UnifiedSource[];
@@ -1553,11 +1570,22 @@ export function CatalogCardRow({
       openAriaLabel={t("openBookAria", { title: card.title })}
       actions={
         <>
+          {saveError && <span role="alert">{saveError}</span>}
           {onSave !== undefined && (
             <button
-              onClick={() => {
-                onSave(saved);
-                setSaved(true);
+              disabled={saving || saved}
+              onClick={async () => {
+                setSaving(true);
+                setSaveError(null);
+                try {
+                  const synced = await onSave();
+                  setSaved(true);
+                  if (synced === false) setSaveError(t("libSyncFailed"));
+                } catch {
+                  setSaveError(t("libSaveFailed"));
+                } finally {
+                  setSaving(false);
+                }
               }}
               aria-label={
                 saved ? t("saveDone") : t("saveAria", { title: card.title })

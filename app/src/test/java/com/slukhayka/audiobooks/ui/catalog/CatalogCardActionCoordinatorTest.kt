@@ -23,6 +23,57 @@ import org.junit.Test
 class CatalogCardActionCoordinatorTest {
 
     @Test
+    fun `superseded saved preparation cannot play`() = checkReplacement(saved = true, duringPrepare = true)
+
+    @Test
+    fun `superseded saved availability write cannot complete the new tap`() = checkReplacement(saved = true)
+
+    @Test
+    fun `superseded raced availability write cannot complete the new tap`() = checkReplacement(saved = false)
+
+    private fun checkReplacement(saved: Boolean, duringPrepare: Boolean = false) = runTest {
+        val old = CatalogCardTarget("old", "Old")
+        val next = CatalogCardTarget("new", "New")
+        val release = CompletableDeferred<Unit>()
+        var reached = false
+        var plays = 0
+        suspend fun stall() = withContext(NonCancellable) {
+            reached = true
+            release.await()
+        }
+        val gateway = object : CatalogCardActionGateway<String> {
+            override suspend fun savedBook(target: CatalogCardTarget): String? {
+                if (target == next) kotlinx.coroutines.awaitCancellation()
+                return if (saved) "saved" else null
+            }
+            override suspend fun sourceCandidates(target: CatalogCardTarget) = listOf(directSource())
+            override suspend fun import(target: CatalogCardTarget, source: SourceEntity) = "imported"
+            override suspend fun open(book: String) = error("unexpected open")
+            override suspend fun prepare(book: String, source: SourceEntity?): Boolean {
+                if (duringPrepare) stall()
+                return true
+            }
+            override suspend fun play(book: String, source: SourceEntity?): Boolean {
+                plays++
+                return true
+            }
+            override suspend fun recordAvailability(book: String, available: Boolean) {
+                if (available) stall()
+            }
+        }
+        val coordinator = CatalogCardActionCoordinator(this, gateway, successfulProbe)
+        coordinator.start(old, CatalogCardAction.PLAY)
+        runCurrent()
+        assertTrue(reached)
+        coordinator.start(next, CatalogCardAction.PLAY)
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(if (duringPrepare) 0 else 1, plays)
+        assertEquals(CatalogCardActionState.Checking(next, CatalogCardAction.PLAY), coordinator.state.value)
+        coordinator.cancel()
+    }
+
+    @Test
     fun `browser recovery validates the selected narration but standalone imports are independent`() = runTest {
         val source = browserSource().source
         val target = CatalogCardTarget("work-1", "Книга", selectedEditionId = "edition-1")

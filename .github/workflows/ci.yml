@@ -290,7 +290,7 @@ jobs:
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # GenreSourceClaimTest reads a fixture from the worker tree.
-          if grep -qE '^web/src/worker/' <<< "$changed" ||
+          if grep -qE '^(web/src/worker/|scripts/e5-assets\.(sh|sha256)$)' <<< "$changed" ||
              grep -qvE '^(web/|docs/|.*\.md$|scripts/|\.github/workflows/release-approved-candidate\.yml$)' <<< "$changed"; then
             echo "android=true" >> "$GITHUB_OUTPUT"
           else
@@ -660,7 +660,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: app/src/main/assets/models/e5
-          key: e5-model-v1
+          key: e5-model-${{ hashFiles('scripts/e5-assets.sha256') }}
 
       - name: Cache Robolectric android-all jars
         if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
@@ -939,13 +939,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: app/src/main/assets/models/e5
-          key: e5-model-v1
+          key: e5-model-${{ hashFiles('scripts/e5-assets.sha256') }}
 
       - name: Download e5 model
         if: needs.classify.outputs.android == 'true'
         run: |
-          assets=app/src/main/assets/models/e5
-          if [[ ! -f "$assets/model.onnx" || ! -f "$assets/tokenizer.json" ]]; then
+          if ! bash scripts/e5-assets.sh verify; then
             ./gradlew :app:downloadE5Model --no-daemon
           fi
 
@@ -1012,13 +1011,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: app/src/main/assets/models/e5
-          key: e5-model-v1
+          key: e5-model-${{ hashFiles('scripts/e5-assets.sha256') }}
 
       - name: Download e5 model
         if: needs.classify.outputs.android == 'true'
         run: |
-          assets=app/src/main/assets/models/e5
-          if [[ ! -f "$assets/model.onnx" || ! -f "$assets/tokenizer.json" ]]; then
+          if ! bash scripts/e5-assets.sh verify; then
             ./gradlew :app:downloadE5Model --no-daemon
           fi
 
@@ -1265,12 +1263,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: app/src/main/assets/models/e5
-          key: e5-model-v1
+          key: e5-model-${{ hashFiles('scripts/e5-assets.sha256') }}
 
       - name: Download e5 model
         run: |
-          assets=app/src/main/assets/models/e5
-          if [[ ! -f "$assets/model.onnx" || ! -f "$assets/tokenizer.json" ]]; then
+          if ! bash scripts/e5-assets.sh verify; then
             ./gradlew :app:downloadE5Model --no-daemon --no-configuration-cache
           fi
 

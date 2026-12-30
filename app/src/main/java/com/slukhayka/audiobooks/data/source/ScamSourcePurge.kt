@@ -34,13 +34,13 @@ class ScamSourcePurge(
     suspend fun purgeOnce(): Int {
         if (scamSourceIds.isEmpty()) return 0
         val scamSources = dao.getSourcesByTypes(scamSourceIds.toList())
-        if (scamSources.isEmpty()) return 0
-        val scamRowIds = scamSources.map { it.id }.toSet()
 
         // The mirror claims of the scam source go too — discovery surfaces
         // read the mirror and must not resurrect the artifact.
         dao.deleteWorkSourcesBySourceIds(scamSourceIds.toList())
 
+        if (scamSources.isEmpty()) return 0
+        val scamRowIds = scamSources.map { it.id }.toSet()
         val emptiedBookIds = mutableSetOf<String>()
         val editionIds = scamSources
             .mapNotNull { it.editionId?.takeIf(String::isNotBlank) }

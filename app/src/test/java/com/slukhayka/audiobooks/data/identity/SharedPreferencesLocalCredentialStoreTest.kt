@@ -140,7 +140,7 @@ class SharedPreferencesLocalCredentialStoreTest {
     }
 
     @Test
-    fun `no device id keeps the legacy round-trip so sign-in still works`() {
+    fun `no device id keeps credentials available only for the session`() {
         val legacy = SharedPreferencesLocalCredentialStore(context) { null }
         val record = StoredCredentials(
             uid = "abc123",
@@ -152,8 +152,24 @@ class SharedPreferencesLocalCredentialStoreTest {
         legacy.save(record)
 
         assertEquals(record, legacy.load())
-        // Degrade-never fallback: plaintext, exactly like before the seal.
-        assertEquals("hunter2-but-longer", raw.getString("password", null))
+        assertNull(raw.getString("password", null))
+        assertNull(store.load())
+        legacy.clear()
+        assertNull(legacy.load())
+    }
+
+    @Test
+    fun `a failed seal preserves the previous encrypted account atomically`() {
+        val original = StoredCredentials("one", "one@example.com", "secret", "Перший")
+        store.save(original)
+        val sealed = raw.getString("password_sealed", null)
+        val failing = SharedPreferencesLocalCredentialStore(context) { error("device unavailable") }
+        val next = StoredCredentials("two", "two@example.com", "changed", "Другий")
+        failing.save(next)
+        assertEquals(next, failing.load())
+        assertNull(raw.getString("password", null))
+        assertEquals(sealed, raw.getString("password_sealed", null))
+        assertEquals(original, store.load())
     }
 
     @Test

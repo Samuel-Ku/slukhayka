@@ -925,6 +925,14 @@ class LocalDecideTest(unittest.TestCase):
         branch["worktree"] = kwargs.pop("worktree", None)
         return decide_local(branch, **kwargs)
 
+    def test_corrupt_claim_still_reserves_issue(self):
+        with tempfile.TemporaryDirectory() as root:
+            claims = Path(root) / "agent-work-claims"
+            claims.mkdir()
+            (claims / "42.json").write_text("{")
+            records = branch_hygiene.claim_records(Path(root))
+            self.assertEqual(["42"], self.absorbed("fix/42-test", claims=records)["claimed_by"])
+
     def test_proven_absorbed_branch_is_deleted(self):
         verdict = self.absorbed()
         self.assertEqual(verdict["action"], "delete")
@@ -1201,12 +1209,16 @@ class RemoveLocalTest(unittest.TestCase):
 
         def fake_git(*args, check=True, cwd=None):
             calls.append((args, cwd))
-            return subprocess.CompletedProcess(args, 0, "", "")
+            out = {"rev-parse": "a" * 40, "symbolic-ref": "refs/heads/t1"}.get(args[0], "")
+            if "--git-common-dir" in args:
+                out = common
+            return subprocess.CompletedProcess(args, 0, out, "")
 
-        item = {"name": "t1", "worktree": worktree}
-        with unittest.mock.patch.object(branch_hygiene, "git", fake_git):
+        item = {"name": "t1", "sha": "a" * 40, "worktree": worktree}
+        with tempfile.TemporaryDirectory() as common, \
+                unittest.mock.patch.object(branch_hygiene, "git", fake_git):
             record = branch_hygiene.remove_local(item, root)
-        return record, calls
+        return record, [call for call in calls if call[0][:2] == ("worktree", "remove")]
 
     def test_the_worktree_is_removed_by_a_relative_path(self):
         record, calls = self.remove(
@@ -1313,6 +1325,12 @@ class ArchiveDecideTest(unittest.TestCase):
         self.assertIsNone(action)
         self.assertEqual(reason, "релізна лінія")
 
+    def test_active_worktrees_block_archive(self):
+        for flag in ("current", "main"):
+            branch = make_branch("feat/active", age_days=40)
+            branch["worktree"] = make_worktree("feat/active", **{flag: True})
+            self.assertIsNone(self.archive(branch)[1])
+
     def test_dirty_worktree_blocks_archive(self):
         branch = make_branch("feat/dirty", age_days=40)
         branch["worktree"] = make_worktree("feat/dirty", dirty=3)
@@ -1391,6 +1409,51 @@ class ArchiveBranchTest(unittest.TestCase):
                 os.chdir(cwd)
 
         return chdir()
+
+    def test_either_status_failure_blocks_both_cleanup_paths(self):
+        lane = self.work / "lane"
+        self.git(self.work, "worktree", "add", str(lane), "feat/unique")
+        original = branch_hygiene.run
+        for ignored in (True, False):
+            def fail_status(cmd, **kwargs):
+                if cmd[:2] == ["git", "status"] and ("--ignored=matching" in cmd) == ignored:
+                    return subprocess.CompletedProcess(cmd, 1, "", "error")
+                return original(cmd, **kwargs)
+
+            with self.in_work(), unittest.mock.patch.object(branch_hygiene, "run", fail_status):
+                trees = branch_hygiene.collect_worktrees(self.work / ".git", self.work, NOW)
+            tree = next(w for w in trees if w["branch"] == "feat/unique")
+            tree["touched_at"] = None
+            for absorbed in (True, False):
+                branch = make_branch("feat/unique", ancestor=absorbed, age_days=40)
+                branch["worktree"] = tree
+                decision = decide_local(branch)
+                self.assertEqual("keep", decision["action"])
+                self.assertIsNone(branch_hygiene.archive_candidate(decision)[0])
+
+    def test_local_removal_rejects_stale_tip_and_new_checkout(self):
+        lane = self.work / "lane"
+        self.git(self.work, "worktree", "add", str(lane), "feat/unique")
+        item = {"name": "feat/unique", "sha": self.git(self.work, "rev-parse", "main").stdout.strip(),
+                "worktree": {"path": str(lane)}}
+        self.assertFalse(branch_hygiene.remove_local(item, self.work)["removed_worktree"])
+        self.assertTrue(lane.exists())
+        item.update(sha=self.sha, worktree=None)
+        self.assertFalse(branch_hygiene.remove_local(item, self.work)["removed_branch"])
+        self.assertEqual(self.sha, self.git(lane, "rev-parse", "HEAD").stdout.strip())
+
+    def test_detached_bisect_still_reserves_the_branch(self):
+        lane = self.work / "lane"
+        self.git(self.work, "worktree", "add", str(lane), "feat/unique")
+        self.git(lane, "bisect", "start")
+        self.git(lane, "checkout", "--detach", "main")
+        self.assertTrue(branch_hygiene.delete_local_ref("feat/unique", self.sha, self.work))
+        self.assertEqual(self.sha, self.git(self.work, "rev-parse", "feat/unique").stdout.strip())
+
+    def test_local_deletion_compares_tip_at_update(self):
+        old = self.git(self.work, "rev-parse", "main").stdout.strip()
+        self.assertTrue(branch_hygiene.delete_local_ref("feat/unique", old, self.work))
+        self.assertEqual(self.sha, self.git(self.work, "rev-parse", "feat/unique").stdout.strip())
 
     def test_archive_push_tag_then_bundle_then_delete(self):
         with unittest.mock.patch.object(branch_hygiene, "repo_slug", lambda: None), \
@@ -1536,6 +1599,10 @@ class PrVerdictTest(unittest.TestCase):
     def verdict(self, pr, owner="Samuel-Ku"):
         return branch_hygiene.pr_verdict(pr, NOW, 30, owner=owner)
 
+    def test_missing_identity_never_closes_a_draft(self):
+        self.assertEqual("keep", self.verdict(self.pr(), owner=None)["verdict"])
+        self.assertEqual("keep", self.verdict(self.pr(author=None))["verdict"])
+
     def test_dead_draft_is_closed(self):
         result = self.verdict(self.pr())
         self.assertEqual(result["verdict"], "close")
@@ -1666,6 +1733,23 @@ class ReportPrTest(unittest.TestCase):
         ).stdout
         self.assertEqual(body, "# звіт\n")
         self.assertEqual(len([c for c in calls if c[2] == "create"]), 1)
+
+    def test_report_lease_preserves_a_concurrent_remote_update(self):
+        original = self.fake_run([])
+        ref = "refs/heads/" + branch_hygiene.REPORT_BRANCH
+        with self.in_work(), unittest.mock.patch.object(branch_hygiene, "run", original):
+            self.assertFalse(branch_hygiene.publish_report_pr("one")[1])
+            self.assertFalse(branch_hygiene.publish_report_pr("two")[1])
+
+        def race(cmd, **kwargs):
+            if cmd[:2] == ["git", "push"]:
+                self.git(self.work, "push", "-q", "--force", "origin", "main:" + ref)
+            return original(cmd, **kwargs)
+
+        with self.in_work(), unittest.mock.patch.object(branch_hygiene, "run", race):
+            self.assertTrue(branch_hygiene.publish_report_pr("three")[1])
+        self.assertEqual(self.git(self.work, "rev-parse", "main").stdout.strip(),
+                         self.git(self.work, "ls-remote", "origin", ref).stdout.split()[0])
 
     def test_existing_pr_is_reused_not_duplicated(self):
         calls = []

@@ -61,7 +61,7 @@ import qa_version  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = Path(__file__).with_name("manual-qa-scenarios.json")
 APK_ROOT = Path("app/build/outputs/apk")
-DEFAULT_PACKAGE = "com.slukhayka.audiobooks"
+DEFAULT_PACKAGE = qa_version.RELEASE_PACKAGE
 DEBUG_PACKAGE = DEFAULT_PACKAGE + ".debug"
 ADB = os.environ.get("MANUAL_QA_ADB", "adb")
 BOUNDS = re.compile(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
@@ -149,7 +149,7 @@ def newest_apk(root: Path = ROOT) -> Path:
     # `apk/release/app-release.apk` і `apk/debug/app-debug.apk`); три рівні
     # дали б лише `androidTest/debug/*-androidTest.apk`, який відсіюється.
     apks = sorted(
-        (path for path in (root / APK_ROOT).glob("*/*.apk")
+        (path for path in (root / APK_ROOT).glob("release/*.apk")
          if not path.name.endswith("-androidTest.apk")),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
@@ -178,6 +178,12 @@ def command_install(arguments) -> int:
     apk = Path(arguments.apk).resolve() if arguments.apk else newest_apk()
     if not apk.is_file():
         raise CannotVerify("немає APK: %s" % apk)
+    if package() != DEFAULT_PACKAGE:
+        raise Refusal("встановлення дозволене лише для " + DEFAULT_PACKAGE)
+    try:
+        qa_version.apk_version(apk)
+    except (OSError, ValueError) as error:
+        raise CannotVerify(str(error)) from error
     digest = hashlib.sha256(apk.read_bytes()).hexdigest()
     state = apk.stat()
     result = install_apk(apk)

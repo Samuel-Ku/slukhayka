@@ -115,9 +115,10 @@ def check_line(check: dict) -> str:
 
 def red_checks(pull: dict) -> list[dict]:
     """Червоні перевірки PR — ті, що називають першим рядком `FAIL`."""
+    failures = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
+                "STARTUP_FAILURE", "STALE"}
     return [check for check in pull.get("statusCheckRollup") or []
-            if (check.get("conclusion") or check.get("state")) in {"FAILURE", "ERROR",
-                                                                 "CANCELLED"}]
+            if (check.get("conclusion") or check.get("state")) in failures]
 
 
 def first_failure(root: Path, job: str) -> str:
@@ -198,13 +199,13 @@ def status(root: Path, logs: int = DEFAULT_LOGS) -> dict:
     report["checks"]["skipped"] = sum(
         1 for check in checks
         if (check.get("conclusion") or check.get("state")) in {"SKIPPED", "PENDING", "QUEUED"})
-    for check in red[:max(0, logs)]:
+    for check in red:
         job = re.search(r"/job/(\d+)", check.get("detailsUrl") or "")
-        if job:
-            report["checks"]["red"].append(
-                {"line": check_line(check), "first": first_failure(root, job.group(1))})
-    for check in red[max(0, logs):]:
-        report["checks"]["red"].append({"line": check_line(check), "first": ""})
+        first = ""
+        if job and logs > 0:
+            first = first_failure(root, job.group(1))
+            logs -= 1
+        report["checks"]["red"].append({"line": check_line(check), "first": first})
     return report
 
 

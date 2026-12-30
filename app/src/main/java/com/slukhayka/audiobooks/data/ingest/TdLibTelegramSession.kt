@@ -105,8 +105,8 @@ private val MemberStatus.isMembership: Boolean
 internal fun TdApi.ChatMemberStatus?.toMemberStatus(): MemberStatus = when (this) {
     is TdApi.ChatMemberStatusMember -> MemberStatus.MEMBER
     is TdApi.ChatMemberStatusAdministrator -> MemberStatus.ADMINISTRATOR
-    is TdApi.ChatMemberStatusCreator -> MemberStatus.CREATOR
-    is TdApi.ChatMemberStatusRestricted -> MemberStatus.RESTRICTED
+    is TdApi.ChatMemberStatusCreator -> if (isMember) MemberStatus.CREATOR else MemberStatus.LEFT
+    is TdApi.ChatMemberStatusRestricted -> if (isMember) MemberStatus.RESTRICTED else MemberStatus.LEFT
     is TdApi.ChatMemberStatusBanned -> MemberStatus.BANNED
     is TdApi.ChatMemberStatusLeft -> MemberStatus.LEFT
     else -> MemberStatus.UNKNOWN

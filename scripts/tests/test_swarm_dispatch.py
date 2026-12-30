@@ -1,11 +1,9 @@
-import contextlib
 import json
 import os
 import pathlib
 import signal
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -273,7 +271,7 @@ class SwarmPromptContractTest(unittest.TestCase):
         # Звільнення висить на EXIT-пастці, бо hub, убитий сигналом посеред
         # диспетчу, до хвоста скрипта не дійде (огляд #1351, п.1). Змінні на той
         # момент можуть бути не встановлені — тому `${RC:-1}` і `${BRANCH_PRESENT:-0}`.
-        trap = script.split('trap \'kill "$HB_PID"', 1)[1].split("' EXIT", 1)[0]
+        trap = script.split("trap '", 1)[1].split("' EXIT", 1)[0]
         self.assertIn("release_claim", trap)
         self.assertIn("${RC:-1}", trap)
         self.assertIn("${BRANCH_PRESENT:-0}", trap)
@@ -284,6 +282,36 @@ class SwarmPromptContractTest(unittest.TestCase):
         # лишатись `null` (огляд #1351, п.7 — цю мутацію ніщо не ловило).
         self.assertNotIn('--plan "$PROMPT"', script)
         self.assertNotIn("--plan ", script.split("agent-work-claim.py acquire", 1)[1].split("\n", 2)[1])
+
+    def test_bad_deadline_is_refused_before_any_preflight(self):
+        runner = BUILD_PROMPT.with_name("run-issue.sh").read_text()
+        parser = runner[runner.index('ISSUE="${1:-}"'):runner.index("# Який ключ")]
+        for value in ("0", "00", "-1", "2.5", "1m", "1;false"):
+            with self.subTest(value=value):
+                for result in (build(["--timeout-min", value], ISSUE),
+                               subprocess.run(["bash", "-c", parser, "test", "1", "local",
+                                               "--timeout-min", value], text=True, capture_output=True)):
+                    self.assertEqual(2, result.returncode)
+                    self.assertIn("positive integer", result.stderr)
+
+    def test_failed_claim_comment_releases_before_heartbeat(self):
+        source = BUILD_PROMPT.with_name("run-issue.sh").read_text()
+        block = source[source.index("release_claim()"):source.index("# --- 4. heartbeat")]
+        with tempfile.TemporaryDirectory() as tmp:
+            claim = Path(tmp) / "agent-work-claims/42.json"
+            claim.parent.mkdir()
+            harness = """
+set -eu
+REPO_ROOT=$PWD ISSUE=42 WORKER=local OWNER=hub BASE=abc SLUG=x PROMPT=x TIMEOUT_MIN=1
+git() { echo "$PWD"; }
+python3() { echo '{"ownerThread":"hub","reservation":"swarm-local"}' > agent-work-claims/42.json; }
+gh() { return 17; }
+say() { :; }
+"""
+            result = subprocess.run(["bash", "-c", harness + block], cwd=tmp,
+                                    capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+            self.assertEqual(17, result.returncode, result.stderr)
+            self.assertFalse(claim.exists(), result.stderr)
 
     def test_the_runner_actually_invokes_the_backstop(self):
         # Слабший варіант («рядок на верхньому рівні») не ловив навіть власну
@@ -316,12 +344,13 @@ class SwarmPromptContractTest(unittest.TestCase):
         # у `if false`» лишала ВЕСЬ набір зеленим (перевірено оглядом #1351).
         # Тому виконуємо сам фрагмент `REMOTE_STOP`, як його друкує dry-run, на
         # справжній групі процесів — і перевіряємо обидва боки: свою групу
-        # гасить, чужу (cmdline без `dsh`) не чіпає.
+        # гасить, чужу (інший маркер) не чіпає.
         # Фрагмент беремо З ДЖЕРЕЛА, а не з `--dry-run`: dry-run у CI вимагав би
         # мережі та `gh`, а цей набір мусить бігти офлайн. Виконуємо те саме
         # присвоєння, яке робить раннер, із підставленим тегом.
         lines = (REPO_ROOT / "scripts" / "swarm" / "run-issue.sh").read_text().splitlines()
         start = next(i for i, l in enumerate(lines) if l.startswith("REMOTE_STOP="))
+        self.assertIn("SWARM_JOB_TAG=", "\n".join(lines[:start]))
         end = start
         while not lines[end].rstrip().endswith("fi'"):
             end += 1
@@ -332,38 +361,39 @@ class SwarmPromptContractTest(unittest.TestCase):
         ).stdout
         self.assertIn("kill -TERM", snippet)
 
-        def decoy(argv0):
-            proc = subprocess.Popen(
-                ["bash", "-c", 'exec -a %s sleep 300' % argv0],
-                start_new_session=True,  # PGID == PID, як у `exec` віддаленого запуску
-            )
-            return proc
-
         with tempfile.TemporaryDirectory() as tmp:
-            home = pathlib.Path(tmp) / "home"
-            (home / ".swarm-jobs").mkdir(parents=True)
-            env = dict(os.environ, HOME=str(home))
-
-            ours = decoy("dsh")
-            foreign = decoy("notdsh")
-            (home / ".swarm-jobs" / "4242-worker-a.pid").write_text(str(ours.pid) + "\n")
-            try:
-                proc = subprocess.run(["bash", "-c", snippet], env=env,
-                                      capture_output=True, text=True, check=False)
-                self.assertIn("swarm-stop", proc.stdout + proc.stderr)
-                # Наша група мусить зникнути.
-                deadline = time.time() + 5
-                while time.time() < deadline and ours.poll() is None:
-                    time.sleep(0.1)
-                self.assertIsNotNone(ours.poll(), "backstop не погасив СВОЮ групу")
-                # Чужа — мусить лишитись життєздатною (перевірка «не наш»).
-                self.assertIsNone(foreign.poll(), "backstop зачепив чужий процес")
-            finally:
-                for p in (ours, foreign):
-                    with contextlib.suppress(ProcessLookupError, PermissionError):
-                        os.killpg(os.getpgid(p.pid), signal.SIGKILL)
-                    with contextlib.suppress(subprocess.TimeoutExpired):
-                        p.wait(timeout=5)
+            home = pathlib.Path(tmp)
+            jobs = home / ".swarm-jobs"
+            jobs.mkdir()
+            marker = jobs / "4242-worker-a.pid"
+            for argv0, tag in (("notdsh", "other"), ("dsh", "other"), ("dsh", "4242-worker-a")):
+                with self.subTest(argv0=argv0, tag=tag):
+                    child = subprocess.Popen(
+                        ["bash", "-c", 'exec -a "$0" sleep 300', argv0],
+                        env={"PATH": "/usr/bin:/bin", "SWARM_JOB_TAG": tag},
+                        start_new_session=True,
+                    )
+                    try:
+                        marker.write_text(f"{child.pid}\n")
+                        command = snippet
+                        if not Path("/proc/self/environ").exists():
+                            proc = home / "proc" / str(child.pid)
+                            proc.mkdir(parents=True)
+                            (proc / "environ").write_bytes(f"SWARM_JOB_TAG={tag}\0".encode())
+                            command = command.replace("/proc/", '"$HOME"/proc/')
+                        result = subprocess.run(["bash", "-c", command], check=True,
+                                                env={"HOME": tmp, "PATH": "/usr/bin:/bin"},
+                                                capture_output=True, text=True)
+                        if tag == "other":
+                            self.assertIn("не наш", result.stdout)
+                            self.assertIsNone(child.poll())
+                        else:
+                            self.assertIn("погашено", result.stdout)
+                            self.assertLess(child.wait(timeout=5), 0)
+                    finally:
+                        if child.poll() is None:
+                            os.killpg(child.pid, signal.SIGKILL)
+                            child.wait(timeout=5)
 
     def test_runner_has_a_backstop_that_kills_the_remote_group(self):
         # Дослід на воркері: локальний кеп гасить лише ssh, а віддалений `dsh`

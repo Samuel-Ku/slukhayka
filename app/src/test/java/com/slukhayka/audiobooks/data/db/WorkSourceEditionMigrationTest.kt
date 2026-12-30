@@ -59,7 +59,7 @@ class WorkSourceEditionMigrationTest {
         val carriers = snapshot(helper.writableDatabase, "SELECT * FROM work_sources ORDER BY id")
         helper.close()
         val migrated = Room.databaseBuilder(context, AudiobookDatabase::class.java, name)
-            .addMigrations(AudiobookDatabase.MIGRATION_57_58).allowMainThreadQueries().build()
+            .addMigrations(AudiobookDatabase.MIGRATION_57_58, AudiobookDatabase.MIGRATION_58_59).allowMainThreadQueries().build()
         try {
             val sql = migrated.openHelper.writableDatabase
             tables.forEach { assertEquals(it, before.getValue(it), snapshot(sql, "SELECT * FROM $it")) }

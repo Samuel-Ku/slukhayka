@@ -46,7 +46,10 @@ class SharedPreferencesLocalCredentialStore(
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    @Volatile private var sessionOnly: StoredCredentials? = null
+
     override fun load(): StoredCredentials? {
+        sessionOnly?.let { return it }
         val uid = prefs.getString(KEY_UID, null) ?: return null
         return StoredCredentials(
             uid = uid,
@@ -60,27 +63,35 @@ class SharedPreferencesLocalCredentialStore(
         val password = credentials.password
         // Seal first, then write: a failed seal must never wipe a password
         // that is still readable.
-        val sealed: String? = if (password != null) {
-            val deviceId = deviceIdProvider()
-            if (deviceId != null) runCatching { DeviceBindingCipher.seal(deviceId, password) }.getOrNull()
-            else null
-        } else null
+        val sealed = password?.let { secret ->
+            runCatching {
+                deviceIdProvider()?.takeIf { it.isNotBlank() }?.let { DeviceBindingCipher.seal(it, secret) }
+            }.getOrNull()
+        }
+        if (password != null && sealed == null) {
+            sessionOnly = credentials
+            return
+        }
         val editor = prefs.edit()
             .putString(KEY_UID, credentials.uid)
             .putString(KEY_EMAIL, credentials.email)
             .putString(KEY_NICKNAME, credentials.nickname)
-        when {
-            password == null -> editor.remove(KEY_PASSWORD).remove(KEY_PASSWORD_SEALED)
-            sealed != null -> editor.putString(KEY_PASSWORD_SEALED, sealed).remove(KEY_PASSWORD)
-            // No device id (or a seal failure): degrade-never keeps
-            // the legacy plaintext so sign-in still works on-device.
-            else -> editor.putString(KEY_PASSWORD, password).remove(KEY_PASSWORD_SEALED)
+        editor.remove(KEY_PASSWORD)
+        // A nickname-only change while the device ID is unavailable must
+        // preserve the same account's unreadable encrypted password.
+        if (sealed != null) {
+            editor.putString(KEY_PASSWORD_SEALED, sealed)
+        } else if (credentials.uid != prefs.getString(KEY_UID, null) ||
+            credentials.email != prefs.getString(KEY_EMAIL, null)) {
+            editor.remove(KEY_PASSWORD_SEALED)
         }
         editor.apply()
+        sessionOnly = null
     }
 
     override fun clear() {
         prefs.edit().clear().apply()
+        sessionOnly = null
     }
 
     /**
@@ -91,7 +102,7 @@ class SharedPreferencesLocalCredentialStore(
      * password, never a crash.
      */
     private fun readPassword(): String? {
-        val deviceId = deviceIdProvider()
+        val deviceId = runCatching { deviceIdProvider() }.getOrNull()?.takeIf { it.isNotBlank() }
         prefs.getString(KEY_PASSWORD_SEALED, null)?.let { sealed ->
             if (deviceId == null) return null
             return DeviceBindingCipher.open(deviceId, sealed)

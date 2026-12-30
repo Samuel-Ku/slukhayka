@@ -160,7 +160,7 @@ class NarrationRatingRowTest {
 
     @Test
     fun without_own_rating_no_delete_action_exists() {
-        setContent(average = 4.0, voteCount = 3, ownRating = null, canRate = true, onRate = {})
+        setContent(average = 4.0, voteCount = 3, ownRating = null, canRate = true, onRate = {}, onDeleteOwn = {})
 
         composeTestRule.onNodeWithTag("narration_rating_delete").assertDoesNotExist()
     }

@@ -152,6 +152,8 @@ export async function raceEditionSources(
         resolve({ index, candidate, verdict });
       };
       const timeout = setTimeout(() => controller.abort(), sourceBudgetMs);
+      if (controller.signal.aborted || candidate.withdrawn?.aborted)
+        return finish("timeout");
       controller.signal.addEventListener("abort", () => finish("timeout"), {
         once: true,
       });
@@ -175,6 +177,7 @@ export async function raceEditionSources(
     const result = await Promise.race(
       [...remaining].map((index) => pending[index])
     );
+    if (actionSignal?.aborted) return { candidate: null, verdict: "timeout" };
     remaining.delete(result.index);
     if (result.candidate.withdrawn?.aborted) continue;
     if (result.verdict === "playing") {

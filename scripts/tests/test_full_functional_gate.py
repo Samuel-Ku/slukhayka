@@ -98,6 +98,15 @@ class ValidatorTest(unittest.TestCase):
         self.assertEqual([], gate.validate_report(
             passing_report(self.expected), self.expected, COMMIT))
 
+    def test_long_placeholders_do_not_prove_a_pass(self):
+        for run in ("results", "upgradeResults"):
+            for prefix in ("TODO", "НЕ ПЕРЕВІРЕНО"):
+                with self.subTest(run=run, prefix=prefix):
+                    report = passing_report(self.expected)
+                    report[run][0]["evidence"] = "  " + prefix + " " + "x" * 100
+                    errors = gate.validate_report(report, self.expected, COMMIT)
+                    self.assertTrue(any("placeholder evidence" in e for e in errors))
+
     def test_template_evidence_cannot_be_promoted_to_pass(self):
         report = passing_report(self.expected)
         checklist = gate.load_json(gate.DEFAULT_CHECKLIST, "checklist")

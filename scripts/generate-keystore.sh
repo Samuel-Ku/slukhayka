@@ -14,10 +14,15 @@ OUT_DIR="${1:-$ROOT}"
 KEYSTORE="$OUT_DIR/my-upload-key.jks"
 PROPS="$OUT_DIR/keystore.properties"
 
-if [[ -f "$KEYSTORE" ]]; then
-  echo "Keystore already exists at $KEYSTORE — refusing to overwrite." >&2
-  exit 1
-fi
+for destination in "$KEYSTORE" "$PROPS"; do
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    echo "Refusing to overwrite $destination" >&2
+    exit 1
+  fi
+done
+
+umask 177
+set -o noclobber
 
 # keytool's default format (PKCS12) uses a single password for both the
 # store and the key — generate one strong password and use it for both.
@@ -29,7 +34,6 @@ keytool -genkeypair -v \
   -storepass "$PASS" -keypass "$PASS" \
   -dname "CN=Slukhayka, OU=Mobile, O=Slukhayka, L=Kyiv, S=Kyiv, C=UA"
 
-umask 177
 printf 'keystorePath=%s\nkeyAlias=upload\nstorePassword=%s\nkeyPassword=%s\n' \
   "${KEYSTORE#$ROOT/}" "$PASS" "$PASS" > "$PROPS"
 

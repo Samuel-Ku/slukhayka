@@ -3,6 +3,8 @@ import hashlib
 import importlib.util
 from types import SimpleNamespace
 import json
+import os
+from unittest import mock
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +17,12 @@ POLICY = SCRIPT.with_name('fixtures') / 'dispatcher-eval.json'
 
 
 class DispatcherEvalInputsTest(unittest.TestCase):
+    def setUp(self):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patcher = mock.patch.dict(os.environ, clean, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def run_gate(self, directory, revision, digest):
         report = directory / 'report.json'
         completed = subprocess.run(

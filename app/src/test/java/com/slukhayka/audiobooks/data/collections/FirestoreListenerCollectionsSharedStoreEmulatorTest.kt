@@ -87,16 +87,18 @@ class FirestoreListenerCollectionsSharedStoreEmulatorTest {
      * green (the factory then refuses with a generic reason).
      */
     @Test
-    fun `an empty collection is refused before any write`() = runBlocking {
-        val store = FirestoreListenerCollectionsSharedStore(firestore)
-        val author = CuratorIdentity.authorId("empty-collection-uid")
-        val empty = collection("empty").copy(items = emptyList())
+    fun `an empty collection is refused before any write`() = runWithMainLooperDrain {
+        runBlocking {
+            val store = FirestoreListenerCollectionsSharedStore(firestore)
+            val author = CuratorIdentity.authorId("empty-collection-uid")
+            val empty = collection("empty").copy(items = emptyList())
 
-        assertEquals(
-            PublishResult.Refused("no-books"),
-            store.publish(empty, author, "Слухач")
-        )
-        assertTrue(store.publishedBy(author).isEmpty())
+            assertEquals(
+                PublishResult.Refused("no-books"),
+                store.publish(empty, author, "Слухач")
+            )
+            assertTrue(store.publishedBy(author).isEmpty())
+        }
     }
 
     /** Every field a published document must still carry after a partial write. */
@@ -230,6 +232,50 @@ class FirestoreListenerCollectionsSharedStoreEmulatorTest {
                     store.publishShowcase(author, listOf(ShowcaseAwardSnapshot("first_book", "Перша книга")))
                 )
                 assertTrue(store.publishedBy(author).isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `one rejected document prevents withdrawal rename and profile deletion`() {
+        runWithMainLooperDrain {
+            runBlocking {
+                val store = FirestoreListenerCollectionsSharedStore(firestore)
+                val uid = "locked-profile-${System.nanoTime()}"
+                val author = authorId(uid)
+                val first = publish(store, "a", uid)
+                val second = publish(store, "b", uid)
+                val awards = listOf(ShowcaseAwardSnapshot("first_book", "Перша книга"))
+                assertEquals(PublishResult.Published, store.publishShowcase(author, awards))
+                firestore.collection("curator_collections").document(second)
+                    .update("denyChanges", true).awaitResult()
+                val before = listOf(rawDocument(first), rawDocument(second))
+
+                assertEquals(PublishResult.Refused("write-failed"), store.publishShowcase(author, emptyList()))
+                assertEquals(PublishResult.Refused("write-failed"), store.renameAuthor(author, "Новий"))
+                assertEquals(PublishResult.Refused("delete-failed"), store.deleteAuthorProfile(author))
+
+                assertEquals(before, listOf(rawDocument(first), rawDocument(second)))
+            }
+        }
+    }
+
+    @Test
+    fun `a rejected aggregate update refuses both the vote and the report`() {
+        runWithMainLooperDrain {
+            runBlocking {
+                val store = FirestoreListenerCollectionsSharedStore(firestore)
+                val uid = "locked-aggregate-${System.nanoTime()}"
+                val id = publish(store, "locked", uid)
+                firestore.collection("curator_collections").document(id)
+                    .update("denyChanges", true).awaitResult()
+
+                assertEquals(PublishResult.Refused("vote-failed"), store.vote(id, uid, 5))
+                assertEquals(PublishResult.Refused("report-failed"), store.report(id, uid))
+
+                assertEquals(null, store.myVote(uid))
+                assertTrue(!firestore.collection("curator_collection_reports").document(uid)
+                    .get().awaitResult().exists())
             }
         }
     }

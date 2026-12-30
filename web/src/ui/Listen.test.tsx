@@ -123,7 +123,7 @@ describe('Listen', () => {
     // The one chrome entry opens the sheet; focus lands on its heading.
     await user.click(screen.getByRole('button', { name: 'Керувати полицями' }))
     expect(document.activeElement?.textContent).toBe('Керувати полицями')
-    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Продовжити слухати' }))
+    await user.click(screen.getByRole('button', { name: 'Сховати полицю: Продовжити слухати' }))
 
     // Hidden: the hero block is gone from the screen but the sheet keeps it.
     await user.click(screen.getByRole('button', { name: 'Готово' }))
@@ -139,7 +139,7 @@ describe('Listen', () => {
 
     // Restore from the sheet's hidden section.
     await user.click(screen.getByRole('button', { name: 'Керувати полицями' }))
-    await user.click(screen.getByRole('button', { name: /Повернути полицію: Продовжити слухати/ }))
+    await user.click(screen.getByRole('button', { name: /Повернути полицю: Продовжити слухати/ }))
     await user.click(screen.getByRole('button', { name: 'Готово' }))
     await waitFor(() => expect(screen.getByText('Продовжити слухати')).toBeTruthy())
   })
@@ -201,11 +201,11 @@ describe('Listen', () => {
 
     // Hide every composed shelf through «Керувати полицями».
     await user.click(screen.getByRole('button', { name: 'Керувати полицями' }))
-    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Продовжити слухати' }))
+    await user.click(screen.getByRole('button', { name: 'Сховати полицю: Продовжити слухати' }))
     // Once the hero is hidden the book falls through to «Щось коротке»,
     // so that shelf must go too — every composed shelf, literally.
-    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Щось коротке' }))
-    await user.click(screen.getByRole('button', { name: 'Сховати полицію: Нещодавно додані' }))
+    await user.click(screen.getByRole('button', { name: 'Сховати полицю: Щось коротке' }))
+    await user.click(screen.getByRole('button', { name: 'Сховати полицю: Нещодавно додані' }))
     await user.click(screen.getByRole('button', { name: 'Готово' }))
 
     expect(await screen.findByText('Усі полиці приховано')).toBeTruthy()

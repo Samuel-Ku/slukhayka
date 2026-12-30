@@ -30,6 +30,32 @@ describe('WorkRelationshipController (web side)', () => {
 
     const remote = await store.pull('uid-1', mergeKey)
     expect(remote?.state).toBe('entry')
+    expect((await domain.relationshipOf(mergeKey))?.updatedAtServerMs).toBe(remote?.updatedAtServerMs)
+    store.seed('uid-1', row(mergeKey, 'tombstone', remote!.updatedAtServerMs - 1))
+    await controller.pullAndApply()
+    expect((await domain.relationshipOf(mergeKey))?.state).toBe('entry')
+  })
+
+  it.each(['remove', 'remove and re-add', 'switch profile'])('ignores a delayed save acknowledgement after %s', async (action) => {
+    const domain = new DomainStore(undefined, () => 10)
+    const store = new InMemoryWorkRelationshipStore()
+    let uid = 'a'
+    const controller = new WorkRelationshipController(() => uid, domain, store, () => true)
+    const work = { title: 'Книга', author: 'Автор' }
+    const { mergeKey } = await domain.addLibraryEntry(work)
+    store.push = async () => {
+      if (action === 'switch profile') uid = 'b'
+      else {
+        await domain.tombstoneWork(mergeKey)
+        if (action === 'remove and re-add') await domain.addLibraryEntry(work)
+      }
+      return 500
+    }
+    await controller.pushAfterChange(mergeKey)
+    expect(await domain.relationshipOf(mergeKey)).toMatchObject({
+      state: action === 'remove' ? 'tombstone' : 'entry',
+      updatedAtServerMs: 0,
+    })
   })
 
   it('pushes a tombstone when the listener hides the Work', async () => {
@@ -153,5 +179,63 @@ describe('WorkRelationshipController (web side)', () => {
     await controller.pushAfterChange('unknown|work')
 
     expect((await store.pull('uid-1', 'unknown|work'))?.state).toBe('tombstone')
+  })
+})
+
+describe('linking only creates missing work relationships', () => {
+  it('leaves undecodable cloud rows untouched and skips already stamped local rows', async () => {
+    const domain = new DomainStore()
+    const store = new InMemoryWorkRelationshipStore()
+    const controller = new WorkRelationshipController(() => 'a', domain, store, () => true)
+    const { mergeKey } = await domain.addLibraryEntry({ title: 'Книга', author: 'Автор' })
+    await domain.tombstoneWork('old-account', 800)
+    const malformed = { state: 'tombstone', updatedAt: 900 }
+    store.documents.set('a_' + mergeKey, malformed)
+    expect((await controller.mergeAtLinking()).uploaded).toBe(0)
+    expect(store.documents.get('a_' + mergeKey)).toEqual(malformed)
+    expect(store.documents.has('a_old-account')).toBe(false)
+  })
+
+  it('stops applying rows when the active profile changes', async () => {
+    const domain = new DomainStore()
+    const store = new InMemoryWorkRelationshipStore()
+    let uid = 'local-x'
+    const controller = new WorkRelationshipController(() => uid, domain, store, () => true)
+    controller.setUid('a')
+    store.pullAll = async () => {
+      uid = 'b'
+      return [row('foreign', 'entry', 800)]
+    }
+    expect((await controller.mergeAtLinking()).applied).toEqual([])
+    expect(await domain.relationshipOf('foreign')).toBeNull()
+  })
+
+  it('checks consent between individual row applications', async () => {
+    const domain = new DomainStore()
+    const store = new InMemoryWorkRelationshipStore()
+    let enabled = true
+    const controller = new WorkRelationshipController(() => 'a', domain, store, () => enabled)
+    store.seed('a', row('first', 'entry', 100))
+    store.seed('a', row('second', 'entry', 200))
+    const apply = domain.applyRelationship.bind(domain)
+    domain.applyRelationship = async (item) => {
+      enabled = false
+      return apply(item)
+    }
+    await controller.pullAndApply()
+    expect(await domain.relationshipOf('first')).not.toBeNull()
+    expect(await domain.relationshipOf('second')).toBeNull()
+  })
+
+  it('signals a rejected explicit save without treating opt-out as failure', async () => {
+    const domain = new DomainStore()
+    const store = new InMemoryWorkRelationshipStore()
+    let enabled = true
+    const controller = new WorkRelationshipController(() => 'a', domain, store, () => enabled)
+    await domain.tombstoneWork('key')
+    store.push = async () => null
+    expect(await controller.pushAfterChange('key')).toBe(false)
+    enabled = false
+    expect(await controller.pushAfterChange('key')).toBeUndefined()
   })
 })

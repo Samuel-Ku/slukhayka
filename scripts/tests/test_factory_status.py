@@ -107,6 +107,16 @@ class StatusTest(Fixture):
                                                           fetch or self.fake_fetch()))
             return status.status(self.root, logs=logs)
 
+    def test_red_checks_without_jobs_survive_the_log_budget(self):
+        checks = [{"context": "external", "state": "FAILURE"}] + [
+            {"name": state, "conclusion": state}
+            for state in ("TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE")]
+        gh = unittest.mock.Mock()
+        report = self.report(logs=8, gh=gh, fetch=self.fake_fetch([dict(PULL, statusCheckRollup=checks)]))
+        self.assertEqual([status.check_line(c) for c in checks],
+                         [r["line"] for r in report["checks"]["red"]])
+        gh.assert_not_called()
+
     def test_one_read_names_the_pull_and_its_head(self):
         report = self.report()
         self.assertEqual(1970, report["pull"]["number"])

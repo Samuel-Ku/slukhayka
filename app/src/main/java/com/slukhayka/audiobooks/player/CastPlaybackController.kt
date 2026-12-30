@@ -40,6 +40,7 @@ import java.util.concurrent.Executor
  * and the hand-back is a distinct ended/lost/error notice (#1752, #1751),
  * never a silent pause or a silent still-"active" cast.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class CastPlaybackController(
     private val context: Context,
     private val managerProvider: () -> AudioPlayerManager,
@@ -62,9 +63,6 @@ class CastPlaybackController(
     private var receiverChapters: Map<String, Int> = emptyMap()
     private var lastFinishedReceiverItem: Pair<Int, String>? = null
     private var receiverErrorHandled = false
-
-    @Volatile
-    private var chapterUrls: List<String?> = emptyList()
 
     private var bookId: String? = null
 
@@ -124,8 +122,10 @@ class CastPlaybackController(
         val book = state.currentBook
         val playable = manager.playableTracksForCast()
         val startIndex = state.currentChapterIndex
-        val startUrl = playable.getOrNull(startIndex)?.track?.url
-        if (book == null || startUrl == null || startIndex !in state.chapters.indices) {
+        if (book == null || startIndex !in state.chapters.indices ||
+            playable.size != state.chapters.size ||
+            playable.indices.any { playable[it].chapter.id != state.chapters[it].id }
+        ) {
             abortTakeover(session, NO_STREAM_EXPLANATION)
             return
         }
@@ -144,7 +144,7 @@ class CastPlaybackController(
         }
 
         bookId = book.id
-        chapterUrls = playable.map { it.track?.url }
+        val chapterUrls = chapterAddresses.requireNoNulls()
 
         // #1751 — the proxy's upstream resolves YouTube watch URLs through the
         // same per-use resolver the local engine uses, and the resolved stream
@@ -174,8 +174,8 @@ class CastPlaybackController(
             abortTakeover(session, NO_WIFI_EXPLANATION)
             return
         }
-        val items = state.chapters.mapIndexedNotNull { index, chapter ->
-            val url = chapterUrls.getOrNull(index) ?: return@mapIndexedNotNull null
+        val items = state.chapters.mapIndexed { index, chapter ->
+            val url = chapterUrls[index]
             MediaItem.Builder()
                 .setUri(castUri(started, host, index))
                 .setMediaId(index.toString())
@@ -191,11 +191,6 @@ class CastPlaybackController(
                 )
                 .build()
         }
-        if (items.isEmpty()) {
-            endCasting()
-            return
-        }
-
         val castContext = castContextOrNull()
         if (castContext == null) {
             endCasting()
@@ -207,6 +202,12 @@ class CastPlaybackController(
         // smart-rewind marker for a stop the listener did not ask for.
         val player = CastPlayer(castContext)
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (player === castPlayer && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    manager.onCastAutoTransition()
+                }
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 mirrorFrom(player)
             }
@@ -217,7 +218,7 @@ class CastPlaybackController(
         lastFinishedReceiverItem = null
         receiverErrorHandled = false
         observeReceiver(session.remoteMediaClient)
-        player.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), state.currentPositionMs)
+        player.setMediaItems(items, startIndex, state.currentPositionMs)
         player.prepare()
         if (state.isPlaying) player.play()
         player.setPlaybackSpeed(state.playbackSpeed)
@@ -243,8 +244,8 @@ class CastPlaybackController(
      * (#1751). The hand-back method writes it AFTER its `prepareChapter`,
      * because that prepare clears `lastErrorMsg`.
      */
-    private fun endCasting(outcome: CastSessionOutcome? = null) {
-        val resume = castPlayer?.let { player ->
+    private fun endCasting(outcome: CastSessionOutcome? = null, handBack: Boolean = true) {
+        val resume = castPlayer?.takeIf { handBack }?.let { player ->
             manager.captureCastResumePosition(
                 runCatching { player.currentMediaItemIndex }.getOrDefault(0),
                 runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L))
@@ -263,7 +264,11 @@ class CastPlaybackController(
         castPlayer = null
         onActiveChanged(false)
 
-        val (chapterIndex, positionMs) = resume ?: (0 to 0L)
+        if (!handBack) {
+            runCatching { player.stop() }
+            runCatching { player.clearMediaItems() }
+            bookId = null
+        }
         val speed = runCatching { player.playbackParameters.speed }.getOrDefault(
             manager.castSnapshot().playbackSpeed
         )
@@ -273,6 +278,7 @@ class CastPlaybackController(
 
         sessionPlayerSwapper?.invoke(null)
 
+        val (chapterIndex, positionMs) = resume ?: return
         manager.finishCastHandback(outcome, chapterIndex, positionMs, speed)
         Log.i(TAG, "Cast ended (${outcome ?: "aborted"}) → local paused at ch$chapterIndex @$positionMs")
     }
@@ -369,6 +375,7 @@ class CastPlaybackController(
         "http://$host:${started.port}${started.pathPrefix}/ch$index"
 
     private fun mirrorFrom(player: Player) {
+        if (player !== castPlayer) return
         val playing = runCatching { player.isPlaying }.getOrDefault(false)
         val buffering = runCatching { player.playbackState == Player.STATE_BUFFERING }.getOrDefault(false)
         val position = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
@@ -393,6 +400,13 @@ class CastPlaybackController(
 
     override fun pause() {
         castPlayer?.pause()
+    }
+
+    override fun stopAndClear() {
+        if (!isActive) return
+        // The old queue is being removed or replaced. A handback would prepare it again.
+        endCasting(handBack = false)
+        runCatching { castContextOrNull()?.sessionManager?.endCurrentSession(true) }
     }
 
     override fun seekTo(positionMs: Long) {

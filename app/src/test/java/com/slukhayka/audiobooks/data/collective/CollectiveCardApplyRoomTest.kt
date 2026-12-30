@@ -149,4 +149,13 @@ class CollectiveCardApplyRoomTest {
             claim.streamOnly
         )
     }
+
+    @Test
+    fun `collective replay cannot restore claims purged by a tombstone`() = runBlocking {
+        val id = catalog.applyCollectiveCard(card())!!.work.id
+        dao.insertTombstone(com.slukhayka.audiobooks.data.db.TombstoneEntity(bookId = id))
+        dao.deleteWorkSourcesForWork(id)
+        assertNull(catalog.applyCollectiveCard(card()))
+        assertTrue(dao.getWorkSourcesForWorkSync(id).isEmpty())
+    }
 }

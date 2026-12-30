@@ -63,8 +63,7 @@ class LibraryStorageSnapshotTest {
 
     @Test
     fun import_sheet_options_forward_their_choice() {
-        var fileClicked = false
-        var folderClicked = false
+        val choices = mutableListOf<String>()
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Surface(
@@ -72,17 +71,17 @@ class LibraryStorageSnapshotTest {
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     LibraryImportSheetContent(
-                        onImportFile = { fileClicked = true },
-                        onImportFolder = { folderClicked = true }
+                        onImportFile = { choices.add("file") },
+                        onImportFolder = { choices.add("folder") }
                     )
                 }
             }
         }
 
         composeTestRule.onNodeWithText("Додати файл").performClick()
+        assertEquals(listOf("file"), choices)
         composeTestRule.onNodeWithText("Додати папку").performClick()
-        assertEquals(true, fileClicked)
-        assertEquals(true, folderClicked)
+        assertEquals(listOf("file", "folder"), choices)
     }
 
     // spec-28 #194: the destination with downloads + local books — the

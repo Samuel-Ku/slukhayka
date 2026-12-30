@@ -23,7 +23,7 @@ import com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -433,10 +433,12 @@ class ChapterDurationProbeRepositoryTest {
     @Test
     fun `targeted probe is single-flight per book`() = runBlocking {
         class GatedProber : StreamProber {
+            val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
             val started = java.util.concurrent.atomic.AtomicInteger(0)
             val release = kotlinx.coroutines.CompletableDeferred<Unit>()
             override suspend fun probe(url: String): ProbeResult? {
                 started.incrementAndGet()
+                entered.complete(Unit)
                 release.await()
                 return ProbeResult(contentLength = 4_410_000, frame = cbr128)
             }
@@ -445,19 +447,18 @@ class ChapterDurationProbeRepositoryTest {
         val prober = GatedProber()
         val passInstance = pass(prober, mapOf("a" to mapOf(0 to track("a", 0, "https://provider.example/a/1.mp3"))))
 
-        var firstResult = -1
-        val first = launch(kotlinx.coroutines.Dispatchers.IO) { firstResult = passInstance.probeBookNow("a") }
-        while (prober.started.get() < 1) kotlinx.coroutines.delay(10)
-
-        // The concurrent second call loses the single-flight race and probes nothing.
-        val secondDeferred = async(kotlinx.coroutines.Dispatchers.IO) { passInstance.probeBookNow("a") }
-        val secondResult = secondDeferred.await()
-
-        prober.release.complete(Unit)
-        first.join()
-        assertEquals(0, secondResult)
-        assertEquals(1, prober.started.get())
-        assertEquals(1, firstResult)
+        withTimeout(5_000) {
+            val first = async(Dispatchers.IO) { passInstance.probeBookNow("a") }
+            try {
+                prober.entered.await()
+                val second = async(Dispatchers.IO) { passInstance.probeBookNow("a") }
+                assertEquals(0, second.await())
+            } finally {
+                prober.release.complete(Unit)
+            }
+            assertEquals(1, first.await())
+            assertEquals(1, prober.started.get())
+        }
     }
 
     @Test

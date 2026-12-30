@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -107,6 +111,8 @@ fun PersonBooksScreen(
             actionState = catalogActionState,
             onOpenBrowser = viewModel::openCatalogBrowserRequired,
             listState = listState,
+            restoreFocusBookId = restoreFocusBookId,
+            onBookFocusRestored = onBookFocusRestored,
             modifier = Modifier.padding(padding)
         )
     }
@@ -132,8 +138,23 @@ fun PersonWorksContent(
     listState: LazyListState = rememberLazyListState(),
     onOpenCatalogueWork: ((PersonWorkRow) -> Unit)? = null,
     actionState: com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState = com.slukhayka.audiobooks.ui.catalog.CatalogCardActionState.Idle,
-    onOpenBrowser: () -> Unit = {}
+    onOpenBrowser: () -> Unit = {},
+    restoreFocusBookId: String? = null,
+    onBookFocusRestored: (String) -> Unit = {}
 ) {
+    val requester = remember { FocusRequester() }
+    val target = remember(works, restoreFocusBookId) {
+        if (restoreFocusBookId == null) -1
+        else works.indexOfFirst { row -> row.narrations.any { it.id == restoreFocusBookId } }
+    }
+    LaunchedEffect(restoreFocusBookId, target, listState, isLoading) {
+        if (restoreFocusBookId == null || target < 0 || isLoading) return@LaunchedEffect
+        listState.scrollToItem(target)
+        withFrameNanos { }
+        if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+            onBookFocusRestored(restoreFocusBookId)
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -177,7 +198,7 @@ fun PersonWorksContent(
                 state = listState,
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(works, key = { row -> row.workId.ifBlank { row.title } }) { row ->
+                itemsIndexed(works, key = { _, row -> row.workId.ifBlank { row.title } }) { index, row ->
                     // spec-46 T05 (#566): the slot mapping the canonical row
                     // asks for — the people line, the known narration count and
                     // the ownership badge; BookRow owns cover, divider and a11y.
@@ -186,6 +207,7 @@ fun PersonWorksContent(
                         .distinct()
                         .joinToString(" · ")
                     BookRow(
+                        modifier = if (index == target) Modifier.focusRequester(requester) else Modifier,
                         title = row.title,
                         coverUrl = row.coverUrl,
                         author = people.takeIf { it.isNotBlank() },

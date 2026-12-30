@@ -115,11 +115,16 @@ class ManualQaTest(unittest.TestCase):
 
     def invoke(self, args, *, version="1.4.2", code=30, serial=SERIAL,
                ui="", log="I/App: ok\n", downgrade=False,
-               install_failure="", start_error="",
+               apk_package=PACKAGE, install_failure="", start_error="",
                network="103", wifi="enabled") -> subprocess.CompletedProcess:
         directory = self.directory()
         bin_dir = directory / "bin"
         bin_dir.mkdir()
+        aapt = bin_dir / "aapt2"
+        aapt.write_text(f"""#!/bin/sh
+echo "package: name='{apk_package}' versionCode='30' versionName='1.4.2'"
+""")
+        aapt.chmod(0o755)
         fake = bin_dir / "adb"
         fake.write_text(FAKE_ADB.replace("PYTHON", sys.executable), encoding="utf-8")
         fake.chmod(0o755)
@@ -162,6 +167,13 @@ class DevicesTest(ManualQaTest):
 
 
 class InstallTest(ManualQaTest):
+    def test_explicit_debug_or_unrelated_package_is_refused_before_install(self):
+        apk = self.apk(self.directory())
+        for package in (PACKAGE + ".debug", "other.app"):
+            attempt = self.invoke(["install", "--apk", str(apk)], apk_package=package)
+            self.assertEqual(2, attempt.returncode)
+            self.assertIn("APK не належить", attempt.stderr)
+
     def test_install_stamps_the_apk_and_the_version(self):
         apk = self.apk(self.directory())
         attempt = self.invoke(["install", "--apk", str(apk)])
@@ -200,7 +212,9 @@ class InstallTest(ManualQaTest):
         release.mkdir(parents=True)
         old, new = release / "slukhayka-v1.4.2.apk", release / "slukhayka-v1.5.0.apk"
         test = release / "slukhayka-v1.6.0-androidTest.apk"
-        for path, stamp in ((old, 1000), (new, 2000), (test, 3000)):
+        debug = release.parent / "debug" / "app-debug.apk"
+        debug.parent.mkdir()
+        for path, stamp in ((old, 1000), (new, 2000), (test, 3000), (debug, 4000)):
             path.write_bytes(b"apk")
             os.utime(path, (stamp, stamp))
         self.assertEqual(new, manual_qa.newest_apk(root))

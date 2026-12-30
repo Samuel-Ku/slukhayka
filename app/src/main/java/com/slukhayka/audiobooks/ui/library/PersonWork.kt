@@ -68,12 +68,13 @@ fun personWorkRowsFromCards(
     ownedWorkIds: Set<String>
 ): List<PersonWorkRow> =
     workCards(cards).map { card ->
+        val workId = card.primary.workId?.takeIf { it.isNotBlank() } ?: card.workKey
         PersonWorkRow(
-            workId = card.workKey,
+            workId = workId,
             title = card.primary.title,
             author = card.primary.author.takeIf { it.isNotBlank() },
             narrator = card.primary.narrator.takeIf { it.isNotBlank() },
-            ownedInLibrary = card.workKey.isNotBlank() && card.workKey in ownedWorkIds,
+            ownedInLibrary = workId.isNotBlank() && workId in ownedWorkIds,
             narrations = card.narrations,
             coverUrl = card.primary.coverImageUrl
         )

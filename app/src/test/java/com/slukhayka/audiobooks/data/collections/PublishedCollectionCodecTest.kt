@@ -23,6 +23,17 @@ class PublishedCollectionCodecTest {
     )
 
     @Test
+    fun `invalid ids and non-string reasons never reassign another book's reason`() {
+        val document = PublishedCollectionCodec.encode(sample()) + mapOf(
+            "bookIds" to listOf("a", "", "b", "c"),
+            "reasons" to listOf(1, "discard", "B", "C")
+        )
+        val decoded = requireNotNull(PublishedCollectionCodec.decode(document))
+        assertEquals(listOf("a", "b", "c"), decoded.bookIds)
+        assertEquals(listOf("", "B", "C"), decoded.reasons)
+    }
+
+    @Test
     fun `a published collection survives a round trip`() {
         val decoded = PublishedCollectionCodec.decode(PublishedCollectionCodec.encode(sample()))
         assertEquals(sample(), decoded)

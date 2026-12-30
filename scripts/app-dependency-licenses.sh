@@ -15,7 +15,10 @@ set -euo pipefail
 
 CONFIG="${CONFIG:-debugRuntimeClasspath}"
 CACHE="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
-TREE="${TREE:-/tmp/app-dependencies.txt}"
+if [ -z "${TREE:-}" ]; then
+  TREE=$(mktemp "${TMPDIR:-/tmp}/app-dependencies.XXXXXXXX")
+  trap 'rm -f "$TREE"' EXIT
+fi
 
 if [ ! -s "$TREE" ]; then
   echo "resolving :app:$CONFIG …" >&2
@@ -29,4 +32,4 @@ if [ "${APP_LICENSE_OFFLINE:-0}" = "1" ]; then
   arguments+=(--offline)
 fi
 
-exec python3 "$SCRIPT_DIR/app_dependency_licenses.py" "${arguments[@]}"
+python3 "$SCRIPT_DIR/app_dependency_licenses.py" "${arguments[@]}"

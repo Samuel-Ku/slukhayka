@@ -33,6 +33,7 @@ class AchievementRecorder(
     private sealed interface Write {
         data class Observation(val observation: ListeningObservation) : Write
         data class Fact(val fact: AchievementFact) : Write
+        data class AcceptedReview(val documentPath: String) : Write
         data class Counter(val key: String) : Write
     }
     private val writes = Channel<Write>(Channel.UNLIMITED)
@@ -44,6 +45,7 @@ class AchievementRecorder(
                         when (write) {
                             is Write.Observation -> recordListeningTime(write.observation)
                             is Write.Fact -> store.recordFact(write.fact)
+                            is Write.AcceptedReview -> store.recordAcceptedReview(write.documentPath)
                             is Write.Counter -> store.incrementCounter(write.key)
                         }
                         try {
@@ -57,7 +59,7 @@ class AchievementRecorder(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        // All three production writes are atomic Room transactions: failure rolls back.
+                        // All production writes are atomic Room transactions: failure rolls back.
                         onFailure(failure)
                         delay(1000L)
                     }
@@ -76,6 +78,9 @@ class AchievementRecorder(
      * happened, so the write must not wait for a retrying database.
      */
     fun captureCounter(key: String) { check(writes.trySend(Write.Counter(key)).isSuccess) }
+    fun captureAcceptedReview(documentPath: String) {
+        check(writes.trySend(Write.AcceptedReview(documentPath)).isSuccess)
+    }
     fun captureFact(fact: AchievementFact) { check(writes.trySend(Write.Fact(fact)).isSuccess) }
     /** Acceptance is already successful; queue it without waiting for a retrying database. */
     suspend fun recordFact(fact: AchievementFact) { captureFact(fact) }

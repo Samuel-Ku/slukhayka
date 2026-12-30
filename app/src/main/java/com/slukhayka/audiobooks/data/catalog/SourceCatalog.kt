@@ -367,7 +367,7 @@ class SourceCatalog(
 
     /** #736 — the listener's owned books of one narrator. */
     suspend fun libraryBooksForNarrator(narrator: String): List<com.slukhayka.audiobooks.data.db.AudiobookEntity> =
-        dao.libraryBooksForNarrator(narrator)
+        dao.libraryBooksForNarrator(narrator).map { it.toAudiobookEntity() }
 
     suspend fun authorForWork(workId: String): AuthorSummary? = authorIndex.authorForWork(workId)
 
@@ -697,6 +697,7 @@ class SourceCatalog(
         return lists
     }
 
+    private val unfilteredFeeds = MutableStateFlow<List<SourceNewFeed>>(emptyList())
     private val _sourceFeeds = MutableStateFlow<List<SourceNewFeed>>(emptyList())
     val sourceFeeds: StateFlow<List<SourceNewFeed>> = _sourceFeeds.asStateFlow()
 
@@ -821,6 +822,7 @@ class SourceCatalog(
     fun reprojectContentLanguageSurfaces() {
         val selection = contentLanguageSelection.value
         _unifiedCatalog.value = _unifiedCatalogMerged.value.visibleInContentLanguages(selection)
+        _sourceFeeds.value = visibleFeeds(unfilteredFeeds.value, selection)
         _newArrivals.value = _newArrivalsMerged.value.visibleInContentLanguages(selection)
         recomputeCollections()
     }
@@ -847,6 +849,11 @@ class SourceCatalog(
     private val _isFeedsLoading = MutableStateFlow(false)
     val isFeedsLoading: StateFlow<Boolean> = _isFeedsLoading.asStateFlow()
 
+    private fun visibleFeeds(feeds: List<SourceNewFeed>, selection: Set<String>) = feeds.mapNotNull { feed ->
+        val books = feed.books.filter { contentLanguageVisible(it.language, selection) }
+        if (books.isEmpty() && !feed.sessionBound) null else feed.copy(books = books)
+    }
+
     /**
      * Spec-10 T5 — refreshes the per-source «Нове з кожного джерела» rows.
      * Best-effort per source: a failing source simply contributes no row,
@@ -856,41 +863,26 @@ class SourceCatalog(
     suspend fun refreshSourceFeeds(forceRefresh: Boolean = false): List<SourceNewFeed> = withContext(Dispatchers.IO) {
         _isFeedsLoading.value = true
         try {
-            val enumerated = mutableListOf<SourceBook>()
             val feeds = feedAdapters.mapNotNull { adapter ->
-                // Session-bound sources re-hydrate on every refresh (skip the
-                // TTL cache): a fresh challenge session must surface the row
-                // immediately, never a stale empty cache.
-                // Spec-45 (#405) T5 (#493): each book carries its effective
-                // language (own claim, else the source's) and hidden-language
-                // books drop — a listener who hid English sees no English
-                // card in the per-source rows either (US21).
-                val enumeratedBooks =
-                    newFeedFor(adapter, skipCache = adapter.sessionBound, forceRefresh = forceRefresh)
-                        .map { it.effectiveFor(adapter) }
-                enumerated += enumeratedBooks
-                val books = enumeratedBooks
-                    .filter { contentLanguageVisible(it.language, contentLanguageSelection.value) }
-                when {
-                    books.isNotEmpty() ->
-                        SourceNewFeed(adapter.sourceId, sourceDisplayName(adapter.sourceId), books)
-                    adapter.sessionBound ->
-                        // No live session (Cloudflare): the CTA row guides the
-                        // user to open the source's browser surface.
-                        SourceNewFeed(adapter.sourceId, sourceDisplayName(adapter.sourceId), emptyList(), sessionBound = true)
-                    else -> null
-                }
+                // Keep all languages for live re-projection. Only a genuinely empty
+                // session-bound response needs the browser CTA.
+                val books = newFeedFor(adapter, skipCache = adapter.sessionBound, forceRefresh = forceRefresh)
+                    .map { it.effectiveFor(adapter) }
+                if (books.isEmpty() && !adapter.sessionBound) null else SourceNewFeed(
+                    adapter.sourceId, sourceDisplayName(adapter.sourceId), books,
+                    sessionBound = books.isEmpty() && adapter.sessionBound
+                )
             }
-            // ADR-0041 (#731): the feed enumeration feeds the Catalog Mirror too —
-            // best-effort, bounded to the same cards the feed itself carries.
-            persistEnumerated(enumerated)
-            _sourceFeeds.value = feeds
+            persistEnumerated(feeds.flatMap { it.books })
+            unfilteredFeeds.value = feeds
+            val visible = visibleFeeds(feeds, contentLanguageSelection.value)
+            _sourceFeeds.value = visible
             // The rail's own half is the feeds just computed; the section half
             // comes from the latest published catalogue (spec-28 #197: never a
             // re-read of a half this call did not produce — each caller passes
             // its own result).
             publishNewArrivals(catalogSections.value, feeds)
-            feeds
+            visible
         } finally {
             _isFeedsLoading.value = false
         }
@@ -1363,7 +1355,7 @@ class SourceCatalog(
         // never the other way). Best-effort and silent — facet
         // bookkeeping never breaks or delays search.
         try {
-            persistSearchGenreAssertions(live)
+            writeBatchRunner { persistSearchGenreAssertions(live) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -1704,23 +1696,24 @@ class SourceCatalog(
         for (book in books.take(maxWrites)) {
             val genre = book.genre.trim()
             if (genre.isBlank() || book.title.isBlank() || book.url.isBlank()) continue
-            val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
-            val existing = if (mergeKey.isNotBlank()) dao.findWorkByMergeKey(mergeKey) else null
-            if (existing != null && dao.isBookTombstoned(existing.id)) continue
-            val write = writeWorkEdition(
-                sourceId = book.sourceId,
-                title = book.title,
-                author = book.author,
-                narrator = book.narrator,
-                sourceUrl = book.url,
-                streamOnly = streamOnlyFor(book.sourceId),
-                coverImageUrl = book.coverImageUrl,
-                durationSeconds = book.totalDurationSeconds.takeIf { it > 0 },
-                seriesTitle = book.seriesTitle,
-                seriesIndex = book.seriesIndex,
-                language = book.language,
-                description = book.description
-            )
+            val write = try {
+                writeWorkEdition(
+                    sourceId = book.sourceId,
+                    title = book.title,
+                    author = book.author,
+                    narrator = book.narrator,
+                    sourceUrl = book.url,
+                    streamOnly = streamOnlyFor(book.sourceId),
+                    coverImageUrl = book.coverImageUrl,
+                    durationSeconds = book.totalDurationSeconds.takeIf { it > 0 },
+                    seriesTitle = book.seriesTitle,
+                    seriesIndex = book.seriesIndex,
+                    language = book.language,
+                    description = book.description
+                )
+            } catch (_: TombstonedWork) {
+                continue
+            }
             facetWriter.apply(
                 listOf(
                     LocalFacetDelta(
@@ -2387,6 +2380,7 @@ class SourceCatalog(
                 addedAt = System.currentTimeMillis()
             )
         }
+        if (dao.isBookTombstoned(work.id)) throw TombstonedWork()
         val workSourceId = "${work.id}|$sourceId|${stableIdOf(sourceUrl)}"
         // Every persisted Work immediately participates in the canonical
         // cross-Source author index. This is idempotent and entirely local.
@@ -2409,9 +2403,7 @@ class SourceCatalog(
             durationSeconds = known?.durationSeconds?.takeIf { it > 0 } ?: durationSeconds,
             addedAt = known?.addedAt ?: System.currentTimeMillis()
         )
-        // #388 — use safe/transactional upsert. If the Work was just
-        // created, both rows are written atomically; if it already
-        // existed, a missing parent (race/tombstone) degrades gracefully.
+        // A missing carrier must stop enrichment and fail the enclosing write.
         if (existing == null) {
             // A repeated key or a volume created earlier in this batch already
             // has a parent. Never reuse the initial absence for an existing Work.
@@ -2420,7 +2412,7 @@ class SourceCatalog(
             else dao.upsertWorkWithSource(work, workSource)
         } else {
             val stored = dao.safeUpsertWorkSource(workSource)
-            check(stored || !fromSnapshot) { "Snapshot source not stored" }
+            check(stored) { "Catalog source not stored" }
         }
         dao.reconcileCatalogVolume(work, sourceId, sourceUrl)
         if (genreTexts != null) {
@@ -2483,6 +2475,8 @@ class SourceCatalog(
         return WorkWriteResult(work = work, workCreated = existing == null, editionCreated = previousSource == null)
     }
 
+    private class TombstonedWork : IllegalStateException("Catalog work was deleted")
+
     /**
      * #522 — mirrors ONE accepted collective card into the local
      * Work/Edition/Source rows through the SAME merge-on-write seam every
@@ -2495,23 +2489,31 @@ class SourceCatalog(
         card: com.slukhayka.audiobooks.data.collective.CollectiveCardPublication
     ): WorkWriteResult? {
         if (!com.slukhayka.audiobooks.data.collective.CollectiveCardLimits.isPublishable(card)) return null
-        return writeWorkEdition(
-            sourceId = card.sourceId,
-            title = card.title,
-            author = card.author,
-            narrator = card.narrator,
-            sourceUrl = card.sourceUrl,
-            // #529 — the source's OWN download policy, never a silent default:
-            // with `streamOnly = false` a stream-only source (lihtar) was
-            // persisted as downloadable, and the UI offered a download the
-            // source forbids.
-            streamOnly = streamOnlyFor(card.sourceId),
-            coverImageUrl = card.coverUrl,
-            durationSeconds = card.durationSeconds,
-            seriesTitle = card.seriesTitle,
-            seriesIndex = card.seriesIndex,
-            language = card.language
-        )
+        var result: WorkWriteResult? = null
+        writeBatchRunner {
+            result = try {
+                writeWorkEdition(
+                    sourceId = card.sourceId,
+                    title = card.title,
+                    author = card.author,
+                    narrator = card.narrator,
+                    sourceUrl = card.sourceUrl,
+                    // #529 — the source's OWN download policy, never a silent default:
+                    // with `streamOnly = false` a stream-only source (lihtar) was
+                    // persisted as downloadable, and the UI offered a download the
+                    // source forbids.
+                    streamOnly = streamOnlyFor(card.sourceId),
+                    coverImageUrl = card.coverUrl,
+                    durationSeconds = card.durationSeconds,
+                    seriesTitle = card.seriesTitle,
+                    seriesIndex = card.seriesIndex,
+                    language = card.language
+                )
+            } catch (_: TombstonedWork) {
+                null
+            }
+        }
+        return result
     }
 
     // Checkpoint only committed batches. Replaying a batch after process death is safe.
@@ -2556,7 +2558,6 @@ class SourceCatalog(
                         val mergeKey = MergeKey.catalogKeyFor(book.title, book.author, book.seriesTitle)
                         if (mergeKey.isBlank()) continue
                         val existing = dao.findWorkByMergeKey(mergeKey)
-                        if (dao.isBookTombstoned(existing?.id ?: mergeKey)) continue
                         // Wait for the first new Work so a replay needs no extra scan.
                         // A stale FTS row can outlive its Work. Check exact IDs once,
                         // inside the transaction that also writes this batch.
@@ -2583,6 +2584,8 @@ class SourceCatalog(
                             description = book.description,
                             snapshotMissingIds = if (fromSnapshot) missingIds.orEmpty() else null
                         )
+                    } catch (_: TombstonedWork) {
+                        continue
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -2849,16 +2852,10 @@ class SourceCatalog(
         // #376 — within the same capability rank a duration-matching Source
         // moves first (stable). Capability always wins across different ranks:
         // a browser Source never outranks a direct one for implicit playback.
-        return capabilityOrdered
-            .withIndex()
-            .sortedWith(
-                compareByDescending<IndexedValue<WorkSourceEntity>> { indexed ->
-                    indexed.value.durationSeconds
-                        ?.let(EditionDurationPolicy::bucketFor)
-                        ?.wireName in preferredDurationBucketIds
-                }.thenBy { it.index }
-            )
-            .map { it.value }
+        return capabilityOrdered.sortedWith(
+            compareBy<WorkSourceEntity> { SourceAccessPolicy.priority(SourceAccessCandidate(it.sourceId)) }
+                .thenByDescending { it.durationSeconds?.let(EditionDurationPolicy::bucketFor)?.wireName in preferredDurationBucketIds }
+        )
     }
 
     /** A page may fill a missing voice or language, changing its deterministic Edition id. */
@@ -3149,7 +3146,7 @@ class SourceCatalog(
                             _catalogGenres.value = snapshot.genres
                             val sections = upsertAndFilterSections(withoutScamHosts(snapshot.sections))
                             _catalogSections.value = sections
-                            publishNewArrivals(sections, _sourceFeeds.value)
+                            publishNewArrivals(sections, unfilteredFeeds.value)
                             return@withContext sections
                         }
                     }
@@ -3184,7 +3181,7 @@ class SourceCatalog(
                 }
                 // The rail's own half is the sections just parsed; the feed
                 // half comes from the latest published feeds (spec-28 #197).
-                publishNewArrivals(sections, _sourceFeeds.value)
+                publishNewArrivals(sections, unfilteredFeeds.value)
                 sections
             } catch (e: Exception) {
                 Log.w("SourceCatalog", "Catalogue sync failed", e)

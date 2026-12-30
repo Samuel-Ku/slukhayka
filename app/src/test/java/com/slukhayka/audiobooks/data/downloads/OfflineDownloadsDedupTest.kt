@@ -20,7 +20,10 @@ import com.slukhayka.audiobooks.testing.TestDataFactory
 import com.slukhayka.audiobooks.ui.library.OutcomeMessages
 import java.io.ByteArrayInputStream
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -272,6 +275,66 @@ class OfflineDownloadsDedupTest {
     }
 
     @Test
+    fun `losing a URL candidate to last-owner removal fetches a fresh copy`() = runBlocking {
+        raceLastOwnerRemoval(sameUrl = true)
+    }
+
+    @Test
+    fun `losing a hash candidate to last-owner removal publishes the verified temp file`() = runBlocking {
+        raceLastOwnerRemoval(sameUrl = false)
+    }
+
+    private suspend fun raceLastOwnerRemoval(sameUrl: Boolean) = withTimeout(30_000) {
+        val url = "https://cdn.example.com/original.mp3"
+        val otherUrl = if (sameUrl) url else "https://cdn.example.com/other.mp3"
+        val bytes = ByteArray(2048) { 0x32 }
+        val fetcher = FakeFetcher(sizedStreamResponses = mapOf(url to (bytes to 2048L), otherUrl to (bytes to 2048L)))
+        val (imports, catalog, downloads) = harness(1, { url }, fetcher)
+        val owner = importBook(imports)
+        downloads.downloadAudiobookOffline(owner)
+        val original = dao.getTracksForBookSync(owner).single()
+        val path = requireNotNull(original.localFilePath)
+        createDirectBook("second", "Інша книга", "Автор", listOf(otherUrl))
+        val checked = CompletableDeferred<Unit>()
+        val selected = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        val database = dao
+        val interleaved = object : AudiobookDao by database {
+            override suspend fun getTracksByFilePath(path: String): List<SourceTrackEntity> {
+                val owners = database.getTracksByFilePath(path)
+                checked.complete(Unit)
+                selected.await()
+                return owners
+            }
+
+            private suspend fun pauseCandidate(candidate: SourceTrackEntity?): SourceTrackEntity? {
+                if (candidate?.id == original.id) {
+                    selected.complete(Unit)
+                    released.await()
+                }
+                return candidate
+            }
+
+            override suspend fun getDownloadedTrackByUrl(url: String) =
+                pauseCandidate(database.getDownloadedTrackByUrl(url))
+
+            override suspend fun getTrackByContentHash(hash: String) =
+                pauseCandidate(database.getTrackByContentHash(hash))
+        }
+        val removal = async {
+            OfflineDownloads(interleaved, context, catalog, fetcher).removeOfflineDownload(owner)
+            released.complete(Unit)
+        }
+        checked.await()
+        OfflineDownloads(interleaved, context, catalog, fetcher).downloadAudiobookOffline("second")
+        removal.await()
+        assertFalse(File(path).exists())
+        val surviving = dao.getTracksForBookSync("second").single()
+        assertTrue(surviving.isDownloaded)
+        assertTrue(File(requireNotNull(surviving.localFilePath)).readBytes().contentEquals(bytes))
+    }
+
+    @Test
     fun `two cards of same rendition after download share one file on disk`() = runBlocking {
         val url = "https://cdn.example.com/track-0.mp3"
         val url2 = "https://cdn.example.com/track-0-copy.mp3"
@@ -431,6 +494,32 @@ class OfflineDownloadsDedupTest {
     }
 
     @Test
+    fun `failed reference checks preserve the audio and its track for both removal paths`() = runBlocking {
+        val url = "https://cdn.example.com/chapter.mp3"
+        val audio = ByteArray(2048) { 0x11 }
+        val fetcher = FakeFetcher(sizedStreamResponses = mapOf(url to (audio to audio.size.toLong())))
+        val (imports, catalog, downloads) = harness(1, { url }, fetcher)
+        val bookId = importBook(imports)
+        downloads.downloadAudiobookOffline(bookId)
+        val track = dao.getTracksForBookSync(bookId).single()
+        val file = File(requireNotNull(track.localFilePath))
+        val failing = object : AudiobookDao by dao {
+            override suspend fun getTracksByFilePath(path: String): List<SourceTrackEntity> =
+                error("lookup failed")
+        }
+        val removal = OfflineDownloads(failing, context, catalog, fetcher)
+        for (wholeBook in listOf(false, true)) {
+            val result = runCatching {
+                if (wholeBook) removal.removeOfflineDownload(bookId)
+                else removal.removeChapterDownload(bookId, track.trackIndex)
+            }
+            assertEquals("lookup failed", result.exceptionOrNull()?.message)
+            assertTrue(file.isFile)
+            assertEquals(track, dao.getTracksForBookSync(bookId).single())
+        }
+    }
+
+    @Test
     fun `downloadSelectedChapters fetches only the chosen chapters and is incremental`() = runBlocking {
         val urlByIndex = (0..2).associateWith { "https://cdn.example.com/track-$it.mp3" }
         val audio = ByteArray(1024) { 0x7 }
@@ -448,8 +537,15 @@ class OfflineDownloadsDedupTest {
         assertFalse(tracks.first { it.trackIndex == 1 }.isDownloaded)
         assertTrue(tracks.first { it.trackIndex == 2 }.isDownloaded)
 
+        val partial = requireNotNull(dao.getAudiobookById(bookId))
+        assertFalse(partial.isDownloaded)
+        assertEquals(2f / 3, partial.downloadProgress, 0.001f)
+
         // A later call with the middle chapter adds it without disturbing the rest.
         downloads.downloadSelectedChapters(bookId, setOf(chapters[1].id))
+        val complete = requireNotNull(dao.getAudiobookById(bookId))
+        assertTrue(complete.isDownloaded)
+        assertEquals(1f, complete.downloadProgress, 0.001f)
         assertEquals(3, dao.getTracksForBookSync(bookId).count { it.isDownloaded })
     }
 }

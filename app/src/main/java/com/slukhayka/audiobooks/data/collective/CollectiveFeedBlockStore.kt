@@ -54,7 +54,7 @@ interface CollectiveFeedBlockStore {
      * the version. A no-op when the row moved on (a newer activation won), so
      * a late publish answer can never relabel newer cards as its own.
      */
-    suspend fun recordRevision(blockKey: String, revision: Long, expectedVersion: Long) = Unit
+    suspend fun recordRevision(expected: CollectiveFeedBlock, revision: Long) = Unit
 }
 
 /** An opaque acquisition identity; an expired owner cannot release its successor. */
@@ -129,10 +129,11 @@ class InMemoryCollectiveFeedBlockStore : CollectiveFeedBlockStore {
             blocks.value = blocks.value + (blockKey to current.copy(lastAttempt = attempt))
         }
 
-    override suspend fun recordRevision(blockKey: String, revision: Long, expectedVersion: Long) =
+    override suspend fun recordRevision(expected: CollectiveFeedBlock, revision: Long) =
         mutex.withLock {
+            val blockKey = expected.blockKey
             val current = blocks.value[blockKey] ?: return@withLock
-            if (current.version != expectedVersion) return@withLock
+            if (current.copy(lastAttempt = expected.lastAttempt) != expected || revision <= current.revision) return@withLock
             blocks.value = blocks.value + (blockKey to current.copy(revision = revision))
         }
 }

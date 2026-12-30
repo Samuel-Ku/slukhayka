@@ -149,7 +149,7 @@ class RemoteRunTest(unittest.TestCase):
         calls = self.ssh_calls()
         self.assertEqual(2, len(calls))  # preflight + kill-orphans
         self.assertIn("REMOTE_RUN_TAG=$tag", calls[-1])
-        self.assertIn("grep -Fqx", calls[-1])
+        self.assertIn("grep -zFqx", calls[-1])
         self.assertIn("kill -TERM", calls[-1])
 
     def test_status_and_kill_orphans_are_mutually_exclusive(self):
@@ -195,6 +195,40 @@ class RemoteRunTest(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertIn("--git-common-dir", completed.stdout)
 
+    def local_shell(self, command):
+        # The worker has util-linux flock. macOS lacks the CLI.
+        if sys.platform == "darwin":
+            command = "flock() { python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'; }\n" + command
+        return subprocess.run(["bash", "-c", command], capture_output=True, text=True,
+                              env={"PATH": "/usr/bin:/bin", "HOME": self.temp})
+
+    def test_failed_registration_and_duplicate_stop_never_touch_the_first_job(self):
+        module = self.load_module()
+        tag = "remote-run-reserved"
+        jobs = self.root / ".swarm-jobs"
+        job = module.remote_job(tag, self.temp, 10, ["false"], "second")
+        job = job.replace("exec env", "touch ran; exit 0 #")
+        jobs.touch()
+        self.assertNotEqual(0, self.local_shell(job).returncode)
+        jobs.unlink()
+        jobs.mkdir()
+        record = jobs / f"{tag}.pid"
+        failed_write = self.local_shell("echo() { return 1; }\n" + job)
+        self.assertNotEqual(0, failed_write.returncode)
+        self.assertFalse(record.exists())
+        self.assertFalse((self.root / "ran").exists())
+        record.write_text("999999 first\n")
+        self.assertNotEqual(0, self.local_shell(job).returncode)
+        stop = self.local_shell(module.remote_stop(tag, "second"))
+        self.assertEqual(0, stop.returncode, stop.stderr)
+        self.assertEqual("999999 first\n", record.read_text())
+        self.assertFalse((self.root / "ran").exists())
+        record.unlink()
+        result = self.local_shell(job)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue((self.root / "ran").exists())
+        self.assertEqual("second", record.read_text().split()[1])
+
     def test_kill_orphans_spares_a_pid_file_of_another_tag(self):
         module = self.load_module()
         tag_file = "remote-run-A"
@@ -206,11 +240,7 @@ class RemoteRunTest(unittest.TestCase):
             jobs = Path(self.temp) / ".swarm-jobs"
             jobs.mkdir()
             (jobs / f"{tag_file}.pid").write_text(str(process.pid), encoding="utf-8")
-            result = subprocess.run(
-                ["bash", "-c", module.remote_kill_orphans()],
-                capture_output=True, text=True, check=False,
-                env={"PATH": "/usr/bin:/bin", "HOME": self.temp, "LC_ALL": "C"},
-            )
+            result = self.local_shell(module.remote_kill_orphans())
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIsNone(process.poll(), "a PID marked with another tag must survive")
             self.assertTrue((jobs / f"{tag_file}.pid").exists(), "the foreign pid file is left for a human")
@@ -230,11 +260,22 @@ class RemoteRunTest(unittest.TestCase):
             jobs = Path(self.temp) / ".swarm-jobs"
             jobs.mkdir()
             (jobs / f"{tag}.pid").write_text(str(process.pid), encoding="utf-8")
-            result = subprocess.run(
-                ["bash", "-c", module.remote_kill_orphans()],
-                capture_output=True, text=True, check=False,
-                env={"PATH": "/usr/bin:/bin", "HOME": self.temp, "LC_ALL": "C"},
-            )
+            # Model the worker's parent transition without orphaning a real child.
+            proc = self.root / "proc" / str(process.pid)
+            proc.mkdir(parents=True)
+            (proc / "environ").write_bytes(f"REMOTE_RUN_TAG={tag}\0".encode())
+            command = module.remote_kill_orphans()
+            if Path("/proc/self/environ").exists():
+                command = command.replace('/proc/"$pid"/status', '"$HOME"/proc/"$pid"/status')
+            else:
+                command = command.replace("/proc/", '"$HOME"/proc/')
+            (proc / "status").write_text("PPid:\t123\n")
+            result = self.local_shell(command)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIsNone(process.poll())
+            self.assertTrue((jobs / f"{tag}.pid").exists())
+            (proc / "status").write_text("PPid:\t1\n")
+            result = self.local_shell(command)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn("погашено", result.stdout)
             process.wait(timeout=5)

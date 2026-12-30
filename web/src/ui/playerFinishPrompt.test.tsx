@@ -73,6 +73,22 @@ afterEach(() => {
 });
 
 describe("the player finish prompt (W4.1)", () => {
+  it("opens an existing review for editing and retains its creation time", async () => {
+    const { engine } = engineWithCompletedBook();
+    const store = new InMemoryReviewsStore();
+    const workId = "книга|автор";
+    store.seed({ workId, uid: "u", authorName: "Слухач", rating: 4, body: "Текст", createdAt: 123 });
+    render(<PlayerSheet engine={engine} onClose={vi.fn()}
+      lastPlayed={{ title: "Книга", author: "Автор", url: "https://a/book" }}
+      profile={{ uid: "u", nickname: "Слухач" }} reviewsStore={store} bookmarksStore={null} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Написати відгук" }));
+    expect(await screen.findByDisplayValue("Текст")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Зберегти" }));
+    await waitFor(async () => expect(await store.getForWork(workId)).toMatchObject([
+      { body: "Текст", rating: 4, createdAt: 123, editedAt: expect.any(Number) },
+    ]));
+  });
+
   it("offers the same review form after the book completes", async () => {
     const { engine } = engineWithCompletedBook();
     const reviewsStore = new InMemoryReviewsStore();

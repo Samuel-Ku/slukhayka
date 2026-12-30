@@ -151,14 +151,14 @@ class SourceReplacementMapping(
         if (query.isEmpty()) return null
 
         val match = withTimeoutOrNull(deadlineMs) {
-            resolveLocalChain(title, author, mergeKey, query) ?: resolveVolley(query, mergeKey)
+            resolveLocalChain(title, author, mergeKey, query, allowVerification = true) ?: resolveVolley(query, mergeKey)
         }
         verdicts[mergeKey] = Verdict(match != null, now, match)
         return match
     }
 
     /**
-     * The zero-request half of the chain: union → shared cache → local Work
+     * Before the live volley: union → shared cache → local Work
      * index. A Work-index match may point at a session-backed BROWSER source;
      * it is usable only with a live session — a working transport, not a new
      * browser door — otherwise it is skipped and the honest path stays.
@@ -167,10 +167,11 @@ class SourceReplacementMapping(
         title: String,
         author: String,
         mergeKey: String,
-        query: String
+        query: String,
+        allowVerification: Boolean
     ): Match? = resolveFromUnion(mergeKey)
         ?: withTimeoutOrNull(sharedCacheTimeoutMs) { resolveFromSharedCache(query, mergeKey) }
-        ?: resolveFromIndex(title, author, mergeKey)
+        ?: resolveFromIndex(title, author, mergeKey, allowVerification)
 
     /**
      * #526 — the bounded index half: at most [CatalogWorkIndex.MAX_CANDIDATES]
@@ -182,8 +183,11 @@ class SourceReplacementMapping(
     private suspend fun resolveFromIndex(
         title: String,
         author: String,
-        mergeKey: String
+        mergeKey: String,
+        allowVerification: Boolean
     ): Match? {
+        // The single lookup can return the very same unverified sitemap URL.
+        if (!allowVerification && workIndexCandidates != null) return null
         val candidates = workIndexCandidates
             ?.let { seam -> runCatching { seam(title, author, mergeKey) }.getOrNull() }
             .orEmpty()
@@ -222,7 +226,7 @@ class SourceReplacementMapping(
             .filter { it.isNotEmpty() }
             .joinToString(" ")
         if (query.isEmpty()) return null
-        return resolveLocalChain(title, author, mergeKey, query)
+        return resolveLocalChain(title, author, mergeKey, query, allowVerification = false)
     }
 
     /** Fresh shared-base entry serves the touch without a volley. */

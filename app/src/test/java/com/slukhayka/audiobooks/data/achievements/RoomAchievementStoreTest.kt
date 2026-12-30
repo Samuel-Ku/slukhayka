@@ -164,4 +164,21 @@ class RoomAchievementStoreTest {
             database.close()
         }
     }
+
+    @Test fun `concurrent pins preserve both additions and evict only the oldest`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AudiobookDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = database.achievementDao()
+            dao.insertAwards(listOf("a", "b", "c", "d").map { AchievementEntity(it, earnedAt = 1L) })
+            val first = RoomAchievementStore(dao)
+            first.pin("a")
+            first.pin("b")
+            listOf("c", "d").map { id ->
+                async(Dispatchers.IO) { RoomAchievementStore(database.achievementDao()).pin(id) }
+            }.awaitAll()
+            assertEquals(setOf("b", "c", "d"), dao.pinnedIds().toSet())
+        } finally { database.close() }
+    }
 }

@@ -53,24 +53,24 @@ async function main() {
   const remove = [];
   const clearProfiles = [];
 
-  for (const snapshot of await db.collection("book_durations").get()) {
+  for (const snapshot of (await db.collection("book_durations").get()).docs) {
     const data = snapshot.data() ?? {};
     const seconds = data.durationSeconds;
     if (data.schemaVersion === SCHEMA_VERSION && isContractValue(seconds)) continue;
     if (isContractValue(seconds)) {
-      stamp.push({ id: snapshot.id, data });
+      stamp.push({ id: snapshot.id, updateTime: snapshot.updateTime, data });
     } else {
-      remove.push({ id: snapshot.id, data });
+      remove.push({ id: snapshot.id, updateTime: snapshot.updateTime, data });
     }
   }
-  for (const snapshot of await db.collection("book_duration_conflicts").get()) {
+  for (const snapshot of (await db.collection("book_duration_conflicts").get()).docs) {
     const data = snapshot.data() ?? {};
-    if (!isContractValue(data.candidateSeconds)) remove.push({ path: `book_duration_conflicts/${snapshot.id}`, data });
+    if (!isContractValue(data.candidateSeconds)) remove.push({ path: `book_duration_conflicts/${snapshot.id}`, updateTime: snapshot.updateTime, data });
   }
-  for (const snapshot of await db.collection("book_profiles").get()) {
+  for (const snapshot of (await db.collection("book_profiles").get()).docs) {
     const data = snapshot.data() ?? {};
     if (data.totalDurationSeconds != null && !isContractValue(data.totalDurationSeconds)) {
-      clearProfiles.push({ id: snapshot.id, value: data.totalDurationSeconds });
+      clearProfiles.push({ id: snapshot.id, updateTime: snapshot.updateTime, value: data.totalDurationSeconds });
     }
   }
 
@@ -86,19 +86,22 @@ async function main() {
     return;
   }
 
-  writeFileSync(BACKUP, JSON.stringify({ projectId, stamp, remove, clearProfiles }, null, 2));
+  writeFileSync(BACKUP, JSON.stringify({ projectId, stamp, remove, clearProfiles }, null, 2), { flag: "wx", mode: 0o600 });
   console.log(`\nрезервна копія: ${BACKUP}`);
 
   const operations = [
     ...stamp.map((row) => ({
+      precondition: { lastUpdateTime: row.updateTime },
       ref: db.collection("book_durations").doc(row.id),
       update: { schemaVersion: SCHEMA_VERSION },
     })),
     ...remove.map((row) => ({
+      precondition: { lastUpdateTime: row.updateTime },
       ref: row.path ? db.doc(row.path) : db.collection("book_durations").doc(row.id),
       update: null,
     })),
     ...clearProfiles.map((row) => ({
+      precondition: { lastUpdateTime: row.updateTime },
       ref: db.collection("book_profiles").doc(row.id),
       update: { totalDurationSeconds: null },
     })),
@@ -108,8 +111,8 @@ async function main() {
   for (let index = 0; index < operations.length; index += 400) {
     const batch = db.batch();
     for (const operation of operations.slice(index, index + 400)) {
-      if (operation.update) batch.update(operation.ref, operation.update);
-      else batch.delete(operation.ref);
+      if (operation.update) batch.update(operation.ref, operation.update, operation.precondition);
+      else batch.delete(operation.ref, operation.precondition);
     }
     await batch.commit();
   }

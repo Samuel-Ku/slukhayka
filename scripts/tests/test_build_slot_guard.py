@@ -295,6 +295,41 @@ class BuildSlotGuardTest(unittest.TestCase):
         self.assertIn("799.6", stderr)
         self.assertNotIn("800 MB < критичних 800 MB", stderr)
 
+    def test_termination_between_spawn_and_popen_return_reaps_the_child(self):
+        # Команда вже має власну групу, але сторож ще не отримав об’єкт Popen.
+        pid_file = self.root / "spawned"
+        inject = """
+import os, runpy, signal, subprocess, sys
+from pathlib import Path
+
+pid_file = Path(sys.argv.pop(1))
+sys.argv.pop(0)
+spawn = subprocess.Popen
+
+def interrupt_spawn(*args, **kwargs):
+    child = spawn(*args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+    pid_file.write_text(str(child.pid))
+    os.kill(os.getpid(), signal.SIGTERM)
+    return child
+
+subprocess.Popen = interrupt_spawn
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        argv = self.guard_argv(["sleep", "15"], grace_seconds=1)
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", inject, str(pid_file), *argv[1:]],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(128 + signal.SIGTERM, done.returncode, done.stderr)
+            self.assertTrue(self.wait_gone(self.read_pid(pid_file)))
+        finally:
+            if pid_file.exists():
+                try:
+                    os.killpg(self.read_pid(pid_file), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
     def test_stops_the_run_when_the_guard_itself_is_terminated(self):
         guarded = self.guarded_command()
         runner = self.start_guard(
@@ -322,7 +357,7 @@ class BuildSlotGuardTest(unittest.TestCase):
             stdout, stderr = runner.communicate(timeout=30)
             self.assertEqual(4, runner.returncode)
             time.sleep(0.2)
-            os.kill(decoy.pid, 0)  # кине ProcessLookupError, якщо сторож зачепив чуже
+            self.assertIsNone(decoy.poll(), "сторож зачепив чужий процес")
         finally:
             decoy.kill()
             decoy.wait()

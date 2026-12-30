@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { InMemoryWorkRelationshipStore } from './workRelationshipStore'
+import { describe, expect, it, vi } from 'vitest'
+import type { Firestore } from 'firebase/firestore'
+import { IDBFactory } from 'fake-indexeddb'
+import { DomainStore } from '../local/domain'
+import { WorkRelationshipController } from './workRelationshipController'
+import { FirestoreWorkRelationshipStore, InMemoryWorkRelationshipStore } from './workRelationshipStore'
 import { WorkRelationshipCodec, documentIdForRelationship } from './workRelationships'
 import type { RemoteWorkRelationship } from './workRelationships'
 
@@ -43,5 +47,59 @@ describe('InMemoryWorkRelationshipStore', () => {
       rogue: true,
     })
     expect(await store.pull('u1', 'k')).toBeNull()
+  })
+})
+
+const transaction = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), list: vi.fn(), readBack: vi.fn(), write: vi.fn() }))
+vi.mock('firebase/firestore', async (importOriginal) => ({
+  ...await importOriginal<typeof import('firebase/firestore')>(),
+  doc: vi.fn(),
+  collection: vi.fn(),
+  where: vi.fn(),
+  query: vi.fn(),
+  getDocs: transaction.list,
+  setDoc: transaction.write,
+  getDocFromServer: transaction.readBack,
+  runTransaction: (_db: unknown, run: (tx: typeof transaction) => Promise<boolean>) => run(transaction),
+}))
+
+describe('Firestore linking transaction', () => {
+  it.each(['failed', 'revoked', 'existing', 'missing'])('creates only after a confirmed miss (%s)', async (mode) => {
+    vi.clearAllMocks()
+    globalThis.indexedDB = new IDBFactory()
+    const domain = new DomainStore()
+    const store = new FirestoreWorkRelationshipStore({} as Firestore)
+    let enabled = true
+    const controller = new WorkRelationshipController(() => 'a', domain, store, () => enabled)
+    await domain.tombstoneWork('key')
+    transaction.get.mockImplementationOnce(async () => {
+      if (mode === 'failed') throw new Error('offline')
+      if (mode === 'revoked') enabled = false
+      return { exists: () => mode === 'existing' }
+    })
+    transaction.list.mockResolvedValueOnce({ forEach: () => {} })
+    const { uploaded } = await controller.mergeAtLinking()
+    expect(transaction.get).toHaveBeenCalledTimes(1)
+    expect(transaction.set).toHaveBeenCalledTimes(mode === 'missing' ? 1 : 0)
+    expect(uploaded).toBe(mode === 'missing' ? 1 : 0)
+    expect(transaction.list).toHaveBeenCalledTimes(mode === 'revoked' ? 0 : 1)
+  })
+})
+
+describe('Firestore relationship acknowledgement', () => {
+  it.each([
+    [{}, 800],
+    [{ state: 'tombstone' }, null],
+    [{ uid: 'other' }, null],
+    [{ mergeKey: 'other' }, null],
+    [{ title: 'Another title' }, null],
+    [{ author: 'Another author' }, null],
+  ] as const)('checks the complete server projection against the write (%o)', async (changes, expected) => {
+    const store = new FirestoreWorkRelationshipStore({} as Firestore)
+    const sent = row('work', 'entry', 0)
+    transaction.readBack.mockResolvedValueOnce({
+      data: () => ({ ...WorkRelationshipCodec.toDocument('a', sent), updatedAt: { toMillis: () => 800 }, ...changes }),
+    })
+    expect(await store.push('a', sent)).toBe(expected)
   })
 })

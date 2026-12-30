@@ -66,22 +66,24 @@ fi
 
 checkout="$OUT"
 if [ -e "$checkout/.git" ]; then
+  if [ ! -f "$checkout/.git" ] ||
+     [ "$(git -C "$checkout" rev-parse --absolute-git-dir)" = "$(git -C "$root" rev-parse --absolute-git-dir)" ] ||
+     [ "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)" != "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" ] ||
+     git -C "$checkout" symbolic-ref -q HEAD >/dev/null; then
+    echo "потрібна окрема від’єднана копія QA: $checkout" >&2
+    exit 1
+  fi
+  changes=$(git -C "$checkout" status --porcelain --untracked-files=normal)
+  if [ -n "$changes" ]; then
+    echo "копія QA має зміни або попередній штамп, вкажи чисту --out: $checkout" >&2
+    exit 1
+  fi
   echo "використовую копію: $checkout" >&2
   git -C "$checkout" checkout -q --detach "$full"
 else
   mkdir -p "$(dirname "$checkout")"
   git -C "$root" worktree add --detach "$checkout" "$full" >&2
 fi
-mkdir -p "$checkout/tmp"
-
-# gitignored файли, без яких release не збирається: ключ, шляхи SDK і Firebase.
-for name in keystore.properties my-upload-key.jks local.properties app/google-services.json; do
-  if [ -f "$FROM/$name" ]; then
-    mkdir -p "$(dirname "$checkout/$name")"
-    cp -f "$FROM/$name" "$checkout/$name"
-  fi
-done
-
 release_floor=$(git -C "$root" for-each-ref --format='%(refname:short)' \
   'refs/remotes/origin/release*' | while read -r ref; do
     git -C "$root" show "$ref:app/build.gradle.kts" 2>/dev/null \
@@ -92,8 +94,14 @@ release_floor=$(git -C "$root" for-each-ref --format='%(refname:short)' \
 # Штамп — у `qa_version.py`, а не в here-doc: той самий формат читає
 # `manual-qa.py` з телефона, і жоден із двох не тримає регексу іншого.
 here=$(cd "$(dirname "$0")" && pwd)
+stamp_dir=$(mktemp -d)
+trap 'rm -rf "$stamp_dir"' EXIT
+mkdir "$stamp_dir/app"
+source_file="$checkout/app/build.gradle.kts"
+stamped="$stamp_dir/app/build.gradle.kts"
+cp "$source_file" "$stamped"
 stamp=$(python3 "$here/qa_version.py" stamp \
-  --checkout "$checkout" --sha "$sha" --floor "$release_floor")
+  --checkout "$stamp_dir" --sha "$sha" --floor "$release_floor")
 stamp_code=${stamp%% *}
 stamp_name=${stamp#* }
 
@@ -101,6 +109,25 @@ echo "копія: $checkout" >&2
 echo "штамп: $stamp_name ($stamp_code, release-лінія $release_floor)" >&2
 
 if [ "$BUILD" = 1 ]; then
+  mkdir -p "$checkout/tmp"
+
+  # gitignored файли, без яких release не збирається: ключ, шляхи SDK і Firebase.
+  for name in keystore.properties my-upload-key.jks local.properties app/google-services.json; do
+    if [ -f "$FROM/$name" ]; then
+      mkdir -p "$(dirname "$checkout/$name")"
+      cp -f "$FROM/$name" "$checkout/$name"
+    fi
+  done
+
+  cp "$source_file" "$stamp_dir/original"
+  restore_stamp() {
+    if cmp -s "$source_file" "$stamped"; then
+      cp "$stamp_dir/original" "$source_file"
+    fi
+    rm -rf "$stamp_dir"
+  }
+  trap restore_stamp EXIT
+  cp "$stamped" "$source_file"
   (
     cd "$checkout"
     TMPDIR="$checkout/tmp" LC_ALL=C.utf8 LANG=C.utf8 \
@@ -111,10 +138,17 @@ if [ "$BUILD" = 1 ]; then
   )
 fi
 
-apk=$(find "$checkout/app/build/outputs/apk/release" -maxdepth 1 -name '*.apk' \
-  ! -name '*-androidTest.apk' -print 2>/dev/null | head -1)
+apk=""
+for candidate in "$checkout/app/build/outputs/apk/release/"*.apk; do
+  [ -f "$candidate" ] || continue
+  case "$candidate" in *-androidTest.apk) continue ;; esac
+  if python3 "$here/qa_version.py" verify-apk --path "$candidate" --code "$stamp_code" --name "$stamp_name"; then
+    apk="$candidate"
+    break
+  fi
+done
 if [ -z "$apk" ]; then
-  echo "APK немає: $checkout/app/build/outputs/apk/release" >&2
+  echo "немає APK із потрібним пакетом і штампом: $stamp_name" >&2
   exit 1
 fi
 

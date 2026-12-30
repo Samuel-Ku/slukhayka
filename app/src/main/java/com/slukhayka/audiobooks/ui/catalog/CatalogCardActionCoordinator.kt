@@ -331,7 +331,7 @@ class CatalogCardActionCoordinator<Book>(
                             play = { raceCandidate ->
                                 val candidate = byId.getValue(raceCandidate.sourceId)
                                 val imported = importedBooks.getValue(raceCandidate.sourceId)
-                                if (gateway.play(imported, candidate.source)) {
+                                if (isCurrent(requestGeneration) && gateway.play(imported, candidate.source)) {
                                     SourceAttemptVerdict.PLAYING
                                 } else {
                                     SourceAttemptVerdict.TEMPORARY_FAILURE
@@ -342,8 +342,9 @@ class CatalogCardActionCoordinator<Book>(
                         if (raceResult.verdict == SourceAttemptVerdict.PLAYING) {
                             val winningBook = raceResult.source?.sourceId?.let(importedBooks::get)
                             if (winningBook != null) {
-                                runCatching { gateway.recordAvailability(winningBook, true) }
+                                recordAvailable(winningBook)
                             }
+                            if (!isCurrent(requestGeneration)) return@launch
                             _state.value = CatalogCardActionState.Completed(target, action)
                             return@launch
                         }
@@ -529,6 +530,16 @@ class CatalogCardActionCoordinator<Book>(
         if (_state.value !is CatalogCardActionState.Checking) _state.value = CatalogCardActionState.Idle
     }
 
+    private suspend fun recordAvailable(book: Book) {
+        try {
+            gateway.recordAvailability(book, true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A cache write failure cannot undo successful playback.
+        }
+    }
+
     private suspend fun finishAction(
         requestGeneration: Long,
         target: CatalogCardTarget,
@@ -540,7 +551,8 @@ class CatalogCardActionCoordinator<Book>(
         val succeeded = try {
             when (action) {
                 CatalogCardAction.OPEN -> gateway.open(book)
-                CatalogCardAction.PLAY -> gateway.prepare(book, source) && gateway.play(book, source)
+                CatalogCardAction.PLAY -> gateway.prepare(book, source) &&
+                    isCurrent(requestGeneration) && gateway.play(book, source)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -550,7 +562,8 @@ class CatalogCardActionCoordinator<Book>(
         if (!isCurrent(requestGeneration)) return false
         if (succeeded) {
             if (action == CatalogCardAction.PLAY) {
-                runCatching { gateway.recordAvailability(book, true) }
+                recordAvailable(book)
+                if (!isCurrent(requestGeneration)) return false
             }
             _state.value = CatalogCardActionState.Completed(target, action)
         }

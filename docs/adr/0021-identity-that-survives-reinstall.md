@@ -128,8 +128,10 @@ restored backups):
   secrets cannot both hold — this amendment chooses the latter. Email, uid
   and nickname stay plaintext: without the password they authenticate
   nothing (the `.local` address delivers nowhere).
-- No device id (or a seal failure) degrades to the old plaintext form so
-  on-device sign-in never breaks for that reason.
+- If the device id is unavailable or sealing fails, fresh credentials stay
+  in memory for the session. The last sealed account remains intact. A
+  restart can lose the new pair until a successful save or recovery. New
+  plaintext passwords must never enter the backup file.
 
 ## Follow-ups
 

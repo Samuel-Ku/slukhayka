@@ -129,14 +129,16 @@ export function PlayerSheet({
   // W5.1 — the honest count on the tab label from the start (Android shows
   // it before the pane opens); the pane refreshes it after every change.
   useEffect(() => {
-    if (bookmarksStore === null || workId === undefined) {
+    if (bookmarksStore === null || workId === undefined || state.editionId === undefined) {
       setBookmarkCount(0);
       return;
     }
-    void bookmarksStore
-      .forWork(workId)
-      .then((list) => setBookmarkCount(list.length));
-  }, [bookmarksStore, workId]);
+    let alive = true;
+    void bookmarksStore.forEdition(state.editionId).then((list) => {
+      if (alive) setBookmarkCount(list.filter((item) => item.workId === workId).length);
+    });
+    return () => { alive = false; };
+  }, [bookmarksStore, workId, state.editionId]);
 
   // W5.1 — the bookmark context: the engine knows the exact rendition and
   // position; the chapter list supplies the current chapter's title. A
@@ -188,6 +190,12 @@ export function PlayerSheet({
   const [editingReview, setEditingReview] = useState<ListenerReview | null>(
     null
   );
+
+  const reviewRequest = useRef(0);
+  useEffect(() => {
+    setFinishFormOpen(false);
+    return () => { reviewRequest.current++; };
+  }, [finishTarget?.workId, profile?.uid, reviewsStore]);
 
   // #1688 — the full-screen overlay is a MODAL dialog: focus moves inside, Tab
   // cannot escape, Escape closes (unless a nested dialog owns it) and focus
@@ -459,6 +467,7 @@ export function PlayerSheet({
         <div className="player-pane">
           {bookmarksStore !== null ? (
             <BookmarksPane
+              key={state.editionId}
               store={bookmarksStore}
               context={bookmarkContext}
               onJump={(bookmark) =>
@@ -474,7 +483,7 @@ export function PlayerSheet({
 
       {/* W4.1 — the finish prompt: «Книгу прослухано» opens the SAME review
           form the book page's block uses. No Firebase config → no prompt. */}
-      {finished && finishTarget !== null && (
+      {finished && finishTarget !== null && reviewsStore !== null && profile !== null && (
         <div
           style={{
             marginTop: 24,
@@ -487,9 +496,13 @@ export function PlayerSheet({
             type="button"
             className="feed-chip"
             onClick={() => {
-              setEditingReview(null);
-              setSaveError(null);
-              setFinishFormOpen(true);
+              const request = ++reviewRequest.current;
+              void reviewsStore.getForWork(finishTarget.workId).then((reviews) => {
+                if (request !== reviewRequest.current) return;
+                setEditingReview(reviews.find((review) => review.uid === profile.uid) ?? null);
+                setSaveError(null);
+                setFinishFormOpen(true);
+              });
             }}
           >
             {t("writeReview")}

@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
@@ -64,6 +65,42 @@ class DigestBuilderTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_negative_resolution_flags_agree_for_each_input_form(self):
+        for flag in ('lost', 'missing', 'ts_lost'):
+            for value, action in ((True, 'repost'), (False, 'update')):
+                flags = {flag: value}
+                with self.subTest(flags=flags):
+                    self.assertEqual(action, digest.digest_action('999', [], **flags))
+                    self.assertEqual(action, digest.digest_action(dict(flags, ts='999', decisions=[])))
+                    self.assertEqual(action, digest.digest_action('999', [], slack=flags))
+
+    def test_only_successful_posts_write_the_new_timestamp_once(self):
+        for old in (None, '999'):
+            registry = Mock()
+            post = Mock(return_value='123')
+            result = digest.digest_tick('db', digest_ts=old, slack_results={'lost': True},
+                                        slack_post=post, sdlc_module=registry)
+            self.assertEqual('123', result['ts'])
+            registry.meta_set.assert_called_once_with('db', 'owner_decision_digest', {'ts': '123'})
+
+    def test_failed_delivery_preserves_registry_and_storage_errors_surface(self):
+        registry = Mock()
+        with self.assertRaises(RuntimeError):
+            digest.digest_tick('db', slack_post=Mock(side_effect=RuntimeError()), sdlc_module=registry)
+        digest.digest_tick('db', slack_post=Mock(return_value=None), sdlc_module=registry)
+        registry.meta_set.assert_not_called()
+        registry.meta_set.side_effect = OSError('storage')
+        with self.assertRaisesRegex(OSError, 'storage'):
+            digest.digest_tick('db', slack_post=Mock(return_value='123'), sdlc_module=registry)
+
+    def test_backfill_updates_the_same_digest(self):
+        post, update = Mock(), Mock()
+        result = digest.digest_tick('db', digest_ts='999', decisions=[_dec('1', 'Q?', ['a'])],
+                                    slack_post=post, slack_update=update)
+        update.assert_called_once_with('999', result['policy']['text'])
+        post.assert_not_called()
+        self.assertEqual('999', result['ts'])
+
     def test_post_when_no_ts(self):
         decs = [_dec('dec-1', 'Q?', ['a'])]
         res = digest.digest_update_policy(None, decs)

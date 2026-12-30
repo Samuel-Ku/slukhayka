@@ -52,6 +52,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MECHANISM = REPO_ROOT / "scripts" / "adr_numbers.py"
@@ -80,7 +81,7 @@ def git_environment() -> dict:
     переписати поведінку злиття; у CI раннер приносить своє. Тому обидва рівні
     конфігу вимкнені, а імʼя й пошта задані тут.
     """
-    environment = dict(os.environ)
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     environment.update({
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_SYSTEM": os.devnull,
@@ -92,6 +93,13 @@ def git_environment() -> dict:
         "LANG": "C",
     })
     return environment
+
+
+def setUpModule():
+    # In-process Git checks must use the same repository as fixture commands.
+    patcher = mock.patch.dict(os.environ, git_environment(), clear=True)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def git(root: Path, *arguments: str) -> subprocess.CompletedProcess:

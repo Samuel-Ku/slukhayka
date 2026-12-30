@@ -1,6 +1,8 @@
 package com.slukhayka.audiobooks.data.entries
 
 import android.util.Log
+import com.slukhayka.audiobooks.data.sharedAudioOwnership
+import kotlinx.coroutines.sync.withLock
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookRow
@@ -317,9 +319,18 @@ class LibraryEntries(
         dao.getAudiobookById(bookId)?.mergeKey?.takeIf { it.isNotBlank() }?.let { key ->
             runCatching { workRelationshipsSync?.pushTombstone(key) }
         }
-        // ADR-0007: the physical copies live on the TRACK rows.
-        dao.getTracksForBookSync(bookId).forEach { track ->
-            track.localFilePath?.let { path ->
+        dao.deleteChaptersForBook(bookId)
+        dao.deleteBookmarksForBook(bookId)
+        dao.deletePlaybackProgressForBook(bookId)
+        // Tracks FIRST — deleteTracksForBook joins the sources table, so the
+        // source rows must still exist while it runs (otherwise orphaned track
+        // rows would survive the cascade).
+        sharedAudioOwnership.withLock {
+            val paths = dao.getTracksForBookSync(bookId).mapNotNull { it.localFilePath }.distinct()
+            dao.deleteTracksForBook(bookId)
+            for (path in paths) {
+                // URL and content deduplication can leave another book using the same file.
+                if (dao.getTracksByFilePath(path).isNotEmpty()) continue
                 try {
                     val file = File(path)
                     if (file.exists()) file.delete()
@@ -328,13 +339,6 @@ class LibraryEntries(
                 }
             }
         }
-        dao.deleteChaptersForBook(bookId)
-        dao.deleteBookmarksForBook(bookId)
-        dao.deletePlaybackProgressForBook(bookId)
-        // Tracks FIRST — deleteTracksForBook joins the sources table, so the
-        // source rows must still exist while it runs (otherwise orphaned track
-        // rows would survive the cascade).
-        dao.deleteTracksForBook(bookId)
         dao.deleteSourcesForBook(bookId)
         dao.deletePlaybackEventsForBook(bookId)
         // ADR-0009: the Library Entry row leaves with the book (the Work row

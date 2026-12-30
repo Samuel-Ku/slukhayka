@@ -31,8 +31,14 @@ class DohPolicyTest {
         assertTrue(NetworkPrivacy.DOH_BOOTSTRAP_IPS.isNotEmpty())
         // The bootstrap must be IP literals — resolving the resolver over DNS
         // would leak the very names DoH hides.
-        NetworkPrivacy.DOH_BOOTSTRAP_IPS.forEach {
-            InetAddress.getByName(it) // throws if not a literal
+        NetworkPrivacy.DOH_BOOTSTRAP_IPS.forEach { ip ->
+            val octets = ip.split('.')
+            val ipv4 = octets.size == 4 && octets.all { part ->
+                part.toIntOrNull()?.let { it in 0..255 && it.toString() == part } == true
+            }
+            // URI validates bracketed IPv6 syntax without resolving the host.
+            val ipv6 = ':' in ip && '%' !in ip && java.net.URI("https://[$ip]").host == "[$ip]"
+            assertTrue("Expected a numeric bootstrap IP, got $ip", ipv4 || ipv6)
         }
     }
 

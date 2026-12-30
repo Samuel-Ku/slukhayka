@@ -169,6 +169,9 @@ class CancelDownloadTest {
             assertTrue(entered[0].await(10, java.util.concurrent.TimeUnit.SECONDS))
             downloads.cancelDownload("b1") // Returns after the bounded join, while read remains blocked.
             assertFalse(old.isCompleted)
+            assertFalse("The unregistered writer is still in read", downloads.tryRemoveOfflineDownload("b1"))
+            assertTrue(stale.exists())
+            assertTrue(File(audioDir(), "b1-ch0.mp3").exists())
             val replacement = start()
             try {
                 assertTrue(entered[1].await(10, java.util.concurrent.TimeUnit.SECONDS))

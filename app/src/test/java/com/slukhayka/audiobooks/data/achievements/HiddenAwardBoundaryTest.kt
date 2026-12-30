@@ -441,4 +441,12 @@ class HiddenAwardBoundaryTest {
             AchievementMetric.LATE_COMPLETIONS
         )
     }
+
+    @Test fun `frequent resumes spanning more than 180 days do not earn comeback`() = runBlocking {
+        val source = freshDatabase()
+        val dao = database!!
+        val book = newBookId(dao)
+        for (day in listOf(0, 100, 200)) record(dao, book, PlaybackEventKind.RESUME, BASE + day * DAY)
+        assertFalse("comeback" in earnedIds(source))
+    }
 }

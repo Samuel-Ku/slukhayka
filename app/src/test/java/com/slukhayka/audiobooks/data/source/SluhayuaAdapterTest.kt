@@ -208,17 +208,7 @@ class SluhayuaAdapterTest {
     }
 
     @Test
-    fun `a transient empty play response truncates the chapter list`() = runBlocking {
-        // #533 — the phone showed 5 chapters for a book whose page advertises 8
-        // and whose eight /play?fileId= calls all answer. Root cause: the page
-        // fetch and every /play call return "" both for a REAL "no more files"
-        // and for a TRANSIENT failure (HttpFetcher swallows exceptions and
-        // GateOutcome.Unavailable into ""), and the adapter BREAKS on the first
-        // empty answer. One hiccup therefore silently shortens the book.
-        //
-        // This test pins the current behaviour, not a wish: it is the
-        // regression net for whoever teaches the loop to tell the two apart
-        // (retry a transient miss; stop only on a genuine end-of-playlist).
+    fun `a transient empty play response marks the book incomplete without exposing a prefix`() = runBlocking {
         val fetcher = FakeFetcher(
             buildMap {
                 put(multiChapterUrl, multiChapterPage)
@@ -231,14 +221,9 @@ class SluhayuaAdapterTest {
         )
         val adapter = SluhayuaAdapter(fetcher)
 
-        val detail = adapter.fetchBookPage(multiChapterUrl)
-
-        // The page advertises 7 chapters; a single empty answer cuts it to 3.
-        assertEquals(
-            "a transient empty /play response must not shorten the book",
-            3,
-            detail.chapters.size
-        )
+        val result = SourceRequestStatus.observe { adapter.fetchBookPage(multiChapterUrl) }
+        assertEquals(true, result.incomplete)
+        assertEquals(0, result.value.chapters.size)
     }
 
     @Test

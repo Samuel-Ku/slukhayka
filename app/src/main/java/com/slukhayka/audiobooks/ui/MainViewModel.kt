@@ -19,6 +19,7 @@ import com.slukhayka.audiobooks.data.catalog.CatalogPerson
 import com.slukhayka.audiobooks.data.catalog.CatalogBook
 import com.slukhayka.audiobooks.data.catalog.CatalogSeries
 import com.slukhayka.audiobooks.data.catalog.CatalogFetchResult
+import com.slukhayka.audiobooks.data.collections.PublishedCollection
 import com.slukhayka.audiobooks.data.db.*
 import com.slukhayka.audiobooks.data.recommend.graphDownloadConditions
 import com.slukhayka.audiobooks.data.recommend.observeRecommendationWorks
@@ -80,7 +81,7 @@ import com.slukhayka.audiobooks.data.metadata.ProfileChapter
 import com.slukhayka.audiobooks.data.metadata.VerifiedSourceProfile
 import com.slukhayka.audiobooks.player.AudioPlayerManager
 import com.slukhayka.audiobooks.player.PlayerState
-import com.slukhayka.audiobooks.player.PlaybackErrorKind
+import com.slukhayka.audiobooks.player.PlaybackStarted
 import com.slukhayka.audiobooks.player.SmartRetryMemo
 import com.slukhayka.audiobooks.player.SmartRetryPolicy
 import com.slukhayka.audiobooks.data.merge.MergeKey
@@ -941,8 +942,13 @@ class MainViewModel @JvmOverloads constructor(
             val row = runCatching { listenerSubmissionFlow.deferredSubmissions() }
                 .getOrDefault(emptyList())
                 .firstOrNull { it.sourceId == sourceId } ?: return@launch
-            runCatching { listenerSubmissionFlow.removeDeferred(sourceId) }
-            val start = runCatching { listenerSubmissionFlow.submit(row.url) }.getOrNull()
+            val start = try {
+                listenerSubmissionFlow.retryDeferred(row)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             start?.let { applySubmissionStart(it) }
             refreshAwaitingSubmissions()
             refreshDeferredSubmissions()
@@ -1484,13 +1490,18 @@ class MainViewModel @JvmOverloads constructor(
         // automatic recovery if this playing session later loses its media.
         viewModelScope.launch {
             playerManager.playbackStarted.collect { started ->
+                if (!playerManager.ownsPlayback(started)) return@collect
                 automaticPlaybackRecoveryGate.arm(started.bookId)
                 // Spec-601 T3 — the ONE publication verdict: only the engine's
                 // real playing event, with the physical source id it reports,
                 // may publish the pending listener submission.
-                val submissionSourceId = playerState.value.currentSourceId
-                if (submissionSourceId.isNotBlank()) {
-                    when (val submissionVerdict = listenerSubmissionFlow.onPlaybackStarted(submissionSourceId)) {
+                if (started.sourceId.isNotBlank()) {
+                    val physical = listenerSubmissionFlow.onPlaybackStarted(started.sourceId, started.bookId)
+                    // Known-host imports may use the provider as their submission key.
+                    val submissionVerdict = if (physical == ListenerSubmissionFlow.Verdict.NoPending &&
+                        started.providerId.isNotBlank() && started.providerId != started.sourceId
+                    ) listenerSubmissionFlow.onPlaybackStarted(started.providerId, started.bookId) else physical
+                    when (submissionVerdict) {
                         ListenerSubmissionFlow.Verdict.Published -> {
                             _submissionState.value = SubmissionUiState.Published
                             _submissionPublished.tryEmit(Unit)
@@ -1969,6 +1980,10 @@ class MainViewModel @JvmOverloads constructor(
         positionMs: Long,
         automatic: Boolean = false
     ) {
+        val owner = playbackStartSeam.currentAttempt()
+        val ownsPreparation = playerManager.captureRetryOwnership()
+        fun stillCurrent() = playerState.value.currentBook?.id == bookId &&
+            ownsPreparation() && playbackStartSeam.currentAttempt() == owner
         val chapterId = playerState.value.takeIf { it.currentBook?.id == bookId }?.chapters?.getOrNull(chapterIndex)?.id
         viewModelScope.launch(Dispatchers.IO) {
             val playable = runCatching { sourceCatalog.getPlayableChapters(bookId) }.getOrDefault(emptyList())
@@ -1985,15 +2000,15 @@ class MainViewModel @JvmOverloads constructor(
                     // не стукає у мертвий стрім, поки копія існує.
                     val state = playerState.value
                     val currentIndex = chapterId?.let { id -> state.chapters.indexOfFirst { it.id == id } } ?: chapterIndex
-                    if (state.currentBook?.id == bookId && currentIndex >= 0) playerManager.prepareChapter(currentIndex, positionMs, autoPlay = true)
+                    if (stillCurrent() && currentIndex >= 0) playerManager.prepareChapter(currentIndex, positionMs, autoPlay = true)
                 }
 
                 SmartRetryPolicy.Decision.Unavailable -> withContext(Dispatchers.Main) {
-                    finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
+                    if (stillCurrent()) finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
                 }
 
                 SmartRetryPolicy.Decision.ReResolve ->
-                    resolveAndReplay(bookId, chapterIndex, positionMs, automatic, chapterId)
+                    resolveAndReplay(bookId, chapterIndex, positionMs, automatic, chapterId, ::stillCurrent)
             }
         }
     }
@@ -2025,13 +2040,14 @@ class MainViewModel @JvmOverloads constructor(
         chapterIndex: Int,
         positionMs: Long,
         automatic: Boolean,
-        chapterId: String?
+        chapterId: String?,
+        stillCurrent: () -> Boolean
     ) {
         val book = runCatching { libraryEntries.getBookSync(bookId) }.getOrNull()
         if (book == null) {
             smartRetryMemo.recordFailure(bookId)
             withContext(Dispatchers.Main) {
-                finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
+                if (stillCurrent()) finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
             }
             return
         }
@@ -2050,6 +2066,7 @@ class MainViewModel @JvmOverloads constructor(
         ).filter { it.accessMode != SourceAccessMode.BROWSER && it.url.isNotBlank() }
         var resolved: AudiobookEntity? = null
         for (candidate in candidates) {
+            if (!withContext(Dispatchers.Main) { stillCurrent() }) return
             resolved = runCatching {
                 withTimeoutOrNull(smartRetryResolveTimeoutMs) {
                     libraryImport.importFromSourceUrl(candidate.sourceId, candidate.url, identity)
@@ -2062,7 +2079,7 @@ class MainViewModel @JvmOverloads constructor(
         if (resolved == null) {
             smartRetryMemo.recordFailure(bookId)
             withContext(Dispatchers.Main) {
-                finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
+                if (stillCurrent()) finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
             }
             return
         }
@@ -2071,11 +2088,12 @@ class MainViewModel @JvmOverloads constructor(
         val freshPlayable = runCatching { sourceCatalog.getPlayableChapters(bookId) }.getOrDefault(emptyList())
         if (freshPlayable.isEmpty()) {
             withContext(Dispatchers.Main) {
-                finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
+                if (stillCurrent()) finishUnavailableRecovery(bookId, chapterIndex, positionMs, automatic, chapterId)
             }
             return
         }
         withContext(Dispatchers.Main) {
+            if (!stillCurrent()) return@withContext
             playerManager.loadAndPlayBook(
                 book = resolved,
                 chapters = freshPlayable.map { it.chapter },
@@ -2327,6 +2345,7 @@ class MainViewModel @JvmOverloads constructor(
                             offlineDownloads.confirmBrowserRefresh(outcome.book.id)
                         }
                         onComplete(true)
+                        if (outcome.autoRepairedStructure) return@withContext
                         viewModelScope.launch(Dispatchers.IO) {
                             val snapshot = App.instance.audiobookDao.getChapterPlaybackSnapshot(outcome.book.id)
                             // #431 — publishing is strictly post-verdict and
@@ -2860,7 +2879,7 @@ class MainViewModel @JvmOverloads constructor(
                     .orEmpty()
             }
             val preview = com.slukhayka.audiobooks.data.achievements.ShowcasePreviewFactory.of(
-                pinnedIds = achievementShowcase.first(),
+                pinnedIds = App.instance.achievementStore.observeShowcase().first().map { it.id },
                 pseudonym = pseudonym,
                 // Passed IN rather than imported: `achievements` must not depend
                 // on `collections`, which already depends on it.
@@ -2951,7 +2970,7 @@ class MainViewModel @JvmOverloads constructor(
         // An EMPTY list is a real instruction here: it clears the showcase,
         // which is how unpinning the last award takes it off the profile.
         val awards = com.slukhayka.audiobooks.data.achievements.ShowcasePublication.of(
-            pinnedIds = achievementShowcase.first(),
+            pinnedIds = App.instance.achievementStore.observeShowcase().first().map { it.id },
             nameOf = { id ->
                 com.slukhayka.audiobooks.ui.achievements.achievementName(getApplication(), id)
             }
@@ -4133,28 +4152,21 @@ class MainViewModel @JvmOverloads constructor(
         book: AudiobookEntity,
         preferredSource: SourceEntity?
     ): Boolean = coroutineScope {
-            // Media was preflighted while both Source candidates prepared in
-            // parallel. Only this ready candidate now enters the one Player;
-            // terminal success remains the real `isPlaying` event.
-            val before = playerState.value
-            val verdict = async(start = CoroutineStart.UNDISPATCHED) {
-                withTimeoutOrNull(CatalogAvailabilityPolicy.SOURCE_BUDGET_MS) {
-                    playerState
-                        .dropWhile { it == before }
-                        .first { state ->
-                            state.currentBook?.id == book.id &&
-                                (state.isPlaying || state.errorKind != PlaybackErrorKind.NONE)
-                        }
-                    }
-                }
-            startAudiobookPlaybackNow(
-                book = book,
-                chapterIndex = null,
-                autoPlay = true,
-                forceRelisten = false,
-                preferredSource = preferredSource
-            )
-            verdict.await()?.isPlaying == true
+        val install = Any()
+        val verdict = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeoutOrNull(CatalogAvailabilityPolicy.SOURCE_BUDGET_MS) {
+                playerManager.playbackStarted.first { it.matchesCatalogInstall(install, book.id, preferredSource) }
+            }
+        }
+        startAudiobookPlaybackNow(
+            book = book,
+            chapterIndex = null,
+            autoPlay = true,
+            forceRelisten = false,
+            preferredSource = preferredSource,
+            catalogInstall = install
+        )
+        verdict.await() != null
     }
 
     /**
@@ -5306,7 +5318,7 @@ class MainViewModel @JvmOverloads constructor(
             // completion editor must not clobber the book page's open Work.
             com.slukhayka.audiobooks.data.reviews.ListenerReviewLifecycle(
                 listenerReviews, scope = viewModelScope,
-                onAccepted = { App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.REVIEW_ACCEPTED) }
+                onAccepted = { App.instance.recordAcceptedReview(it) }
             ),
             narrationRatingsStore,
             onAccepted = { workId -> loadReviews(workId); loadNarrationRatings(workId) })
@@ -5404,7 +5416,7 @@ class MainViewModel @JvmOverloads constructor(
     // feeds the screens.
     private val listenerReviewLifecycle =
         com.slukhayka.audiobooks.data.reviews.ListenerReviewLifecycle(listenerReviews,
-            onAccepted = { App.instance.recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.REVIEW_ACCEPTED) })
+            onAccepted = { App.instance.recordAcceptedReview(it) })
 
     /** Optimistically submitted reviews not yet confirmed online (#280). */
     val pendingReviewKeys: StateFlow<Set<String>> = listenerReviewLifecycle.state
@@ -5672,7 +5684,8 @@ class MainViewModel @JvmOverloads constructor(
         forceRelisten: Boolean,
         preferredSource: SourceEntity? = null,
         chapterId: String? = null,
-        attempt: ExplicitPlaybackAttempts.Attempt? = null
+        attempt: ExplicitPlaybackAttempts.Attempt? = null,
+        catalogInstall: Any? = null
     ) {
             var chapterStructureVersion = playerManager.chapterStructureVersion(book.id)
             val updatedBook = libraryEntries.getBookSync(book.id) ?: book
@@ -5707,6 +5720,7 @@ class MainViewModel @JvmOverloads constructor(
                 .getSourcesForBookSync(updatedBook.id)
                 .any { it.type == "local" }
             var playbackBook = updatedBook
+            var mapped = false
             try {
                 playbackReplacementMapping.mapIfNeeded(
                     book = playbackBook,
@@ -5716,6 +5730,7 @@ class MainViewModel @JvmOverloads constructor(
                 )?.let { imported ->
                     if (libraryEntries.getBookSync(imported.id) != null) {
                         playbackBook = imported
+                        mapped = true
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -5727,7 +5742,7 @@ class MainViewModel @JvmOverloads constructor(
                 settlePlaybackAttempt(attempt, installed = false)
                 return
             }
-            if (playbackBook.id != updatedBook.id) {
+            if (mapped) {
                 chapterStructureVersion = playerManager.chapterStructureVersion(playbackBook.id)
                 playable = try {
                     sourceCatalog.getPlayableChapters(
@@ -5835,9 +5850,9 @@ class MainViewModel @JvmOverloads constructor(
                     forceRelisten = forceRelisten,
                     initialChapterId = installRequest.chapterId,
                     expectedChapterStructureVersion = chapterStructureVersion,
-                    cookieHeader = streamCookieHeader
+                    cookieHeader = streamCookieHeader,
+                    catalogInstall = catalogInstall
                 )
-                if (pausedAt != null) listeningState.updatePausedAt(playbackBook.id, null)
                 settlePlaybackAttempt(attempt, installed = true)
             }
 
@@ -6040,6 +6055,38 @@ class MainViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
+    private val downloadSlot = DownloadSlot()
+
+    private fun launchDownload(
+        bookId: String? = null,
+        cardKey: String? = null,
+        run: suspend (Job) -> Unit
+    ) {
+        val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            run(kotlinx.coroutines.currentCoroutineContext()[Job]!!)
+        }
+        if (!downloadSlot.reserve(job)) {
+            job.cancel()
+            android.widget.Toast.makeText(getApplication(), "Вже завантажується інша книга", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (cardKey != null) _catalogDownloadingKeys.update { it + cardKey }
+        if (bookId != null) {
+            _downloadingBookId.value = bookId
+            offlineDownloads.registerDownloadJob(bookId, job)
+        }
+        job.invokeOnCompletion {
+            downloadSlot.release(job) {
+                val id = _downloadingBookId.value
+                if (id != null && offlineDownloads.unregisterDownloadJob(id, job)) stopDownloadNotification()
+                _downloadingBookId.value = null
+                if (cardKey != null) _catalogDownloadingKeys.update { it - cardKey }
+            }
+            refreshCacheSize()
+        }
+        job.start()
+    }
+
     /**
      * Spec-15 T4 — one-tap download from a catalogue card: import the book
      * from its primary source (transparent merge into the Work) and download
@@ -6050,15 +6097,11 @@ class MainViewModel @JvmOverloads constructor(
     fun downloadCatalogBook(result: GlobalSearchResult) {
         val key = result.key
         if (_catalogDownloadingKeys.value.contains(key)) return
-        if (_downloadingBookId.value != null) {
-            android.widget.Toast.makeText(getApplication(), "Вже завантажується інша книга", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        _catalogDownloadingKeys.update { it + key }
-        viewModelScope.launch(Dispatchers.IO) {
+        launchDownload(cardKey = key) { job ->
             try {
                 val book = importPreferredSource(result, forDownload = true)
                 if (book != null) {
+                    offlineDownloads.registerDownloadJob(book.id, job)
                     _downloadingBookId.value = book.id
                     probeDurationsAfterImport(book.id)
                     startDownloadNotification(book.id, result.title, result.author)
@@ -6068,26 +6111,15 @@ class MainViewModel @JvmOverloads constructor(
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("MainViewModel", "Catalog download failed", e)
-            } finally {
-                _downloadingBookId.value = null
-                _catalogDownloadingKeys.update { it - key }
-                stopDownloadNotification()
-                refreshCacheSize()
             }
         }
     }
 
     fun downloadBookOffline(bookId: String) {
-        if (_downloadingBookId.value != null) {
-            android.widget.Toast.makeText(getApplication(), "Вже завантажується інша книга", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        _downloadingBookId.value = bookId
-        val job = viewModelScope.launch(Dispatchers.IO) {
+        launchDownload(bookId = bookId) {
             try {
                 val book = libraryEntries.getBookSync(bookId)
                 startDownloadNotification(bookId, book?.title ?: "", book?.author ?: "")
-                offlineDownloads.registerDownloadJob(bookId, kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)
                 // Browser recovery only prepares the persisted 4read queue.
                 // This explicit listener action continues its failed and
                 // pending chapters instead of restarting the whole book.
@@ -6105,15 +6137,8 @@ class MainViewModel @JvmOverloads constructor(
                     _downloadMessage.value = OutcomeMessages.downloadFailure()
                     _downloadRecoveryBookId.value = null
                 }
-            } finally {
-                if (offlineDownloads.unregisterDownloadJob(bookId, kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)) {
-                    _downloadingBookId.value = null
-                    stopDownloadNotification()
-                }
-                refreshCacheSize()
             }
         }
-        offlineDownloads.registerDownloadJob(bookId, job)
     }
 
     // #396 — selective download of chosen chapters. The size preview is a
@@ -6137,16 +6162,10 @@ class MainViewModel @JvmOverloads constructor(
 
     fun downloadSelectedChapters(bookId: String, chapterIds: Set<String>) {
         if (chapterIds.isEmpty()) return
-        if (_downloadingBookId.value != null) {
-            android.widget.Toast.makeText(getApplication(), "Вже завантажується інша книга", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        _downloadingBookId.value = bookId
-        val job = viewModelScope.launch(Dispatchers.IO) {
+        launchDownload(bookId = bookId) {
             try {
                 val book = libraryEntries.getBookSync(bookId)
                 startDownloadNotification(bookId, book?.title ?: "", book?.author ?: "")
-                offlineDownloads.registerDownloadJob(bookId, kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)
                 val result = offlineDownloads.downloadSelectedChapters(bookId, chapterIds)
                 if (_selectedBookId.value == bookId) {
                     _downloadMessage.value = OutcomeMessages.downloadOutcome(result)
@@ -6160,15 +6179,8 @@ class MainViewModel @JvmOverloads constructor(
                     _downloadMessage.value = OutcomeMessages.downloadFailure()
                     _downloadRecoveryBookId.value = null
                 }
-            } finally {
-                if (offlineDownloads.unregisterDownloadJob(bookId, kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)) {
-                    _downloadingBookId.value = null
-                    stopDownloadNotification()
-                }
-                refreshCacheSize()
             }
         }
-        offlineDownloads.registerDownloadJob(bookId, job)
     }
 
     // #394 — Download controls: pause / continue / cancel
@@ -6176,7 +6188,6 @@ class MainViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             offlineDownloads.pauseDownload(bookId)
             if (!offlineDownloads.hasActiveDownload()) {
-                _downloadingBookId.value = null
                 com.slukhayka.audiobooks.data.downloads.DownloadNotificationService.notifyPaused(getApplication(), bookId)
             }
             refreshCacheSize()
@@ -6184,16 +6195,10 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     fun continueDownload(bookId: String) {
-        if (_downloadingBookId.value != null) {
-            android.widget.Toast.makeText(getApplication(), "Вже завантажується інша книга", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        _downloadingBookId.value = bookId
-        val job = viewModelScope.launch(Dispatchers.IO) {
+        launchDownload(bookId = bookId) {
             try {
                 val book = libraryEntries.getBookSync(bookId)
                 startDownloadNotification(bookId, book?.title ?: "", book?.author ?: "")
-                offlineDownloads.registerDownloadJob(bookId, kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)
                 // GLOSSARY.md/ADR-0026: browser recovery never resumes on its
                 // own; this explicit Continue is the only door that does.
                 val result = offlineDownloads.resumePendingBrowserRefresh(bookId)
@@ -6203,15 +6208,8 @@ class MainViewModel @JvmOverloads constructor(
                 }
             } catch (e: Exception) {
                 android.util.Log.w("MainViewModel", "Offline continue failed", e)
-            } finally {
-                if (offlineDownloads.unregisterDownloadJob(bookId, kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)) {
-                    _downloadingBookId.value = null
-                    stopDownloadNotification()
-                }
-                refreshCacheSize()
             }
         }
-        offlineDownloads.registerDownloadJob(bookId, job)
     }
 
     /**
@@ -6226,10 +6224,6 @@ class MainViewModel @JvmOverloads constructor(
     fun cancelDownload(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             offlineDownloads.cancelDownload(bookId)
-            if (!offlineDownloads.hasActiveDownload()) {
-                _downloadingBookId.value = null
-                stopDownloadNotification()
-            }
             refreshCacheSize()
             refreshDownloadQueue()
         }
@@ -6343,15 +6337,24 @@ class MainViewModel @JvmOverloads constructor(
      */
     fun removeDownload(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { offlineDownloads.cancelDownload(bookId) }
-            runCatching { offlineDownloads.removeOfflineDownload(bookId) }
-            if (!offlineDownloads.hasActiveDownload()) {
-                _downloadingBookId.value = null
-                stopDownloadNotification()
+            try {
+                offlineDownloads.cancelDownload(bookId)
+                if (!offlineDownloads.tryRemoveOfflineDownload(bookId)) reportRemovalFailure()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("MainViewModel", "Offline removal failed", failure)
+                reportRemovalFailure()
             }
             refreshCacheSize()
             refreshDownloadQueue()
         }
+    }
+
+    private suspend fun reportRemovalFailure() = withContext(Dispatchers.Main) {
+        android.widget.Toast.makeText(
+            getApplication(), "Не вдалося видалити файли. Спробуйте ще раз.", android.widget.Toast.LENGTH_LONG
+        ).show()
     }
 
     /** #899 — «Прибрати всі завершені»: deletes only finished downloads. */
@@ -7187,7 +7190,7 @@ class MainViewModel @JvmOverloads constructor(
             _collectionsWithBook,
             _curatorProfileCollections
         ) { id, rail, withBook, profile ->
-            if (id == null) null else (rail + withBook + profile).firstOrNull { it.documentId == id }
+            if (id == null) null else visibleCollection(id, rail, withBook, profile)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
 
@@ -7241,10 +7244,10 @@ class MainViewModel @JvmOverloads constructor(
      * copy is purely LOCAL: no network is needed to save it.
      */
     fun saveForkOfPublished(documentId: String) {
-        // A fork target may be someone ELSE's collection (the book-page block)
-        // as well as one of the listener's own published collections (#695).
-        val published = (_publishedListenerCollections.value + _collectionsWithBook.value)
-            .firstOrNull { it.documentId == documentId } ?: return
+        val published = visibleCollection(
+            documentId, _publicCollectionsRail.value, _collectionsWithBook.value,
+            _curatorProfileCollections.value, _publishedListenerCollections.value
+        ) ?: return
         // The published shape carries no local reasons, so rebuild the
         // composition with them positionally — that is what a fork copies.
         val original = com.slukhayka.audiobooks.data.collections.ListenerCollection(
@@ -7284,3 +7287,34 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 }
+
+internal fun PlaybackStarted.matchesCatalogInstall(install: Any, expectedBook: String, source: SourceEntity?): Boolean =
+    catalogInstall === install && bookId == expectedBook &&
+        (source == null || (providerId == source.type && sourceUrl == source.url))
+
+internal class DownloadSlot {
+    private var owner: Job? = null
+
+    @Synchronized fun reserve(job: Job): Boolean {
+        if (owner != null) return false
+        owner = job
+        return true
+    }
+
+    @Synchronized fun release(job: Job, cleanup: () -> Unit) {
+        if (owner !== job) return
+        try {
+            cleanup()
+        } finally {
+            owner = null
+        }
+    }
+}
+
+internal fun visibleCollection(
+    documentId: String,
+    rail: List<PublishedCollection>,
+    withBook: List<PublishedCollection>,
+    profile: List<PublishedCollection>,
+    own: List<PublishedCollection> = emptyList()
+): PublishedCollection? = (rail + withBook + profile + own).firstOrNull { it.documentId == documentId }

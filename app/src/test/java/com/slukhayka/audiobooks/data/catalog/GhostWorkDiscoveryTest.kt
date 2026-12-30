@@ -8,6 +8,7 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.SourceEntity
+import com.slukhayka.audiobooks.data.db.TombstoneEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkFeedRow
 import com.slukhayka.audiobooks.data.db.WorkSourceEntity
@@ -158,6 +159,15 @@ class GhostWorkDiscoveryTest {
      * The user's exact symptom, at the recommendation-pool seam: every Work
      * the rail offers must still be resolvable to a Source claim.
      */
+    @Test
+    fun `a retained source claim cannot republish a tombstoned Work`() = runBlocking {
+        seedScamSourceWithGhostAndClaimedWorks()
+        dao.insertTombstone(TombstoneEntity("w-zakhar"))
+        assertTrue(dao.observeDiscoverableWorks().first().none { it.id == "w-zakhar" })
+        dao.deleteTombstone("w-zakhar")
+        assertTrue(dao.observeDiscoverableWorks().first().any { it.id == "w-zakhar" })
+    }
+
     @Test
     fun `the discovery pool publishes only works that still carry a source claim`() = runBlocking {
         seedScamSourceWithGhostAndClaimedWorks()

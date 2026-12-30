@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.repository
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
@@ -146,10 +147,29 @@ class UniverseReportTest {
         dao,
         universes,
         wikidata = provider,
+        writeBatchRunner = { block -> db.withTransaction { block() } },
         sharedStore = store,
         tierTtlMillis = { _, _, _ -> 10_000L },
         now = { 1_000_000L }
     )
+
+    @Test
+    fun `failed membership replacement rolls back and keeps the complaint`() = runBlocking {
+        seedCachedResolution()
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_member BEFORE INSERT ON series_members " +
+                "BEGIN SELECT RAISE(ABORT, 'rejected membership'); END"
+        )
+        val store = RecordingStore()
+        val resolver = resolverWith(object : SeriesUniverseProvider {
+            override suspend fun resolve(bookTitle: String, bookAuthor: String) = otherUniverse
+        }, store)
+        resolver.reportWrongUniverseForBook("b1")
+        assertEquals(listOf("wd:Q900:2"), dao.getSeriesMembersForWork("w1").map { it.seriesId })
+        assertNull(dao.getUniverseById("wd:Q901"))
+        assertTrue(dao.getCorrectionsForMergeKey("w1").any { it.kind == CorrectionKind.WRONG_UNIVERSE })
+        assertTrue(store.writes.isEmpty())
+    }
 
     @Test
     fun `a reported work's resolution is hidden until the report clears`() = runBlocking {

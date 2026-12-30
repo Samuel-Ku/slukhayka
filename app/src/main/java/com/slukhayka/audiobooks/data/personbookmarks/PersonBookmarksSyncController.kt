@@ -33,7 +33,7 @@ class PersonBookmarksSyncController(
         deleteQueuedRemovals(uid)
         val local = bookmarks.allBookmarks().first()
         if (!isCurrentAccount(uid)) return
-        val remoteRows = remote.pull(uid).filterNot { (it.kind to it.personId) in deletedKeys }
+        val remoteRows = remote.pull(uid)?.filterNot { (it.kind to it.personId) in deletedKeys } ?: return
         if (!isCurrentAccount(uid)) return
         val remoteByKey = remoteRows.associateBy { it.kind to it.personId }
         val localByKey = if (remoteRows.isEmpty()) emptyMap() else local.firstBookmarksByKey()
@@ -49,7 +49,10 @@ class PersonBookmarksSyncController(
                     lastNotifiedAt = existing?.lastNotifiedAt ?: 0L,
                     lastNotifiedCount = existing?.lastNotifiedCount ?: 0,
                     notifyEnabled = row.notifyEnabled, updatedAt = row.updatedAtServerMs
-                ))
+                ), existing) {
+                    val key = row.kind to row.personId
+                    key in pendingDeletes.keys(uid) || key in pendingDeletes.keys()
+                }
             }
         }
         // Explicit local rows are queued by Firestore even while offline. A

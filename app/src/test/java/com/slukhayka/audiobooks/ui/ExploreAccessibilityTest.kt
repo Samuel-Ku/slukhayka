@@ -625,6 +625,8 @@ class ExploreAccessibilityTest {
             )
         compose.onNodeWithTag("recommendation_disclosure_decline")
             .performClick()
+        org.junit.Assert.assertEquals(1, declined)
+        org.junit.Assert.assertEquals(0, accepted)
         compose.onNodeWithTag("recommendation_disclosure_trigger")
             .assertIsFocused()
 

@@ -225,9 +225,12 @@ class UkrainianaudiobooksAdapterTest {
         // The ONE committed T1 capture (cloudflare-challenge.html): the
         // challenge interstitial a sessionless fetch would hand the parser.
         // ADR-0006/0014 — nothing playable, honestly; the metadata stays absent.
-        val challenge = javaClass.classLoader?.getResourceAsStream(
-            "/fixtures/ukrainianaudiobooks-cloudflare-challenge.html"
-        )?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val challenge = requireNotNull(
+            UkrainianaudiobooksAdapterTest::class.java.getResourceAsStream(
+                "/fixtures/ukrainianaudiobooks-cloudflare-challenge.html"
+            )
+        ).bufferedReader().use { it.readText() }
+        assertTrue(challenge.isNotBlank())
         val adapter = UkrainianaudiobooksAdapter(FakeFetcher(emptyMap()))
 
         val detail = adapter.parseCapturedPage(challenge, bookUrl)

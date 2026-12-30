@@ -162,7 +162,7 @@ internal class SleepTimerModule(
                 isEndOfChapter = true
             )
         )
-        startTicker(remainingMs.coerceAtLeast(1_000L))
+        fadeWarningEmitted = false
         // #1173 (T9): ARMING is the fact. A re-arm on the chapter boundary is
         // not a second request for the mode and must not reach this callback.
         effects.onEndOfChapterArmed()
@@ -232,7 +232,20 @@ internal class SleepTimerModule(
         val remainingMs = (chapterDurationSeconds * 1_000L - startPositionMs)
             .coerceAtLeast(1_000L)
         apply(snapshot.copy(remainingSeconds = (remainingMs / 1_000L).toInt()))
-        startTicker(remainingMs)
+        if (fadeWarningEmitted) effects.restoreVolumeAfterFinish()
+        fadeWarningEmitted = false
+    }
+
+    /** Position samples drive the fade. Only the engine can confirm the end. */
+    fun onChapterProgress(durationMs: Long, positionMs: Long) {
+        if (!snapshot.isEndOfChapter || durationMs <= 0L) return
+        val seconds = ((durationMs - positionMs) / 1_000L).coerceAtLeast(1L).toInt()
+        if (fadeWarningEmitted && seconds >= 30 && snapshot.remainingSeconds < 30) effects.restoreVolumeAfterFinish()
+        handleTick(seconds)
+    }
+
+    fun onChapterCompleted() {
+        if (snapshot.isEndOfChapter) handleFinish()
     }
 
     /** Stops the timer for teardown without touching the visible state. */

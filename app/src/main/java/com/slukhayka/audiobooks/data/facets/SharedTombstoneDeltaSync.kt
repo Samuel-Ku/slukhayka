@@ -181,13 +181,25 @@ class RoomTombstoneProjectionWriter(
     }
 
     private suspend fun tombstoneWork(mergeKey: String) {
-        val workId = dao.findWorkByMergeKey(mergeKey)?.id ?: return
-        dao.insertTombstone(TombstoneEntity(bookId = workId))
-        if (!dao.hasLibraryCopy(workId)) removeClaimRows(workId)
+        if (mergeKey.isBlank()) return
+        val work = dao.findWorkByMergeKey(mergeKey)
+        // Submissions use the merge key as the first Work id on a fresh install.
+        dao.insertTombstone(TombstoneEntity(bookId = work?.id ?: mergeKey))
+        if (work != null && !dao.hasLibraryCopy(work.id)) removeClaimRows(work.id)
     }
 
     private suspend fun tombstoneSource(sourceUrl: String) {
-        val source = dao.getSourceByUrl(sourceUrl.trim()) ?: return
+        val url = sourceUrl.trim()
+        if (url.isEmpty()) return
+        val source = dao.getSourceByUrl(url)
+        if (source == null) {
+            // Metadata-only submissions have a catalog claim but no playback Source.
+            for (workId in dao.getWorkSourcesForUrlsSync(listOf(url)).map { it.workId }.distinct()) {
+                dao.insertTombstone(TombstoneEntity(bookId = workId))
+                if (!dao.hasLibraryCopy(workId)) dao.deleteWorkSourceForUrl(workId, url)
+            }
+            return
+        }
         // Catalog shape: the source's bookId IS the work id; the submitter's
         // library shape: the audiobooks row's workId anchors the work.
         val book = dao.getAudiobookById(source.bookId)

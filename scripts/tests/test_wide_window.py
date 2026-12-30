@@ -148,6 +148,16 @@ class DensityArithmeticTest(unittest.TestCase):
         self.assertEqual(800, density)
         self.assertEqual(288, achieved_dp(1440, density))
 
+    def test_pure_mode_rejects_zero_dpi(self):
+        self.assertEqual(1, density_for(1, 160))
+        result = subprocess.run(
+            ["bash", str(WIDE_WINDOW), "--density-for", "1", "161"],
+            capture_output=True, text=True, env=tool_environment(),
+        )
+        self.assertEqual(1, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertIn("less than 1 dpi", result.stderr)
+
     def test_rejects_a_target_that_is_not_a_positive_whole_number(self):
         for arguments in (["0"], ["-1"], ["eight"], ["--density-for", "1440", "0"]):
             with self.subTest(arguments=arguments):

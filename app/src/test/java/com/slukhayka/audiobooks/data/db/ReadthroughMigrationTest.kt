@@ -41,6 +41,9 @@ class ReadthroughMigrationTest {
                         db.execSQL(
                             "CREATE TABLE playback_progress (editionId TEXT NOT NULL PRIMARY KEY, bookId TEXT NOT NULL, currentPositionSeconds INTEGER NOT NULL, lastListenedAt INTEGER NOT NULL, isCompleted INTEGER NOT NULL)"
                         )
+                        db.execSQL("CREATE TABLE sources (bookId TEXT NOT NULL, editionId TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE editions (id TEXT NOT NULL PRIMARY KEY, workId TEXT NOT NULL)")
+                        db.execSQL("INSERT INTO editions VALUES ('ed-done','entry-done'), ('ed-old','entry-done'), ('ed-started','entry-started')")
                         db.execSQL("CREATE TABLE sentinel (value TEXT NOT NULL)")
                         // Three shapes of evidence: a FINISHED pass, a started
                         // one, and a library row with no playback at all.
@@ -48,8 +51,9 @@ class ReadthroughMigrationTest {
                         db.execSQL("INSERT INTO library_entries VALUES ('entry-started','work-1',1700000001000)")
                         db.execSQL("INSERT INTO library_entries VALUES ('entry-clean','work-2',1700000002000)")
                         db.execSQL("INSERT INTO audiobooks VALUES ('entry-done','Острів Дума','Диктор')")
-                        db.execSQL("INSERT INTO playback_progress VALUES ('entry-done','entry-done',3600,1700000500000,1)")
-                        db.execSQL("INSERT INTO playback_progress VALUES ('entry-started','entry-started',120,1700000600000,0)")
+                        db.execSQL("INSERT INTO playback_progress VALUES ('ed-done','entry-done',3600,1700000500000,1)")
+                        db.execSQL("INSERT INTO playback_progress VALUES ('ed-started','entry-started',120,1700000600000,0)")
+                        db.execSQL("INSERT INTO playback_progress VALUES ('ed-old','entry-done',20,1700000100000,0)")
                         db.execSQL("INSERT INTO sentinel VALUES ('не чіпати')")
                     }
 
@@ -143,7 +147,7 @@ class ReadthroughMigrationTest {
                 0L,
                 done[3]
             )
-            assertEquals("the audio Edition is named", "entry-done", done[4])
+            assertEquals("the audio Edition is named", "ed-done", done[4])
             assertEquals("SECONDS", done[5])
             assertEquals("the old data never journaled; nothing is invented", "[]", done[6])
 
@@ -158,7 +162,69 @@ class ReadthroughMigrationTest {
             val clean = rows.first { it[0] == "rt-audio-entry-clean" }
             assertEquals("no evidence means PLANNED, never invented progress", "PLANNED", clean[1])
             assertEquals(0L, clean[3])
+            assertTrue(clean[4] == null)
+            assertEquals("ed-started", started[4])
         }
+    }
+
+    @Test
+    fun `58 to 59 repairs legacy links and missed completions without undoing a listener decision`() {
+        val db = openV45()
+        AudiobookDatabase.MIGRATION_45_46.migrate(db)
+        db.execSQL("UPDATE readthroughs SET editionId = libraryEntryId, state = 'PLANNED', finishedAt = NULL")
+        db.execSQL("UPDATE readthroughs SET state = 'ABANDONED', journalJson = '[1]' WHERE libraryEntryId = 'entry-started'")
+
+        AudiobookDatabase.MIGRATION_58_59.migrate(db)
+
+        db.query("SELECT editionId, state, finishedAt, journalJson FROM readthroughs ORDER BY id").use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0))
+            assertEquals("PLANNED", it.getString(1))
+            assertTrue(it.moveToNext())
+            assertEquals("ed-done", it.getString(0))
+            assertEquals("FINISHED", it.getString(1))
+            assertEquals(1700000500000L, it.getLong(2))
+            assertTrue(it.moveToNext())
+            assertEquals("ed-started", it.getString(0))
+            assertEquals("ABANDONED", it.getString(1))
+            assertEquals("[1]", it.getString(3))
+        }
+    }
+
+    @Test
+    fun `both backfills follow the source of each YouTube edition without borrowing sibling progress`() {
+        val db = openV45()
+        db.execSQL("INSERT INTO library_entries VALUES ('yt-a','work-yt',1), ('yt-b','work-yt',2), ('yt-c','work-yt',3)")
+        db.execSQL("INSERT INTO editions VALUES ('voice-a','work-yt'), ('voice-b','work-yt'), ('voice-c','work-yt')")
+        db.execSQL("INSERT INTO sources VALUES ('yt-a','voice-a'), ('yt-b','voice-b'), ('yt-c','voice-b'), ('yt-c','voice-c')")
+        db.execSQL("INSERT INTO playback_progress VALUES ('voice-a','yt-a',100,123,1), ('voice-c','yt-c',20,456,0)")
+
+        fun verifyLinks() {
+            db.query(
+                "SELECT libraryEntryId, editionId, state, finishedAt FROM readthroughs " +
+                    "WHERE workId = 'work-yt' ORDER BY libraryEntryId"
+            ).use {
+                assertEquals(3, it.count)
+                assertTrue(it.moveToNext())
+                assertEquals("voice-a", it.getString(1))
+                assertEquals("FINISHED", it.getString(2))
+                assertEquals(123L, it.getLong(3))
+                assertTrue(it.moveToNext())
+                assertEquals("voice-b", it.getString(1))
+                assertEquals("PLANNED", it.getString(2))
+                assertTrue(it.isNull(3))
+                assertTrue(it.moveToNext())
+                assertEquals("voice-c", it.getString(1))
+                assertEquals("IN_PROGRESS", it.getString(2))
+                assertTrue(it.isNull(3))
+            }
+        }
+
+        AudiobookDatabase.MIGRATION_45_46.migrate(db)
+        verifyLinks()
+        db.execSQL("UPDATE readthroughs SET editionId = libraryEntryId, state = 'PLANNED', finishedAt = NULL")
+        AudiobookDatabase.MIGRATION_58_59.migrate(db)
+        verifyLinks()
     }
 
     private companion object {

@@ -346,20 +346,20 @@ jobs:
       - name: Reject automation edits and unremoved diagnostic instrumentation
         run: |
           sha256sum --check "$RUNNER_TEMP/implementation-plan.sha256"
-          changed="$( { git diff --name-only; git ls-files --others --exclude-standard; } | sort -u)"
-          if test -z "$changed"; then
+          # Validate and commit the same index, including new regression tests.
+          git add -A
+          if git diff --cached --quiet; then
             echo "needs-triage: implementation agent produced no fix" >&2
             exit 2
           fi
-          forbidden="$(printf '%s\n' "$changed" | grep -E '^(\.github/|opencode\.json$|scripts/crash)' || true)"
-          test -z "$forbidden" || {
+          git diff --cached --no-renames --quiet -- .github/ opencode.json 'scripts/crash*' || {
             echo "needs-triage: implementation agent modified protected automation" >&2
             exit 2
           }
           # The agent may use temporary local instrumentation while proving a
           # hypothesis, but it may not leave an explicit removal marker or a
           # noisy debug print in the submitted source diff.
-          lingering="$(git diff -- . ':!app/src/test/**' | grep -Ei '^[+].*(TODO.*(remove|instrument)|Log\.(d|v)\(|println\()' || true)"
+          lingering="$(git diff --cached --no-renames -- . ':!app/src/test/**' | grep -Ei '^[+].*(TODO.*(remove|instrument)|Log\.(d|v)\(|println\()' || true)"
           test -z "$lingering" || {
             echo "needs-triage: temporary diagnostic instrumentation remains" >&2
             exit 2
@@ -391,7 +391,6 @@ jobs:
           git switch -c "$BRANCH"
           git config user.name "slukhayka crash diagnostics"
           git config user.email "noreply@github.com"
-          git add -A
           git commit -m "fix(crash): #${{ inputs.issue_number }} proven regression"
           git push origin "HEAD:$BRANCH"
           FIXED_VERSION="$fixed_version" PLAN="$RUNNER_TEMP/implementation-plan.json" PR_BODY="$RUNNER_TEMP/crash-pr-body.md" python3 - <<'PY'

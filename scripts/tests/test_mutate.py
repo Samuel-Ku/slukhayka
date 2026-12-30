@@ -7,6 +7,7 @@ byte-for-byte rollback on every exit path including a signal, and a record that
 can tell a mutation artifact from a real one.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -148,13 +149,7 @@ class Fixture:
         return result
 
     def sha256(self, relative: str) -> str:
-        return subprocess.run(
-            ["sha256sum", relative],
-            cwd=self.root,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.split()[0]
+        return hashlib.sha256((self.root / relative).read_bytes()).hexdigest()
 
     def head(self) -> str:
         return self.git("rev-parse", "HEAD").stdout.strip()
@@ -468,6 +463,23 @@ class MutationRunTest(MutateFixtureTest):
         self.assertEqual("genuine", self.fixture.status()["verdict"])
         self.assertClean()
 
+    def test_failed_status_refuses_before_applying(self):
+        index = self.logs / "invalid-index"
+        index.write_bytes(b"broken")
+        result = self.fixture.run_class(self.fixture.answer_patch, GIT_INDEX_FILE=str(index))
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("cannot verify worktree status", result.stderr)
+        self.assertEqual("", self.fixture.gradle_invocations())
+        self.assertClean()
+
+    def test_hidden_untracked_work_refuses_before_applying(self):
+        self.fixture.git("config", "status.showUntrackedFiles", "no")
+        self.fixture.write("notes.txt", "keep")
+        result = self.fixture.run_class(self.fixture.answer_patch)
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("notes.txt", result.stderr)
+        self.assertEqual("keep", self.fixture.read("notes.txt"))
+
     def test_refuses_a_dirty_worktree(self):
         dirty = self.fixture.read(SAMPLE) + "\n// a working edit\n"
         self.fixture.write(SAMPLE, dirty)
@@ -553,6 +565,28 @@ class MutationRunTest(MutateFixtureTest):
 
 
 class MutationRollbackTest(MutateFixtureTest):
+    def test_reverse_failure_preserves_conflicting_edit_and_reports_it(self):
+        self.fixture.write("gradlew", GRADLEW.replace("set -u", f"set -u\nprintf edit > {SAMPLE}"))
+        self.fixture.git("commit", "-qam", "simulate a conflicting edit")
+        result = self.fixture.run_class(self.fixture.answer_patch, failures=1)
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertIn("RESTORE FAILED", result.stderr)
+        self.assertEqual("edit", self.fixture.read(SAMPLE))
+        self.assertFalse(self.last_record()["restored"])
+
+    def test_rollback_preserves_unrelated_changes_during_run(self):
+        before = self.fixture.sha256(SAMPLE)
+        self.fixture.write("gradlew", GRADLEW.replace("set -u", f"""set -u
+printf keep > notes.txt
+printf edit > {OTHER_TEST}"""))
+        self.fixture.git("commit", "-qam", "simulate concurrent edits")
+        result = self.fixture.run_class(self.fixture.answer_patch, failures=1)
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertEqual(before, self.fixture.sha256(SAMPLE))
+        self.assertEqual("keep", self.fixture.read("notes.txt"))
+        self.assertEqual("edit", self.fixture.read(OTHER_TEST))
+        self.assertFalse(self.last_record()["restored"])
+
     def test_restores_the_file_byte_for_byte_after_a_failing_run(self):
         before = self.fixture.sha256(SAMPLE)
 
@@ -802,9 +836,7 @@ class MutationTraceQueryTest(unittest.TestCase):
 
     def write_artifact(self, content: str) -> str:
         self.artifact.write_text(content, encoding="utf-8")
-        return subprocess.run(
-            ["sha256sum", str(self.artifact)], check=True, capture_output=True, text=True
-        ).stdout.split()[0]
+        return hashlib.sha256(self.artifact.read_bytes()).hexdigest()
 
     def status(self, *arguments: str) -> dict:
         result = subprocess.run(
@@ -919,7 +951,7 @@ class MutationSensitivityTest(unittest.TestCase):
         (
             "the dirty-worktree refusal",
             "script",
-            'dirty=$(git -C "$repo_root" status --porcelain)',
+            'dirty=$(git -C "$repo_root" status --porcelain --untracked-files=all)',
             'dirty=""',
             "test_mutate.MutationRunTest.test_refuses_a_dirty_worktree",
         ),

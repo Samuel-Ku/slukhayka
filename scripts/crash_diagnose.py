@@ -43,7 +43,7 @@ def diagnose(
         diagnosis = parse_model_diagnosis(response.stdout)
     except ValueError:
         return projection, DiagnosisVerdict("needs-triage", "OpenCode returned malformed diagnosis"), None
-    verdict = verify_diagnosis_red_loop(diagnosis)
+    verdict = verify_diagnosis_red_loop(diagnosis, run=run)
     # A contract crosses to #416 only after both schema validation and an
     # independent red replay. The full OpenCode transcript never crosses.
     return projection, verdict, diagnosis if verdict.status == "ready-for-agent" else None

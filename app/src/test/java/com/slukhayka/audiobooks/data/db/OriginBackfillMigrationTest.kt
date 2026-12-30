@@ -115,11 +115,23 @@ class OriginBackfillMigrationTest {
                     override fun onUpgrade(db: SupportSQLiteDatabase, old: Int, new: Int) = Unit
                 }).build()
         )
-        legacy.writableDatabase
+        legacy.writableDatabase.apply {
+            AudiobookDatabase.MIGRATION_54_55.migrate(this)
+            version = 55
+            query("SELECT id, origin FROM library_entries").use { rows ->
+                val origins = buildMap {
+                    while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
+                }
+                assertEquals("EXPLICIT_SAVE", origins["saved"])
+                assertEquals("EXPLICIT_SAVE", origins["played"])
+                assertEquals("UNKNOWN", origins["silent"])
+                assertEquals("EXPLICIT_IMPORT", origins["imported"])
+            }
+        }
         legacy.close()
 
         val migrated = Room.databaseBuilder(context, AudiobookDatabase::class.java, name)
-            .addMigrations(AudiobookDatabase.MIGRATION_54_55, AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58)
+            .addMigrations(AudiobookDatabase.MIGRATION_55_56, AudiobookDatabase.MIGRATION_56_57, AudiobookDatabase.MIGRATION_57_58, AudiobookDatabase.MIGRATION_58_59)
             .allowMainThreadQueries().build()
         try {
             val db = migrated.openHelper.writableDatabase

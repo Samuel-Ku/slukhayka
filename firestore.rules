@@ -592,6 +592,13 @@ service cloud.firestore {
     }
 
     match /work_relationships/{document} {
+      // Linking uses a transaction to create only absent rows. An existing
+      // row still requires its stored owner, even for overlapping UID prefixes.
+      allow get: if isAppCheckValid()
+        && request.auth != null
+        && request.auth.uid.matches('^[A-Za-z0-9_-]{1,128}$')
+        && document.matches(request.auth.uid + '_[^/]{1,300}')
+        && !exists(/databases/$(database)/documents/work_relationships/$(document));
       allow read: if isAppCheckValid()
         && request.auth != null
         && resource.data.uid == request.auth.uid;

@@ -43,6 +43,34 @@ afterEach(() => {
 })
 
 describe('CatalogCardRow accessibility and actions', () => {
+  it('keeps a failed local save retryable and distinguishes a later cloud failure', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('quota')).mockResolvedValueOnce(false)
+    render(<CatalogCardRow card={card} editionId="edition-a" sources={sources} onOpenBook={vi.fn()} onPlay={vi.fn()} onSave={save} />)
+    const button = screen.getByRole('button', { name: 'Зберегти: Книга' })
+    await userEvent.click(button)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Не вдалося зберегти/)
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.click(button)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/синхронізувати/)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('aborts obsolete probes and opens only the replacement edition', async () => {
+    const getBook = vi.spyOn(api, 'book').mockImplementation(() => new Promise(() => {}))
+    const open = vi.fn()
+    const props = { card, onOpenBook: open, onPlay: vi.fn() }
+    const { rerender, unmount } = render(<CatalogCardRow {...props} editionId="a" sources={sources} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Слухати: Книга' }))
+    const next = { sourceId: 'sluhayua' as const, url: 'https://b/other' }
+    rerender(<CatalogCardRow {...props} editionId="b" sources={[next]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Відкрити книгу: Книга' }))
+    expect(open).toHaveBeenCalledWith(next.url, next.sourceId)
+    expect(getBook.mock.calls[0][2]?.aborted).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Слухати: Книга' }))
+    unmount()
+    expect(getBook.mock.calls[1][2]?.aborted).toBe(true)
+  })
+
   it('keeps Open and Play as separate focusable actions', async () => {
     const open = vi.fn()
     const play = vi.fn(async () => true)

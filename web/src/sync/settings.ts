@@ -5,6 +5,7 @@
  * keeping the local Listening State untouched.
  */
 
+const LINKED_UID = 'slukhayka.linked_uid'
 const KEY = 'slukhayka.progress_sync_enabled'
 
 export interface StorageLike {
@@ -14,6 +15,24 @@ export interface StorageLike {
 
 export class ProgressSyncSettings {
   constructor(private readonly storage: StorageLike) {}
+
+  linkedUid(uid: string | undefined): string | null {
+    if (!uid || uid.startsWith('local-')) return null
+    try {
+      return this.storage.getItem(LINKED_UID) === uid ? uid : null
+    } catch {
+      return null
+    }
+  }
+
+  recordLink(uid: string): boolean {
+    try {
+      this.storage.setItem(LINKED_UID, uid)
+      return this.linkedUid(uid) !== null
+    } catch {
+      return false
+    }
+  }
 
   isEnabled(): boolean {
     try {

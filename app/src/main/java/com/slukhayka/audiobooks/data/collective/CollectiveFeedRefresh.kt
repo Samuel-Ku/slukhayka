@@ -127,18 +127,20 @@ class CollectiveFeedRefresh(
     /** A shared follower waits boundedly and never issues its own source request. */
     private suspend fun awaitSharedResult(blockKey: String, active: CollectiveFeedBlock?): CollectiveFeedBlock? {
         val shared = sharedLease ?: return active
-        var waited = 0L
-        while (true) {
-            val published = shared.published(blockKey)
-            if (published != null && published.isNewerThan(active)) {
-                store.activateIfNewer(published)
-                return store.active(blockKey)
+        withTimeoutOrNull(sharedWaitTimeoutMs) {
+            var waited = 0L
+            while (waited < sharedWaitTimeoutMs) {
+                val published = shared.published(blockKey)
+                if (published != null && published.isNewerThan(active)) {
+                    store.activateIfNewer(published)
+                    break
+                }
+                val step = minOf(sharedPollMs, sharedWaitTimeoutMs - waited).coerceAtLeast(1L)
+                sleep(step)
+                waited += step
             }
-            if (waited >= sharedWaitTimeoutMs) return store.active(blockKey)
-            val step = minOf(sharedPollMs, sharedWaitTimeoutMs - waited).coerceAtLeast(1L)
-            sleep(step)
-            waited += step
         }
+        return store.active(blockKey)
     }
 
     private suspend fun fetchOutcome(
@@ -207,7 +209,7 @@ class CollectiveFeedRefresh(
             withTimeoutOrNull(publicationTimeoutMs) {
                 val published = grant?.let { sharedLease?.publish(activated, it) }
                 if (published != null) {
-                    store.recordRevision(activated.blockKey, published.revision, activated.version)
+                    store.recordRevision(activated, published.revision)
                     result = activated.copy(revision = published.revision)
                 } else if (sharedLease == null) {
                     // An unconditional publish must never bypass a configured shared fence.

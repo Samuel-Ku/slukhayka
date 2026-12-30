@@ -112,7 +112,8 @@ fun ChapterRowItem(
     isSelected: Boolean = false,
     selectable: Boolean = true,
     onLongClick: (() -> Unit)? = null,
-    onToggleSelect: (() -> Unit)? = null
+    onToggleSelect: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val duration = chapter.durationSeconds.takeIf { it > 0L }?.let(MainViewModel::formatTime)
     val chapterSummary = if (duration != null) {
@@ -178,7 +179,7 @@ fun ChapterRowItem(
         )
     ) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 // One stable node owns touch, semantics and focus. Splitting
                 // these responsibilities between Card and Row exposes two

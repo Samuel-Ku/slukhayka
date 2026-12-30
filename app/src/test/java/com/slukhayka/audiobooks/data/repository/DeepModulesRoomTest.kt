@@ -2662,7 +2662,23 @@ class DeepModulesRoomTest {
         val helper = factory.create(config)
         val db = helper.writableDatabase
 
+        db.execSQL(
+            "INSERT INTO audiobooks (id, title, author, narrator, description, coverDrawableRes, genre, sourceUrl, " +
+                "isDownloaded, downloadProgress, totalDurationSeconds, totalChapters, rating, isFavorite, mergeKey, seriesIndex) " +
+                "VALUES ('b4', 'Новий заголовок', 'Автор', '', '', 0, '', '', 0, 0, 0, 0, 0, 0, 'existing', 3)"
+        )
+        db.execSQL(
+            "INSERT INTO works (id, mergeKey, title, author, addedAt, seriesTitle) VALUES " +
+                "('existing', 'existing', 'Каталожна назва', 'Автор', 100, 'Серія')"
+        )
         AudiobookDatabase.MIGRATION_14_15.migrate(db)
+        db.query("SELECT title, addedAt, seriesTitle, seriesIndex FROM works WHERE id = 'existing'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Каталожна назва", it.getString(0))
+            assertEquals(100L, it.getLong(1))
+            assertEquals("Серія", it.getString(2))
+            assertEquals(3, it.getInt(3))
+        }
 
         // EXPAND 1 — library_entries: one row per book, workId = the pinned
         // key for mergeable books, the book id for blank-key ones, and the
@@ -2724,7 +2740,7 @@ class DeepModulesRoomTest {
             assertEquals("Кобзар", cursor.getString(0))
             assertEquals(1, cursor.getInt(1))
         }
-        assertEquals(3, tableColumns(db, "audiobooks").let { cols -> db.query("SELECT COUNT(*) FROM audiobooks").use { it.moveToFirst(); it.getInt(0) } })
+        assertEquals(4, tableColumns(db, "audiobooks").let { cols -> db.query("SELECT COUNT(*) FROM audiobooks").use { it.moveToFirst(); it.getInt(0) } })
 
         // Untouched tables keep exactly their rows.
         db.query("SELECT COUNT(*) FROM tombstones").use { cursor ->
@@ -3138,16 +3154,19 @@ class DeepModulesRoomTest {
     @Test
     fun `allBooks flow is live - inserting a book re-emits the counter (BUG-004)`() = runBlocking {
         val mods = modules()
-        assertEquals(0, dao.getAllAudiobooks().first().size)
-
         val book = TestDataFactory.dataBooks()[0]
         withTimeout(5_000) {
-            insertLibraryBooks(listOf(book))
-            // The Room invalidation tracker re-queries the observed tables:
-            // the flow the «Книги (N)» counter collects emits the grown list
-            // without any screen restart — the background-sync liveness the
-            // ticket asks to verify.
-            val grown = mods.entries.allBooks.first { it.isNotEmpty() }
+            var inserted = false
+            val grown = mods.entries.allBooks.first { books ->
+                if (!inserted) {
+                    assertTrue("the first emission is empty", books.isEmpty())
+                    insertLibraryBooks(listOf(book))
+                    inserted = true
+                    false
+                } else {
+                    books.isNotEmpty()
+                }
+            }
             assertEquals(listOf(book.id), grown.map { it.id })
         }
     }

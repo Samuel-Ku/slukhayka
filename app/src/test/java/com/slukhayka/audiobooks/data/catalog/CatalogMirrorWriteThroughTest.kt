@@ -390,4 +390,33 @@ class CatalogMirrorWriteThroughTest {
         assertEquals(committed, dao.countWorkSources())
         assertTrue(repository.searchAllSources("Monte Cristo").any { it.title == "Count of Monte Cristo" })
     }
+
+    @Test
+    fun `search genre cannot recreate a deleted Work from its key`() = runBlocking {
+        val key = MergeKey.keyFor("Кобзар", "Тарас Шевченко")
+        dao.insertTombstone(TombstoneEntity(bookId = key))
+        val adapter = object : FakeAdapter("soundbooks", emptyList()) {
+            override suspend fun search(query: String) = listOf(
+                book("Кобзар", "Тарас Шевченко", sourceId).copy(genre = "Поезія"),
+                book("Кобзар інший", "Автор", sourceId).copy(genre = "Поезія")
+            )
+        }
+        catalog(adapter).searchAllSources("Кобзар")
+        assertEquals(null, dao.findWorkByMergeKey(key))
+        assertNotNull(dao.findWorkByMergeKey(MergeKey.keyFor("Кобзар інший", "Автор")))
+    }
+
+    @Test
+    fun `a failed live source write stops before edition enrichment`() = runBlocking {
+        catalog().writeWorkEdition("soundbooks", "Кобзар", "Тарас Шевченко", "", "https://sound-books.net/1")
+        val failing = object : AudiobookDao by dao {
+            override suspend fun safeUpsertWorkSource(workSource: WorkSourceEntity) = false
+        }
+        val repository = SourceCatalog(failing, emptyList(), LibraryImport(failing, context, emptyList()))
+        val failure = runCatching {
+            repository.writeWorkEdition("lihtar", "Кобзар", "Тарас Шевченко", "Голос", "https://lihtar/2", language = "uk")
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertTrue(dao.observeEditions().first().isEmpty())
+    }
 }

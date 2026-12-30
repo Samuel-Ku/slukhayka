@@ -196,17 +196,26 @@ class CatalogDownloadRepositoryTest {
 
     @Test
     fun `re-download after partial failure skips completed chapters`() = runBlocking {
-        // Non-http urls fail; nothing is written, so a re-run behaves the same
-        // — the loop stays idempotent and never corrupts state.
         val url = "https://sluhay.com/svitova-literatura/6177-pasazhir.html"
-        val harness = harness(FakeAdapter("sluhay", book("sluhay", url)))
+        val tracks = listOf("https://audio.example/0.mp3", "https://audio.example/1.mp3")
+        val responses = mutableMapOf(tracks[0] to ByteArray(1024) { 0x42 })
+        val fetcher = FakeFetcher(streamResponses = responses)
+        val harness = harness(FakeAdapter("sluhay", book("sluhay", url)) { tracks[it] }, fetcher = fetcher)
         val imported = harness.imports.importFromSourceUrl("sluhay", url)!!
 
-        harness.downloads.downloadAudiobookOffline(imported.id)
+        val first = harness.downloads.downloadAudiobookOffline(imported.id)
+        assertEquals(1, first.downloadedChapters)
+        assertEquals(1, first.failedChapters)
+        assertEquals(tracks, fetcher.sizedStreamRequests.sorted())
+
+        responses[tracks[1]] = ByteArray(1024) { 0x43 }
+        fetcher.sizedStreamRequests.clear()
         val second = harness.downloads.downloadAudiobookOffline(imported.id)
 
+        assertEquals(listOf(tracks[1]), fetcher.sizedStreamRequests)
         assertEquals(2, second.totalChapters)
-        assertEquals(0, second.downloadedChapters)
+        assertEquals(0, second.failedChapters)
+        assertTrue(dao.getAudiobookById(imported.id)!!.isDownloaded)
         assertEquals(1, dao.getAllAudiobooks().first().size)
     }
 }

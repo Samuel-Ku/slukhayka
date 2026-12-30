@@ -397,4 +397,24 @@ class LibraryImportSubmissionTest {
         )
         assertTrue(dao.getAllBookTitleRows().isEmpty())
     }
+
+    @Test
+    fun `a new variant restores only the matching narrator card`() = runBlocking {
+        suspend fun submit(url: String, voice: String, json: String) =
+            libraryImport.importSubmittedYouTube(url, json, "@youtube",
+                titleOverride = "Кобзар", authorOverride = "Тарас Шевченко", narratorOverride = voice)
+        val first = requireNotNull(submit(videoUrl, "Перший", kingSingleJson).bookId)
+        val second = requireNotNull(submit("https://www.youtube.com/watch?v=biwxkjI06KA", "Другий", kingSingleJson).bookId)
+        assertTrue(first != second)
+        val work = requireNotNull(dao.libraryEntryById(second)).workId
+        for (id in listOf(second, work)) {
+            dao.insertTombstone(com.slukhayka.audiobooks.data.db.TombstoneEntity(bookId = id))
+        }
+
+        assertEquals(second, submit(playlistUrl, "Другий", kingPlaylistJson).bookId)
+        assertEquals(second, dao.getSourceByUrl(playlistUrl)?.bookId)
+        assertEquals(1, dao.getChaptersListForBook(first).size)
+        assertEquals(2, dao.getChaptersListForBook(second).size)
+        assertEquals(listOf(work), dao.getTombstoneBookIds())
+    }
 }

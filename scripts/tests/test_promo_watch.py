@@ -344,6 +344,15 @@ class PromoRouteTest(unittest.TestCase):
                                     model_layers=layers or self._layers(), sdlc_module=sdlc,
                                     notifier=lambda text: self.messages.append(text), clock=1_700_000_100)
 
+    def test_exhaustion_retires_the_already_routed_task(self):
+        self.assertIsNotNone(self._activate())
+        for attempt in range(promo.MAX_GATE_ATTEMPTS + 1):
+            result = promo.handle_rate_limit(self.db, self.offer_id, code=429,
+                                             clock=1700000200 + attempt, sdlc_module=sdlc)
+        self.assertEqual('fallback', result['state'])
+        self.assertEqual('fallback', promo.effective_route(self.db, 't-new')['state'])
+        self.assertEqual('reverted', self.db.execute('SELECT state FROM promo_routes').fetchone()['state'])
+
     def test_one_route_when_layers_agree_and_running_work_is_untouched(self):
         before = [dict(r) for r in self.db.execute('SELECT * FROM actions')]
         self.assertIsNotNone(self._activate())

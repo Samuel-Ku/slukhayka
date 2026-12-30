@@ -1,6 +1,10 @@
 package com.slukhayka.audiobooks.data.ingest
 
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * ADR-0035 / #604/#605/#606 — the ONE listener-submission flow behind the
@@ -132,6 +136,7 @@ class ListenerSubmissionFlow(
      * "keep the engine's value"; the import applies them before
      * materialisation, so identity (mergeKey, Work) is built corrected.
      */
+    @JsonClass(generateAdapter = true)
     data class PreviewEdits(
         val title: String? = null,
         val author: String? = null,
@@ -351,7 +356,7 @@ class ListenerSubmissionFlow(
         // routed separately and the two existing paths stay untouched.
         val url = SubmissionUrlCanonicalizer.canonical(rawUrl) ?: return submitKnownSource(rawUrl)
         // Spec-53 T8 — a paste without a network waits, visibly.
-        if (!runCatching { isOnline() }.getOrDefault(true)) return defer(url)
+        if (!runCatching { isOnline() }.getOrDefault(true)) return defer(url, edits, selectedWatchUrls)
         // Spec-53 T10 — a channel is picked, never auto-imported. Before the
         // budget check: opening the card must not spend a submission.
         if (CHANNEL_URL.matches(url)) return Start.ChannelLink(url)
@@ -513,21 +518,31 @@ class ListenerSubmissionFlow(
     }
 
     /** Spec-53 T8 — stores a deferred link once, keyed by its canonical URL. */
-    private suspend fun defer(url: String): Start {
+    private suspend fun defer(
+        url: String,
+        edits: PreviewEdits? = null,
+        selectedWatchUrls: Set<String>? = null
+    ): Start {
         val now = System.currentTimeMillis()
-        runCatching {
+        try {
+            val payload = if (edits == null && selectedWatchUrls == null) "" else
+                deferredAdapter.toJson(DeferredChoices(edits, selectedWatchUrls))
             store.save(
                 SubmissionState(
                     sourceId = DeferredSubmissionQueue.keyFor(url),
                     url = url,
                     bookId = "",
-                    metadataJson = "",
+                    metadataJson = payload,
                     channelId = "",
                     state = SubmissionState.State.DEFERRED,
                     createdAt = now,
                     updatedAt = now
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return Start.Refused(Reason.IMPORT_FAILED, remainingToday())
         }
         return Start.Deferred(url)
     }
@@ -541,12 +556,28 @@ class ListenerSubmissionFlow(
         runCatching { store.remove(sourceId) }
     }
 
-    /**
-     * Spec-53 T8 — processes the queue ONCE and only with a network. Each
-     * link leaves the queue BEFORE its single attempt, so a processed link can
-     * never run twice; an attempt that lands offline again is honestly
-     * re-queued by [defer] instead of retried in a loop.
-     */
+    // Only DEFERRED uses metadataJson for local choices. Legacy bare links have an empty field.
+    @JsonClass(generateAdapter = true)
+    internal data class DeferredChoices(val edits: PreviewEdits?, val selectedWatchUrls: Set<String>?)
+
+    private val deferredAdapter by lazy { Moshi.Builder().build().adapter(DeferredChoices::class.java) }
+    private val retryLock = Mutex()
+
+    /** Manual and automatic retries share one attempt. A thrown attempt keeps the original row. */
+    suspend fun retryDeferred(row: SubmissionState): Start? = retryLock.withLock {
+        if (row.state != SubmissionState.State.DEFERRED || store.bySourceId(row.sourceId) != row) {
+            return@withLock null
+        }
+        val choices = if (row.metadataJson.isEmpty()) null else {
+            runCatching { deferredAdapter.fromJson(row.metadataJson) }.getOrNull()
+                ?: return@withLock Start.Refused(Reason.IMPORT_FAILED, remainingToday())
+        }
+        val outcome = submit(row.url, choices?.edits, choices?.selectedWatchUrls)
+        if (outcome !is Start.Deferred && store.bySourceId(row.sourceId) == row) store.remove(row.sourceId)
+        outcome
+    }
+
+    /** Spec-53 T8 — processes the queue once and only with a network. */
     suspend fun processDeferred(): List<Start> {
         if (!runCatching { isOnline() }.getOrDefault(true)) return emptyList()
         val results = mutableListOf<Start>()
@@ -554,8 +585,7 @@ class ListenerSubmissionFlow(
             // Spec-53 T10 — a queued channel link stays queued: the selection
             // card needs a human, so a headless pass must not consume it.
             if (CHANNEL_URL.matches(row.url)) continue
-            store.remove(row.sourceId)
-            val outcome = submit(row.url)
+            val outcome = retryDeferred(row) ?: continue
             if (outcome is Start.Deferred) continue
             results += outcome
         }
@@ -571,13 +601,15 @@ class ListenerSubmissionFlow(
      * [Reason.PAGE_UNREADABLE] — both offer the browser door.
      */
     private suspend fun submitProbedPage(rawUrl: String): Start {
-        val url = KnownSourceLinkResolver.canonicalUrl(rawUrl) ?: return Start.Unsupported
+        if (KnownSourceLinkResolver.canonicalUrl(rawUrl) == null) return Start.Unsupported
+        val url = rawUrl.trim().substringBefore('#')
+        if (java.net.URI(url).rawUserInfo != null) return Start.Unsupported
         if (!runCatching { isOnline() }.getOrDefault(true)) return defer(url)
         val remaining = remainingToday()
         // A link that IS an audio file needs no page request: the card is the
         // file, one chapter. Keeps large binary bodies out of the probe.
         val page = if (BookPageProbe.isDirectMediaUrl(url)) {
-            val rawName = url.substringAfterLast('/').substringBefore('?').substringBeforeLast('.')
+            val rawName = url.substringBefore('?').substringAfterLast('/').substringBeforeLast('.')
             val decoded = runCatching {
                 java.net.URLDecoder.decode(rawName.replace('+', ' '), "UTF-8")
             }.getOrNull()
@@ -779,10 +811,11 @@ class ListenerSubmissionFlow(
      * is a no-op. The pending slot clears after the one attempt — a repeat
      * `playing` event can never publish twice.
      */
-    suspend fun onPlaybackStarted(sourceId: String): Verdict {
+    suspend fun onPlaybackStarted(sourceId: String, bookId: String? = null): Verdict {
         if (sourceId.isBlank()) return Verdict.NoPending
         val active = store.bySourceId(sourceId) ?: return Verdict.NoPending
         if (active.state != SubmissionState.State.AWAITING_PLAY) return Verdict.NoPending
+        if (bookId != null && active.bookId != bookId) return Verdict.NoPending
         verification?.record(sourceId, actualPlaybackStarted = true)
         val submitter = runCatching { submitterId.invoke() }.getOrNull()
             ?: return settleRefused(sourceId, Reason.SHARED_BASE_UNAVAILABLE)
@@ -902,7 +935,9 @@ class ListenerSubmissionFlow(
                         Verdict.PendingModeration
                     }
                     SubmissionPublisher.Result.DAILY_LIMIT_REACHED -> Verdict.DeferredPublication
-                    else -> Verdict.Refused(Reason.METADATA_FAILED)
+                    SubmissionPublisher.Result.REJECTED -> settleRefused(row.sourceId, Reason.REJECTED)
+                    SubmissionPublisher.Result.NOT_VERIFIED -> settleRefused(row.sourceId, Reason.NOT_VERIFIED)
+                    SubmissionPublisher.Result.METADATA_FAILED -> Verdict.Refused(Reason.METADATA_FAILED)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

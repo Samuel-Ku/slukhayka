@@ -47,6 +47,8 @@ class ExplicitPlaybackAttempts(
         return Attempt(nextId.incrementAndGet(), bookId, kind).also { current = it }
     }
 
+    internal fun currentAttempt(): Attempt? = current
+
     /** True while [attempt] is still the gesture the listener last made. */
     fun isCurrent(attempt: Attempt): Boolean = current?.id == attempt.id
 

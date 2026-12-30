@@ -24,6 +24,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -292,6 +293,16 @@ class MergePrTest(unittest.TestCase):
         result = self.gate(pr=pr_payload(files=("app/src/main/java/X.kt",)))
         self.assertNotIn("переписувати те, що його перевіряє", result.stderr)
 
+    def test_first_gate_edit_in_a_long_list_is_refused(self):
+        pages = [[{"filename": "scripts/merge-pr.sh"}]] + [
+            [{"filename": "app/" + "x" * 150 + str(i)} for i in range(j, j + 100)]
+            for j in range(0, 3000, 100)
+        ]
+        result = self.gate(files_pages=pages)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("переписувати те, що його перевіряє", result.stderr)
+        self.assertEqual([], self.merge_calls())
+
     def test_a_gate_edit_on_a_later_files_page_is_still_refused(self):
         """#1514: `gh pr view --json files` caps at 100; the gate edit may be 101st."""
         first_page = [{"filename": "app/src/main/java/com/slukhayka/File%02d.kt" % index}
@@ -383,21 +394,28 @@ class MergePrTest(unittest.TestCase):
         self.repo = self.root / "repo"
         self.make_repo()
 
+    def test_fixture_commit_ignores_hook_index(self):
+        external = self.root / "external-index"
+        with patch.dict(os.environ, {"GIT_INDEX_FILE": str(external)}):
+            self.make_repo()
+        self.assertFalse(external.exists())
+
     def tearDown(self):
         self._tmp.cleanup()
 
     # --- тимчасова робоча копія ---------------------------------------------
     def git(self, *args, cwd=None, check=True):
         """git у тимчасовій копії; жодного конфігу користувача не читає."""
-        environment = os.environ.copy()
-        environment.update({
+        environment = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(self.root),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_AUTHOR_NAME": "Samuel-Ku",
             "GIT_AUTHOR_EMAIL": "shtopor02@gmail.com",
             "GIT_COMMITTER_NAME": "Samuel-Ku",
             "GIT_COMMITTER_EMAIL": "shtopor02@gmail.com",
-        })
+        }
         return subprocess.run(
             ["git", *args], cwd=str(cwd or self.repo), check=check,
             capture_output=True, text=True, env=environment,
@@ -612,6 +630,17 @@ class MergePrTest(unittest.TestCase):
         self.assertIn("Далі:", result.stderr)
         self.assertNotIn("PR #1215 злито", result.stdout)
 
+    def test_latest_legacy_status_wins_and_tied_failure_blocks(self):
+        early, late = "2026-10-10T19:05:41Z", "2026-10-10T19:12:05Z"
+        for green, red, expected in [(early, late, 1), (late, late, 1), (late, early, 0)]:
+            with self.subTest(green=green, red=red):
+                checks = [check("Pure JVM"), dict(status_context(state="SUCCESS"), createdAt=green),
+                          dict(status_context(), createdAt=red)]
+                result = self.gate(pr=pr_payload(checks=checks))
+                self.assertEqual(expected, result.returncode, result.stderr)
+                if expected:
+                    self.assertIn("FAILURE", result.stderr)
+
     def test_refuses_a_legacy_status_context_that_failed(self):
         checks = [check("Pure JVM"), status_context()]
 
@@ -783,6 +812,22 @@ class MergePrTest(unittest.TestCase):
         self.assertIn("старіший за останній прогін CI", result.stderr)
         self.assertIn("Android Lint", result.stderr)
 
+    def test_branch_retention_requires_explicit_false(self):
+        for repo in ({}, {"delete_branch_on_merge": None}, {"delete_branch_on_merge": 0}):
+            with self.subTest(repo=repo):
+                result = self.gate(repo=repo)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn("delete_branch_on_merge", result.stderr)
+        settings = self.fixtures / "repo.json"
+        settings.write_text("{", encoding="utf-8")
+        for missing in (False, True):
+            if missing:
+                settings.unlink()
+            result = self.run_script("1215")
+            self.assertEqual(1, result.returncode, result.stderr)
+            self.assertIn("delete_branch_on_merge", result.stderr)
+        self.assertEqual([], self.merge_calls())
+
     def test_refuses_when_the_repository_would_delete_the_branch(self):
         result = self.gate(repo={"delete_branch_on_merge": True})
 
@@ -863,7 +908,7 @@ class MergePrTest(unittest.TestCase):
                 self.assertIn(PR_BRANCH, result.stderr)
                 self.assertIn("rebase --abort", result.stderr)
                 # Робоча копія названа нею самою, а не її git-каталогом.
-                self.assertIn("робоча копія %s)" % self.repo, result.stderr)
+                self.assertIn("робоча копія %s)" % self.repo.resolve(), result.stderr)
                 self.assertEqual([], self.merge_calls())
 
     def test_refuses_a_rebase_left_in_another_worktree_of_the_same_copy(self):

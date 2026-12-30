@@ -176,9 +176,11 @@ class FeedSnapshotTest {
         override suspend fun fetchBookPage(url: String): SourceBookDetail =
             SourceBookDetail(title = "", author = "", url = url, chapters = emptyList())
         override suspend fun fetchNew(limit: Int): List<SourceBook> {
+            val response = page
+            val pending = gate
             fetchNewCalls.incrementAndGet()
-            gate?.await()
-            return page
+            pending?.await()
+            return response
         }
     }
 

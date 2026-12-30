@@ -183,7 +183,7 @@ export const REGISTRY: Record<WorkerSourceId, SourceEntry> = {
   },
   "audiobook-mp3": {
     adapter: audiobookMp3Adapter,
-    allowedHosts: ["audiobook-mp3.com"],
+    allowedHosts: ["audiobook-mp3.com", "redirectto.cc"],
     buildBook: async (html, pageUrl, fetchText) =>
       await expandViaPlaylist(
         audiobookMp3Detail(html, pageUrl),

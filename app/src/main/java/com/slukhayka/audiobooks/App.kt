@@ -314,7 +314,7 @@ open class App : Application(), ImageLoaderFactory {
      * cannot write either.
      */
     val manualBookAdder: com.slukhayka.audiobooks.data.entries.ManualBookAdder
-        by lazy { com.slukhayka.audiobooks.data.entries.ManualBookAdder(audiobookDao) }
+        by lazy { com.slukhayka.audiobooks.data.entries.ManualBookAdder(audiobookDao, database = database) }
 
     /**
      * ADR-0053 / #854 — the tracked Work: a manual Work whose audio no source
@@ -356,7 +356,7 @@ open class App : Application(), ImageLoaderFactory {
      * «Мій рік») from the same snapshot.
      */
     val readingProgressRecorder: com.slukhayka.audiobooks.data.entries.ReadingProgressRecorder
-        by lazy { com.slukhayka.audiobooks.data.entries.ReadingProgressRecorder(audiobookDao) }
+        by lazy { com.slukhayka.audiobooks.data.entries.ReadingProgressRecorder(audiobookDao, database = database) }
 
     /**
      * spec-52 US28 / #1174 — «покинути книгу»: the durable mark of a book the
@@ -1081,8 +1081,11 @@ open class App : Application(), ImageLoaderFactory {
      */
     val narrationRatings: com.slukhayka.audiobooks.data.reviews.NarrationRatingsStore? by lazy {
         FirestoreNarrationRatingsStore.create(this)?.let { delegate ->
-            com.slukhayka.audiobooks.data.reviews.AcceptedNarrationRatingsStore(delegate) {
-                recordAchievementFact(com.slukhayka.audiobooks.data.achievements.AchievementFact.REVIEW_ACCEPTED)
+            com.slukhayka.audiobooks.data.reviews.AcceptedNarrationRatingsStore(delegate) { rating ->
+                val id = com.slukhayka.audiobooks.data.reviews.NarrationRatingCodec.documentId(
+                    rating.workId, rating.uid, rating.editionId
+                )
+                achievementRecorder.captureAcceptedReview("edition_ratings/$id")
             }
         }
     }
@@ -1154,6 +1157,11 @@ open class App : Application(), ImageLoaderFactory {
                 }), achievementStore,
             onFailure = { android.util.Log.w("Achievements", "local evaluation will retry", it) })
     }
+    fun recordAcceptedReview(review: com.slukhayka.audiobooks.data.reviews.ListenerReview) {
+        val id = com.slukhayka.audiobooks.data.reviews.ListenerReviewCodec.documentId(review.workId, review.uid)
+        achievementRecorder.captureAcceptedReview("book_reviews/$id")
+    }
+
     /** Enqueue a real acceptance without tying its persistence to the screen coroutine. */
     fun recordAchievementFact(fact: com.slukhayka.audiobooks.data.achievements.AchievementFact) {
         achievementRecorder.captureFact(fact)
@@ -1262,7 +1270,7 @@ open class App : Application(), ImageLoaderFactory {
      * The provider reads from the WebView's jar; JVM fixture tests wire a
      * fake via the same interface so no WebView is needed there.
      */
-    private val sourceAdapters: List<SourceAdapter> by lazy {
+    internal val sourceAdapters: List<SourceAdapter> by lazy {
         // Spec-42 #427 — single shared host-aware cookie provider (no per-adapter lambdas).
         val sharedCookies = com.slukhayka.audiobooks.data.source.AndroidSourceCookieProvider
         listOf(
@@ -1659,6 +1667,7 @@ open class App : Application(), ImageLoaderFactory {
             // #1723 — empty here: the startup batch loads the JSON on IO and
             // the provider below reads the actual lists at resolve time.
             emptyList(),
+            writeBatchRunner = { block -> database.withTransaction { block() } },
             curatedProvider = {
                 runCatching { startupValues.await().universeLists }.getOrDefault(emptyList())
             },
@@ -1929,6 +1938,7 @@ open class App : Application(), ImageLoaderFactory {
         // Simulated processes can share a JVM. A delayed catalog import must
         // not run against an Application that has already been torn down.
         startupScope.cancel()
+        achievementScope.cancel()
         super.onTerminate()
     }
 

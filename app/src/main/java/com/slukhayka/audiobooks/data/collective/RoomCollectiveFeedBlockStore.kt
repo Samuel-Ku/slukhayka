@@ -120,11 +120,11 @@ class RoomCollectiveFeedBlockStore(
             )
         }
 
-    override suspend fun recordRevision(blockKey: String, revision: Long, expectedVersion: Long) =
+    override suspend fun recordRevision(expected: CollectiveFeedBlock, revision: Long) =
         withContext(Dispatchers.IO) {
-            val ref = parseCollectiveBlockKey(blockKey) ?: return@withContext
+            val ref = parseCollectiveBlockKey(expected.blockKey) ?: return@withContext
             if (isRetiredLegacy(ref)) return@withContext
-            dao.recordCollectiveFeedRevision(ref.sourceId, collectiveFeedKey(ref), revision, expectedVersion)
+            dao.recordCollectiveFeedRevision(ref.sourceId, collectiveFeedKey(ref), revision, expected)
         }
 
     /**

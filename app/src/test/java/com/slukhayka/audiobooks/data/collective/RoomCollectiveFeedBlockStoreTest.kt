@@ -203,21 +203,35 @@ class RoomCollectiveFeedBlockStoreTest {
     @Test
     fun `the server revision is recorded without touching cards or version`() = runBlocking {
         store.activate(block(version = 4L))
-
-        store.recordRevision(key, revision = 7L, expectedVersion = 4L)
+        val attempt = CollectiveAttempt(2_000L, CollectiveAttemptStatus.EMPTY)
+        store.recordAttempt(key, attempt)
+        store.recordRevision(block(version = 4L), revision = 7L)
 
         val active = store.active(key)!!
+        assertEquals(attempt, active.lastAttempt)
         assertEquals(7L, active.revision)
         assertEquals(4L, active.version)
         assertEquals(listOf("Кобзар"), active.cards.map { it.title })
     }
 
     @Test
+    fun `another device can replace the cards with the same local version while publishing`() = runBlocking {
+        val local = block()
+        val remote = local.copy(cards = listOf(local.cards.single().copy(title = "Other")), revision = 5L)
+        for (target in listOf(store, InMemoryCollectiveFeedBlockStore())) {
+            assertTrue(target.activate(local))
+            assertTrue(target.activateIfNewer(remote))
+            target.recordRevision(local, revision = 6L)
+            assertEquals(remote, target.active(key))
+        }
+    }
+
+    @Test
     fun `a late revision for an older activation is ignored`() = runBlocking {
         store.activate(block(version = 4L))
-        store.recordRevision(key, revision = 7L, expectedVersion = 4L)
+        store.recordRevision(block(version = 4L), revision = 7L)
 
-        store.recordRevision(key, revision = 9L, expectedVersion = 3L)
+        store.recordRevision(block(version = 3L), revision = 9L)
 
         assertEquals(7L, store.active(key)!!.revision)
     }

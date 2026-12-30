@@ -134,7 +134,10 @@ class PersonPageOwnershipTest {
                 createdAt = 1L,
                 downloadProgress = 0f
             )
-            dao.insertEdition(EditionEntity(id = "ed955c", workId = "work955c", narrator = narrator))
+            seedWork("work955c", "Кобзар 955", "Хтось", "author955c")
+            dao.insertEdition(EditionEntity(id = "ed955c", workId = bookId, narrator = narrator))
+            dao.insertEdition(EditionEntity(id = "mirror955c", workId = "work955c", narrator = "Інший голос"))
+            assertTrue(dao.libraryBooksForNarrator("Інший голос").isEmpty())
         }
 
         val viewModel = MainViewModel(app)
@@ -144,10 +147,12 @@ class PersonPageOwnershipTest {
         val rows = awaitRows(viewModel, expected = 1)
 
         assertEquals(
-            "the narrator route still lists the narrated owned book",
+            "the narrator route lists the narrated owned book",
             listOf("Кобзар 955"),
             rows.map { it.title }
         )
+        assertEquals("work955c", rows.single().workId)
+        assertTrue(rows.single().ownedInLibrary)
     }
 
     @Test

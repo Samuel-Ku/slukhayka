@@ -121,6 +121,9 @@ class PlayerScreenSnapshotTest {
     @Test
     fun fabricated_narrator_renders_no_reader_line() {
         setPlayerContent(narrator = "4read Voice Narrator")
+        composeTestRule.onNodeWithTag("player_context").assertContentDescriptionEquals(
+            "Нейромант. Автор: Вільям Гібсон. Начитка: виконавця не вказано. Поточний розділ: Розділ 2. Зустріч у Чіба-сіті"
+        )
         // Self-verifying on top of the image: no «Читає …» line anywhere.
         composeTestRule.onNodeWithText("Читає ", substring = true).assertDoesNotExist()
         composeTestRule.onRoot().captureRoboImage(

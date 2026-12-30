@@ -181,4 +181,14 @@ class LibraryRatingRefreshTest {
         assertNull(CombinedAverage.averageWithListenerAggregate(emptyList(), 0, 0))
         assertNotNull(CombinedAverage.averageWithListenerAggregate(emptyList(), 4, 1))
     }
+
+    @Test
+    fun `an empty first batch cannot starve the next rated work`() = runBlocking {
+        val dao = FakeAudiobookDao((1..3).map { book("b$it", "Книга $it", "k$it", workId = "w$it") })
+        val store = FakeStore(byWork = mapOf("w3" to listOf(review("w3", 4))))
+        val refresh = LibraryRatingRefresh(dao, store, clock = { now }, batchLimit = 2)
+        assertEquals(0, refresh.refreshIfDue())
+        assertEquals(1, refresh.refreshIfDue())
+        assertEquals("k3", listenerRows(dao).single().mergeKey)
+    }
 }

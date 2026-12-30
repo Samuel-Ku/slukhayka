@@ -460,22 +460,30 @@ fun HomeScreen(
                     resultGroups = searchResultGroups
                 )
             } else {
-                // #2038 — a catalog walk cut short by the politeness gate was
-                // visible only to TalkBack. Reuse the search status and retry
-                // so the listener can see the partial state and ask the gate
-                // again for the missing sources.
-                if (incompleteCatalog) {
-                    item(key = "catalog_partial_status") {
-                        GlobalSearchStatus(
-                            isLoading = refreshingUnion,
-                            hasError = true,
-                            resultsEmpty = false
-                        )
-                        if (!refreshingUnion) {
-                            TextButton(
-                                onClick = refreshCatalog,
-                                modifier = Modifier.padding(horizontal = 16.dp).testTag("catalog_retry")
-                            ) { Text(retryLabel) }
+                // Keep the first catalog item anchored when a late source failure
+                // arrives. Prepending a separate row hides it above the viewport.
+                if (catalogMode || incompleteCatalog) {
+                    item(key = "catalog_map") {
+                        if (incompleteCatalog) {
+                            GlobalSearchStatus(
+                                isLoading = refreshingUnion,
+                                hasError = true,
+                                resultsEmpty = false
+                            )
+                            if (!refreshingUnion) {
+                                TextButton(
+                                    onClick = refreshCatalog,
+                                    modifier = Modifier.padding(horizontal = 16.dp).testTag("catalog_retry")
+                                ) { Text(retryLabel) }
+                            }
+                        }
+                        if (catalogMode) {
+                            CatalogBrowseMap(
+                                onGenres = { showWorkFeedFilters = true },
+                                onAuthors = viewModel::openCatalogAuthorsIndex,
+                                onSeries = viewModel::openCatalogSeriesIndex,
+                                onLanguages = { showWorkFeedFilters = true }
+                            )
                         }
                     }
                 }
@@ -489,14 +497,6 @@ fun HomeScreen(
                 // it no longer stands above the first shelf — it rides the feed
                 // body as a compact row emitted below the curated shelves.
                 if (catalogMode) {
-                    item(key = "catalog_map") {
-                        CatalogBrowseMap(
-                            onGenres = { showWorkFeedFilters = true },
-                            onAuthors = viewModel::openCatalogAuthorsIndex,
-                            onSeries = viewModel::openCatalogSeriesIndex,
-                            onLanguages = { showWorkFeedFilters = true }
-                        )
-                    }
                     if (hasCatalogFilters || unknownCount > 0 || catalogCount == null) item(key = "catalog_count") {
                         Column(Modifier.padding(horizontal = PaperInkDimens.SpacePage, vertical = 8.dp)) {
                             if (catalogCount == null) Text(stringResource(R.string.catalog1826_growing), style = PaperInkType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant)

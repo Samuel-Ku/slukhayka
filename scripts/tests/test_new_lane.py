@@ -64,6 +64,7 @@ class LaneTest(unittest.TestCase):
     """Справжній git-репозиторій із локальним `origin` — і жодного дотику до свого."""
 
     def setUp(self):
+        self.git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self._tmp = tempfile.TemporaryDirectory(prefix="new-lane-")
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
@@ -102,7 +103,7 @@ class LaneTest(unittest.TestCase):
     # --- інструменти -------------------------------------------------------
     def git(self, *args, cwd=None, check=True):
         result = subprocess.run(
-            ["git", *args], cwd=str(cwd or self.repo),
+            ["git", *args], cwd=str(cwd or self.repo), env=self.git_env,
             capture_output=True, text=True, check=False,
         )
         if check and result.returncode != 0:
@@ -124,7 +125,7 @@ class LaneTest(unittest.TestCase):
 
     def lane(self, *args, owner="test-thread", expect=0, env=None):
         environment = {
-            **os.environ,
+            **self.git_env,
             "NEW_LANE_REPO": str(self.repo),
             "NEW_LANE_OWNER": owner,
             # Фікстура `gh` попереду справжнього: жоден тест не ходить у мережу
@@ -356,7 +357,7 @@ class RefusalTest(LaneTest):
             [sys.executable, str(REPO_ROOT / "scripts" / "agent-work-claim.py"),
              "acquire", ISSUE, "--owner", "somebody-else",
              "--reservation", "уже зайнято", "--plan", "docs/plans/x.md"],
-            cwd=str(self.repo), capture_output=True, text=True, check=False,
+            cwd=str(self.repo), env=self.git_env, capture_output=True, text=True, check=False,
         )
         self.assertEqual(0, claim.returncode, claim.stderr)
 

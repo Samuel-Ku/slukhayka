@@ -3,7 +3,11 @@ package com.slukhayka.audiobooks.data.ingest
 import com.slukhayka.audiobooks.data.metadata.RejectedSubmission
 import com.slukhayka.audiobooks.data.metadata.SubmissionAccessMode
 import com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore
+import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
+import com.slukhayka.audiobooks.data.metadata.SubmissionCandidate
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +41,28 @@ class SubmissionPublisherTest {
 
     private val playlistUrl = "https://www.youtube.com/playlist?list=PLking1"
     private val sourceId = "youtube-ed1-abc"
+
+    @Test
+    fun `concurrent publishers cannot both spend the final slot`() = runBlocking {
+        repeat(SubmissionPolicy.DAILY_SUBMISSION_LIMIT.toInt() - 1) { policy.consume("device-1") }
+        verification.record(sourceId, actualPlaybackStarted = true)
+        val slowStore = object : SharedBookMetaStore by store {
+            override suspend fun enqueueCandidate(candidate: SubmissionCandidate): Boolean {
+                yield()
+                return store.enqueueCandidate(candidate)
+            }
+        }
+        val first = async {
+            SubmissionPublisher(slowStore, policy) { now }
+                .publish(playlistUrl, kingPlaylistJson, "@channel", sourceId, "device-1")
+        }
+        val second = async {
+            publisher.publishTgMetadata("https://t.me/channel/42", "Книга", null, null, null, null, "device-1")
+        }
+        assertEquals(SubmissionPublisher.Result.PUBLISHED, first.await())
+        assertEquals(SubmissionPublisher.Result.DAILY_LIMIT_REACHED, second.await())
+        assertEquals(1, store.candidatePuts.size)
+    }
 
     @Test
     fun `bare link insert without a verdict publishes nothing`() = runBlocking {

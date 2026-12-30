@@ -6,10 +6,11 @@
  * (Android's returnDestination → rowFocus).
  */
 import "fake-indexeddb/auto";
+import { ProgressSyncSettings } from "../sync/settings";
 import { IDBFactory } from "fake-indexeddb";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings } from "./Settings";
 import { DomainStore } from "../local/domain";
 import { RecommendationPrefsStore } from "../local/recommendationPrefs";
@@ -65,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
 });
 
@@ -95,6 +97,7 @@ describe("Settings", () => {
 
   it("opens the profile direction: recovery code, binding status and the sync switch", async () => {
     const user = userEvent.setup();
+    expect(new ProgressSyncSettings(window.localStorage).recordLink(boundProfile.uid)).toBe(true);
     renderSettings(boundProfile);
     await user.click(screen.getByRole("button", { name: /Профіль/ }));
 
@@ -115,6 +118,32 @@ describe("Settings", () => {
     expect(window.localStorage.getItem("slukhayka.progress_sync_enabled")).toBe(
       "0"
     );
+  });
+
+  it("keeps the active sync state visible after a failed opt-out and permits retry", async () => {
+    const user = userEvent.setup();
+    expect(new ProgressSyncSettings(window.localStorage).recordLink(boundProfile.uid)).toBe(true);
+    renderSettings(boundProfile);
+    await user.click(screen.getByRole("button", { name: /Профіль/ }));
+    const toggle = screen.getByRole("checkbox", {
+      name: "Синхронізація прогресу",
+    }) as HTMLInputElement;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new Error("quota");
+    });
+    await user.click(toggle);
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/Не вдалося/);
+    await user.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a silently created Firebase uid cannot sync without its own recovery-code link", async () => {
+    window.localStorage.setItem("slukhayka.linked_uid", "previous-account");
+    renderSettings(boundProfile);
+    await userEvent.setup().click(screen.getByRole("button", { name: /Профіль/ }));
+    expect(screen.queryByRole("checkbox", { name: "Синхронізація прогресу" })).toBeNull();
   });
 
   it("an unbound (local) profile offers the code entry and hides the sync switch", async () => {

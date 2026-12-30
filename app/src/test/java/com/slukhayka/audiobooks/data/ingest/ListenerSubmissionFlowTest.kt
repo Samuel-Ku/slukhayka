@@ -1,8 +1,10 @@
 package com.slukhayka.audiobooks.data.ingest
 
+import com.slukhayka.audiobooks.data.metadata.RejectedSubmission
 import com.slukhayka.audiobooks.data.metadata.SubmissionAccessMode
 import com.slukhayka.audiobooks.data.metadata.SubmissionPublicationCodec
 import com.slukhayka.audiobooks.testing.FakeSharedBookMetaStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -357,6 +359,60 @@ class ListenerSubmissionFlowTest {
             harness.flow.updatePublishedMetadata("book-1", "Назва", null, null)
         )
         assertTrue(harness.store.submissionPuts.isEmpty())
+    }
+
+    @Test
+    fun `automatic and manual retries restore choices across restart`() = runTest {
+        val picked = linkedSetOf("https://www.youtube.com/watch?v=aaa111BBB22", "https://www.youtube.com/watch?v=bbb222CCC33")
+        val edits = ListenerSubmissionFlow.PreviewEdits("Книга", "Автор", "Читець", picked.toList().reversed())
+        for (manual in listOf(false, true)) {
+            val store = InMemorySubmissionStateStore()
+            val offline = Harness(online = false, stateStore = store)
+            assertTrue(offline.flow.submit(youtube, edits, picked) is ListenerSubmissionFlow.Start.Deferred)
+            val online = Harness(stateStore = store)
+            val row = store.deferred().single()
+            if (manual) online.flow.retryDeferred(row) else online.flow.processDeferred()
+            assertEquals(edits, online.capturedEdits.single())
+            assertEquals(picked, online.capturedSelections.single())
+            assertTrue(store.deferred().isEmpty())
+            assertNull(online.flow.retryDeferred(row))
+        }
+    }
+
+    @Test
+    fun `cancelled retry leaves the original queue entry`() = runTest {
+        val store = InMemorySubmissionStateStore()
+        Harness(online = false, stateStore = store).flow.submit(youtube)
+        val before = store.deferred()
+        val flow = ListenerSubmissionFlow(
+            fetchMetadata = { throw CancellationException("stopped") },
+            importYouTube = { _, _, _, _, _ -> error("unexpected import") },
+            fetchTgIdentity = { null }, publisher = null, verification = null,
+            remainingToday = { 10 }, submitterId = { null }, store = store
+        )
+        assertTrue(runCatching { flow.processDeferred() }.exceptionOrNull() is CancellationException)
+        assertEquals(before, store.deferred())
+    }
+
+    @Test
+    fun `failed queue writes refuse and cancellation propagates`() = runTest {
+        var failure: Exception = IllegalStateException("write failed")
+        val store = object : SubmissionStateStore by InMemorySubmissionStateStore() {
+            override suspend fun save(row: SubmissionState) { throw failure }
+        }
+        val flow = Harness(online = false, stateStore = store).flow
+        assertEquals(ListenerSubmissionFlow.Start.Refused(ListenerSubmissionFlow.Reason.IMPORT_FAILED, 10), flow.submit(youtube))
+        failure = CancellationException("stopped")
+        assertTrue(runCatching { flow.submit(youtube) }.exceptionOrNull() === failure)
+    }
+
+    @Test
+    fun `another book playing on the same source cannot verify the pending submission`() = runTest {
+        val harness = Harness()
+        harness.flow.submit(youtube)
+        assertEquals(ListenerSubmissionFlow.Verdict.NoPending, harness.flow.onPlaybackStarted("source-1", "other"))
+        assertFalse(harness.verification.isVerified("source-1"))
+        assertEquals(ListenerSubmissionFlow.Verdict.PendingModeration, harness.flow.onPlaybackStarted("source-1", "book-1"))
     }
 
     @Test
@@ -887,6 +943,24 @@ class ListenerSubmissionFlowTest {
     }
 
     @Test
+    fun `curator rejection permanently settles deferred publication`() = runTest {
+        val harness = ClockHarness()
+        harness.spendTheDay()
+        harness.flow.submit(youtube)
+        harness.flow.onPlaybackStarted("source-1")
+        harness.now += 86_400_000L
+        harness.store.rejected[youtube] = RejectedSubmission(youtube, "rejected", 1L, "curator")
+        assertEquals(
+            listOf(ListenerSubmissionFlow.Verdict.Refused(ListenerSubmissionFlow.Reason.REJECTED)),
+            harness.flow.publishDeferredPublications()
+        )
+        val row = harness.stateStore.bySourceId("source-1")!!
+        assertEquals(SubmissionState.State.REFUSED, row.state)
+        assertEquals("REJECTED", row.reason)
+        assertTrue(harness.flow.publishDeferredPublications().isEmpty())
+    }
+
+    @Test
     fun `a verdict on a spent day defers the publication instead of refusing it`() = runTest {
         val harness = ClockHarness()
         harness.spendTheDay()
@@ -1127,13 +1201,15 @@ class ListenerSubmissionFlowTest {
     }
 
     @Test
-    fun `a probed page pasted in another shape is probed by its canonical url`() = runTest {
+    fun `page probe and signed media keep the actual request url`() = runTest {
         val harness = Harness(probedPage = probedBook)
-
-        harness.flow.submit("http://www.unknown-site.example/book/?utm_source=chat")
-
-        assertEquals(1, harness.probeCalls)
-        assertEquals(listOf("https://unknown-site.example/book"), harness.probedUrls)
+        val page = "http://www.unknown-site.example:8080/book/?id=42"
+        val media = "https://www.unknown-site.example:8443/song.mp3?sig=a%2Fb/c"
+        harness.flow.submit("$page#section")
+        harness.flow.submit(media)
+        assertEquals(listOf(page), harness.probedUrls)
+        assertEquals(media, harness.probedPages.last().audios.single().url)
+        assertEquals("song", harness.probedPages.last().title)
     }
 
     @Test

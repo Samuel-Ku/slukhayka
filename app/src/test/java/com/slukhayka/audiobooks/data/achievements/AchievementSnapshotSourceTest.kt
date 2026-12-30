@@ -25,6 +25,54 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35],application=Application::class)
 class AchievementSnapshotSourceTest {
+    @Test fun `accepted feedback counts distinct documents across edits retries and restart`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "achievement-feedback-restart.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, AudiobookDatabase::class.java, name)
+            .allowMainThreadQueries().build()
+        suspend fun withDatabase(block: suspend (AudiobookDatabase) -> Unit) {
+            val database = open()
+            try { block(database) } finally { database.close() }
+        }
+        suspend fun progress(db: AudiobookDatabase) = AchievementSnapshotSource(
+            db.achievementDao(), RoomAchievementStore(db.achievementDao()), emptySet(),
+            abandonedBookIds = flowOf(emptySet())
+        ).refresh()
+
+        try {
+            withDatabase { db ->
+                val store = RoomAchievementStore(db.achievementDao())
+                store.recordFact(AchievementFact.REVIEW_ACCEPTED)
+                assertEquals(1L, progress(db).acceptedReviews)
+                repeat(2) { store.recordAcceptedReview("book_reviews/work_listener") }
+                assertEquals(1L, progress(db).acceptedReviews)
+                for (i in 1..49) {
+                    val path = "edition_ratings/work_listener_$i"
+                    store.recordAcceptedReview(path)
+                    store.recordAcceptedReview(path)
+                    val expected = when (i) {
+                        4 -> ListenerTitle.STORYTELLER
+                        19 -> ListenerTitle.STORY_KEEPER
+                        49 -> ListenerTitle.LIBRARY_VOICE
+                        else -> continue
+                    }
+                    val actual = progress(db)
+                    assertEquals(i + 1L, actual.acceptedReviews)
+                    assertEquals(expected, AchievementTitle.of(actual.copy(
+                        verifiedListeningMillis = 500L * 3_600_000, completedBooks = 250, seriesInLibrary = 40
+                    )))
+                }
+            }
+            withDatabase { db ->
+                RoomAchievementStore(db.achievementDao()).recordAcceptedReview("book_reviews/work_listener")
+                assertEquals(50L, progress(db).acceptedReviews)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun `actual partial Room data never fabricates intent completion series or full downloads`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context,AudiobookDatabase::class.java).allowMainThreadQueries().build()

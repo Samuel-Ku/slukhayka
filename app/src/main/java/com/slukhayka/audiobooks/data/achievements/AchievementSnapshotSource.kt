@@ -113,8 +113,10 @@ class AchievementSnapshotSource(
     /** #701 — the doors «Усі двері» asks about: every registered source but the scam ones. */
     private val requiredDoors: Set<String> = registeredSourceIds.filterNot(isScamSource).toSet()
     private val counters = combine(dao.observeExplicitBooks(), dao.observeVerifiedListeningMillis(),
-        dao.observeNotInterestedChoices(), dao.observeCompletedBooks()) { books, millis, choices, completed ->
-        AchievementProgress(explicitBooks = books, verifiedListeningMillis = millis,
+        dao.observeNotInterestedChoices(), dao.observeCompletedBooks(), dao.observeAcceptedReviewCount()
+    ) { books, millis, choices, completed, reviews ->
+        // The pre-upgrade boolean remains a floor of one in LocalAchievementProgressSource.
+        AchievementProgress(explicitBooks = books, verifiedListeningMillis = millis, acceptedReviews = reviews,
             notInterestedChoices = choices, completedBooks = completed)
     }
     // #700/#701/#702 — the rest of the snapshot, folded in ONE FIELD AT A TIME.

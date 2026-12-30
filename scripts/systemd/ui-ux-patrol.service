@@ -14,7 +14,7 @@ EnvironmentFile=-%h/.config/slukhayka/ui-ux-patrol.env
 # мейнтейнера стоїть на своїй гілці, і після мержу PR скрипта в ньому може не
 # бути. HTTPS-адреса явна — SSH цієї машини ламається на власнику
 # /etc/ssh/ssh_config.d, і таймер не має від нього залежати.
-ExecStart=/usr/bin/env bash -c 'cd %h/Projects/slukhayka && GIT_TERMINAL_PROMPT=0 git fetch --prune --force https://github.com/Samuel-Ku/slukhayka.git refs/heads/main:refs/remotes/origin/main && git show origin/main:scripts/ui-ux-patrol.py | python3 - run --repo %h/Projects/slukhayka'
+ExecStart=/usr/bin/env bash -o pipefail -c 'GIT_TERMINAL_PROMPT=0 git fetch --prune --force https://github.com/Samuel-Ku/slukhayka.git refs/heads/main:refs/remotes/origin/main && git show origin/main:scripts/ui-ux-patrol.py | python3 - run --repo .'
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=true

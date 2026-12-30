@@ -183,24 +183,24 @@ class SleepTimerTest {
     }
 
     @Test
+    fun `paused chapter timer does not expire on the wall clock`() = testScope.runTest {
+        playerManager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+        playerManager.setSleepTimer(-1)
+        val before = playerManager.playerState.value.sleepTimerRemainingSeconds
+        ShadowLooper.idleMainLooper(before.toLong() + 1, TimeUnit.SECONDS)
+        runCurrent()
+        assertTrue(playerManager.playerState.value.isSleepTimerEndOfChapter)
+        assertEquals(before, playerManager.playerState.value.sleepTimerRemainingSeconds)
+    }
+
+    @Test
     fun `fade window emits its warning only once`() = testScope.runTest {
         val notices = mutableListOf<SleepTimerNotice>()
         val collection = launch(start = CoroutineStart.UNDISPATCHED) {
             playerManager.sleepTimerNotices.collect(notices::add)
         }
         try {
-            val shortChapter = chapters.first().copy(durationSeconds = 31)
-            playerManager.loadAndPlayBook(
-                book = book,
-                // The paired queue must carry the same short chapter as the
-                // display list; the original playable list has long chapters.
-                chapters = listOf(shortChapter),
-                playable = listOf(playable.first().copy(chapter = shortChapter)),
-                initialChapterIndex = 0,
-                autoPlay = false
-            )
-            assertEquals(31_000L, playerManager.playerState.value.durationMs)
-            playerManager.setSleepTimer(-1)
+            playerManager.setSleepTimer(1)
 
             // #1115 — drive the countdown until the warning is actually
             // emitted, instead of assuming ONE fixed advance is enough.

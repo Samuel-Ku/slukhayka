@@ -21,14 +21,17 @@ describe('cached book playback availability', () => {
   })
 
   it('keeps only public direct stream locators in the offline book projection', () => {
-    const projected = publicBookProjection({
+    const detail = {
       url: 'https://source.example/book', title: 'Книга', author: 'Автор', genres: [], otherNarrations: [], relatedBooks: [],
       chapters: [
-        { title: 'Public', streamUrl: 'https://audio.example/public.mp3' },
         { title: 'Signed', streamUrl: 'https://audio.example/signed.mp3?X-Amz-Signature=private' },
+        { title: 'Public', streamUrl: 'https://audio.example/public.mp3' },
       ],
-    })
+    }
+    const projected = publicBookProjection(detail)
     expect(projected.chapters.map((chapter) => chapter.title)).toEqual(['Public'])
     expect(JSON.stringify(projected)).not.toContain('private')
+    expect(projected.chaptersComplete).toBe(false)
+    expect(publicBookProjection({ ...detail, chapters: detail.chapters.slice(1) }).chaptersComplete).toBe(true)
   })
 })

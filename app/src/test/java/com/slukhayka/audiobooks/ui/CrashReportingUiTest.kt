@@ -54,15 +54,17 @@ class CrashReportingUiTest {
 
     @Test
     fun consentDialogDenialIsAnExplicitWorkingChoice() {
+        var allowed = 0
         var denied = 0
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                CrashReportingConsentDialog(onAllow = {}, onDeny = { denied += 1 })
+                CrashReportingConsentDialog(onAllow = { allowed += 1 }, onDeny = { denied += 1 })
             }
         }
 
         composeTestRule.onNodeWithText("Не надсилати").performClick()
 
+        assertEquals(0, allowed)
         assertEquals(1, denied)
     }
 

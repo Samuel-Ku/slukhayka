@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.data.db
 
 import androidx.room.Dao
+import androidx.room.Transaction
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -55,6 +56,12 @@ interface SocialDao {
      */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertBlock(row: BlockEntity): Long
+
+    @Transaction
+    suspend fun blockAndUnfriend(row: BlockEntity) {
+        insertBlock(row)
+        deleteFriendshipState(row.pseudonym)
+    }
 
     /** Scoped to one direction: unblocking me is never unblocking them. */
     @Query("DELETE FROM social_blocks WHERE pseudonym = :pseudonym AND direction = :direction")

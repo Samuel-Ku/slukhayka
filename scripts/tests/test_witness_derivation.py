@@ -371,8 +371,7 @@ class DerivationTest(unittest.TestCase):
 
         behaves, _ = self.build(FORMS, marker_behaves=True)
         green = self.outcomes(behaves, "test_subject")
-        self.assertEqual({}, {name: verdict for name, verdict in green.items()
-                              if verdict != "ok"},
+        self.assertEqual(dict.fromkeys(accepts, "ok"), green,
                          "з працюючим інструментом мусять бути зелені всі")
 
         refuses, _ = self.build(FORMS, marker_behaves=False)

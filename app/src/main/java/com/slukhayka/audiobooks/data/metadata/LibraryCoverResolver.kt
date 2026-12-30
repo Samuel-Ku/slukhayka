@@ -11,10 +11,8 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
  * The pass reads the rows the database itself marks as coverless
  * ([AudiobookDao.getLibraryRowsMissingCovers] — blank cover AND a Work
  * identity), asks the shared store for them in ONE batched read (never a
- * request per Work), and mirrors every hit through the EXISTING cover write
- * path ([AudiobookDao.updateCoverImageUrl]) — the same door the search
- * resolver and the import paths use, so the row's known cover can never be
- * clobbered: a row with a cover is simply never a candidate.
+ * request per Work), and mirrors hits through [AudiobookDao.fillMissingCover].
+ * The write rechecks eligibility after the shared read.
  *
  * ADR-0053 / #855 (T2) adds the stronger tier above both: the listener's own
  * Override ([CoverOverride]). A Work the listener decided about is never a
@@ -59,9 +57,9 @@ class LibraryCoverResolver(
 
         var filled = 0
         for (row in candidates) {
-            val hit = hits[row.mergeKey] ?: continue
-            val wrote = runCatching { dao.updateCoverImageUrl(row.id, hit) }.isSuccess
-            if (wrote) filled++
+            val key = row.mergeKey ?: continue
+            val hit = hits[key] ?: continue
+            filled += runCatching { dao.fillMissingCover(row.id, key, hit) }.getOrDefault(0)
         }
         return filled
     }

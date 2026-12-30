@@ -15,20 +15,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.library.LibraryFilter
 import com.slukhayka.audiobooks.ui.library.SHEET_FILTERS
 import com.slukhayka.audiobooks.ui.library.STATUS_FILTERS
+import com.slukhayka.audiobooks.ui.screens.LibrarySearchAndFilters
 import com.slukhayka.audiobooks.ui.screens.LibraryStatusRow
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import org.junit.Assert.assertEquals
@@ -55,9 +63,8 @@ import org.robolectric.annotation.GraphicsMode
  * rectangle must lie inside the row's viewport, and it must be as wide as it
  * draws (a clipped node is a narrower node).
  *
- * The fixture is the shipped chrome at the shipped width (Pixel 8 qualifiers,
- * dark theme, the real trailing «Фільтр» launcher), so the numbers it measures
- * are the device's numbers.
+ * The shipped filter button sits beside search. The older trailing-chip
+ * fixture remains a separate stress case for horizontal scrolling and its golden.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,6 +73,58 @@ class LibraryStatusRowVisibilityTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    @Test
+    fun library_filter_button_and_status_shortcuts_remain_visible() = checkLibraryControls()
+
+    @Test
+    @Config(qualifiers = "en-rUS-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+    fun library_filter_button_and_status_shortcuts_remain_visible_in_english() = checkLibraryControls()
+
+    private fun checkLibraryControls() {
+        val selected = mutableStateOf(LibraryFilter.ALL)
+        var launches = 0
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column {
+                        LibrarySearchAndFilters(
+                            query = "",
+                            onQueryChange = {},
+                            filter = selected.value,
+                            filterFocusRequester = remember { FocusRequester() },
+                            gridMode = false,
+                            onGridModeChange = {},
+                            onShowFilterSheet = { launches++ }
+                        )
+                        LibraryStatusRow(selected = selected.value, onSelect = { selected.value = it })
+                    }
+                }
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val button = composeTestRule.onNodeWithTag("library_filter_button")
+        val screen = composeTestRule.onRoot().getBoundsInRoot()
+        SHEET_FILTERS.forEachIndexed { index, filter ->
+            composeTestRule.runOnIdle { selected.value = filter }
+            button.assertIsDisplayed().assertContentDescriptionEquals(context.getString(filter.labelRes))
+            val bounds = button.getUnclippedBoundsInRoot()
+            assertTrue("Filter button outside the screen for $filter", bounds.left >= screen.left &&
+                bounds.right <= screen.right && bounds.top >= screen.top && bounds.bottom <= screen.bottom)
+            val visible = button.getBoundsInRoot()
+            assertEquals("Clipped width for $filter", (bounds.right - bounds.left).value, (visible.right - visible.left).value, 0.5f)
+            assertEquals("Clipped height for $filter", (bounds.bottom - bounds.top).value, (visible.bottom - visible.top).value, 0.5f)
+            button.performClick()
+            assertEquals(index + 1, launches)
+        }
+        STATUS_FILTERS.forEach { filter ->
+            val tag = "library_status_${filter.name.lowercase()}"
+            composeTestRule.onNodeWithTag(tag).performClick()
+            composeTestRule.runOnIdle { assertEquals(filter, selected.value) }
+            assertChipInsideTheRow(filter, tag)
+            button.assertContentDescriptionEquals(context.getString(R.string.lib_filter))
+        }
+    }
 
     // Every one-tap status, in turn: whichever chip carries the selection is
     // the one the listener has to be able to read. The walk goes FORWARD and
@@ -77,7 +136,7 @@ class LibraryStatusRowVisibilityTest {
         val selected = mutableStateOf(LibraryFilter.ALL)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                StatusRowFixture(selected = selected.value, onSelect = { selected.value = it })
+                TrailingChipFixture(selected = selected.value, onSelect = { selected.value = it })
             }
         }
         composeTestRule.waitForIdle()
@@ -97,7 +156,7 @@ class LibraryStatusRowVisibilityTest {
         val selected = mutableStateOf(LibraryFilter.ALL)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                StatusRowFixture(selected = selected.value, onSelect = { selected.value = it })
+                TrailingChipFixture(selected = selected.value, onSelect = { selected.value = it })
             }
         }
         composeTestRule.waitForIdle()
@@ -119,7 +178,7 @@ class LibraryStatusRowVisibilityTest {
         val selected = mutableStateOf(LibraryFilter.ALL)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                StatusRowFixture(selected = selected.value, onSelect = { selected.value = it })
+                TrailingChipFixture(selected = selected.value, onSelect = { selected.value = it })
             }
         }
         composeTestRule.waitForIdle()
@@ -144,7 +203,7 @@ class LibraryStatusRowVisibilityTest {
         val selected = mutableStateOf(LibraryFilter.ALL)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                StatusRowFixture(selected = selected.value, onSelect = { selected.value = it })
+                TrailingChipFixture(selected = selected.value, onSelect = { selected.value = it })
             }
         }
         composeTestRule.waitForIdle()
@@ -154,7 +213,7 @@ class LibraryStatusRowVisibilityTest {
         assertChipInsideTheRow(LibraryFilter.DOWNLOADED, TRAILING_TAG)
     }
 
-    // The visible delta as a picture (ADR-0017): the row the screen draws, with
+    // The visible delta as a picture (ADR-0017): the trailing-chip layout, with
     // «Завантажені» selected — the very chip the ticket's screenshot shows cut
     // mid-glyph. The assertion above is the gate; this golden is what a
     // reviewer looks at, and it is exactly what #390's eye-only fix lacked.
@@ -162,7 +221,7 @@ class LibraryStatusRowVisibilityTest {
     fun the_downloaded_chip_selected_is_drawn_in_full() {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
-                StatusRowFixture(selected = LibraryFilter.DOWNLOADED, onSelect = {})
+                TrailingChipFixture(selected = LibraryFilter.DOWNLOADED, onSelect = {})
             }
         }
         composeTestRule.waitForIdle()
@@ -198,13 +257,9 @@ class LibraryStatusRowVisibilityTest {
         )
     }
 
-    /**
-     * The shipped row: the same call the Library makes, with the same trailing
-     * rare-filter launcher (its parameters mirror `libraryChrome` in
-     * `LibraryScreen.kt`), on a full-size dark surface.
-     */
+    // Historical layout retained for the existing scroll and golden checks.
     @Composable
-    private fun StatusRowFixture(selected: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
+    private fun TrailingChipFixture(selected: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column {
                 LibraryStatusRow(

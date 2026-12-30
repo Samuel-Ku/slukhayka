@@ -125,6 +125,39 @@ class AudioPlayerManagerTest {
     }
 
     @Test
+    fun `unknown duration keeps local playback on the chapter until the engine ends it`() = playerTest { manager, factory ->
+        val untimed = chapters.map { it.copy(durationSeconds = 0L) }
+        val tracks = playable.mapIndexed { index, item -> item.copy(chapter = untimed[index]) }
+        manager.loadAndPlayBook(book, untimed, playable = tracks, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(0L)
+        engine.simulatePlayback(1_000L)
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        assertEquals(0, manager.playerState.value.currentChapterIndex)
+        assertEquals(1_000L, manager.playerState.value.currentPositionMs)
+        assertTrue(manager.playerState.value.isPlaying)
+
+        engine.simulateEnded()
+        runCurrent()
+        assertEquals(1, manager.playerState.value.currentChapterIndex)
+    }
+
+    @Test
+    fun `local progress at a known duration advances without waiting for engine ended`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(90_000L)
+        engine.simulatePlayback(90_000L)
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        assertEquals(1, manager.playerState.value.currentChapterIndex)
+        assertEquals(0L, manager.playerState.value.currentPositionMs)
+    }
+
+    @Test
     fun `fast playback saves even when ticks skip five second boundaries`() = playerTest { manager, factory ->
         manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
         val engine = factory.current
@@ -495,6 +528,7 @@ class AudioPlayerManagerTest {
     @Test
     fun `playbackStarted waits for the factual engine callback and identifies the media`() =
         playerTest { manager, factory ->
+            val install = Any()
             val started = async(start = CoroutineStart.UNDISPATCHED) {
                 manager.playbackStarted.first()
             }
@@ -503,6 +537,7 @@ class AudioPlayerManagerTest {
                 chapters,
                 playable = playable,
                 initialChapterIndex = 0,
+                catalogInstall = install,
                 autoPlay = true
             )
             val engine = factory.current
@@ -514,7 +549,15 @@ class AudioPlayerManagerTest {
             val event = started.await()
             assertEquals(book.id, event.bookId)
             assertEquals(0, event.chapterIndex)
+            assertEquals(playable[0].track!!.sourceId, event.sourceId)
+            assertTrue(event.catalogInstall === install)
+            assertTrue(manager.ownsPlayback(event))
+            val ownsRetry = manager.captureRetryOwnership()
+            assertTrue(ownsRetry())
             assertEquals(playable[0].track!!.url, event.mediaUrl)
+            manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = false)
+            assertFalse(manager.ownsPlayback(event))
+            assertFalse(ownsRetry())
         }
 
     @Test
@@ -637,6 +680,21 @@ class AudioPlayerManagerTest {
         assertFalse(state.isBuffering)
         assertEquals("", state.lastErrorMsg)
         assertEquals(PlaybackErrorKind.NONE, state.errorKind)
+    }
+
+    @Test
+    fun `chapter timer consumes engine completion before automatic advance`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, initialChapterIndex = 0, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        manager.setSleepTimer(-1)
+        engine.simulateEnded()
+        val state = manager.playerState.value
+        assertFalse(state.isPlaying)
+        assertFalse(state.isSleepTimerEndOfChapter)
+        assertEquals(0, state.currentChapterIndex)
+        assertEquals(state.durationMs, state.currentPositionMs)
+        assertEquals(1, engine.prepareCount)
     }
 
     @Test
@@ -1730,7 +1788,8 @@ class AudioPlayerManagerTest {
                 book, chapters, playable = playable,
                 initialChapterIndex = chapters.lastIndex,
                 initialPositionSeconds = resumePosition,
-                autoPlay = true
+                autoPlay = true,
+                forceRelisten = false
             )
             factory.current.simulateReady(chapters.last().durationSeconds * MILLIS_PER_SECOND)
             awaitEvents(1)
@@ -1769,11 +1828,11 @@ class AudioPlayerManagerTest {
             // the book total (last chapter, in-chapter seconds) — the
             // position-based rule would RESUME here, but «Почати спочатку»
             // must deterministically restart.
-            val totalSeconds = chapters.sumOf { it.durationSeconds }
+            val resumePosition = chapters.last().durationSeconds - 60L
             manager.loadAndPlayBook(
                 book, chapters, playable = playable,
                 initialChapterIndex = chapters.lastIndex,
-                initialPositionSeconds = totalSeconds - 60L,
+                initialPositionSeconds = resumePosition,
                 autoPlay = true,
                 forceRelisten = true
             )
@@ -2115,6 +2174,29 @@ class AudioPlayerManagerTest {
 
         // Assert -- no fabricated RESUME event for a book that never played.
         assertEventCountStays(1)
+    }
+
+    @Test
+    fun `downloaded youtube chapter plays offline without resolving the watch URL`() {
+        var resolutions = 0
+        playerTest(resolver = { resolutions++; null }) { manager, factory ->
+            val file = java.io.File.createTempFile("youtube", ".mp3", context.cacheDir)
+            try {
+                file.writeBytes(ByteArray(1024))
+                val track = playable[0].track!!.copy(
+                    url = YOUTUBE_WATCH_URL, localFilePath = file.absolutePath, isDownloaded = true
+                )
+                manager.loadAndPlayBook(
+                    book, chapters, playable = listOf(playable[0].copy(track = track)), autoPlay = true
+                )
+                runCurrent()
+                assertEquals(0, resolutions)
+                assertEquals(1, factory.current.prepareCount)
+                assertEquals(android.net.Uri.fromFile(file).toString(), factory.current.lastMediaItemUri)
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     @Test

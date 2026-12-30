@@ -13,7 +13,7 @@
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/make-icons.mjs",
-    "prepare": "git config core.hooksPath \"$(git rev-parse --show-toplevel)/web/.husky\" || true"
+    "prepare": "if git rev-parse --show-toplevel >/dev/null 2>&1; then git config --local core.hooksPath web/.husky; fi"
   },
   "dependencies": {
     "css-select": "^7.0.0",

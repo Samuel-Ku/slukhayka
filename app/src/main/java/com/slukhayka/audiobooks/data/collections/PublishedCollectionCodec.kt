@@ -169,10 +169,15 @@ object PublishedCollectionCodec {
         if (authorId.isBlank() || collectionId.isBlank()) return null
         if (ListenerCollectionLimits.cleanTitle(title).isBlank()) return null
 
-        val books = (document["bookIds"] as? List<*>)
-            ?.filterIsInstance<String>()
-            ?.filter { it.isNotBlank() }
-            ?: emptyList()
+        val books = mutableListOf<String>()
+        val reasons = mutableListOf<String>()
+        val rawReasons = document["reasons"] as? List<*>
+        for ((index, id) in (document["bookIds"] as? List<*>).orEmpty().withIndex()) {
+            if (id !is String || id.isBlank()) continue
+            books.add(id)
+            reasons.add(ListenerCollectionLimits.cleanReason(rawReasons?.getOrNull(index) as? String))
+            if (books.size == MAX_BOOKS) break
+        }
 
         return PublishedCollection(
             authorId = authorId,
@@ -180,17 +185,8 @@ object PublishedCollectionCodec {
             pseudonym = (document["pseudonym"] as? String).orEmpty().take(MAX_PSEUDONYM_LEN),
             title = ListenerCollectionLimits.cleanTitle(title),
             description = ListenerCollectionLimits.cleanDescription(document["description"] as? String),
-            bookIds = books.take(MAX_BOOKS),
-            // Parallel and positionally aligned: a short list is padded, a long
-            // one truncated — a reason can never attach to the wrong book.
-            reasons = (document["reasons"] as? List<*>)
-                ?.filterIsInstance<String>()
-                ?.map { ListenerCollectionLimits.cleanReason(it) }
-                ?.take(MAX_BOOKS)
-                .orEmpty()
-                .let { cleaned ->
-                    List(books.take(MAX_BOOKS).size) { index -> cleaned.getOrElse(index) { "" } }
-                },
+            bookIds = books,
+            reasons = reasons,
             // #694 — a hostile aggregate is a miss, never a fabricated number:
             // a negative sum/count decodes to the honest zero.
             ratingSum = ((document["ratingSum"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),

@@ -32,6 +32,8 @@ import {
   setDoc,
   getDoc,
   getDocs,
+  runTransaction,
+  serverTimestamp,
   deleteDoc,
 } from "firebase/firestore";
 import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
@@ -464,6 +466,12 @@ const MATRIX = [
   ["M11", "curator_collection_votes/qa_m11", "create", "uid-alice", VOTE_WITH_BAD_STARS, "DENY", "#694 — зірки поза 1..5"],
   ["M12", "curator_collection_votes/qa_m12", "create", "uid-alice", VOTE_WITH_EXTRA_FIELD, "DENY", "#694 — сирий uid у документі голосу (hasOnly)"],
   ["M13", "curator_collection_votes/qa_m13", "create", null, VALID_COLLECTION_VOTE, "DENY", "#694 — нема auth"],
+  ["WR1", "work_relationships/uid-alice_new", "create-if-absent", "uid-alice", null, "ALLOW", "транзакція створює лише відсутній власний запис"],
+  ["WR2", "work_relationships/uid-bob_new", "get", "uid-alice", null, "DENY", "чужий відсутній запис"],
+  ["WR3", "work_relationships/uid-alice_overlap-work", "get-existing", "uid-alice", null, "DENY", "чужий власник під схожим префіксом"],
+  ["WR4", "work_relationships", "list", "uid-alice", null, "DENY", "загальний перелік заборонено"],
+  ["WR5", "work_relationships/uid-alice_missing", "get", null, null, "DENY", "без auth відсутність не читається"],
+  ["WR6", "work_relationships/uid-alice_missing", "get", "uid-alice", null, "DENY", "без App Check відсутність не читається"],
   // #2064 — missing progress reads are exact-key only; existing owner rules survive.
   ["PG1", "listening_state/uid-alice_missing-progress", "get-missing", "uid-alice", null, "ALLOW", "власний відсутній документ"],
   ["PG2", "listening_state/uid-bob_missing-progress", "get", "uid-alice", null, "DENY", "чужий відсутній документ"],
@@ -479,6 +487,7 @@ const MATRIX = [
 
 // Який прогін є доказом кожного рядка.
 const EVIDENCE = {
+  WR1: "open", WR2: "open", WR3: "open", WR4: "open", WR5: "open", WR6: "as-is",
   PG1: "open", PG2: "open", PG3: "open", PG4: "open", PG5: "open", PG6: "open",
   PG7: "as-is", PG8: "as-is", PG9: "as-is", PG10: "open",
   R1: "as-is", R4: "as-is", D1: "as-is", D4: "as-is",
@@ -570,6 +579,14 @@ async function attempt(row) {
       const snapshot = await getDoc(ref);
       if (!snapshot.exists()) return "ERROR:not-found";
     }
+    else if (method === "create-if-absent") {
+      await runTransaction(client.db, async (transaction) => {
+        if ((await transaction.get(ref)).exists()) throw new Error("unexpected-existing");
+        transaction.set(ref, {
+          uid, mergeKey: "new", title: "Книга", author: "Автор", state: "entry", updatedAt: serverTimestamp(),
+        });
+      });
+    }
     else if (method === "create") await setDoc(ref, body);
     else if (method === "update") await setDoc(ref, body, { merge: true });
     else if (method === "delete") await deleteDoc(ref);
@@ -598,6 +615,10 @@ async function runPass(gateLabel) {
   // are denied, while a fresh install can retrieve an existing v1 binding.
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
+    await setDoc(doc(db, "work_relationships", "uid-alice_overlap-work"), {
+      uid: "uid-alice_overlap", mergeKey: "work", state: "tombstone", title: "Книга", author: "Автор",
+      updatedAt: new Date(1700000000000),
+    });
     for (const [id, uid] of [
       ["uid-alice_existing-progress", "uid-alice"],
       ["uid-bob_existing-progress", "uid-bob"],

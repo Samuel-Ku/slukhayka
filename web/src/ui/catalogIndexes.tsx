@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import { readWarmEntry, warmKey, writeWarm } from '../api/warmCache'
 import { useTranslate, useUiLocale } from '../i18n/locale'
 import type { CatalogCard, ParsedCatalog, SourceId, UnifiedWork } from '../worker/types'
-import { SOURCE_METADATA } from '../worker/sourceMetadata'
+import { SOURCE_METADATA, SOURCE_ORDER } from '../worker/sourceMetadata'
 import { ukPlural } from './deleteModel'
 import { FEED_CATALOG, needsNetwork } from './feedSnapshotPolicy'
 import { formatRemainingTime } from './listenComposer'
@@ -27,6 +27,10 @@ import type { PersonBookmarkSyncController } from '../sync/personBookmarkControl
  * exists; a failure with no snapshot is its own error state (with retry),
  * never the canonical empty state — a successful empty response is.
  */
+
+export function fourreadIndexesAvailable(): boolean {
+  return SOURCE_ORDER.includes('fourread')
+}
 
 /**
  * The section load state: `cards` is undefined while loading, null for a

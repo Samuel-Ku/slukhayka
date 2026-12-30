@@ -89,8 +89,12 @@ class PersonBookmarks(
     /** Every bookmarked person; consumers keep the role boundary in [PersonIdentity]. */
     fun allBookmarks(): Flow<List<PersonBookmarkEntity>> = dao.getAllPersonBookmarks()
 
-    internal suspend fun upsertRemote(bookmark: PersonBookmarkEntity) = withContext(ioDispatcher) {
-        dao.upsertPersonBookmark(bookmark)
+    internal suspend fun upsertRemote(
+        bookmark: PersonBookmarkEntity,
+        expected: PersonBookmarkEntity?,
+        pendingRemoval: () -> Boolean
+    ) = withContext(ioDispatcher) {
+        dao.applyBookmarkIfUnchanged(expected, bookmark, pendingRemoval)
     }
 
     /** Total bookmark count per kind: {AUTHOR → N, NARRATOR → M}. */

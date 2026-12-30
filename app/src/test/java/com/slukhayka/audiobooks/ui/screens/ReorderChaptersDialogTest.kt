@@ -169,12 +169,12 @@ class ReorderChaptersDialogTest {
         compose.waitForIdle()
         assertEquals(
             "перетягування мусить віддати перестановку з трьох глав, а не null",
-            3,
-            confirmed?.size
+            listOf("ch-1", "ch-2", "ch-3"),
+            confirmed?.sorted()
         )
         assertTrue(
             "перетягнута глава мусить змінити позицію, а не лишитися першою",
-            confirmed != null && confirmed != listOf("ch-1", "ch-2", "ch-3")
+            confirmed?.firstOrNull() != "ch-1"
         )
     }
 

@@ -22,8 +22,8 @@ class FakeCache implements PrimerCache {
     this.entries.set(String(request), response)
   }
 
-  async keys(): Promise<readonly string[]> {
-    return Array.from(this.entries.keys())
+  async keys(): Promise<readonly Request[]> {
+    return Array.from(this.entries.keys(), url => new Request(url))
   }
 
   async delete(request: RequestInfo): Promise<boolean> {

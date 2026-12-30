@@ -177,9 +177,8 @@ class DownloadNotificationService : Service() {
             val sizeText = if (totalBytes != null && totalBytes > 0) {
                 val dl = totalBytes * completed / total / (1024 * 1024)
                 val tot = totalBytes / (1024 * 1024)
-                val p = (dl * 100 / tot).toInt()
                 val approx = if (isApproximate) "~" else ""
-                getString(R.string.download_notification_size, approx, dl, tot, p)
+                getString(R.string.download_notification_size, approx, dl, tot, pct)
             } else ""
             val ch = getString(R.string.download_notification_chapters, completed, total)
             builder.setContentText(if (sizeText.isNotBlank()) "$ch • $sizeText" else ch)

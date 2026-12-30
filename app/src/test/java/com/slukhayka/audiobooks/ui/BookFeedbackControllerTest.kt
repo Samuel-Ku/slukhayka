@@ -11,10 +11,12 @@ import org.junit.Test
 class BookFeedbackControllerTest {
     private val book = BookRow("row", "Книга", "Автор", "Озвучувач", "", 0, genre = "", sourceUrl = "", workId = "work")
     private val reviewStore = object : ListenerReviewsStore {
+        var reject = false
         val documents = mutableMapOf<String, Map<String, Any>>()
         override suspend fun queryWorkDocuments(workId: String) = documents.values.toList()
         override suspend fun queryWorksDocuments(workIds: List<String>) = documents.values.toList()
         override suspend fun enqueueDocument(documentId: String, document: Map<String, Any>): ReviewWriteReceipt {
+            if (reject) return ReviewWriteReceipt.Rejected
             documents[documentId] = document
             return ReviewWriteReceipt.Queued { ReviewRemoteResult.PUBLISHED }
         }
@@ -158,5 +160,42 @@ class BookFeedbackControllerTest {
         acknowledgement.complete(ReviewRemoteResult.FAILED)
         delay(50)
         assertEquals(afterAcceptance, c.state.value)
+    }
+
+    @Test fun changingAnAcceptedReviewAfterPartialFailureSendsTheEdit() = runBlocking {
+        val c = controller(this, BookFeedbackStore(MemoryFeedbackPreferences()))
+        c.open("row")
+        ready(c)
+        c.edit(BookFeedbackDraft(2, 5, "Текст"))
+        c.save()
+        withTimeout(3_000) { c.state.first { it?.failed == true } }
+        val original = reviewStore.documents.values.single()["createdAt"]
+        narrationStore.accept = true
+        c.edit(BookFeedbackDraft(4, 5, "Зміна"))
+        c.save()
+        withTimeout(3_000) { c.state.first { it?.accepted == true } }
+        val review = reviewStore.documents.values.single()
+        assertEquals(4, (review["rating"] as Number).toInt())
+        assertEquals("Зміна", review["body"])
+        assertEquals(original, review["createdAt"])
+    }
+
+    @Test fun changingAnAcceptedNarrationAfterPartialFailureSendsTheEdit() = runBlocking {
+        reviewStore.reject = true
+        narrationStore.accept = true
+        val c = controller(this, BookFeedbackStore(MemoryFeedbackPreferences()))
+        c.open("row")
+        ready(c)
+        c.edit(BookFeedbackDraft(2, 5, "Текст"))
+        c.save()
+        withTimeout(3_000) { c.state.first { it?.failed == true } }
+        val original = narrationStore.documents.values.single()["createdAt"]
+        reviewStore.reject = false
+        c.edit(BookFeedbackDraft(2, 3, "Текст"))
+        c.save()
+        withTimeout(3_000) { c.state.first { it?.accepted == true } }
+        val rating = narrationStore.documents.values.single()
+        assertEquals(3, (rating["rating"] as Number).toInt())
+        assertEquals(original, rating["createdAt"])
     }
 }

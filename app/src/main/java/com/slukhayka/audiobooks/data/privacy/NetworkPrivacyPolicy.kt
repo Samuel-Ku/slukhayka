@@ -56,7 +56,7 @@ object NetworkPrivacy {
 
     /**
      * Parses one proxy address. Accepted forms: `host:port` (HTTP),
-     * `http(s)://host:port`, `socks5://host:port` (also `socks://`). The port
+     * `http://host:port`, `socks5://host:port` (also `socks://`). The port
      * is mandatory — an address without one is garbage, not a default. Null
      * when anything is off (blank host, non-numeric or out-of-range port).
      */
@@ -87,7 +87,6 @@ object NetworkPrivacy {
 
     private val SCHEMES = listOf(
         "http://" to RouteProxyType.HTTP,
-        "https://" to RouteProxyType.HTTP,
         "socks5://" to RouteProxyType.SOCKS5,
         "socks://" to RouteProxyType.SOCKS5
     )

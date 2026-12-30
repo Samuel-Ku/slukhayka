@@ -54,7 +54,7 @@ class FirebaseListenerIdentity(
             if (!hasCredentials) {
                 // A bare anonymous session: elevate it now, otherwise the
                 // account would silently expire under the listener.
-                linkGenerated(user.uid)?.let { return it }
+                linkGenerated()?.let { return it }
             }
             return profileFor(user.uid)
         }
@@ -74,12 +74,19 @@ class FirebaseListenerIdentity(
             }
         }
 
+        // A failed sign-in is not evidence that the stored account is gone.
+        // Never bootstrap a replacement over a recoverable credential pair.
+        val saved = local.load()
+        if (!saved?.email.isNullOrBlank() && !saved?.password.isNullOrBlank()) {
+            return fallback.ensure()
+        }
+
         // 3. Fresh install: anonymous auth immediately elevated to a
         //    permanent generated email/password pair.
         return try {
             auth.signInAnonymously().await().user
                 ?: error("signInAnonymously returned no user")
-            val elevated = linkGenerated(freshNickname = null)
+            val elevated = linkGenerated()
             val uid = runCatching { auth.currentUser?.uid }.getOrNull()
             when {
                 elevated != null -> elevated
@@ -219,7 +226,7 @@ class FirebaseListenerIdentity(
      * caller then keeps the bare anonymous session honestly (no fabricated
      * credentials are ever persisted).
      */
-    private suspend fun linkGenerated(freshNickname: String?): ListenerProfile? {
+    private suspend fun linkGenerated(): ListenerProfile? {
         val anonUser = auth.currentUser ?: return null
         repeat(LINK_ATTEMPTS) {
             val generated = GeneratedCredentials.generate(random)
@@ -230,9 +237,7 @@ class FirebaseListenerIdentity(
                 // A nickname already chosen on this device (e.g. under the
                 // offline local-only identity) carries onto the new account.
                 val previous = local.load()
-                val nickname = freshNickname
-                    ?: previous?.nickname
-                    ?: Nicknames.generate(random)
+                val nickname = linkedNickname(linked.uid, previous?.nickname, random)
                 local.save(
                     StoredCredentials(
                         uid = linked.uid,
@@ -255,7 +260,7 @@ class FirebaseListenerIdentity(
     /** Profile for a known-live uid; persists a default nickname once. */
     private suspend fun profileFor(uid: String): ListenerProfile {
         val stored = local.load()?.takeIf { it.uid == uid }
-        val nickname = stored?.nickname ?: Nicknames.generate(random).also { picked ->
+        val nickname = stored?.nickname?.takeUnless { it == uid } ?: Nicknames.generate(random).also { picked ->
             runCatching {
                 local.save(
                     StoredCredentials(
@@ -326,3 +331,7 @@ internal suspend fun migrateStartupBindingOnce(
         runCatching { marker.createNewFile() }
     }
 }
+
+
+internal fun linkedNickname(uid: String, previous: String?, random: Random): String =
+    previous?.takeUnless { it == uid } ?: Nicknames.generate(random)

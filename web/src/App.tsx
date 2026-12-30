@@ -120,6 +120,7 @@ interface AppHistoryState {
   tab: SelectedTab;
   book: BookSelection | null;
   settingsReturnTab: SelectedTab;
+  settingsPushed?: boolean;
 }
 
 function appHistoryState(
@@ -335,7 +336,7 @@ export function App({
   const relationships = useMemo(
     () =>
       new WorkRelationshipController(
-        () => profileRef.current?.uid ?? null,
+        () => settings.linkedUid(profileRef.current?.uid),
         domainStore,
         relationshipStore,
         () => settings.isEnabled()
@@ -345,7 +346,7 @@ export function App({
   const personBookmarks = useMemo(
     () =>
       new PersonBookmarkSyncController(
-        () => profileRef.current?.uid ?? null,
+        () => settings.linkedUid(profileRef.current?.uid),
         domainStore,
         personBookmarkStore,
         () => settings.isEnabled(),
@@ -391,7 +392,7 @@ export function App({
       },
     };
     return new ProgressSyncController(
-      { getUid: () => profileRef.current?.uid ?? null },
+      { getUid: () => settings.linkedUid(profileRef.current?.uid) },
       mirror,
       syncStore,
       ledger,
@@ -454,7 +455,7 @@ export function App({
   // flip on a live `resize` without a reload.
   const layout = useAppLayout();
   const windowWidth = useWindowWidth();
-  const playerPane = showsPlayerPane(windowWidth, playerOpen);
+  const playerPane = tab !== "settings" && showsPlayerPane(windowWidth, playerOpen);
   playerPaneRef.current = playerPane;
   const split = layout === "expanded" && (book !== null || playerPane);
   const leadingMiniPlayer =
@@ -479,7 +480,10 @@ export function App({
     returnTab: SelectedTab
   ): void => {
     window.history.pushState(
-      appHistoryState(nextTab, nextBook, returnTab),
+      {
+        ...appHistoryState(nextTab, nextBook, returnTab),
+        settingsPushed: nextTab === "settings",
+      },
       "",
       window.location.href
     );
@@ -537,7 +541,8 @@ export function App({
   const leaveSettings = (): void => {
     if (
       isAppHistoryState(window.history.state) &&
-      window.history.state.tab === "settings"
+      window.history.state.tab === "settings" &&
+      window.history.state.settingsPushed === true
     ) {
       window.history.back();
       return;
@@ -766,21 +771,19 @@ export function App({
   };
 
   /** #584 W1.2 — «зберегти» on an Огляд card creates the Library Entry. */
-  const handleSaveWork = (work: UnifiedWork, edition: UnifiedEdition): void => {
-    void domainStore
-      .addLibraryEntry({ title: work.title, author: work.author })
-      .then(() =>
-        linkStore.link({
-          editionId: edition.id,
-          mergeKey: work.mergeKey,
-          narrator: edition.narrator ?? "",
-          language: edition.language ?? "",
-          durationSeconds: edition.durationSeconds ?? null,
-          chapterDurations: null,
-        })
-      )
-      .then(() => relationships.pushAfterChange(work.mergeKey))
-      .catch(() => undefined);
+  const handleSaveWork = async (work: UnifiedWork, edition: UnifiedEdition): Promise<void | false> => {
+    const linked = await linkStore.link({
+      editionId: edition.id,
+      mergeKey: work.mergeKey,
+      narrator: edition.narrator ?? "",
+      language: edition.language ?? "",
+      durationSeconds: edition.durationSeconds ?? null,
+      chapterDurations: null,
+    });
+    if (!linked) throw new Error("Edition link was not saved");
+    const entry = await domainStore.addLibraryEntry({ title: work.title, author: work.author });
+    if (entry.state !== "entry") throw new Error("Library entry was not saved");
+    return relationships.pushAfterChange(work.mergeKey).catch(() => false as const);
   };
   const renderRoot = (): ReactNode => {
     if (boot === null) {
@@ -824,7 +827,10 @@ export function App({
       <Library
         domainStore={domainStore}
         linkStore={linkStore}
-        listening={idbStore}
+        listening={{
+          allSnapshots: () => idbStore.allSnapshots(),
+          clearSnapshot: (editionId) => hybrid.clearSnapshot(editionId),
+        }}
         pushAfterChange={(mergeKey) => relationships.pushAfterChange(mergeKey)}
         personBookmarks={personBookmarks}
         onOpen={(view) =>
@@ -922,12 +928,13 @@ export function App({
   const settingsScreen = (
     <Settings
       profile={profile}
-      onProfileChange={setProfile}
+      onProfileChange={(next) => {
+        profileRef.current = next;
+        setProfile(next);
+      }}
       evicted={boot?.evicted ?? false}
-      onLinked={(uid) => {
-        relationships.setUid(uid);
+      onLinked={() => {
         void relationships.mergeAtLinking().catch(() => undefined);
-        personBookmarks.setUid(uid);
         void personBookmarks.mergeAtLinking().catch(() => undefined);
       }}
       recommendationPrefs={recommendationPrefsStore}

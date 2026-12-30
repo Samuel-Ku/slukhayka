@@ -173,6 +173,7 @@ class EditionAudioEffectsTest {
         val cast = object : CastEngineHook {
             override var isActive = true
             override fun play() {}
+            override fun stopAndClear() { isActive = false }
             override fun pause() {}
             override fun seekTo(positionMs: Long) {}
             override fun prepareChapter(chapterIndex: Int, startPositionMs: Long, autoPlay: Boolean) {}

@@ -191,6 +191,10 @@ def plan(facts, rebase_local=False):
         add("human", MAIN_NAME,
             "головне дерево на «%s», а не %s: підтягувати нема чого"
             % (facts.get("branch"), MAIN_NAME), root)
+    elif main.get("dirty") is None:
+        add("unknown", MAIN_NAME, "не вдалося прочитати стан дерева", root)
+    elif main["dirty"]:
+        add("human", MAIN_NAME, "дерево брудне: підтягнути руками", root)
     elif main.get("ahead") and rebase_local:
         add("rebase", MAIN_NAME,
             "main позаду на %d і має власні %d → rebase (локальні коміти, ще не пушені)"
@@ -207,6 +211,8 @@ def plan(facts, rebase_local=False):
         branch = lane.get("branch") or lane["path"]
         if lane.get("behind") is None:
             add("unknown", branch, "немає %s у %s" % (MAIN_REF, lane["path"]), lane["path"])
+        elif lane.get("dirty") is None:
+            add("unknown", branch, "не вдалося прочитати стан дерева", lane["path"])
         elif not lane["behind"]:
             continue
         elif lane.get("dirty"):
@@ -232,12 +238,23 @@ def apply(actions):
     results = []
     for action in actions:
         if action["kind"] not in ("advance", "merge", "rebase"):
-            results.append(dict(action, result="skipped"))
+            results.append(dict(action, result="unknown" if action["kind"] == "unknown" else "skipped"))
             continue
         if action["kind"] == "rebase":
-            attempt = git("rebase", MAIN_REF, cwd=action.get("path"), check=False)
+            path = action["path"]
+            directory = git("rev-parse", "--absolute-git-dir", cwd=path, check=False)
+            if directory.returncode or not directory.stdout.strip():
+                results.append(dict(action, result="unknown", detail="невідомий каталог Git"))
+                continue
+            gitdir = Path(directory.stdout.strip())
+            states = [gitdir / name for name in ("rebase-merge", "rebase-apply")]
+            if any(state.exists() for state in states):
+                results.append(dict(action, result="failed", detail="rebase вже триває"))
+                continue
+            attempt = git("rebase", MAIN_REF, cwd=path, check=False)
             if attempt.returncode:
-                git("rebase", "--abort", cwd=action.get("path"), check=False)
+                if any((state / "head-name").is_file() for state in states):
+                    git("rebase", "--abort", cwd=path, check=False)
                 detail = (attempt.stderr or attempt.stdout).strip().splitlines()
                 results.append(
                     dict(action, result="failed",
@@ -346,6 +363,8 @@ def main(argv=None):
                         help="переписати власні (ще не пушені) коміти main на origin/main")
     parser.add_argument("--quiet", action="store_true", help="лише те, що лишилося людині")
     options = parser.parse_args(argv)
+    if options.state is not None and options.command != "plan":
+        parser.error("--state доступний лише для plan")
     try:
         if options.state:
             facts = json.loads(Path(options.state).read_text(encoding="utf-8"))
@@ -372,6 +391,7 @@ def main(argv=None):
         return 2
     if options.main_only:
         facts["lanes"] = []
+        options.no_prune = True
     actions = plan(facts, options.rebase_local)
     if options.command == "plan":
         # Сухий прогін: те, що `sync` зробив би, — «зроблено», а не «advance»;

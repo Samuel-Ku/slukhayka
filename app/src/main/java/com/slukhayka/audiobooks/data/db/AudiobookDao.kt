@@ -9,6 +9,8 @@ import com.slukhayka.audiobooks.data.collective.CollectiveFeedBlock
 import com.slukhayka.audiobooks.data.collective.isNewerThan
 import com.slukhayka.audiobooks.data.collective.CollectiveFeedBlockCodec
 import com.slukhayka.audiobooks.data.search.SearchIndexNormalize
+import com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin
+import com.slukhayka.audiobooks.data.entries.LibraryEntryOriginPolicy
 import com.slukhayka.audiobooks.data.entries.PERSONAL_ORIGIN_SQL_LIST
 import com.slukhayka.audiobooks.data.source.SourceRegistry
 import com.slukhayka.audiobooks.data.source.SourceAccessMode
@@ -20,6 +22,13 @@ import com.slukhayka.audiobooks.data.imports.ChapterReorderResult
 @Dao
 interface AudiobookDao {
     companion object {
+        // A YouTube import can anchor its Edition to the Work instead of the entry.
+        // Only its own Source then proves which library copy carries that voice.
+        private const val OWNED_EDITION_JOIN = """
+            JOIN editions e ON e.workId = le.id OR (e.workId = le.workId AND EXISTS (
+                SELECT 1 FROM sources s WHERE s.bookId = le.id AND s.editionId = e.id
+            ))
+        """
         private const val BOOK_CHAPTER_ORDER = "SELECT c.*, (SELECT value FROM corrections WHERE kind = 'FIELD' AND mergeKey = 'chapter-order:' || c.bookId ORDER BY updatedAt DESC LIMIT 1) AS orderMemory FROM chapters c WHERE c.bookId = :bookId ORDER BY c.chapterIndex"
 
         // #2053: one Edition must satisfy language, duration and a fresh
@@ -465,13 +474,15 @@ interface AudiobookDao {
     @Query("UPDATE audiobooks SET isDownloaded = :isDownloaded WHERE id = :bookId")
     suspend fun updateBookDownloadState(bookId: String, isDownloaded: Boolean)
 
-    /** Upsert (never loses the row): the entry always exists for a stored book. */
-    @Query(
-        "INSERT INTO library_entries (id, workId, isFavorite, createdAt, downloadProgress) " +
-            "VALUES (:bookId, :bookId, 0, 0, :progress) " +
-            "ON CONFLICT(id) DO UPDATE SET downloadProgress = excluded.downloadProgress"
-    )
-    suspend fun upsertEntryDownloadProgress(bookId: String, progress: Float)
+    // Room uses separate insert/update statements on platform SQLite before 3.24.
+    @Upsert
+    suspend fun storeLibraryEntry(row: LibraryEntryEntity)
+
+    @Transaction
+    suspend fun upsertEntryDownloadProgress(bookId: String, progress: Float) {
+        val existing = libraryEntryById(bookId) ?: LibraryEntryEntity(bookId, bookId, createdAt = 0L)
+        storeLibraryEntry(existing.copy(downloadProgress = progress))
+    }
 
     @Query("UPDATE library_entries SET downloadState = :state WHERE id = :bookId")
     suspend fun updateDownloadStateValue(bookId: String, state: String)
@@ -556,7 +567,7 @@ interface AudiobookDao {
      * compares that with the chapter durations: one shared duration over many
      * different files is the trace a short interstitial leaves.
      */
-    @Query("SELECT COUNT(DISTINCT url) FROM source_tracks WHERE sourceId LIKE '%' || :editionId")
+    @Query("SELECT COUNT(DISTINCT t.url) FROM source_tracks t JOIN sources s ON s.id=t.sourceId WHERE s.editionId=:editionId")
     suspend fun countDistinctTracksForEdition(editionId: String): Int
 
     /**
@@ -1493,6 +1504,7 @@ interface AudiobookDao {
         """
         SELECT * FROM works
         WHERE EXISTS (SELECT 1 FROM work_sources ws WHERE ws.workId = works.id)
+          AND NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.bookId = works.id)
         ORDER BY addedAt DESC
         """
     )
@@ -1992,20 +2004,7 @@ interface AudiobookDao {
      * [com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin.CATALOG_SYNC],
      * and the conflict arm below can never downgrade a personal row.
      */
-    @Query(
-        "INSERT INTO library_entries (id, workId, isFavorite, createdAt, downloadProgress, downloadState, origin) " +
-            "VALUES (:id, :workId, :isFavorite, :createdAt, :downloadProgress, :downloadState, :origin) " +
-            "ON CONFLICT(id) DO UPDATE SET workId = excluded.workId, " +
-            "downloadProgress = CASE WHEN :preserveExistingDownloads THEN library_entries.downloadProgress ELSE excluded.downloadProgress END, " +
-            "downloadState = CASE WHEN :preserveExistingDownloads THEN library_entries.downloadState ELSE excluded.downloadState END, " +
-            // ADR-0063 §9 — an AUTOMATIC pass may never rewrite a row it
-            // did not create: only an incoming PERSONAL origin changes the
-            // fact (the §4 upgrade on explicit intent). Without this, a
-            // catalogue refresh would flip a legacy UNKNOWN row to CATALOG_SYNC
-            // and drop it out of «Імпортоване» without the listener deciding.
-            "origin = CASE WHEN excluded.origin IN ($PERSONAL_ORIGIN_SQL_LIST) " +
-            "THEN excluded.origin ELSE library_entries.origin END"
-    )
+    @Transaction
     suspend fun upsertLibraryEntry(
         id: String,
         workId: String,
@@ -2015,7 +2014,21 @@ interface AudiobookDao {
         downloadState: String = com.slukhayka.audiobooks.data.db.DownloadState.IDLE,
         preserveExistingDownloads: Boolean = false,
         origin: String = com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin.EXPLICIT_SAVE.name
-    )
+    ) {
+        val existing = libraryEntryById(id)
+        val personal = LibraryEntryOrigin.entries.any { it.name == origin && LibraryEntryOriginPolicy.isPersonal(it) }
+        val downloads = existing?.takeIf { preserveExistingDownloads }
+        storeLibraryEntry(
+            LibraryEntryEntity(
+                id = id, workId = workId,
+                origin = if (existing == null || personal) origin else existing.origin,
+                isFavorite = existing?.isFavorite ?: isFavorite,
+                createdAt = existing?.createdAt ?: createdAt,
+                downloadProgress = downloads?.downloadProgress ?: downloadProgress,
+                downloadState = downloads?.downloadState ?: downloadState
+            )
+        )
+    }
 
     @Query("DELETE FROM library_entries WHERE id = :bookId")
     suspend fun deleteLibraryEntry(bookId: String)
@@ -2080,6 +2093,22 @@ interface AudiobookDao {
 
     @Query("UPDATE audiobooks SET coverImageUrl = :coverUrl WHERE id = :bookId")
     suspend fun updateCoverImageUrl(bookId: String, coverUrl: String)
+
+    @Query("""
+        UPDATE audiobooks SET coverImageUrl = :coverUrl
+        WHERE id = :bookId AND TRIM(COALESCE(coverImageUrl, '')) = ''
+          AND EXISTS (SELECT 1 FROM library_entries le JOIN works w ON w.id = le.workId
+                      WHERE le.id = :bookId AND w.mergeKey = :mergeKey AND w.mergeKey != '')
+          AND NOT EXISTS (SELECT 1 FROM corrections WHERE mergeKey = :mergeKey
+                          AND kind = 'FIELD' AND value GLOB 'cover=*')
+    """)
+    suspend fun fillMissingCover(bookId: String, mergeKey: String, coverUrl: String): Int
+
+    @Transaction
+    suspend fun pinCover(bookId: String, coverUrl: String, correction: CorrectionEntity) {
+        updateCoverImageUrl(bookId, coverUrl)
+        upsertCorrection(correction)
+    }
 
     /**
      * Spec-30 T3 (#218) — the library rows the cover resolver may fill: a
@@ -2302,7 +2331,7 @@ interface AudiobookDao {
      */
     @Query(
         """
-        INSERT INTO audiobooks (
+        INSERT OR IGNORE INTO audiobooks (
             id, title, author, narrator, description, coverDrawableRes, coverImageUrl,
             genre, sourceUrl, isDownloaded, totalDurationSeconds,
             totalChapters, rating, sourceTreeUri
@@ -2311,7 +2340,6 @@ interface AudiobookDao {
                :genre, :sourceUrl, :isDownloaded, :totalDurationSeconds,
                :totalChapters, :rating, :sourceTreeUri
         WHERE NOT EXISTS (SELECT 1 FROM tombstones WHERE tombstones.bookId = :id)
-        ON CONFLICT(id) DO UPDATE SET id = excluded.id
         """
     )
     suspend fun insertCatalogBookIfNotTombstoned(
@@ -2468,17 +2496,20 @@ interface AudiobookDao {
 
     // --- Local catalogue facets (spec-42 #304, frozen Wave-3 seam) -------
 
-    @Query(
-        "INSERT INTO work_facets (workId, canonicalAuthorId, updatedAt) " +
-        "VALUES (:workId, :authorId, :updatedAt) " +
-        "ON CONFLICT(workId) DO UPDATE SET " +
-            "canonicalAuthorId=CASE " +
-            "WHEN canonicalAuthorId IS NULL THEN excluded.canonicalAuthorId " +
-            "WHEN excluded.canonicalAuthorId IS NOT NULL AND excluded.updatedAt > updatedAt " +
-            "THEN excluded.canonicalAuthorId ELSE canonicalAuthorId END, " +
-            "updatedAt=MAX(updatedAt, excluded.updatedAt)"
-    )
-    suspend fun mergeWorkFacet(workId: String, authorId: String?, updatedAt: Long)
+    @Query("SELECT * FROM work_facets WHERE workId=:workId")
+    suspend fun getWorkFacet(workId: String): WorkFacetEntity?
+
+    @Upsert
+    suspend fun storeWorkFacet(row: WorkFacetEntity)
+
+    @Transaction
+    suspend fun mergeWorkFacet(workId: String, authorId: String?, updatedAt: Long) {
+        val old = getWorkFacet(workId)
+        val author = if (old?.canonicalAuthorId == null || (authorId != null && updatedAt > old.updatedAt)) {
+            authorId
+        } else old.canonicalAuthorId
+        storeWorkFacet(WorkFacetEntity(workId, author, maxOf(updatedAt, old?.updatedAt ?: updatedAt)))
+    }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertWorkFacetSeries(rows: List<WorkFacetSeriesEntity>)
@@ -2511,18 +2542,10 @@ interface AudiobookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertGenreAssertionState(row: GenreAssertionStateEntity)
 
-    @Query(
-        "INSERT INTO edition_facets (editionId, workId, narratorId, language, durationSeconds, durationBucketId, chapterCount, isAbridged, availabilityAvailable, availabilityObservedAtMillis, availabilityTtlSeconds, updatedAt) " +
-            "VALUES (:editionId, :workId, :narratorId, :language, :durationSeconds, :durationBucketId, :chapterCount, :isAbridged, :availabilityAvailable, :availabilityObservedAtMillis, :availabilityTtlSeconds, :updatedAt) " +
-            "ON CONFLICT(editionId) DO UPDATE SET workId=excluded.workId, " +
-            "narratorId=COALESCE(excluded.narratorId, narratorId), language=COALESCE(excluded.language, language), " +
-            "durationSeconds=COALESCE(excluded.durationSeconds, durationSeconds), durationBucketId=COALESCE(excluded.durationBucketId, durationBucketId), " +
-            "chapterCount=COALESCE(excluded.chapterCount, chapterCount), isAbridged=COALESCE(excluded.isAbridged, isAbridged), " +
-            "availabilityAvailable=CASE WHEN excluded.availabilityObservedAtMillis IS NOT NULL AND (availabilityObservedAtMillis IS NULL OR excluded.availabilityObservedAtMillis > availabilityObservedAtMillis) THEN excluded.availabilityAvailable ELSE availabilityAvailable END, " +
-            "availabilityObservedAtMillis=CASE WHEN excluded.availabilityObservedAtMillis IS NOT NULL AND (availabilityObservedAtMillis IS NULL OR excluded.availabilityObservedAtMillis > availabilityObservedAtMillis) THEN excluded.availabilityObservedAtMillis ELSE availabilityObservedAtMillis END, " +
-            "availabilityTtlSeconds=CASE WHEN excluded.availabilityObservedAtMillis IS NOT NULL AND (availabilityObservedAtMillis IS NULL OR excluded.availabilityObservedAtMillis > availabilityObservedAtMillis) THEN excluded.availabilityTtlSeconds ELSE availabilityTtlSeconds END, " +
-            "updatedAt=MAX(updatedAt, excluded.updatedAt)"
-    )
+    @Upsert
+    suspend fun storeEditionFacet(row: EditionFacetEntity)
+
+    @Transaction
     suspend fun mergeEditionFacet(
         editionId: String,
         workId: String,
@@ -2536,24 +2559,37 @@ interface AudiobookDao {
         availabilityObservedAtMillis: Long?,
         availabilityTtlSeconds: Long?,
         updatedAt: Long
-    )
+    ) {
+        val old = getEditionFacet(editionId)
+        val observed = old?.availabilityObservedAtMillis
+        val fresh = old == null || (availabilityObservedAtMillis != null &&
+            (observed == null || availabilityObservedAtMillis > observed))
+        storeEditionFacet(
+            EditionFacetEntity(
+                editionId, workId, narratorId ?: old?.narratorId, language ?: old?.language,
+                durationSeconds ?: old?.durationSeconds, durationBucketId ?: old?.durationBucketId,
+                chapterCount ?: old?.chapterCount, isAbridged ?: old?.isAbridged,
+                if (fresh) availabilityAvailable else old?.availabilityAvailable,
+                if (fresh) availabilityObservedAtMillis else observed,
+                if (fresh) availabilityTtlSeconds else old?.availabilityTtlSeconds,
+                maxOf(updatedAt, old?.updatedAt ?: updatedAt)
+            )
+        )
+    }
 
-    @Query(
-        "INSERT INTO author_facets(id, displayName, normalizedName, updatedAt) " +
-            "VALUES (:id, :displayName, :normalizedName, :updatedAt) " +
-            "ON CONFLICT(id) DO UPDATE SET " +
-            "displayName=CASE WHEN excluded.updatedAt > author_facets.updatedAt " +
-            "THEN excluded.displayName ELSE author_facets.displayName END, " +
-            "normalizedName=CASE WHEN excluded.updatedAt > author_facets.updatedAt " +
-            "THEN excluded.normalizedName ELSE author_facets.normalizedName END, " +
-            "updatedAt=MAX(author_facets.updatedAt, excluded.updatedAt)"
-    )
-    suspend fun mergeAuthorFacet(
-        id: String,
-        displayName: String,
-        normalizedName: String,
-        updatedAt: Long
-    )
+    @Query("SELECT * FROM author_facets WHERE id=:id")
+    suspend fun getAuthorFacet(id: String): AuthorFacetEntity?
+
+    @Upsert
+    suspend fun storeAuthorFacet(row: AuthorFacetEntity)
+
+    @Transaction
+    suspend fun mergeAuthorFacet(id: String, displayName: String, normalizedName: String, updatedAt: Long) {
+        val old = getAuthorFacet(id)
+        if (old == null || updatedAt > old.updatedAt) {
+            storeAuthorFacet(AuthorFacetEntity(id, displayName, normalizedName, updatedAt))
+        }
+    }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAuthorAliases(rows: List<AuthorAliasEntity>)
@@ -2664,8 +2700,7 @@ interface AudiobookDao {
      * asymmetry the single page must remove.
      */
     @Query(
-        "SELECT DISTINCT w.id FROM works w JOIN editions e ON e.workId=w.id " +
-            "JOIN library_entries le ON le.workId=w.id " +
+        "SELECT DISTINCT le.workId FROM library_entries le " + OWNED_EDITION_JOIN +
             "WHERE e.narrator = :narrator COLLATE NOCASE " +
             "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)"
     )
@@ -2677,8 +2712,8 @@ interface AudiobookDao {
      * index reads this instead of a provider page.
      */
     @Query(
-        "SELECT e.narrator AS displayName, COUNT(DISTINCT e.workId) AS workCount " +
-            "FROM editions e JOIN library_entries le ON le.workId = e.workId " +
+        "SELECT e.narrator AS displayName, COUNT(DISTINCT le.workId) AS workCount " +
+            "FROM library_entries le " + OWNED_EDITION_JOIN +
             "WHERE e.narrator IS NOT NULL AND e.narrator != '' " +
             "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST) " +
             "GROUP BY e.narrator ORDER BY e.narrator COLLATE NOCASE ASC"
@@ -2687,14 +2722,12 @@ interface AudiobookDao {
 
     /** #736 — the listener's owned books of one narrator, for the person page. */
     @Query(
-        "SELECT a.* FROM audiobooks a " +
-            "JOIN library_entries le ON le.id = a.id " +
-            "JOIN editions e ON e.workId = le.workId " +
-            "WHERE e.narrator = :narrator " +
-            "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST) " +
+        BOOK_SELECT + " WHERE a.id IN (SELECT le.id FROM library_entries le " + OWNED_EDITION_JOIN +
+            "WHERE e.narrator = :narrator COLLATE NOCASE " +
+            "AND le.origin IN ($PERSONAL_ORIGIN_SQL_LIST)) " +
             "ORDER BY a.title COLLATE NOCASE ASC, a.id ASC"
     )
-    suspend fun libraryBooksForNarrator(narrator: String): List<AudiobookEntity>
+    suspend fun libraryBooksForNarrator(narrator: String): List<BookRow>
 
     @Query(
         "SELECT a.id, a.displayName, a.normalizedName, COUNT(DISTINCT allWf.workId) AS workCount " +
@@ -2705,11 +2738,14 @@ interface AudiobookDao {
     )
     suspend fun authorForWork(workId: String): AuthorSummary?
 
+    // Keep an index range even on the first page. Only exclude the boundary for a non-null cursor.
     @Query(
         "SELECT w.* FROM works w LEFT JOIN work_facets wf ON wf.workId=w.id " +
-            "WHERE wf.canonicalAuthorId IS NULL ORDER BY w.id ASC LIMIT :limit"
+            "WHERE wf.canonicalAuthorId IS NULL " +
+            "AND w.id >= COALESCE(:afterId, '') AND w.id IS NOT :afterId " +
+            "ORDER BY w.id ASC LIMIT :limit"
     )
-    suspend fun worksMissingCanonicalAuthor(limit: Int): List<WorkEntity>
+    suspend fun worksMissingCanonicalAuthor(limit: Int, afterId: String? = null): List<WorkEntity>
 
     @Transaction
     suspend fun applyFacetRows(
@@ -2902,6 +2938,18 @@ interface AudiobookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPersonBookmark(bookmark: PersonBookmarkEntity)
 
+    /** A local edit while a cloud read was pending takes precedence over that response. */
+    @Transaction
+    suspend fun applyBookmarkIfUnchanged(
+        expected: PersonBookmarkEntity?,
+        incoming: PersonBookmarkEntity,
+        pendingRemoval: () -> Boolean
+    ) {
+        if (getPersonBookmark(incoming.kind, incoming.id) == expected && !pendingRemoval()) {
+            upsertPersonBookmark(incoming)
+        }
+    }
+
     /** Atomic read-modify-write door for a bookmark toggle. */
     @Transaction
     suspend fun togglePersonBookmark(bookmark: PersonBookmarkEntity): Boolean {
@@ -2997,10 +3045,10 @@ interface AudiobookDao {
 
     /** A late shared acknowledgement cannot relabel a concurrently activated row. */
     @Transaction
-    suspend fun recordCollectiveFeedRevision(sourceId: String, feedKey: String, revision: Long, expectedVersion: Long) {
+    suspend fun recordCollectiveFeedRevision(sourceId: String, feedKey: String, revision: Long, expected: CollectiveFeedBlock) {
         val row = getFeedSnapshot(sourceId, feedKey) ?: return
         val block = CollectiveFeedBlockCodec.decode(row.cardsJson) ?: return
-        if (block.version != expectedVersion) return
+        if (block.copy(lastAttempt = expected.lastAttempt) != expected || revision <= block.revision) return
         upsertFeedSnapshot(row.copy(cardsJson = CollectiveFeedBlockCodec.encode(block.copy(revision = revision))))
     }
 

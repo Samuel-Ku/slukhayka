@@ -247,17 +247,10 @@ class FakeAudiobookDao(
         }
     }
 
-    override suspend fun upsertEntryDownloadProgress(bookId: String, progress: Float) {
-        libraryEntriesState.update { current ->
-            val existing = current.firstOrNull { it.id == bookId }
-            if (existing != null) {
-                current.map { if (it.id == bookId) it.copy(downloadProgress = progress) else it }
-            } else {
-                current + LibraryEntryEntity(
-                    id = bookId, workId = bookId, isFavorite = false,
-                    createdAt = System.currentTimeMillis(), downloadProgress = progress
-                )
-            }
+    override suspend fun storeLibraryEntry(row: LibraryEntryEntity) {
+        libraryEntriesState.update { entries ->
+            if (entries.none { it.id == row.id }) entries + row
+            else entries.map { if (it.id == row.id) row else it }
         }
     }
 
@@ -363,6 +356,15 @@ class FakeAudiobookDao(
         }
     }
 
+    override suspend fun fillMissingCover(bookId: String, mergeKey: String, coverUrl: String): Int {
+        val row = booksState.value.firstOrNull { it.id == bookId && it.mergeKey == mergeKey } ?: return 0
+        if (mergeKey.isBlank() || !row.coverImageUrl.isNullOrBlank() ||
+            com.slukhayka.audiobooks.data.metadata.CoverOverride.pinned(getCorrectionsForMergeKey(mergeKey)) != null
+        ) return 0
+        updateCoverImageUrl(bookId, coverUrl)
+        return 1
+    }
+
     override suspend fun updateCoverImageUrl(bookId: String, coverUrl: String) {
         booksState.update { current ->
             current.map { if (it.id == bookId) it.copy(coverImageUrl = coverUrl) else it }
@@ -411,8 +413,10 @@ class FakeAudiobookDao(
         chaptersState.value.sortedWith(compareBy({ it.bookId }, { it.chapterIndex }))
 
     // #528 — tracks live under the composite id `$type-$editionId`.
-    override suspend fun countDistinctTracksForEdition(editionId: String): Int =
-        tracksState.value.filter { it.sourceId.endsWith(editionId) }.map { it.url }.distinct().size
+    override suspend fun countDistinctTracksForEdition(editionId: String): Int {
+        val ids = sourcesState.value.filter { it.editionId == editionId }.map { it.id }.toSet()
+        return tracksState.value.filter { it.sourceId in ids }.map { it.url }.distinct().size
+    }
 
     // Spec-24 T8 (#169): the chapter-duration probe's candidate pool — every
     // book with at least one unknown-duration chapter (0 is the placeholder).
@@ -851,42 +855,6 @@ class FakeAudiobookDao(
         editionsState.update { current -> current.filterNot { it.id == editionId } }
     }
 
-    override suspend fun upsertLibraryEntry(
-        id: String,
-        workId: String,
-        isFavorite: Boolean,
-        createdAt: Long,
-        downloadProgress: Float,
-        downloadState: String,
-        preserveExistingDownloads: Boolean,
-        origin: String
-    ) {
-        libraryEntriesState.update { current ->
-            val existing = current.firstOrNull { it.id == id }
-            if (existing != null) {
-                // True upsert, mirroring the production SQL: only the link and
-                // progress update on an existing row (isFavorite/createdAt
-                // never reset on re-sync), and ONLY an incoming personal origin
-                // may change the stored origin — an automatic pass never
-                // rewrites a row it did not create (ADR-0063 §2/§9).
-                current.map {
-                    if (it.id != id) it else it.copy(
-                        workId = workId,
-                        downloadProgress = if (preserveExistingDownloads) it.downloadProgress else downloadProgress,
-                        downloadState = if (preserveExistingDownloads) it.downloadState else downloadState,
-                        origin = if (origin in PERSONAL_ORIGINS) origin else it.origin
-                    )
-                }
-            } else {
-                current + LibraryEntryEntity(
-                    id = id, workId = workId, isFavorite = isFavorite,
-                    createdAt = createdAt, downloadProgress = downloadProgress,
-                    downloadState = downloadState, origin = origin
-                )
-            }
-        }
-    }
-
     override suspend fun deleteLibraryEntry(bookId: String) {
         libraryEntriesState.update { current -> current.filterNot { it.id == bookId } }
     }
@@ -1031,7 +999,7 @@ class FakeAudiobookDao(
         rating: Float,
         sourceTreeUri: String?
     ): Long {
-        if (tombstonesState.value.any { it.bookId == id }) return 0L
+        if (tombstonesState.value.any { it.bookId == id } || booksState.value.any { it.id == id }) return -1L
         val book = AudiobookEntity(
             id = id, title = title, author = author, narrator = narrator, description = description,
             coverDrawableRes = coverDrawableRes, coverImageUrl = coverImageUrl, genre = genre,
@@ -1358,9 +1326,9 @@ class FakeAudiobookDao(
 
     /** ADR-0041 — the discovery pool: only Works with at least one claim. */
     override fun observeDiscoverableWorks(): Flow<List<WorkEntity>> =
-        combine(worksState, workSourcesState) { works, claims ->
+        combine(worksState, workSourcesState, tombstonesState) { works, claims, tombstones ->
             val claimedWorkIds = claims.mapTo(mutableSetOf()) { it.workId }
-            works.filter { it.id in claimedWorkIds }
+            works.filter { w -> w.id in claimedWorkIds && tombstones.none { it.bookId == w.id } }
         }
 
     // Spec-24 T1: the stored-title scrub reads through the same projection
@@ -1625,18 +1593,11 @@ class FakeAudiobookDao(
     /** Snapshot of the persisted catalogue work-sources, for assertions. */
     val savedWorkSources: List<WorkSourceEntity> get() = workSourcesState.value
 
-    override suspend fun mergeWorkFacet(workId: String, authorId: String?, updatedAt: Long) {
-        val current = workFacetsState.value.firstOrNull { it.workId == workId }
-        val merged = WorkFacetEntity(
-            workId,
-            when {
-                current?.canonicalAuthorId == null -> authorId
-                authorId != null && updatedAt > current.updatedAt -> authorId
-                else -> current.canonicalAuthorId
-            },
-            maxOf(updatedAt, current?.updatedAt ?: 0)
-        )
-        workFacetsState.update { rows -> rows.filterNot { it.workId == workId } + merged }
+    override suspend fun getWorkFacet(workId: String): WorkFacetEntity? =
+        workFacetsState.value.firstOrNull { it.workId == workId }
+
+    override suspend fun storeWorkFacet(row: WorkFacetEntity) {
+        workFacetsState.update { rows -> rows.filterNot { it.workId == row.workId } + row }
     }
 
     override suspend fun insertWorkFacetSeries(rows: List<WorkFacetSeriesEntity>) {
@@ -1677,46 +1638,15 @@ class FakeAudiobookDao(
         genreAssertionStatesState.update { rows -> rows.filterNot { it.workId == row.workId && it.sourceId == row.sourceId } + row }
     }
 
-    override suspend fun mergeEditionFacet(
-        editionId: String,
-        workId: String,
-        narratorId: String?,
-        language: String?,
-        durationSeconds: Long?,
-        durationBucketId: String?,
-        chapterCount: Int?,
-        isAbridged: Boolean?,
-        availabilityAvailable: Boolean?,
-        availabilityObservedAtMillis: Long?,
-        availabilityTtlSeconds: Long?,
-        updatedAt: Long
-    ) {
-        val current = editionFacetsState.value.firstOrNull { it.editionId == editionId }
-        val currentObservedAt = current?.availabilityObservedAtMillis
-        val acceptAvailability = availabilityObservedAtMillis != null &&
-            (currentObservedAt == null || availabilityObservedAtMillis > currentObservedAt)
-        val merged = EditionFacetEntity(
-            editionId, workId, narratorId ?: current?.narratorId, language ?: current?.language,
-            durationSeconds ?: current?.durationSeconds, durationBucketId ?: current?.durationBucketId,
-            chapterCount ?: current?.chapterCount, isAbridged ?: current?.isAbridged,
-            if (acceptAvailability) availabilityAvailable else current?.availabilityAvailable,
-            if (acceptAvailability) availabilityObservedAtMillis else current?.availabilityObservedAtMillis,
-            if (acceptAvailability) availabilityTtlSeconds else current?.availabilityTtlSeconds,
-            maxOf(updatedAt, current?.updatedAt ?: 0)
-        )
-        editionFacetsState.update { rows -> rows.filterNot { it.editionId == editionId } + merged }
+    override suspend fun storeEditionFacet(row: EditionFacetEntity) {
+        editionFacetsState.update { rows -> rows.filterNot { it.editionId == row.editionId } + row }
     }
 
-    override suspend fun mergeAuthorFacet(id: String, displayName: String, normalizedName: String, updatedAt: Long) {
-        authorFacetsState.update { current ->
-            val old = current.firstOrNull { it.id == id }
-            val merged = if (old == null || updatedAt > old.updatedAt) {
-                AuthorFacetEntity(id, displayName, normalizedName, updatedAt)
-            } else {
-                old
-            }
-            current.filterNot { it.id == id } + merged
-        }
+    override suspend fun getAuthorFacet(id: String): AuthorFacetEntity? =
+        authorFacetsState.value.firstOrNull { it.id == id }
+
+    override suspend fun storeAuthorFacet(row: AuthorFacetEntity) {
+        authorFacetsState.update { rows -> rows.filterNot { it.id == row.id } + row }
     }
 
     override suspend fun insertAuthorAliases(rows: List<AuthorAliasEntity>) {
@@ -1802,35 +1732,37 @@ class FakeAudiobookDao(
             .distinct()
     }
 
-    /** #874 — the fake's owned-work ids for a narrator mirrors the SQL join. */
-    override suspend fun ownedWorkIdsForNarrator(narrator: String): List<String> {
-        val owned = libraryEntriesState.value.map { it.workId }.toSet()
-        return editionsState.value
-            .filter { it.narrator.equals(narrator, ignoreCase = true) && it.workId in owned }
-            .map { it.workId }
-            .distinct()
+    private fun ownedNarrations(
+        editions: List<EditionEntity> = editionsState.value,
+        entries: List<LibraryEntryEntity> = libraryEntriesState.value,
+        sources: List<SourceEntity> = sourcesState.value
+    ) = entries.filter { it.origin in PERSONAL_ORIGINS }.flatMap { entry ->
+        editions.filter { edition ->
+            edition.workId == entry.id || (edition.workId == entry.workId &&
+                sources.any { it.bookId == entry.id && it.editionId == edition.id })
+        }.map { entry to it.narrator }
     }
 
-    /** #736 — the fake's owned-only narrator index mirrors the SQL join. */
+    override suspend fun ownedWorkIdsForNarrator(narrator: String): List<String> =
+        ownedNarrations().filter { it.second.equals(narrator, ignoreCase = true) }.map { it.first.workId }.distinct()
+
     override fun observeLibraryNarrators(): Flow<List<NarratorSummary>> =
-        combine(editionsState, libraryEntriesState) { editions, entries ->
-            val ownedWorkIds = entries.map { it.workId }.toSet()
-            editions
-                .filter { it.workId in ownedWorkIds && it.narrator.isNotBlank() }
-                .groupBy { it.narrator }
-                .map { (narrator, rows) -> NarratorSummary(narrator, rows.map { it.workId }.distinct().size) }
+        combine(editionsState, libraryEntriesState, sourcesState) { editions, entries, sources ->
+            ownedNarrations(editions, entries, sources)
+                .filter { it.second.isNotEmpty() }
+                .groupBy { it.second }
+                .map { (narrator, rows) -> NarratorSummary(narrator, rows.map { it.first.workId }.distinct().size) }
                 .sortedBy { it.displayName.lowercase() }
         }
 
-    override suspend fun libraryBooksForNarrator(narrator: String): List<AudiobookEntity> {
-        val ownedWorkIds = libraryEntriesState.value.map { it.workId }.toSet()
-        val workIds = editionsState.value
-            .filter { it.narrator == narrator && it.workId in ownedWorkIds }
-            .map { it.workId }
-            .toSet()
-        return booksState.value
-            .filter { it.id in workIds }
-            .sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+    override suspend fun libraryBooksForNarrator(narrator: String): List<BookRow> {
+        val entries = ownedNarrations().filter { it.second.equals(narrator, ignoreCase = true) }
+            .associate { it.first.id to it.first.workId }
+        return booksState.value.filter { it.id in entries }.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+            .map { book ->
+                val work = worksState.value.firstOrNull { it.id == entries[book.id] }
+                book.toBookRow().copy(workId = work?.id, mergeKey = work?.mergeKey)
+            }
     }
 
     override suspend fun authorForWork(workId: String): AuthorSummary? {
@@ -1844,9 +1776,10 @@ class FakeAudiobookDao(
         )
     }
 
-    override suspend fun worksMissingCanonicalAuthor(limit: Int): List<WorkEntity> {
+    override suspend fun worksMissingCanonicalAuthor(limit: Int, afterId: String?): List<WorkEntity> {
         val indexed = workFacetsState.value.filter { it.canonicalAuthorId != null }.map { it.workId }.toSet()
-        return worksState.value.filterNot { it.id in indexed }.sortedBy(WorkEntity::id).take(limit)
+        return worksState.value.filter { it.id !in indexed && (afterId == null || it.id > afterId) }
+            .sortedBy(WorkEntity::id).take(limit)
     }
 
     override fun observeGenreFacetOptions(): Flow<List<GenreFacetOption>> =

@@ -84,8 +84,10 @@ class TdlibMessageMappingTest {
     fun `every membership status maps, restricted included even without the isMember flag`() {
         assertEquals(MemberStatus.MEMBER, TdApi.ChatMemberStatusMember().toMemberStatus())
         assertEquals(MemberStatus.ADMINISTRATOR, TdApi.ChatMemberStatusAdministrator().toMemberStatus())
-        assertEquals(MemberStatus.CREATOR, TdApi.ChatMemberStatusCreator().toMemberStatus())
-        assertEquals(MemberStatus.RESTRICTED, TdApi.ChatMemberStatusRestricted().toMemberStatus())
+        assertEquals(MemberStatus.CREATOR, TdApi.ChatMemberStatusCreator().apply { isMember = true }.toMemberStatus())
+        assertEquals(MemberStatus.LEFT, TdApi.ChatMemberStatusCreator().apply { isMember = false }.toMemberStatus())
+        assertEquals(MemberStatus.RESTRICTED, TdApi.ChatMemberStatusRestricted().apply { isMember = true }.toMemberStatus())
+        assertEquals(MemberStatus.LEFT, TdApi.ChatMemberStatusRestricted().apply { isMember = false }.toMemberStatus())
         assertEquals(MemberStatus.BANNED, TdApi.ChatMemberStatusBanned().toMemberStatus())
         assertEquals(MemberStatus.LEFT, TdApi.ChatMemberStatusLeft().toMemberStatus())
     }

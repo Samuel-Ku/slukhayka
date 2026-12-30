@@ -184,7 +184,7 @@ class ListenScreenBlocksSnapshotTest {
         // an unstarted book draws NO progress hairline (clean cover).
         composeTestRule.onNodeWithText("Нейромант").assertExists()
         composeTestRule.onNodeWithText("Вільям Гібсон").assertExists()
-        composeTestRule.onNodeWithTag("compact_book_progress_${books.first().id}").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("compact_book_progress_${books.first().id}", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/listen_block_shelf.png"
         )

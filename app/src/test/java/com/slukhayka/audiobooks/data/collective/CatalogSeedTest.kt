@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.collective
 
+import com.slukhayka.audiobooks.data.collections.MiniJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,21 +47,21 @@ class CatalogSeedTest {
 
     @Test
     fun `no seed entry carries a track url or a cookie`() {
-        for (entry in bundledSeed()) {
-            val map = CollectiveCardCodec.toMap(entry) ?: error("entry did not encode: ${entry.sourceUrl}")
+        val json = seedAsset().readText()
+        val raw = MiniJson.parse(json) as List<*>
+        for ((index, entry) in raw.withIndex()) {
+            val map = entry as Map<*, *>
             assertTrue(
-                "a forbidden field rode into the seed: ${map.keys}",
-                map.keys.all { it in CollectiveCardCodec.ALLOWED_FIELDS }
+                "a forbidden field rode into seed entry $index: ${map.keys}",
+                map.keys.all { it is String && it in CollectiveCardCodec.ALLOWED_FIELDS }
             )
             assertFalse(
-                "a stream URL must never be seeded: ${entry.sourceUrl}",
-                map.values.any { it.toString().contains(".mp3") }
+                "a stream URL must never be seeded at $index",
+                map.values.any { it.toString().contains(".mp3", ignoreCase = true) }
             )
-            assertFalse(
-                "a cookie must never be seeded",
-                map.keys.any { it.contains("cookie", ignoreCase = true) }
-            )
+            assertFalse("a cookie must never be seeded", map.keys.any { it.toString().contains("cookie", ignoreCase = true) })
         }
+        assertEquals("no raw card may be filtered or truncated", raw.size, CatalogSeedCodec.parse(json).size)
     }
 
     @Test

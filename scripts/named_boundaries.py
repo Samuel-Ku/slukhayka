@@ -406,6 +406,7 @@ class Report:
     blocked: list[str] = dataclasses.field(default_factory=list)
     shown: list[str] = dataclasses.field(default_factory=list)
     covered_bullets: int = 0
+    self_edits: set[str] = dataclasses.field(default_factory=set)
 
 
 def section_bullets(root: Path, section: Section) -> list[tuple[int, str]]:
@@ -528,7 +529,8 @@ def coverage(root: Path, boundaries: tuple[Boundary, ...] = BOUNDARIES,
             ))
         witness_module = "scripts/tests/%s.py" % entry.witness.split(".", 1)[0]
         for edit in entry.edits:
-            if edit.file == witness_module:
+            if (root / edit.file).resolve() == (root / witness_module).resolve():
+                report.self_edits.add(entry.id)
                 report.findings.append(Finding(
                     entry.id,
                     "закриття править МОДУЛЬ СВІДКА (%s): «зламай свідка, щоб довести, що "
@@ -598,8 +600,10 @@ def check(root: Path, jobs: int = witnesses.DEFAULT_JOBS,
                      "червоний під мутацією, яка її закриває" % (entry.id, entry.claim),
             edits=entry.edits,
         )
-        for entry in entries
+        for entry in entries if entry.id not in report.self_edits
     )
+    if not guards:
+        return report
     inner = witnesses.check(root, TESTS_DIR, guards, jobs)
     by_test = {entry.witness: entry for entry in entries}
     # OK-рядок — ЛИШЕ для вбитих (у `guard_witnesses` це `Report.killed`, і він

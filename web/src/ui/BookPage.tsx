@@ -90,11 +90,12 @@ export function BookPage({
     api.book(source, url).then(async (result) => {
       if (!alive) return
       if (result === null) {
-        const cached = await readWarm<BookDetail>(warmKey('book', source, url), WARM_CACHE_TTL_MS)
+        const cached = await readWarm<BookDetail & { chaptersComplete?: boolean }>(warmKey('book', source, url), WARM_CACHE_TTL_MS)
         if (!alive) return
         if (cached === null) setFailed(true)
         else {
-          setDetail(cached)
+          // Older projections may have dropped signed tracks and shifted chapter indices.
+          setDetail(cached.chaptersComplete === true ? cached : { ...cached, chapters: [] })
           setShowingCachedBook(true)
         }
       } else {
@@ -403,10 +404,12 @@ function PersonBookmarkButton({ role, name, bookmarked, onToggle }: {
 }
 
 /** Keeps only direct tracks that another local browser context can safely reuse. */
-export function publicBookProjection(detail: BookDetail): BookDetail {
+export function publicBookProjection(detail: BookDetail): BookDetail & { chaptersComplete: boolean } {
+  const chapters = detail.chapters.filter((chapter) => !hasPrivateStreamParameter(chapter.streamUrl))
   return {
     ...detail,
-    chapters: detail.chapters.filter((chapter) => !hasPrivateStreamParameter(chapter.streamUrl)),
+    chapters,
+    chaptersComplete: chapters.length === detail.chapters.length,
   }
 }
 

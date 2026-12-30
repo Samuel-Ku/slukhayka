@@ -63,6 +63,7 @@ class SeriesUniverses(
      * captured [curated] list for tests and for callers that already have it.
      */
     private val curatedProvider: suspend () -> List<UniverseList> = { curated },
+    private val writeBatchRunner: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
 
     /** Resolves one library book's series → universe and caches the result. */
@@ -134,7 +135,7 @@ class SeriesUniverses(
         }
         val provider = wikidata ?: return
         val resolution = provider.resolve(title, author) ?: return
-        persist(resolution, workId, seriesIndex)
+        if (!persist(resolution, workId, seriesIndex)) return
         writeBack(workId, resolution)
     }
 
@@ -158,7 +159,7 @@ class SeriesUniverses(
         if (cached.universeId == null) return@withContext
         val provider = wikidata ?: return@withContext
         val resolution = provider.resolve(work.title, work.author) ?: return@withContext
-        persist(resolution, workId, work.seriesIndex)
+        if (!persist(resolution, workId, work.seriesIndex)) return@withContext
         writeBack(workId, resolution)
     }
 
@@ -209,7 +210,7 @@ class SeriesUniverses(
         val resolution = provider.resolve(work.title, work.author) ?: return@withContext
         val sameUniverse = reportedUniverseId != null && resolution.universe.id == reportedUniverseId
         if (!sameUniverse) {
-            persist(resolution, workId, work.seriesIndex)
+            if (!persist(resolution, workId, work.seriesIndex)) return@withContext
             writeBack(workId, resolution)
         }
         dao.deleteCorrection(workId, CorrectionKind.WRONG_UNIVERSE)
@@ -247,7 +248,7 @@ class SeriesUniverses(
         if (title.isBlank()) return@withContext
         // The series page has no book to search Wikidata by — curated only.
         val match = UniverseMatcher.resolve(curatedProvider(), title, url) ?: return@withContext
-        persist(match.toResolution(), workId = null, volumeIndex = null)
+        if (!persist(match.toResolution(), workId = null, volumeIndex = null)) return@withContext
     }
 
     /**
@@ -361,8 +362,8 @@ class SeriesUniverses(
         }
     }
 
-    private suspend fun persist(resolution: UniverseResolution, workId: String?, volumeIndex: Int?) {
-        try {
+    private suspend fun persist(resolution: UniverseResolution, workId: String?, volumeIndex: Int?): Boolean = try {
+        writeBatchRunner {
             dao.upsertUniverse(UniverseEntity(id = resolution.universe.id, name = resolution.universe.name))
             // One row per series, deterministically keyed by (universe,
             // position) — re-resolution REPLACEs the same rows.
@@ -398,9 +399,13 @@ class SeriesUniverses(
                     )
                 )
             }
-        } catch (e: Exception) {
-            Log.w("SeriesUniverses", "Universe resolution failed for ${resolution.universe.id}", e)
         }
+        true
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        Log.w("SeriesUniverses", "Universe resolution failed for ${resolution.universe.id}", e)
+        false
     }
 
     private fun UniverseMatcher.Match.toResolution() = UniverseResolution(universe, series, position)

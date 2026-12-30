@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,6 +21,7 @@ import com.slukhayka.audiobooks.data.source.SourceBookDetail
 import com.slukhayka.audiobooks.data.source.SourceRequestStatus
 import com.slukhayka.audiobooks.ui.screens.HomeScreen
 import com.slukhayka.audiobooks.ui.theme.PaperInkTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -49,6 +51,7 @@ class HomeCatalogPartialStatusTest {
 
     private class CatalogAdapter(private val cached: List<SourceBook> = emptyList()) : SourceAdapter {
         override val sourceId: String = "sluhayua"
+        val releaseFailure = CompletableDeferred<Unit>()
         var deferred = false
         var catalogCalls = 0
         var returnBooks: List<SourceBook> = cached
@@ -63,6 +66,7 @@ class HomeCatalogPartialStatusTest {
         override suspend fun fetchCatalog(limit: Int): List<SourceBook> {
             catalogCalls++
             if (deferred) {
+                releaseFailure.await()
                 SourceRequestStatus.record(GateOutcome.Deferred(1000L))
                 return emptyList()
             }
@@ -100,15 +104,21 @@ class HomeCatalogPartialStatusTest {
         val adapter = CatalogAdapter().apply { deferred = true }
         val (_, catalog) = render(adapter)
 
+        // The failure arrives after the list has anchored its first visible item.
+        try {
+            compose.onNodeWithTag("catalog_browse_genres").assertIsDisplayed()
+        } finally {
+            adapter.releaseFailure.complete(Unit)
+        }
         compose.waitUntil(15_000) {
             adapter.catalogCalls >= 1 && catalog.unifiedCatalogHasSourceFailures.value
         }
         compose.waitUntil(15_000) {
             compose.onAllNodesWithText("Результати неповні").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Результати неповні").assertExists()
+        compose.onNodeWithText("Результати неповні").assertIsDisplayed()
         adapter.deferred = false
-        compose.onNodeWithTag("catalog_retry").assertExists().performClick()
+        compose.onNodeWithTag("catalog_retry").assertIsDisplayed().performClick()
         compose.waitUntil(15_000) { adapter.catalogCalls >= 2 && !catalog.unifiedCatalogHasSourceFailures.value }
         compose.waitUntil(15_000) {
             compose.onAllNodesWithText("Результати неповні").fetchSemanticsNodes().isEmpty()

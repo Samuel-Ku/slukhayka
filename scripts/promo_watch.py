@@ -311,6 +311,8 @@ def handle_rate_limit(db, offer_id, *, code, clock, sdlc_module, notifier=None,
     reason = f'{code} exhausted after {MAX_GATE_ATTEMPTS} attempts'
     db.execute("UPDATE promo_offers SET state='fallback', attempts=?, next_at=NULL, reason=? WHERE id=?",
                (attempts, reason, offer_id))
+    db.execute("UPDATE promo_routes SET state='reverted', reason=? WHERE offer_id=? AND state='active'",
+               (reason, offer_id))
     sdlc_module.event(db, 'promo-watch', 'promo-terminal', None, offer_id=offer_id,
                       post_id=offer['post_id'], state='fallback', model=fallback_model,
                       reason=reason)

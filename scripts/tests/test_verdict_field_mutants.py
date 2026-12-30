@@ -209,6 +209,14 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual('"errors=$errors"', site.original)
         self.assertEqual('"errors=0"', site.replacement)
 
+    def test_shell_references_are_complete_and_keep_their_offsets(self):
+        code = ('read -r errors <<< "$data"\n'
+                '[[ "$errors" == $errors_total || ${errors} == $errors ]]\n')
+        sites = v.shell_sites(Path("gate.sh"), code, v.FIELDS_BY_NAME["errors"])
+        self.assertEqual(['"$errors"', '${errors}', '$errors'], [s.original for s in sites])
+        for site in sites:
+            self.assertEqual(site.original, code[site.start:site.end])
+
     def test_the_verdict_rule_is_a_site_including_presence_tests(self):
         found = [site for site in v.shell_sites(Path("mutate.sh"), SHELL, self.errors())
                  if site.kind == "правило вердикту"]
@@ -596,6 +604,44 @@ class FailClosedTest(unittest.TestCase):
             status = v.main(["--root", str(root), *arguments])
         return status, out.getvalue(), err.getvalue()
 
+    def test_invalid_timeout_is_unknown(self):
+        name = "SLUKHAYKA_VERDICT_FIELD_TIMEOUT"
+        for value in ("bad", "0", "-1"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {name: value}):
+                status, _, err = self.run_main(self.root(), "--field", "errors")
+                self.assertEqual(2, status)
+                self.assertIn(name, err)
+
+    def test_unreadable_witness_blocks_planning(self):
+        root = self.root()
+        (root / TESTS_DIR / "test_unreadable.py").mkdir()
+        status, _, err = self.run_main(root, "--field", "errors")
+        self.assertEqual(2, status)
+        self.assertIn("test_unreadable.py", err)
+
+    def test_only_a_named_failure_can_kill(self):
+        for status in (-9, 1, 2):
+            with self.subTest(status=status), mock.patch.object(
+                v, "_run", side_effect=lambda *args: (status, "aborted") if len(args) == 4
+                else (0, "")
+            ):
+                report = v.check(self.root(), TESTS_DIR, only=["errors"], jobs=1)
+                self.assertTrue(report.blocked)
+                self.assertFalse(report.killed)
+
+    def test_wired_file_outside_the_copy_is_never_written(self):
+        root = self.root()
+        path = root / "other.sh"
+        path.write_text('read -r errors <<< "$data"\n[[ $errors -gt 0 ]]\n', encoding="utf-8")
+        before = path.read_bytes()
+        site, = v.sites_of(root, [path], v.FIELDS_BY_NAME["errors"])
+        runner = v.Runner(root, TESTS_DIR)
+        self.addCleanup(runner.cleanup)
+        red, _, why = runner.mutant(site, Path("test_gate.py"), ["test_gate"], [])
+        self.assertEqual(before, path.read_bytes())
+        self.assertFalse(red)
+        self.assertIn("поза копією", why)
+
     def test_a_field_with_no_site_is_unknown_not_a_pass(self):
         root = self.root()
         tool = root / "scripts" / "mutate.sh"
@@ -954,7 +1000,8 @@ class TempBudgetTest(unittest.TestCase):
         self.assertTrue(live.exists(), "дерево живого прогону чіпати не можна")
         self.assertIn("прибрано застаріле тимчасове дерево", err)
         self.assertIn(str(stale), err)
-        self.assertIn(str(elsewhere), err, "перенесення мусить бути назване вголос")
+        self.assertIn("тимчасові дерева підуть у %s (%s)"
+                      % (elsewhere, v.tmp_budget.RELOCATE_VARIABLE), err)
         self.assertEqual([], list(elsewhere.glob("slukhayka-field-*/root")),
                          "дерева прогону мусять бути прибрані разом із коренем")
 

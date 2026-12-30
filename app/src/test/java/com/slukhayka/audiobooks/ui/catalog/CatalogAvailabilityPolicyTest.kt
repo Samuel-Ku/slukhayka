@@ -18,6 +18,22 @@ import org.junit.Test
 class CatalogAvailabilityPolicyTest {
 
     @Test
+    fun `a locally cancelled child reports a failure in either race`() = runTest {
+        val sources = listOf(EditionSourceCandidate("s", "e"))
+        val race = BoundedEditionPlaybackRace()
+        kotlinx.coroutines.withTimeout(1_000L) {
+            val prepared = race.racePrepared("e", sources,
+                prepare = { throw kotlinx.coroutines.CancellationException("source closed") },
+                play = { error("cancelled preparation must not play") })
+            assertEquals(SourceAttemptVerdict.TEMPORARY_FAILURE, prepared.verdict)
+            val attempted = race.race("e", sources) {
+                throw kotlinx.coroutines.CancellationException("source closed")
+            }
+            assertEquals(SourceAttemptVerdict.TEMPORARY_FAILURE, attempted.verdict)
+        }
+    }
+
+    @Test
     fun `longer resolution budget never extends Player startup budget`() = runTest {
         val result = BoundedEditionPlaybackRace().racePrepared(
             selectedEditionId = "edition-1",

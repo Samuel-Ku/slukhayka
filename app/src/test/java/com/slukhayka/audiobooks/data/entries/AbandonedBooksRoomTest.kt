@@ -175,6 +175,20 @@ class AbandonedBooksRoomTest {
     }
 
     @Test
+    fun `the original last chapter moved to the front keeps a live mark`() = runBlocking {
+        seedImportedBook()
+        seedPass(ReadingState.IN_PROGRESS)
+        listen()
+        abandonedBooks.abandon(BOOK_ID)
+        val ids = CHAPTER_DURATIONS.indices.map { "ch-$it" }
+        dao.reorderChapterPairs(BOOK_ID, ids, ids.reversed())
+        listen(chapterIndex = ids.lastIndex, positionSeconds = CHAPTER_DURATIONS.last())
+
+        assertEquals(0, listening.getProgressSync(BOOK_ID)?.currentChapterIndex)
+        assertEquals(setOf(BOOK_ID), abandonedBooks.observeLiveAbandonedBookIds().first())
+    }
+
+    @Test
     fun `abandon upserts ONE audio pass under the deterministic id`() = runBlocking {
         seedImportedBook()
         listen()

@@ -1,6 +1,5 @@
 package com.slukhayka.audiobooks.data.universe
 
-import com.slukhayka.audiobooks.data.collections.CollectionMatcher
 import com.slukhayka.audiobooks.data.source.HttpFetcher
 import java.io.File
 import java.net.URLEncoder
@@ -12,23 +11,10 @@ import kotlinx.coroutines.runBlocking
  * (T2: author in the search query; T3: retry-with-backoff on 429) over a
  * real catalog sample and classifies every miss by cause, writing a report.
  *
- * The measurement is two-variant per book:
- *  - **A — the shipped pipeline**: `resolve(title, author)` — title AND
- *    author tokens in the query (T2).
- *  - **B — the title-only counterfactual**: for A-misses only, a research
- *    probe re-searches the title WITHOUT the author token and verifies the
- *    candidate's P50 + series claim. This separates the two failure kinds
- *    that the shipped pipeline conflates: works that are NOT on Wikidata at
- *    all, and works that ARE but whose labels do not carry the author's
- *    name (wbsearchentities ANDs the tokens against label/alias text, so the
- *    T2 author token actively hides label-only works — verified live on
- *    «Кобзар»: title-only finds Q2658157, title+author finds nothing).
- *    Such books land in `title_only_recovers` — NOT a residual, but a
- *    pipeline-fix candidate.
- *
- * ML Kit translation (T1) is device-only, so variant A runs WITHOUT the
- * translator — the report states this explicitly. The probe mirrors the
- * provider's search/P50/series-check steps (research code, drift accepted).
+ * Variant A uses the shipped author-constrained search with title fallback.
+ * On a miss, variant B limits search to the title. Both require the same
+ * author verification, series resolution and chain placement. Neither uses
+ * the device-only ML Kit translator.
  *
  * Run via `./gradlew runUniverseResidualEval` (JavaExec on the host JVM).
  * Throttle discipline: EVERY request is paced [requestPaceMillis] apart —
@@ -43,10 +29,9 @@ import kotlinx.coroutines.runBlocking
 object RunUniverseResidualEval {
 
     private val CATALOG_RESOURCE = "/recommend/eval-catalog.tsv"
-    private val LANGUAGES = listOf("uk", "ru", "en")
     private val OUTCOME_LABELS = mapOf(
         "resolved" to "розпізнано (поточний шлях)",
-        "title_only_recovers" to "на Wikidata, але автор у запиті (T2) ховає",
+        "title_only_recovers" to "розпізнано лише за назвою",
         "not_on_wikidata" to "немає на Wikidata",
         "author_mismatch" to "не зійшовся автор",
         "no_series_claim" to "немає P179",
@@ -58,11 +43,9 @@ object RunUniverseResidualEval {
         "not_on_wikidata", "author_mismatch", "no_series_claim", "chain_unplaceable", "throttled"
     )
 
-    private enum class Probe { RECOVERS, NOT_FOUND, AUTHOR_MISMATCH, NO_SERIES, THROTTLED }
-
     private data class Book(val title: String, val author: String)
 
-    private val fetcher = HttpFetcher()
+    private val fetcher by lazy { HttpFetcher() }
     private var requestPaceMillis: Long = 1_000L
 
     @JvmStatic
@@ -82,29 +65,9 @@ object RunUniverseResidualEval {
 
         runBlocking {
             books.forEachIndexed { index, book ->
-                // Variant A — the shipped pipeline (T2 author token + T3 retry).
-                // fetchJson paces every request so the within-book burst does
-                // not trigger Wikidata's rate-limit window.
-                val aDiagnostics = mutableListOf<ResolutionDiagnostic>()
-                val provider = WikidataSeriesProvider(
-                    fetch = { url -> pacedFetch(url) },
-                    diagnostic = { aDiagnostics += it }
-                )
-                val resolution = provider.resolve(book.title, book.author)
-                // Variant B — the title-only counterfactual, for misses only.
-                val probe = if (resolution == null) probeTitleOnly(book.title, book.author) else null
-
-                val outcome = when {
-                    resolution != null -> "resolved"
-                    ResolutionDiagnostic.THROTTLED in aDiagnostics -> "throttled"
-                    probe == Probe.RECOVERS -> "title_only_recovers"
-                    probe == Probe.NO_SERIES -> "no_series_claim"
-                    probe == Probe.AUTHOR_MISMATCH -> "author_mismatch"
-                    probe == Probe.NOT_FOUND -> "not_on_wikidata"
-                    else -> "throttled"
-                }
+                val outcome = classify(book.title, book.author) { url -> pacedFetch(url) }
                 counts[outcome] = (counts[outcome] ?: 0) + 1
-                if (resolution == null) misses += Triple(book.title, book.author, outcome)
+                if (outcome != "resolved") misses += Triple(book.title, book.author, outcome)
                 println("[${index + 1}/${books.size}] ${book.title} — ${book.author} → $outcome")
             }
         }
@@ -116,55 +79,40 @@ object RunUniverseResidualEval {
         println("Report: ${reportFile.absolutePath}")
     }
 
-    /**
-     * The title-only counterfactual: re-searches the title WITHOUT the author
-     * token over uk → ru → en and verifies the first candidate whose P50
-     * agrees AND carries a series claim (P179/P629; P921 excluded — it needs
-     * the instance-of gate). Mirrors the provider's search/P50 steps so the
-     * two failure kinds separate: RECOVERS = the work IS resolvable, the T2
-     * author token hid it.
-     */
-    private suspend fun probeTitleOnly(title: String, author: String): Probe {
-        var saw429 = false
-        for (language in LANGUAGES) {
-            val result = fetchWithRetry(searchUrl(language, title))
-            if (result.statusCode == 429) {
-                saw429 = true
-                continue
-            }
-            val ids = WikidataParser.searchHitIds(result.body)
-            if (ids.isEmpty()) continue
-            for (candidate in ids.take(3)) {
-                val workJson = fetchEntity(candidate) ?: continue
-                if (!probeAuthorMatches(candidate, workJson, author)) continue
-                val hasSeries = WikidataParser.seriesIds(workJson, candidate).isNotEmpty() ||
-                    WikidataParser.editionOfIds(workJson, candidate).isNotEmpty()
-                return if (hasSeries) Probe.RECOVERS else Probe.NO_SERIES
-            }
-            return Probe.AUTHOR_MISMATCH
-        }
-        return if (saw429) Probe.THROTTLED else Probe.NOT_FOUND
-    }
+    internal suspend fun classify(
+        title: String,
+        author: String,
+        fetch: suspend (String) -> WikidataResponse
+    ): String {
+        val diagnostics = mutableSetOf<ResolutionDiagnostic>()
+        val shipped = WikidataSeriesProvider(fetch = fetch, diagnostic = { diagnostics += it })
+        if (shipped.resolve(title, author) != null) return "resolved"
+        if (ResolutionDiagnostic.THROTTLED in diagnostics) return "throttled"
 
-    private suspend fun probeAuthorMatches(qid: String, workJson: String, bookAuthor: String): Boolean {
-        val authorIds = WikidataParser.authorIds(workJson, qid)
-        if (authorIds.isEmpty()) return false
-        val labelsJson = fetchEntity(authorIds.joinToString("|")) ?: return false
-        val normalized = CollectionMatcher.normalizeAuthor(bookAuthor)
-        return authorIds.any { id ->
-            val label = WikidataParser.label(labelsJson, id, LANGUAGES)
-            label != null && CollectionMatcher.normalizeAuthor(label) == normalized
+        // Suppress author lookup and CirrusSearch, keeping entity fetches
+        // for P50 and the full series walk, including P629 and P921.
+        val titleQuery = "&search=" + URLEncoder.encode(title, "UTF-8")
+        val titleOnly = WikidataSeriesProvider(
+            fetch = { url ->
+                if ("action=wbgetentities&" in url || url.endsWith(titleQuery)) fetch(url)
+                else WikidataResponse(200, "")
+            },
+            diagnostic = { diagnostics += it }
+        )
+        if (titleOnly.resolve(title, author) != null) return "title_only_recovers"
+        return when {
+            ResolutionDiagnostic.THROTTLED in diagnostics -> "throttled"
+            ResolutionDiagnostic.CHAIN_UNPLACEABLE in diagnostics -> "chain_unplaceable"
+            ResolutionDiagnostic.NO_SERIES_CLAIM in diagnostics -> "no_series_claim"
+            ResolutionDiagnostic.AUTHOR_MISMATCH in diagnostics -> "author_mismatch"
+            ResolutionDiagnostic.SEARCH_MISS in diagnostics -> "not_on_wikidata"
+            // A chain with an unlabelled head cannot name a universe.
+            else -> "chain_unplaceable"
         }
     }
-
-    /** Paced + retried request (the probe and the provider seam share it). */
-    private suspend fun pacedFetch(url: String): WikidataResponse = fetchWithRetry(url)
-
-    private suspend fun fetchEntity(ids: String): String? =
-        fetchWithRetry(entitiesUrl(ids)).body.takeIf { it.isNotBlank() }
 
     /** Pace every request, then retry 429s (same backoff as the provider). */
-    private suspend fun fetchWithRetry(url: String, attempts: Int = 3): WikidataResponse {
+    private suspend fun pacedFetch(url: String, attempts: Int = 3): WikidataResponse {
         delay(requestPaceMillis)
         var attempt = 1
         while (true) {
@@ -175,13 +123,6 @@ object RunUniverseResidualEval {
             attempt++
         }
     }
-
-    private fun searchUrl(language: String, title: String): String =
-        "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json" +
-            "&language=$language&uselang=$language&type=item&search=${URLEncoder.encode(title, "UTF-8")}"
-
-    private fun entitiesUrl(ids: String): String =
-        "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=$ids&props=claims|labels"
 
     private fun loadCatalog(): List<Book> {
         val lines = RunUniverseResidualEval::class.java.getResourceAsStream(CATALOG_RESOURCE)
@@ -217,12 +158,12 @@ object RunUniverseResidualEval {
             |**Дата:** ${java.time.LocalDate.now()}
             |**Вибірка:** $total книг із `app/src/test/resources/recommend/eval-catalog.tsv` (реальний каталог).
             |**Варіант A:** виправлений Wikidata-провайдер (T2 — автор у запиті, T3 — retry на 429), реальний транспорт, жива API.
-            |**Варіант B:** title-only контрфактуал (для промахів A) — пошук лише за назвою + P50-верифікація, щоб відділити «немає на Wikidata» від «T2-токен автора ховає твір».
-            |**Обмеження:** ML Kit переклад (T1) — device-only, у JVM-харнесі вимкнений (його ефект відомий: твори без uk-лейблів, як якір «Трохи ненависті», резолвляться через ru-переклад). Проб не перевіряє P921 і ланцюг P155/P156 (лише P179/P629) — на загальний підсумок впливає незначно.
+            |**Варіант B:** title-only контрфактуал (для промахів A) — пошук лише за назвою. Провайдер так само перевіряє автора й визначає місце серії в ланцюгу.
+            |**Обмеження:** ML Kit переклад (T1) — device-only, у JVM-харнесі вимкнений (його ефект відомий: твори без uk-лейблів, як якір «Трохи ненависті», резолвляться через ru-переклад).
             |
             |## Підсумок
             |
-            |Поточний шлях розпізнає **$resolved** з $total (${"%.1f".format(resolved * 100.0 / total)}%). Ще **$recovered** книг (${"%.1f".format(recovered * 100.0 / total)}%) — на Wikidata з підтвердженим автором, але **автор у пошуковому запиті (T2) їх ховає**: `wbsearchentities` AND-ить токени по тексту лейблів, а в лейблах творів імені автора зазвичай немає (перевірено наживо: «Кобзар» знаходиться, «Кобзар Тарас Шевченко» — ні). Це не залишок бази, а кандидат на фікс пайплайну (наприклад, пошук спершу лише за назвою, автор — як розв'язка неоднозначності).
+            |Поточний шлях розпізнає **$resolved** з $total (${"%.1f".format(resolved * 100.0 / total)}%). Ще **$recovered** книг (${"%.1f".format(recovered * 100.0 / total)}%) вдалося розпізнати лише за назвою.
             |
             |**Справжній залишок** (не закривається навіть title-only) — **$residual** книг (${"%.1f".format(residual * 100.0 / total)}%).
             |
@@ -240,7 +181,7 @@ object RunUniverseResidualEval {
             |
             |Firestore зберігає одну резолюцію на розпізнану книгу (`universe_resolutions/{workId}`, ~0.5 КБ на документ). Поточний шлях наповнить базу ≈ **$resolved документами** (одиниці КБ — безкоштовний тариф 1 ГБ із величезним запасом), і кожен наступний користувач читає готове, не б'ючи Wikidata.
             |
-            |Якщо T2-регресію виправити (title-only спершу), база зросте ще на ≈ **$recovered** документів — досі копійки. **Справжній залишок — $residual книг (${"%.1f".format(residual * 100.0 / total)}%)** — спільна база не закриє в принципі: резолюція не відбулась, писати нічого. Цей обсяг мають покривати курований ассет + канал фідбеку (скарга → перерезолюція → виправлення).
+            |Повторний пошук лише за назвою дав ще **$recovered** резолюцій. **Справжній залишок — $residual книг (${"%.1f".format(residual * 100.0 / total)}%)** — спільна база не закриє в принципі: резолюція не відбулась, писати нічого. Цей обсяг мають покривати курований ассет + канал фідбеку (скарга → перерезолюція → виправлення).
         """.trimMargin()
     }
 

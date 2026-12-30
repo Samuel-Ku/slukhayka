@@ -13,6 +13,26 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AchievementRecorderTest {
+    @Test fun `accepted review identities survive a delayed FIFO write and trigger a refresh`() = runTest {
+        val store = MemoryAchievementStore()
+        val gate = CompletableDeferred<Unit>()
+        val checkpoints = mutableListOf<Set<String>>()
+        val recorder = AchievementRecorder(backgroundScope, store, { gate.await() },
+            onWritten = { checkpoints += store.acceptedReviews.toSet() })
+        recorder.recordObservation(ListeningObservation.Stopped)
+        recorder.captureAcceptedReview("book_reviews/work_listener")
+        recorder.captureAcceptedReview("edition_ratings/work_listener_edition")
+        runCurrent()
+        assertTrue(checkpoints.isEmpty())
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(
+            emptySet(),
+            setOf("book_reviews/work_listener"),
+            setOf("book_reviews/work_listener", "edition_ratings/work_listener_edition")
+        ), checkpoints)
+    }
+
     @Test fun `slow writes preserve immutable intervals and queued facts stay ordered without delaying accepted feedback`() = runTest {
         val store = MemoryAchievementStore()
         val gate = CompletableDeferred<Unit>()

@@ -7,6 +7,7 @@ import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.EditionEntity
+import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -70,7 +71,7 @@ class LibraryNarratorsRoomTest {
         dao.insertEdition(
             EditionEntity(
                 id = "ed-$bookId",
-                workId = workId,
+                workId = bookId,
                 narrator = narrator,
                 totalChapters = 1,
                 totalDurationSeconds = 0L
@@ -90,6 +91,28 @@ class LibraryNarratorsRoomTest {
                 totalDurationSeconds = 0L
             )
         )
+    }
+
+    @Test
+    fun `two copies count one Work and never grant ownership of a sibling voice`() = runBlocking {
+        own("w", "a", "One", "Alice")
+        own("w", "b", "Two", "Alice")
+        mirror("w", "Other", "Bob")
+        assertEquals(listOf(NarratorSummary("Alice", 1)), dao.observeLibraryNarrators().first())
+        assertEquals(listOf("a", "b"), dao.libraryBooksForNarrator("Alice").map { it.id })
+        assertTrue(dao.libraryBooksForNarrator("Bob").isEmpty())
+        assertEquals(listOf("w"), dao.ownedWorkIdsForNarrator("Alice"))
+        assertTrue(dao.ownedWorkIdsForNarrator("Bob").isEmpty())
+    }
+
+    @Test
+    fun `a work anchored YouTube edition belongs only to its source book`() = runBlocking {
+        own("w", "a", "One", "")
+        own("w", "b", "Two", "")
+        mirror("w", "Other", "Alice")
+        dao.insertSources(listOf(SourceEntity("youtube-a", "a", "ed-w", "youtube", "https://youtu.be/example")))
+        assertEquals(listOf(NarratorSummary("Alice", 1)), dao.observeLibraryNarrators().first())
+        assertEquals(listOf("a"), dao.libraryBooksForNarrator("Alice").map { it.id })
     }
 
     @Test
@@ -121,7 +144,7 @@ class LibraryNarratorsRoomTest {
         dao.insertEdition(
             EditionEntity(
                 id = "ed-blank",
-                workId = "w1",
+                workId = "b1",
                 narrator = "",
                 totalChapters = 1,
                 totalDurationSeconds = 0L

@@ -24,7 +24,10 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -97,6 +100,28 @@ def stamp_file(path: Path, sha: str, floor: int = 0) -> Version:
     return version
 
 
+RELEASE_PACKAGE = "com.slukhayka.audiobooks"
+
+
+def apk_version(path: Path) -> Version:
+    """Read the embedded manifest before trusting a filename or build stamp."""
+    tool = shutil.which("aapt2") or shutil.which("aapt")
+    if not tool:
+        sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+        candidates = sorted((Path(sdk) / "build-tools").glob("*/aapt2")) if sdk else []
+        if not candidates:
+            raise ValueError("немає aapt2 або aapt")
+        tool = str(candidates[-1])
+    result = subprocess.run([tool, "dump", "badging", str(path)], capture_output=True, text=True)
+    package = next((line for line in result.stdout.splitlines() if line.startswith("package: ")), "")
+    fields = dict(re.findall(r"(\w+)='([^']*)'", package))
+    if result.returncode or fields.get("name") != RELEASE_PACKAGE:
+        raise ValueError("APK не належить пакету " + RELEASE_PACKAGE)
+    if not fields.get("versionName") or not fields.get("versionCode", "").isdigit():
+        raise ValueError("немає versionName/versionCode в APK")
+    return Version(fields["versionName"], int(fields["versionCode"]))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -110,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
     stamping.add_argument("--floor", type=int, default=0,
                           help="найвищий versionCode у origin/release*")
 
+    checking = commands.add_parser("verify-apk", help="звірити пакет і штамп APK")
+    checking.add_argument("--path", type=Path, required=True)
+    checking.add_argument("--name", required=True)
+    checking.add_argument("--code", type=int, required=True)
+
     reading = commands.add_parser("read", help="прочитати версію з dumpsys")
     reading.add_argument("--path", type=Path, required=True,
                          help="файл із `dumpsys package`")
@@ -119,6 +149,15 @@ def main(argv: list[str] | None = None) -> int:
     printing.add_argument("--code", type=int, default=None)
 
     args = parser.parse_args(argv)
+    if args.command == "verify-apk":
+        try:
+            actual = apk_version(args.path)
+            if actual != Version(args.name, args.code):
+                raise ValueError("інша версія APK — " + actual.text())
+        except (OSError, ValueError) as error:
+            print("qa_version: %s — %s" % (args.path, error), file=sys.stderr)
+            return 2
+        return 0
     if args.command == "stamp":
         path = args.checkout / "app" / "build.gradle.kts"
         try:

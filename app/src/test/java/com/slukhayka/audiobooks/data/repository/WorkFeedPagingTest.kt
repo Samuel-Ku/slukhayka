@@ -1848,4 +1848,16 @@ class WorkFeedPagingTest {
         assertEquals(setOf("owner"), ids(source.copy(catalogLanguages = setOf("uk"), includeUnknown = true)))
     }
 
+
+    @Test
+    fun `matching duration cannot place a browser source before direct playback`() = runBlocking {
+        val catalog = catalog()
+        val short = catalog.writeWorkEdition("soundbooks", "Дюна", "Френк Герберт", "", "https://sound-books.net/1",
+            durationSeconds = 10_800L)
+        catalog.writeWorkEdition("sluhay", "Дюна", "Френк Герберт", "", "https://sluhay/2",
+            durationSeconds = 43_200L)
+        val sources = catalog.workSourcesForWork(short.work.id,
+            preferredDurationBucketIds = setOf(FacetDurationBucket.TEN_TO_TWENTY_HOURS.wireName))
+        assertEquals(listOf("soundbooks", "sluhay"), sources.map { it.sourceId })
+    }
 }

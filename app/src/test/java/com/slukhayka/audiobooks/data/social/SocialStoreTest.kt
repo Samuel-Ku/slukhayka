@@ -262,4 +262,16 @@ class SocialStoreTest {
         job.cancel()
         assertEquals(setOf("olena"), snapshot.friendsNow)
     }
+
+    @Test
+    fun `a failed friendship deletion rolls back the block`() = runBlocking {
+        store.setState("olena", FriendshipState.ACCEPTED)
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_unfriend BEFORE DELETE ON friendship_states " +
+                "BEGIN SELECT RAISE(ABORT, 'delete failed'); END"
+        )
+        assertTrue(runCatching { store.block("olena") }.isFailure)
+        assertTrue(dao.blocks().isEmpty())
+        assertTrue("olena" in store.read().friendsNow)
+    }
 }

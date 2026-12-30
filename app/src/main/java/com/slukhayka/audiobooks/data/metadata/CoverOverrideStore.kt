@@ -29,11 +29,13 @@ class CoverOverrideStore(private val dao: AudiobookDao) {
         now: Long = System.currentTimeMillis()
     ) {
         val clean = coverUrl?.trim()?.takeIf { it.isNotEmpty() }
-        // The row first: the cover the listener sees is the fix itself. A
-        // blank value CLEARS the cover (honest absence), never a placeholder.
-        dao.updateCoverImageUrl(bookId, clean.orEmpty())
-        if (mergeKey.isBlank()) return
-        dao.upsertCorrection(
+        if (mergeKey.isBlank()) {
+            dao.updateCoverImageUrl(bookId, clean.orEmpty())
+            return
+        }
+        // A concurrent cache fill must see the cleared cover and its pinned absence together.
+        dao.pinCover(
+            bookId, clean.orEmpty(),
             CorrectionEntity(
                 mergeKey = mergeKey,
                 kind = CorrectionKind.FIELD,

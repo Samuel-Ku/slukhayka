@@ -40,6 +40,8 @@ Options: --tag NAME (default `remote-run-<UTC-stamp>-<pid>`; keep the
 Limits, named:
   * the command is an argv list, NOT a shell line — pass `-- bash -lc '…'` when
     shell syntax is really needed, so quoting stays visible;
+  * orphan cleanup requires reparenting to PID 1; under a subreaper the
+    hard timeout remains the backstop. PID records contain PID and run ID;
   * the marker lives in `/proc/<pid>/environ`; on a system without `/proc`
     cleanup cannot verify ownership and refuses instead of killing;
   * if the worker reboots, the pid file is stale: `--kill-orphans` names and
@@ -58,6 +60,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import secrets
 import shlex
 import signal
 import subprocess
@@ -85,23 +88,34 @@ def quote(value: str) -> str:
     return shlex.quote(value)
 
 
-def remote_job(tag: str, directory: str, timeout: int, command: list[str]) -> str:
-    """The remote shell: pid file -> exec timeout -> the command."""
+# Serialize PID record creation and removal, including a sweep racing a stop.
+# Close the directory lock before exec so a running job never holds it.
+JOB_LOCK = f'exec 9<"{JOB_DIR}" && flock -x 9 || exit 2'
+
+
+def remote_job(tag: str, directory: str, timeout: int, command: list[str], run_id: str) -> str:
     cmd = shlex.join(command)
-    return (
-        f"cd {quote(directory)} || exit 2\n"
-        f"mkdir -p {JOB_DIR}\n"
-        f"echo $$ > {JOB_DIR}/{tag}.pid\n"
-        f"exec env REMOTE_RUN_TAG={tag} timeout -k 30 {timeout}s {cmd}"
-    )
+    return f"""cd {quote(directory)} || exit 2
+mkdir -p "{JOB_DIR}" || exit 2
+{JOB_LOCK}
+p="{JOB_DIR}/{tag}.pid"
+[ ! -e "$p" ] && [ ! -L "$p" ] || exit 2
+echo "$$ {run_id}" > "$p" || {{ rm -f "$p"; exit 2; }}
+exec 9<&-
+exec env REMOTE_RUN_TAG={tag} REMOTE_RUN_ID={run_id} timeout -k 30 {timeout}s {cmd}"""
 
 
-def remote_stop(tag: str) -> str:
-    return f"""p={JOB_DIR}/{tag}.pid
+def remote_stop(tag: str, run_id: str) -> str:
+    return f"""[ -d "{JOB_DIR}" ] || exit 0
+{JOB_LOCK}
+p="{JOB_DIR}/{tag}.pid"
 if [ -f "$p" ]; then
-  pid=$(cat "$p" 2>/dev/null || true)
+  read -r pid owner < "$p" || exit 2
+  [ "$owner" = "{run_id}" ] || exit 0
+  case "$pid" in ''|0*|*[!0-9]*) exit 2;; esac
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    if tr '\\0' '\\n' < /proc/"$pid"/environ 2>/dev/null | grep -Fqx 'REMOTE_RUN_TAG={tag}'; then
+    if grep -zFqx 'REMOTE_RUN_TAG={tag}' /proc/"$pid"/environ 2>/dev/null &&
+       grep -zFqx 'REMOTE_RUN_ID={run_id}' /proc/"$pid"/environ 2>/dev/null; then
       kill -TERM -- -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
       sleep 2
       kill -KILL -- -"$pid" 2>/dev/null || true
@@ -139,10 +153,10 @@ def remote_status(directory: str, slot_root: str | None) -> str:
         "  slot_rc=5\n"
         "fi\n"
         "found=no\n"
-        f"for p in {JOB_DIR}/{TAG_PREFIX}*.pid; do\n"
+        f'for p in "{JOB_DIR}"/{TAG_PREFIX}*.pid; do\n'
         '  [ -f "$p" ] || continue\n'
         "  found=yes\n"
-        '  pid=$(cat "$p" 2>/dev/null || true)\n'
+        '  read -r pid owner < "$p" || true\n'
         '  echo "pid-file $(basename "$p") pid=${pid:-?}"\n'
         "  [ -n \"$pid\" ] && tr '\\0' ' ' < /proc/\"$pid\"/cmdline 2>/dev/null | head -c 300 && echo\n"
         "done\n"
@@ -152,13 +166,18 @@ def remote_status(directory: str, slot_root: str | None) -> str:
 
 
 def remote_kill_orphans() -> str:
-    return f"""killed=0
-for p in {JOB_DIR}/{TAG_PREFIX}*.pid; do
+    return f"""[ -d "{JOB_DIR}" ] || exit 0
+{JOB_LOCK}
+killed=0
+for p in "{JOB_DIR}"/{TAG_PREFIX}*.pid; do
   [ -f "$p" ] || continue
   tag=$(basename "$p" .pid)
-  pid=$(cat "$p" 2>/dev/null || true)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    if tr '\\0' '\\n' < /proc/"$pid"/environ 2>/dev/null | grep -Fqx "REMOTE_RUN_TAG=$tag"; then
+  read -r pid owner < "$p" || true
+  case "$pid" in ''|0*|*[!0-9]*) continue;; esac
+  if kill -0 "$pid" 2>/dev/null; then
+    if grep -zFqx "REMOTE_RUN_TAG=$tag" /proc/"$pid"/environ 2>/dev/null &&
+       {{ [ -z "$owner" ] || grep -zFqx "REMOTE_RUN_ID=$owner" /proc/"$pid"/environ 2>/dev/null; }}; then
+      grep -Eq '^PPid:[[:space:]]+1$' /proc/"$pid"/status 2>/dev/null || continue
       kill -TERM -- -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
       sleep 2
       kill -KILL -- -"$pid" 2>/dev/null || true
@@ -221,11 +240,11 @@ def stream(host: str, command: str, log_path: Path) -> int:
                 process.wait()
 
 
-def stop(host: str, tag: str) -> None:
+def stop(host: str, tag: str, run_id: str) -> None:
     # Best effort: a dead channel is not a reason to lose the command's exit
     # code, but the failure is printed instead of swallowed.
     try:
-        result = ssh(host, remote_stop(tag))
+        result = ssh(host, remote_stop(tag, run_id))
     except RemoteRunError as error:
         print(f"WARN  не вдалося прибрати віддалену групу: {error}", file=sys.stderr)
         return
@@ -320,8 +339,9 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
-    job = remote_job(tag, args.dir, args.timeout, args.command)
-    stop_cmd = remote_stop(tag)
+    run_id = secrets.token_hex(16)
+    job = remote_job(tag, args.dir, args.timeout, args.command, run_id)
+    stop_cmd = remote_stop(tag, run_id)
     if args.dry_run:
         print(f"REMOTE_HOST={args.host}")
         print(f"REMOTE_TAG={tag}")
@@ -353,7 +373,7 @@ def main(argv: list[str]) -> int:
             print("remote-run: локальний сигнал — гашу віддалену групу", file=sys.stderr)
             return 130
     finally:
-        stop(args.host, tag)
+        stop(args.host, tag, run_id)
         signal.signal(signal.SIGINT, old_int)
         signal.signal(signal.SIGTERM, old_term)
 

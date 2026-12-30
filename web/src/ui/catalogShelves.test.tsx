@@ -6,6 +6,7 @@
  * snapshot TTL (offline start from the last snapshot with an honest note)
  * and the explicit refresh.
  */
+import * as indexes from './catalogIndexes'
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +72,8 @@ const fourreadHome: ParsedCatalog = {
 };
 
 beforeEach(() => {
+  // Exercise these fixture sections only in the served-source configuration.
+  vi.spyOn(indexes, 'fourreadIndexesAvailable').mockReturnValue(true)
   globalThis.indexedDB = new IDBFactory();
   setUiLocale("uk");
   vi.spyOn(api, "workFeed").mockResolvedValue(page);

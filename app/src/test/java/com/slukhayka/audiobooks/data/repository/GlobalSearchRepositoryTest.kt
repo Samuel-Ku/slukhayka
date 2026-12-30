@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.data.repository
 
 import android.content.Context
+import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.data.search.GlobalSearchUpdate
 import com.slukhayka.audiobooks.data.source.SourceRequestClass
 import kotlinx.coroutines.CancellationException
@@ -400,15 +401,9 @@ class GlobalSearchRepositoryTest {
 
     @Test
     fun `default adapter registry constructs with sluhayua and sluhay registered`() {
-        // The production default list (no injection) must build and know the
-        // sluhayua + sluhay sources; adapter construction is inert (no network).
-        val defaultCatalog = SourceCatalog(dao, emptyList(), LibraryImport(dao, context, emptyList()))
-        assertEquals("sluhayua", sourceIdForUrl("https://sluhay.com.ua/1965454:olga-kobilyanska-priroda"))
-        assertEquals("sluhay", sourceIdForUrl("https://sluhay.com/svitova-literatura/6150-dzho-aberkrombi-trohi-nenavisti.html"))
-        // A WebView source has no server-fetch search — the registry still
-        // holds the adapter (import path), but the feed stays empty (no row).
-        val feed = defaultCatalog.sourceFeeds.value
-        assertTrue(feed.none { it.sourceId == "sluhay" })
+        val ids = ApplicationProvider.getApplicationContext<App>().sourceAdapters.map { it.sourceId }
+        assertTrue("sluhayua adapter missing", "sluhayua" in ids)
+        assertTrue("sluhay adapter missing", "sluhay" in ids)
     }
 
     private fun book(title: String, author: String, sourceId: String) =

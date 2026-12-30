@@ -374,4 +374,18 @@ class DuplicateWorkMergerRoomTest {
         assertEquals(2, dao.getAllAudiobooksOnce().size)
         assertTrue(dao.getAllAudiobooksOnce().map { it.id }.containsAll(listOf("local-1", "local-2")))
     }
+
+    @Test
+    fun `a hidden clean row inherits the saved duplicate and favorite`() = runBlocking {
+        seedDuplicatePair()
+        dao.updateLibraryEntryOrigin(CLEAN_ID, "TECHNICAL_OPEN")
+        dao.updateLibraryEntryOrigin(RAW_ID, "EXPLICIT_IMPORT")
+        dao.setFavorite(RAW_ID, true)
+
+        assertEquals(1, merger().mergeOnce())
+        assertEquals(CLEAN_ID, dao.getPersonalAudiobooksOnce().single().id)
+        val entry = requireNotNull(dao.libraryEntryById(CLEAN_ID))
+        assertEquals("EXPLICIT_IMPORT", entry.origin)
+        assertTrue(entry.isFavorite)
+    }
 }

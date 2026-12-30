@@ -348,4 +348,63 @@ class NarrationClaimDoorTest {
         assertEquals(1, dao.getSourcesForBookSync(currentId).size)
     }
 
+
+    @Test
+    fun `same provider variants retain separate tracks and the shared Work stays visible`() = runBlocking {
+        seed()
+        val original = dao.getSourcesForBookSync(siblingId).single()
+        val alternate = original.copy(id = "alt", url = original.url + "-alt")
+        dao.insertSources(listOf(alternate))
+        dao.insertTracks(dao.getTracksForSourceSync(original.id).map {
+            it.copy(id = MetadataAssertions.trackId(alternate.id, it.trackIndex), sourceId = alternate.id,
+                url = it.url + "?alt")
+        })
+        val writes = mutableListOf<String>()
+        val store = object : com.slukhayka.audiobooks.data.listening.WorkRelationshipsStore {
+            override suspend fun fetchDocument(documentId: String): Map<String, Any>? = null
+            override suspend fun writeDocument(documentId: String, fields: Map<String, Any>): Boolean {
+                writes += documentId
+                return true
+            }
+            override suspend fun readServerUpdatedAtMs(documentId: String, expectedFields: Map<String, Any>): Long? = null
+        }
+        val listener = com.slukhayka.audiobooks.data.identity.FakeListenerIdentity(kotlin.random.Random(42),
+            com.slukhayka.audiobooks.data.identity.ListenerProfile("listener-1", "Нік"))
+        val sync = com.slukhayka.audiobooks.data.listening.WorkRelationshipsSync(listener, store)
+        val imports = LibraryImport(dao, context, emptyList(), workRelationshipsSync = sync,
+            writeBatchRunner = { block -> db.withTransaction { block() } })
+        assertNotNull(imports.claimSameNarration(currentId, siblingId, "Степан Бандура"))
+        assertTrue(writes.isEmpty())
+        val variants = dao.getSourcesForBookSync(currentId).filter { it.type == original.type }
+        assertEquals(2, variants.size)
+        for (source in variants) {
+            val tracks = dao.getTracksForSourceSync(source.id)
+            assertEquals(3, tracks.size)
+            assertTrue(tracks.all { it.url.endsWith("?alt") == (source.url == alternate.url) })
+        }
+    }
+
+    @Test
+    fun `rescan and recovery close streams even when hashing fails`() = runBlocking {
+        val tree = "content://tree/close-test"
+        val streams = mutableListOf<java.io.InputStream>()
+        fun file(fail: Boolean) = LocalAudioEntry("01.mp3", null, uri = "content://test/local") {
+            object : java.io.ByteArrayInputStream(ByteArray(32) { 7 }) {
+                override fun read(buffer: ByteArray, off: Int, len: Int): Int {
+                    if (fail) throw java.io.IOException("read failed")
+                    return super.read(buffer, off, len)
+                }
+                override fun close() { streams.remove(this) }
+            }.also { streams.add(it) }
+        }
+        val plan = ImportPlanner.buildPlan(SourceRef.Folder(tree, "Книга", LocalFolderGrouping.ONE_BOOK), listOf(file(false)))
+        assertEquals(1, libraryImport.applyImportPlan(plan).booksImported)
+        val book = dao.getAudiobooksBySourceTree(tree).single()
+        libraryImport.rescanAudioEntries(listOf(file(false)), tree)
+        assertTrue(streams.isEmpty())
+        val uri = android.net.Uri.parse("content://test/picked.mp3")
+        org.robolectric.Shadows.shadowOf(context.contentResolver).registerInputStream(uri, file(true).openStream())
+        assertEquals(1, libraryImport.recoverLocalAccessWithFile(book.id, uri).skippedFiles)
+        assertTrue(streams.isEmpty())
+    }
 }

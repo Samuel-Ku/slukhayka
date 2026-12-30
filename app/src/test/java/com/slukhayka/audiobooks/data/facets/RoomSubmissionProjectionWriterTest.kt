@@ -363,7 +363,7 @@ class RoomSubmissionProjectionWriterTest {
 
     @Test
     fun `the submitted edition keeps its narrator and observed chapter count`() = runBlocking {
-        writer.apply(listOf(publication("https://www.youtube.com/playlist?list=PLking1")))
+        writer.apply(listOf(publication("https://www.youtube.com/playlist?list=PLking1").copy(durationSeconds = 780L)))
         val work = dao.findWorkByMergeKey(MergeKey.keyFor("Острів Дума", "Стівен Кінг"))!!
         val edition = dao.getEditionById(
             com.slukhayka.audiobooks.data.EditionId.forBook(
@@ -375,6 +375,8 @@ class RoomSubmissionProjectionWriterTest {
         assertTrue(edition != null)
         assertEquals("Сергій Філатов", edition!!.narrator)
         assertEquals(2, edition.totalChapters)
+        assertEquals(780L, edition.totalDurationSeconds)
+        assertEquals(1_000L, edition.addedAt)
     }
     @Test
     fun `retry fills a missing track without replacing downloads or listening anchors`() = runBlocking {

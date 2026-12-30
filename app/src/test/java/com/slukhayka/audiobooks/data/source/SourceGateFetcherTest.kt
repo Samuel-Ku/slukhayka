@@ -18,9 +18,9 @@ class SourceGateFetcherTest {
 
     private class FakeTransport(var body: String) : HttpFetcher() {
         var calls = 0
-        override fun getText(url: String): String {
+        override fun getTextResult(url: String): Pair<Int, String> {
             calls++
-            return body
+            return 200 to body
         }
     }
 
@@ -46,6 +46,20 @@ class SourceGateFetcherTest {
     }
 
     private val url = "https://a.example/search"
+
+    @Test
+    fun `the same gate on a source host spends just one token`() = runTest {
+        val gate = SourceRequestGate()
+        val transport = object : HttpFetcher(sourceGate = gate) {
+            override fun getText(url: String): String = error("Would re-enter the gate")
+            override fun getTextResult(url: String) = 200 to "body"
+        }
+        val fetcher = SourceGateFetcher(transport, gate) {
+            SourceRequestProfile(SourceRequestClass.LISTENER_ACTION, 0L)
+        }
+        assertEquals("body", fetcher.getText("https://sluhay.com.ua/book", SourceEndpoint.SEARCH))
+        assertEquals(1L, gate.requestsByClass()[SourceRequestClass.LISTENER_ACTION])
+    }
 
     @Test
     fun `the declared listener class waits out a dry spell and then fetches`() = runTest {

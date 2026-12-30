@@ -2,6 +2,7 @@ import dataclasses
 import json
 import subprocess
 import unittest
+from unittest.mock import Mock
 from scripts.crash_diagnosis import diagnosis_prompt, parse_model_diagnosis, validate_diagnosis, verify_diagnosis_red_loop
 from scripts.crash_tracer import normalize_group
 
@@ -16,12 +17,12 @@ def safe_group():
 
 def proven(**overrides):
     value = {
-        "red_command": "./gradlew :app:testDebugUnitTest --tests ExampleTest",
+        "red_command": "./gradlew :app:testDebugUnitTest --tests example.ExampleTest.test_regression",
         "red_exit_code": 1,
         "reproduction": "Open the minimal synthetic fixture.",
         "hypotheses": ["A", "B", "C"],
         "evidence": ["test failed before fix"],
-        "regression_test": "ExampleTest",
+        "regression_test": "example.ExampleTest.test_regression",
         "cleanup_plan": "Remove temporary instrumentation.",
     }
     value.update(overrides)
@@ -42,18 +43,32 @@ class CrashDiagnosisTest(unittest.TestCase):
 
         def red_run(args, **kwargs):
             received.append((args, kwargs))
-            return subprocess.CompletedProcess(args, returncode=1)
+            return subprocess.CompletedProcess(args, returncode=1, stdout="example.ExampleTest > test_regression FAILED\n1 test completed, 1 failed\n")
 
         verdict = verify_diagnosis_red_loop(proven(), run=red_run)
 
         self.assertEqual("ready-for-agent", verdict.status)
-        self.assertEqual(["./gradlew", ":app:testDebugUnitTest", "--tests", "ExampleTest"], received[0][0])
+        self.assertEqual(["./gradlew", ":app:testDebugUnitTest", "--tests", "example.ExampleTest.test_regression"], received[0][0])
         self.assertFalse(received[0][1]["shell"])
 
     def test_green_or_unsafe_command_never_becomes_ready(self):
         green = lambda args, **kwargs: subprocess.CompletedProcess(args, returncode=0)
         self.assertEqual("needs-triage", verify_diagnosis_red_loop(proven(), run=green).status)
-        self.assertEqual("needs-triage", verify_diagnosis_red_loop(proven(red_command="rm -rf x"), run=green).status)
+        spy = Mock(side_effect=AssertionError("unsafe command ran"))
+        for command in ("rm -rf x", "./gradlew :app:testDebugUnitTest --tests example.ExampleTest.test_regression assemble"):
+            self.assertEqual("needs-triage", verify_diagnosis_red_loop(proven(red_command=command), run=spy).status)
+        spy.assert_not_called()
+
+    def test_runner_and_discovery_errors_are_not_regression_failures(self):
+        for command, output in (
+            ("python3 -m unittest example.ExampleTest.test_regression", "ERROR: unittest.loader._FailedTest"),
+            ("./gradlew :app:testDebugUnitTest --tests example.ExampleTest.test_regression", "configuration failed"),
+            ("./gradlew :app:testDebugUnitTest --tests example.ExampleTest.test_regression",
+             "example.Other > test_regression FAILED\n1 test completed, 1 failed"),
+        ):
+            run = Mock(return_value=subprocess.CompletedProcess([], 1, stdout=output, stderr=output))
+            self.assertEqual("needs-triage", verify_diagnosis_red_loop(proven(red_command=command), run=run).status)
+            run.assert_called_once()
 
     def test_prompt_revalidates_the_allowlisted_group_and_never_accepts_prose(self):
         group = safe_group()
@@ -61,6 +76,7 @@ class CrashDiagnosisTest(unittest.TestCase):
 
         self.assertIn('"fingerprint": "' + group["fingerprint"], prompt)
         self.assertNotIn("https://", prompt)
+        self.assertNotIn("red_exit_code", prompt)
         self.assertEqual(proven(), parse_model_diagnosis(json.dumps(proven())))
         with self.assertRaises(ValueError):
             parse_model_diagnosis("Here is the result: " + json.dumps(proven()))

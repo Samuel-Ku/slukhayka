@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.data.ingest
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.slukhayka.audiobooks.data.metadata.SharedBookMetaStore
 import com.slukhayka.audiobooks.data.metadata.SubmissionAccessMode
 import com.slukhayka.audiobooks.data.metadata.SubmissionChapter
@@ -20,6 +22,11 @@ class SubmissionPublisher(
     private val policy: SubmissionPolicy,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
+
+    // All incoming links share the device budget, even across publisher instances.
+    private companion object {
+        val budgetLock = Mutex()
+    }
 
     enum class Result {
         /** The verified, budgeted, non-duplicate document was published. */
@@ -53,13 +60,13 @@ class SubmissionPublisher(
         channelId: String,
         sourceId: String,
         submitterId: String
-    ): Result {
+    ): Result = budgetLock.withLock {
         val decision = policy.decide(sourceId, url, submitterId)
-        if (!decision.allowed) return refusedResult(decision.reason)
+        if (!decision.allowed) return@withLock refusedResult(decision.reason)
         val result = assembleAndPublish(url, metadataJson, channelId, sourceId, submitterId)
         // A published listener submission spends one daily-budget slot.
         if (result == Result.PUBLISHED) policy.consume(submitterId)
-        return result
+        result
     }
 
     /**
@@ -170,9 +177,9 @@ class SubmissionPublisher(
         sourceId: String,
         submitterId: String,
         verifiedAt: Long
-    ): Result {
-        if (policy.remainingToday(submitterId) <= 0) return Result.DAILY_LIMIT_REACHED
-        if (sharedStore.getSubmission(url.trim()) != null) return Result.ALREADY_PUBLISHED
+    ): Result = budgetLock.withLock {
+        if (policy.remainingToday(submitterId) <= 0) return@withLock Result.DAILY_LIMIT_REACHED
+        if (sharedStore.getSubmission(url.trim()) != null) return@withLock Result.ALREADY_PUBLISHED
 
         val result = assembleAndPublish(
             url = url,
@@ -184,7 +191,7 @@ class SubmissionPublisher(
         )
         // A publication really made on this day spends this day's slot.
         if (result == Result.PUBLISHED) policy.consume(submitterId)
-        return result
+        result
     }
 
     /**
@@ -257,16 +264,16 @@ class SubmissionPublisher(
         coverUrl: String?,
         description: String?,
         submitterId: String
-    ): Result {
+    ): Result = budgetLock.withLock {
         val decision = policy.decideMetadataOnly(url, submitterId)
         if (!decision.allowed) {
-            return when (decision.reason) {
+            return@withLock when (decision.reason) {
                 SubmissionPolicy.Reason.DAILY_LIMIT_REACHED -> Result.DAILY_LIMIT_REACHED
                 SubmissionPolicy.Reason.ALREADY_PUBLISHED -> Result.ALREADY_PUBLISHED
                 else -> Result.NOT_VERIFIED
             }
         }
-        if (title.isBlank()) return Result.METADATA_FAILED
+        if (title.isBlank()) return@withLock Result.METADATA_FAILED
 
         // Moderation T1 (#834) — the TG preview also becomes a CANDIDATE; the
         // app never writes catalog_cards. There is no playback to verify, so
@@ -276,8 +283,8 @@ class SubmissionPublisher(
         val canonical = SubmissionUrlCanonicalizer.canonicalOrSelf(url)
         // #836 — the blocklist is checked BEFORE the queue: a rejected link
         // never becomes a candidate again, in any URL shape.
-        if (sharedStore.getRejectedSubmission(canonical) != null) return Result.REJECTED
-        if (sharedStore.getCandidate(canonical) != null) return Result.ALREADY_PUBLISHED
+        if (sharedStore.getRejectedSubmission(canonical) != null) return@withLock Result.REJECTED
+        if (sharedStore.getCandidate(canonical) != null) return@withLock Result.ALREADY_PUBLISHED
         val candidate = SubmissionCandidateFactory.createMetadataOnly(
             url = url,
             canonical = canonical,
@@ -289,9 +296,9 @@ class SubmissionPublisher(
             coverUrl = coverUrl,
             sourceId = TELEGRAM_SOURCE_ID,
             metadataJson = description?.let(::descriptionJson)
-        ) ?: return Result.METADATA_FAILED
-        if (!sharedStore.enqueueCandidate(candidate)) return Result.METADATA_FAILED
+        ) ?: return@withLock Result.METADATA_FAILED
+        if (!sharedStore.enqueueCandidate(candidate)) return@withLock Result.METADATA_FAILED
         policy.consume(submitterId)
-        return Result.PUBLISHED
+        Result.PUBLISHED
     }
 }

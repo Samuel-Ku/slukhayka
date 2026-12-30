@@ -54,6 +54,7 @@ internal object CtaRadiusGuard {
      * button by line number.
      */
     const val CHIP_TAG = "feed_sort"
+    private val TEST_TAG = Regex("""\.\s*testTag\s*\(\s*(" *")\s*\)""")
 
     /**
      * Every `action`/`quietAction` slot body of an [EmptyStatePanel] call in
@@ -153,7 +154,10 @@ internal object CtaRadiusGuard {
             val arguments = masked.substring(open + 1, close)
             val literal = PILL_LITERAL.find(arguments) ?: return@mapNotNull null
             val original = source.substring(open + 1, close)
-            if (original.contains("\"$CHIP_TAG\"")) return@mapNotNull null
+            val isChip = TEST_TAG.findAll(arguments).any { tag ->
+                original.substring(tag.groups[1]!!.range) == "\"$CHIP_TAG\""
+            }
+            if (isChip) return@mapNotNull null
             Violation(
                 file,
                 "${match.groupValues[1]} call",

@@ -60,4 +60,13 @@ class FirestoreReviewWriteTaskTest {
         source.setResult(null)
         assertTrue(result.isCancelled)
     }
+
+    @Test
+    fun `a pending narration is accepted without waiting but an immediate rejection fails`() {
+        val source = TaskCompletionSource<Void?>()
+        assertTrue(source.task.acceptedForNarration())
+        source.setException(IllegalStateException("rejected"))
+        assertFalse(source.task.acceptedForNarration())
+        assertTrue(TaskCompletionSource<Void?>().apply { setResult(null) }.task.acceptedForNarration())
+    }
 }

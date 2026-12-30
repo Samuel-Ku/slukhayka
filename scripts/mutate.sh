@@ -259,9 +259,9 @@ fi
 git -C "$repo_root" rev-parse --verify HEAD >/dev/null 2>&1 ||
   refuse "no commit at HEAD in $repo_root"
 
-# The rollback restores tracked files to the index, so anything already changed
-# would be lost — and a mutation mixed with working edits proves nothing anyway.
-dirty=$(git -C "$repo_root" status --porcelain)
+# Mixing a mutation with working edits proves nothing.
+dirty=$(git -C "$repo_root" status --porcelain --untracked-files=all) ||
+  refuse "cannot verify worktree status"
 if [[ -n $dirty ]]; then
   printf '%s\n' "mutate.sh: the worktree is dirty; commit or stash first so the mutation cannot mix with your edits:" >&2
   printf '%s\n' "$dirty" >&2
@@ -332,8 +332,11 @@ finalize() {
   fi
 
   if [[ $guard -eq 1 ]]; then
-    git -C "$repo_root" checkout -- . >/dev/null 2>&1 || true
-    git -C "$repo_root" clean -fdq -- . >/dev/null 2>&1 || true
+    # Reverse only our patch. Never discard concurrent edits to other paths.
+    if ! git -C "$repo_root" apply --reverse -- "$scratch/mutation.patch"; then
+      all_restored=0
+      note "RESTORE FAILED: could not reverse the mutation patch"
+    fi
 
     files_tsv=$scratch/files.tsv
     : > "$files_tsv"
@@ -353,7 +356,10 @@ finalize() {
       printf '%s\t%s\t%s\n' "$path" "$before" "$after" >> "$files_tsv"
       index=$((index + 1))
     done
-    leftover=$(git -C "$repo_root" status --porcelain -uall)
+    if ! leftover=$(git -C "$repo_root" status --porcelain -uall); then
+      all_restored=0
+      note "cannot verify worktree status after rollback"
+    fi
     if [[ -n $leftover ]]; then
       all_restored=0
       printf '%s\n' "mutate.sh: the worktree is still dirty after the rollback:" >&2
@@ -423,7 +429,7 @@ if [[ $runner_kind == python ]]; then
   task="python3 -m unittest $test_class"
   partition=script-tests
 else
-  test_path="app/src/test/java/${test_class//./\/}.kt"
+  test_path="app/src/test/java/$(printf '%s' "$test_class" | tr '.' '/').kt"
   [[ -f "$repo_root/$test_path" ]] ||
     refuse "no test source for $test_class (expected $test_path)"
 
@@ -476,13 +482,15 @@ PY
   artifact_relative=$results_relative
 fi
 
-apply_error=$(git -C "$repo_root" apply --check -- "$patch_file" 2>&1) ||
+# Keep the exact input for rollback even if the caller replaces the patch.
+cp -- "$patch_file" "$scratch/mutation.patch" || refuse "cannot save mutation patch"
+apply_error=$(git -C "$repo_root" apply --check -- "$scratch/mutation.patch" 2>&1) ||
   refuse "the patch does not apply cleanly: $apply_error"
 
 touched=()
 while IFS= read -r path; do
   [[ -n $path ]] && touched+=("$path")
-done < <(git -C "$repo_root" apply --numstat -- "$patch_file" | awk -F'\t' 'NF >= 3 { print $3 }')
+done < <(git -C "$repo_root" apply --numstat -- "$scratch/mutation.patch" | awk -F'\t' 'NF >= 3 { print $3 }')
 [[ ${#touched[@]} -gt 0 ]] || refuse "the patch touches no files"
 
 index=0
@@ -496,7 +504,7 @@ while [[ $index -lt ${#touched[@]} ]]; do
   index=$((index + 1))
 done
 
-patch_sha=$(sha256_of "$patch_file")
+patch_sha=$(sha256_of "$scratch/mutation.patch")
 branch=$(git -C "$repo_root" rev-parse --abbrev-ref HEAD 2>/dev/null || printf '')
 head=$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || printf '')
 run_id=$(date -u +%Y%m%dT%H%M%SZ)-$$
@@ -505,8 +513,8 @@ mutation_name=${mutation_name%.patch}
 mutation_name=${mutation_name%.diff}
 
 guard=1
-git -C "$repo_root" apply -- "$patch_file" ||
-  refuse "git apply failed after --check passed; nothing was left modified"
+git -C "$repo_root" apply -- "$scratch/mutation.patch" ||
+  { guard=0; refuse "git apply failed after --check passed"; }
 record=1
 
 artifact_path=$repo_root/$artifact_relative/TEST-$test_class.xml

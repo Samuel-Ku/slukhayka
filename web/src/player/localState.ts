@@ -41,6 +41,14 @@ export function listeningStateKey(editionId: string): string {
 export class BrowserStorage implements StorageLike {
   constructor(private readonly storage: Storage) {}
 
+  get length(): number {
+    return this.storage.length
+  }
+
+  key(index: number): string | null {
+    return this.storage.key(index)
+  }
+
   getItem(key: string): string | null {
     return this.storage.getItem(key)
   }

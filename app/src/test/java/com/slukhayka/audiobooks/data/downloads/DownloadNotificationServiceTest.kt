@@ -44,6 +44,22 @@ class DownloadNotificationServiceTest {
     }
 
     @Test
+    fun `a sub MiB download shows the same percentage in text and bar`() {
+        val controller = startDownload("small", 1)
+        controller.withIntent(
+            intent(DownloadNotificationService.ACTION_UPDATE)
+                .putExtra("completed", 1)
+                .putExtra("total", 2)
+                .putExtra("total_bytes", 512L * 1024)
+        ).startCommand(0, 2)
+
+        val extras = checkNotNull(latestNotification()).extras
+        assertEquals(50, extras.getInt(Notification.EXTRA_PROGRESS))
+        assertTrue(extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("50%"))
+        controller.destroy()
+    }
+
+    @Test
     fun `timeout stops foreground and service and leaves the system-stopped notification`() {
         val controller = startDownload(bookId = "book-timeout", startId = 11)
         val service = controller.get()

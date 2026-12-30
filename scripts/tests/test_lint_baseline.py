@@ -125,6 +125,13 @@ class SerializeTest(unittest.TestCase):
             '    </issue>\n',
         )
 
+    def test_locationless_entry_round_trips_beside_a_regular_entry(self):
+        subject = lb.Entry(issue_id="NoFile", message="x > y", error_lines=(), locations=())
+        block = lb.serialize_entry(subject)
+        self.assertEqual(subject, lb.entry_from_xml(lb.ET.fromstring(block)))
+        raw = synthetic_baseline([block, raw_entry("UseKtx")])
+        self.assertEqual([block, raw_entry("UseKtx")], lb.parse_baseline_text(raw).blocks)
+
     def test_multiple_locations_are_siblings(self):
         subject = lb.Entry(
             issue_id="IconDuplicates",

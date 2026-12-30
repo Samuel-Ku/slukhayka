@@ -67,8 +67,8 @@ class CuratedSeedTest {
         assertEquals(3, store.writes.size)
         assertEquals(
             listOf(
-                "seed:https://4read.org/xfsearch/cikl/epoha-bozhevillja",
-                "seed:https://4read.org/xfsearch/cikl/pervyj-zakon",
+                "seed:https:%2F%2F4read.org%2Fxfsearch%2Fcikl%2Fepoha-bozhevillja",
+                "seed:https:%2F%2F4read.org%2Fxfsearch%2Fcikl%2Fpervyj-zakon",
                 "seed:відьмак"
             ),
             store.writes.map { it.first }.sorted()

@@ -100,13 +100,18 @@ export function decodePublishedCollection(document: Record<string, unknown> | nu
   const title = cleanCollectionTitle(rawTitle)
   if (title === '') return null
 
-  const bookIds = stringList(document['bookIds']).slice(0, CollectionLimits.MAX_BOOKS)
-  // Parallel and positionally aligned: a short list is padded, a long one
-  // truncated — a reason can never attach to the wrong book.
-  const cleanedReasons = stringList(document['reasons'])
-    .map((reason) => cleanCollectionReason(reason))
-    .slice(0, CollectionLimits.MAX_BOOKS)
-  const reasons = bookIds.map((_, index) => cleanedReasons[index] ?? '')
+  const rawIds = Array.isArray(document['bookIds']) ? document['bookIds'] : []
+  const rawReasons = Array.isArray(document['reasons']) ? document['reasons'] : []
+  const bookIds: string[] = []
+  const reasons: string[] = []
+  for (const [index, rawId] of rawIds.entries()) {
+    const bookId = rawNonBlankString(rawId)
+    if (bookId === null) continue
+    const reason = rawReasons[index]
+    bookIds.push(bookId)
+    reasons.push(cleanCollectionReason(typeof reason === 'string' ? reason : null))
+    if (bookIds.length === CollectionLimits.MAX_BOOKS) break
+  }
 
   return {
     authorId,
@@ -152,11 +157,6 @@ function decodePublishedCollectionItem(entry: unknown): PublishedCollectionItem 
 function rawNonBlankString(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   return raw.trim() === '' ? null : raw
-}
-
-function stringList(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  return raw.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
 }
 
 function wholeNumber(raw: unknown): number | null {

@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = Application::class)
 class ListenShelvesModuleTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val books = MutableSharedFlow<List<LibraryBook>>(replay = 1)

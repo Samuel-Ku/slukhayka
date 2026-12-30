@@ -254,6 +254,19 @@ interface AudiobookDao {
     )
     suspend fun durationCandidates(legacySeconds: Long, whitespace: String, limit: Int): List<BookRow>
 
+    // A nonblank key requires both links. Keep the old audiobook scan order
+    // because equal source IDs resolve through the first matching row.
+    @Query(
+        BOOK_COLUMNS + """
+            FROM works w
+            JOIN library_entries le ON le.workId = w.id
+            JOIN audiobooks a ON a.id = le.id
+            WHERE w.mergeKey = :mergeKey AND a.id != :failedBookId
+            ORDER BY a.rowid
+        """
+    )
+    suspend fun getPlaybackSiblings(mergeKey: String, failedBookId: String): List<BookRow>
+
     // Start from works so only linked books can match either identity.
     @Query(
         BOOK_COLUMNS + """

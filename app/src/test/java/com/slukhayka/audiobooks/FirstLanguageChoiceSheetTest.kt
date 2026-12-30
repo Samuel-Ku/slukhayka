@@ -59,7 +59,7 @@ class FirstLanguageChoiceSheetTest {
     }
 
     @Test
-    fun `asks the question, lists every content language and all actions`() {
+    fun `asks the question, lists every content language and both actions`() {
         setContent()
 
         compose.onNodeWithText(text(R.string.first_language_choice_welcome)).assertExists()
@@ -75,7 +75,7 @@ class FirstLanguageChoiceSheetTest {
     }
 
     @Test
-    fun `all languages action answers with the empty selection`() {
+    fun `Uusi action answers with the empty selection`() {
         var done: Set<String>? = null
         setContent(onDone = { done = it })
 
@@ -110,7 +110,7 @@ class FirstLanguageChoiceSheetTest {
     }
 
     @Test
-    fun `everything left on means all languages - the empty selection`() {
+    fun `everything left on means Uusi - the empty selection`() {
         var done: Set<String>? = null
         setContent(onDone = { done = it })
 

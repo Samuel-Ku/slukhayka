@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 
 /** #1810 — the system door works on minSdk 24 and its channel branch is real. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class NotificationSystemSettingsIntentTest {
 
     private val context: Context

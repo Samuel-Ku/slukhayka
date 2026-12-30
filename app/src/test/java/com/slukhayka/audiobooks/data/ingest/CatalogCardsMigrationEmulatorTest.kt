@@ -86,7 +86,7 @@ class CatalogCardsMigrationEmulatorTest {
         clear("pending_submissions")
 
         cards.forEachIndexed { index, card ->
-            write("catalog_cards", "card-$index", card.filterValues { it is String }.mapValues { it.value as String })
+            write("catalog_cards", "card-$index", card)
         }
         val cardsBefore = count("catalog_cards")
         val queueBefore = count("pending_submissions")

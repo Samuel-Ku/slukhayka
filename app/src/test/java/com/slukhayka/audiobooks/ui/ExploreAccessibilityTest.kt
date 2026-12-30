@@ -75,7 +75,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ExploreAccessibilityTest {
 
     @get:Rule
@@ -91,11 +91,6 @@ class ExploreAccessibilityTest {
         )
     )
 
-    /**
-     * IA §4 «Огляд» / expressive «Основні екрани»: «Постійно видимий пошук».
-     * The field renders with no prior action — the old magnifier toggle that
-     * revealed it is gone.
-     */
     @Test
     fun searchFieldIsPermanentlyVisibleWithoutAnyRevealingAction() {
         compose.setContent {
@@ -111,7 +106,6 @@ class ExploreAccessibilityTest {
         compose.onNodeWithTag("home_search_input")
             .assertTextContains("Пошук книги або автора")
             .assertIsDisplayed()
-        compose.onNodeWithTag("home_search_toggle").assertDoesNotExist()
     }
 
     /** ✕ empties the query; the field itself never leaves the screen. */

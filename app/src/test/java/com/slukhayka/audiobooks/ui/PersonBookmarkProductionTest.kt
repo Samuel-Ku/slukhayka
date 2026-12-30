@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
  * 5. Correct kind/id separation for AUTHOR vs NARRATOR
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class PersonBookmarkProductionTest {
 
     @get:Rule

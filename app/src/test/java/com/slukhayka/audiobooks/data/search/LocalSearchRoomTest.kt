@@ -2,6 +2,7 @@ package com.slukhayka.audiobooks.data.search
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookDao
@@ -675,19 +676,21 @@ class LocalSearchRoomTest {
             "Тіні забутих предків" to "тіні забутих предків|михайло коцюбинський"
         )
         // Scale distractors use the ordinary mirror/index write door; no search stub.
-        for (i in 0 until 10_000) {
-            val title = "Каталогова історія $i"
-            val author = if (i < 60) "Кобсар Автор $i" else "Автор каталогу $i"
-            val key = MergeKey.keyFor(title, author)
-            dao.upsertWorkWithSource(
-                com.slukhayka.audiobooks.data.db.WorkEntity(
-                    id = key, mergeKey = key, title = title, author = author, addedAt = i.toLong()
-                ),
-                com.slukhayka.audiobooks.data.db.WorkSourceEntity(
-                    id = "$key|t1", workId = key, sourceId = "t1",
-                    sourceUrl = "https://t1.example/filler/$i", addedAt = i.toLong()
+        db.withTransaction {
+            for (i in 0 until 10_000) {
+                val title = "Каталогова історія $i"
+                val author = if (i < 60) "Кобсар Автор $i" else "Автор каталогу $i"
+                val key = MergeKey.keyFor(title, author)
+                dao.upsertWorkWithSource(
+                    com.slukhayka.audiobooks.data.db.WorkEntity(
+                        id = key, mergeKey = key, title = title, author = author, addedAt = i.toLong()
+                    ),
+                    com.slukhayka.audiobooks.data.db.WorkSourceEntity(
+                        id = "$key|t1", workId = key, sourceId = "t1",
+                        sourceUrl = "https://t1.example/filler/$i", addedAt = i.toLong()
+                    )
                 )
-            )
+            }
         }
         val cases = listOf(
             Triple("Кобзар", "Кобзар", 1),

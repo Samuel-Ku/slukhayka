@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
  * readable passes, and a fix that merely moves the value around does not.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-w411dp-h891dp-420dpi", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w411dp-h891dp-420dpi", sdk = [36])
 class SettingsMiniPlayerClearanceTest {
 
     @get:Rule

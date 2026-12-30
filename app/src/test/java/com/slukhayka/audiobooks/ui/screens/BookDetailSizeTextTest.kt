@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * absence: `Hidden` draws no text at all.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA")
 class BookDetailSizeTextTest {
 
     @get:Rule

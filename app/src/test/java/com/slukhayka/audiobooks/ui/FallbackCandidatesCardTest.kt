@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * empty offer renders nothing at all.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-w411dp-h2000dp-normal-long-notround-any-420dpi-keyshidden-nonav", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w411dp-h2000dp-normal-long-notround-any-420dpi-keyshidden-nonav", sdk = [36])
 class FallbackCandidatesCardTest {
 
     @get:Rule

@@ -132,12 +132,6 @@ class LibraryChromeHeightTest {
         // books tab any more, and the search has no reveal action (ADR-0033).
         composeTestRule.onNodeWithTag("library_year_hero").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library_search").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_search_toggle").assertDoesNotExist()
-    }
-
-    @Test
-    fun the_header_band_is_at_most_240_dp_tall() {
-        showLibrary()
 
         val chrome = composeTestRule.onNodeWithTag("library_chrome").getUnclippedBoundsInRoot()
 

@@ -21,7 +21,7 @@ import java.util.Locale
  * literals in whatever locale the test host happens to run under.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class FormatTest {
 
     private fun resources(language: String): Resources {

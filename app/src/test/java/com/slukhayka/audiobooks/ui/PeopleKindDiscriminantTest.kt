@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
  * regardless of the interface language.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "en-rUS", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "en-rUS", sdk = [36])
 class PeopleKindDiscriminantTest {
 
     @get:Rule

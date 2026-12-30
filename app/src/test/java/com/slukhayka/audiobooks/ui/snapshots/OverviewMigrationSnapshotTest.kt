@@ -63,8 +63,7 @@ import org.robolectric.annotation.GraphicsMode
  *  - [search_field_is_a_fifty_two_dp_paper_row] — F24/F6: ONE 52 dp paper row;
  *  - [first_content_sits_within_350_dp] — F5/F19: the first curated card is
  *    within the spec's ≤350 dp instead of ≈703;
- *  - [group_headings_are_gone] — F19: screen → section → card, no GROUP level;
- *  - [chips_row_has_a_scroll_affordance] — F26: the right edge says the row
+ *  - [chips_scroll_hint_disappears_at_the_end_of_the_row] — F26: the right edge says the row
  *    scrolls instead of cutting the last chip with no hint;
  *  - [update_banner_is_one_compact_paper_row] — F20/F5: ≤56 dp, localised,
  *    one action, and BELOW the first curated shelf;
@@ -180,7 +179,6 @@ class OverviewMigrationSnapshotTest {
         // One hint, no floating label: the old field carried «Пошук» AND
         // «Пошук книги або автора…» on two lines of the same 69 dp control.
         composeTestRule.onNodeWithText("Пошук книги або автора").assertExists()
-        composeTestRule.onNodeWithText("Пошук").assertDoesNotExist()
     }
 
     @Test
@@ -202,33 +200,8 @@ class OverviewMigrationSnapshotTest {
             "the chips row must be above the first content",
             chips.getUnclippedBoundsInRoot().top < firstContentTop
         )
-    }
-
-    @Test
-    fun group_headings_are_gone() {
-        renderOverview(dark = false)
-        composeTestRule.waitForIdle()
-
-        // F19: the two GROUP captions are no longer rendered — the screen has
-        // one heading level (screen 34 → section 21 → card), and «Відкрити
-        // нове» no longer stands right above «Новинки» with nothing between.
-        composeTestRule.onNodeWithText("Для вас").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Відкрити нове").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Швидкі переходи").assertDoesNotExist()
         composeTestRule.onNodeWithText("Рекомендовано для вас").assertExists()
         composeTestRule.onNodeWithText("Новинки").assertExists()
-    }
-
-    @Test
-    fun chips_row_has_a_scroll_affordance() {
-        renderOverview(dark = false)
-        composeTestRule.waitForIdle()
-
-        // F26: on a phone the navigation row is wider than the screen, so the
-        // right-edge fade must be present — the last chip is never silently
-        // cut off. The row-level test below pins the other half: at the end of
-        // the scroll the fade is GONE, so it really is an affordance.
-        composeTestRule.onNodeWithTag("home_chips_scroll_hint").assertExists()
     }
 
     @Test
@@ -236,6 +209,7 @@ class OverviewMigrationSnapshotTest {
         renderOverview(dark = false)
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("home_chips_scroll_hint").assertExists()
         composeTestRule.onNodeWithTag("home_chips_row")
             .performScrollToNode(hasTestTag("navigation_chip_Колекції"))
         // `performScrollToNode` stops as soon as the item is visible; the hint

@@ -104,11 +104,10 @@ class SearchFieldMeasurementTest {
                 0.5f,
             )
         }
+        assertSharedCornerRadius()
     }
 
-    @Test
-    fun both_roots_draw_the_shared_corner_radius() {
-        renderBoth()
+    private fun assertSharedCornerRadius() {
         val expectedPx = with(composeTestRule.density) {
             PaperInkDimens.SearchFieldRadius.toPx()
         }

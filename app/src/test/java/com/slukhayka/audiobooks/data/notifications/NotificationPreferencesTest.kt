@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * the listener would otherwise have to remember.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class NotificationPreferencesTest {
 
     private lateinit var context: Context

@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 
 /** Spec-51 (#695) — text always, link only while the original is visible. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ForkAttributionBannerTest {
 
     @get:Rule

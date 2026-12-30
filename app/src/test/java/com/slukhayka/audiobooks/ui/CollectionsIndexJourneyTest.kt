@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA-w1000dp-h800dp", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA-w1000dp-h800dp", sdk = [36])
 class CollectionsIndexJourneyTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     @Before @After fun resetHideChoice() {

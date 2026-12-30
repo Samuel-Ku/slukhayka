@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * «Усі» — is now one named checkbox whose label is a live target.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA")
 class ContentLanguageScreenTest {
 
     @get:Rule

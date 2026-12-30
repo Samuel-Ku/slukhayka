@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 
 /** #1811 — both event channels are localized, described and updated by id. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class EventNotificationChannelsTest {
 
     private val cyrillic = Regex("[А-Яа-яІіЇїЄєҐґ]")

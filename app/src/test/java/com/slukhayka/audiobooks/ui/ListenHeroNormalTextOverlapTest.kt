@@ -108,6 +108,7 @@ class ListenHeroNormalTextOverlapTest {
             "the narrator must stay inside the card: narrator.right=${narrator.right} panel.right=${panel.right}",
             narrator.right <= panel.right + 1.dp,
         )
+        assertTrailingLineClearOfPlayButton()
     }
 
     @Test
@@ -128,10 +129,7 @@ class ListenHeroNormalTextOverlapTest {
         assertTrue("the full resume action stays in view", play().bottom <= shortPlay.bottom + 2.dp)
     }
 
-    @Test
-    fun `no trailing line sits inside the play disc rectangle`() {
-        showHeroAtDefaultTextSize()
-
+    private fun assertTrailingLineClearOfPlayButton() {
         val narrator = compose.onNodeWithTag("hero_narrator", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val play = compose.onNodeWithTag("hero_play", useUnmergedTree = true)

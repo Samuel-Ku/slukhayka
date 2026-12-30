@@ -50,7 +50,7 @@ import org.robolectric.annotation.Config
  * that matched nothing was indistinguishable from an empty catalogue.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class FeedEmptyStatesTest {
 
     @get:Rule

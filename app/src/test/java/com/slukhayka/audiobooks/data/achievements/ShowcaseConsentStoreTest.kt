@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * an explicit listener action that raced it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ShowcaseConsentStoreTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class CastTakeoverSeamTest {
 
     private val dispatcher = StandardTestDispatcher()

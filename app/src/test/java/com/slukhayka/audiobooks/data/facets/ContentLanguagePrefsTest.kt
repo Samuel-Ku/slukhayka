@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * surfaces read.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class ContentLanguagePrefsTest {
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
@@ -28,7 +28,7 @@ class ContentLanguagePrefsTest {
     /** Writes a value the way a pre-spec-51 install left it on disk. */
     private fun storeLegacy(context: Context, languages: Set<String>) {
         context.getSharedPreferences("content_language_prefs", Context.MODE_PRIVATE)
-            .edit().putStringSet("content_languages", languages).commit()
+            .edit().clear().putStringSet("content_languages", languages).commit()
     }
 
     @Test

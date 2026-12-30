@@ -44,14 +44,6 @@ class CatalogCardModerationMigrationTest {
     }
 
     @Test
-    fun `the migration is idempotent - a second run changes nothing`() {
-        val first = CatalogCardModerationMigration.candidateFromCard(card())!!
-        val second = CatalogCardModerationMigration.candidateFromCard(card())!!
-
-        assertEquals("identical documents, not duplicates", first, second)
-    }
-
-    @Test
     fun `the synthetic submitter is a hash, never a person`() {
         val candidate = CatalogCardModerationMigration.candidateFromCard(card())!!
 

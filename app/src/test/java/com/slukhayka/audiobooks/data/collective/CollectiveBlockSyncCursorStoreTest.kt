@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * time is NOT mistaken for a revision, and saving removes the stale field.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class CollectiveBlockSyncCursorStoreTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

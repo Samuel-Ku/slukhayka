@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * snapshot test intentionally does not exercise (it renders fixture rows).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class DurationBooksMappingTest {
 
     private fun book(id: String, durationSeconds: Long) = AudiobookEntity(

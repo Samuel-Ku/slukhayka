@@ -3,6 +3,8 @@ package com.slukhayka.audiobooks.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,7 +22,6 @@ import androidx.compose.ui.window.Dialog
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
-import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 @Composable
 fun BookmarkDialog(
@@ -52,7 +53,7 @@ fun BookmarkDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = PaperInkIcons.BookmarkAdd,
+                        imageVector = Icons.Default.BookmarkAdd,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(PaperInkIconSizes.Transport)

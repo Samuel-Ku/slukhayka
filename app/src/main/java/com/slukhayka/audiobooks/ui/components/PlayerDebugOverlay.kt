@@ -14,8 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,7 +35,6 @@ import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.theme.*
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
-import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 @Composable
 fun PlayerDebugOverlay(
@@ -83,7 +81,7 @@ fun PlayerDebugOverlay(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Outlined.BugReport,
+                        imageVector = Icons.Default.BugReport,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(PaperInkIconSizes.Inline)
@@ -108,7 +106,7 @@ fun PlayerDebugOverlay(
                             .semantics { contentDescription = expandDescription }
                     ) {
                         Icon(
-                            imageVector = if (isExpanded) PaperInkIcons.ChevronUp else PaperInkIcons.ChevronDown,
+                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -121,7 +119,7 @@ fun PlayerDebugOverlay(
                             .semantics { contentDescription = closeDescription }
                     ) {
                         Icon(
-                            imageVector = PaperInkIcons.Close,
+                            imageVector = Icons.Default.Close,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -202,7 +200,7 @@ fun PlayerDebugOverlay(
                                         .semantics { contentDescription = copyStreamDescription }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.ContentCopy,
+                                        imageVector = Icons.Default.ContentCopy,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(PaperInkIconSizes.Meta)
@@ -293,7 +291,7 @@ fun PlayerDebugOverlay(
                                             .semantics { contentDescription = copyJournalDescription }
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.ContentCopy,
+                                            imageVector = Icons.Default.ContentCopy,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(PaperInkIconSizes.Meta)
@@ -345,7 +343,7 @@ fun PlayerDebugOverlay(
                                     .semantics { contentDescription = retryDescription }
                             ) {
                                 Icon(
-                                    imageVector = PaperInkIcons.Refresh,
+                                    imageVector = Icons.Default.Refresh,
                                     contentDescription = null,
                                     modifier = Modifier.size(PaperInkIconSizes.Meta)
                                 )

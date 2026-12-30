@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
@@ -105,7 +106,7 @@ import java.util.Locale
 fun ReviewStarsRow(
     rating: Int,
     modifier: Modifier = Modifier,
-    starSize: Int = 16,
+    starSize: Dp = PaperInkIconSizes.CompactDisclosure,
     interactive: Boolean = false,
     onRatingChange: (Int) -> Unit = {}
 ) {
@@ -145,7 +146,7 @@ fun ReviewStarsRow(
 }
 
 @Composable
-private fun StarIcon(filled: Boolean, size: Int, modifier: Modifier = Modifier) {
+private fun StarIcon(filled: Boolean, size: Dp, modifier: Modifier = Modifier) {
     Icon(
         imageVector = if (filled) PaperInkIcons.Star else PaperInkIcons.StarOutline,
         contentDescription = null,
@@ -154,7 +155,7 @@ private fun StarIcon(filled: Boolean, size: Int, modifier: Modifier = Modifier) 
         } else {
             MaterialTheme.colorScheme.secondary
         },
-        modifier = modifier.size(size.dp)
+        modifier = modifier.size(size)
     )
 }
 
@@ -429,7 +430,7 @@ fun NarrationRatingRow(
     modifier: Modifier = Modifier
 ) {
     if (average == null && !canRate) return
-    val starSize = if (compact) 12 else 14
+    val starSize = if (compact) PaperInkIconSizes.DismissBadge else PaperInkIconSizes.Meta
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -614,7 +615,7 @@ private fun NarrationStarScale(rating: Int?, onRate: (Int) -> Unit) {
         for (position in 1..count) {
             StarIcon(
                 filled = position <= shown,
-                size = 30,
+                size = PaperInkIconSizes.Play,
                 modifier = Modifier.testTag("rating_star_$position")
             )
         }
@@ -716,7 +717,7 @@ fun ListenerReviewFormSheet(
             )
             ReviewStarsRow(
                 rating = selectedRating,
-                starSize = 26,
+                starSize = PaperInkIconSizes.RowPlay,
                 interactive = true,
                 onRatingChange = { selectedRating = it },
                 modifier = Modifier.testTag("review_form_stars")

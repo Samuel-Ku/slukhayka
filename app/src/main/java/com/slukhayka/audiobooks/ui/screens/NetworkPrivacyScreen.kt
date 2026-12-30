@@ -48,6 +48,7 @@ import com.slukhayka.audiobooks.data.privacy.PrivacyPrefs
 import com.slukhayka.audiobooks.data.privacy.RouteMode
 import com.slukhayka.audiobooks.data.privacy.RouteResolution
 import com.slukhayka.audiobooks.ui.MainViewModel
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 /**
@@ -101,7 +102,7 @@ fun NetworkPrivacyScreen(
                         imageVector = PaperInkIcons.Shield,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(24.dp)
+                        modifier = Modifier.width(PaperInkIconSizes.Header)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.facets.ContentLanguagePrefs
 import com.slukhayka.audiobooks.data.facets.orderContentLanguages
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 
 /**
@@ -93,7 +94,7 @@ fun ContentLanguageScreen(
                         imageVector = PaperInkIcons.Globe,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(24.dp)
+                        modifier = Modifier.width(PaperInkIconSizes.Header)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(

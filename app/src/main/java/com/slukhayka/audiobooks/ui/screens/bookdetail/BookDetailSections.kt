@@ -764,7 +764,7 @@ fun NarrationRowCard(
             // votes exist (honest absence, ADR-0014).
             if (average != null) {
                 Column(horizontalAlignment = Alignment.End) {
-                    ReviewStarsRow(rating = kotlin.math.round(average).toInt(), starSize = 12)
+                    ReviewStarsRow(rating = kotlin.math.round(average).toInt(), starSize = PaperInkIconSizes.DismissBadge)
                     Text(
                         text = String.format(java.util.Locale.US, "%.1f", average) + " · $voteCount",
                         style = MaterialTheme.typography.labelSmall,

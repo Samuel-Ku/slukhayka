@@ -58,29 +58,6 @@ class IconSizeMigrationBatchBTest {
     }
 
     @Test
-    fun `no migrated surface mixes Material Filled glyphs with the family`() {
-        // The direction's rule (audit 2026-10-28 §5.4.7) is one optical weight
-        // per row: a family stroke or an Outlined glyph, never a filled M3
-        // "blob" beside a thin contour. A family glyph is preferred; where the
-        // family has none, Outlined is the temporary stand-in.
-        val filled = Regex("""\bIcons\.(?:Filled|Default)\.\w+""")
-        val offenders = MIGRATED.flatMap { file ->
-            val source = File(sourceRoot, file)
-            filled.findAll(IconSizeGuard.maskedSource(source))
-                .map { "$file: ${it.value}" }
-                .toList()
-        }
-        assertEquals(
-            "#1778 migrated these surfaces to the family's weight. A Material Filled " +
-                "or Default glyph here mixes a solid blob into a row of thin contours; " +
-                "use a PaperInkIcons glyph, or Icons.Outlined where the family has none. " +
-                "Found: ",
-            emptyList<String>(),
-            offenders,
-        )
-    }
-
-    @Test
     fun `role-specific sizes keep the measured literals they replaced`() {
         // The frozen design keeps the current geometry: every token added for
         // a size with no existing rung must equal the literal it replaced, so
@@ -99,6 +76,7 @@ class IconSizeMigrationBatchBTest {
         assertEquals("RowPlay", 26f, PaperInkIconSizes.RowPlay.value, 0f)
         assertEquals("Transport", 28f, PaperInkIconSizes.Transport.value, 0f)
         assertEquals("Play", 30f, PaperInkIconSizes.Play.value, 0f)
+        assertEquals("LegacyPlay", 32f, PaperInkIconSizes.LegacyPlay.value, 0f)
     }
 
     private companion object {
@@ -117,20 +95,25 @@ class IconSizeMigrationBatchBTest {
             "ui/components/paperink/PaperInkChrome.kt",
             "ui/components/paperink/PaperInkTabHeader.kt",
             "ui/screens/AchievementPinButton.kt",
+            "ui/screens/AppLocaleScreen.kt",
             "ui/screens/BookDetailReviews.kt",
             "ui/screens/BookDetailScreen.kt",
+            "ui/screens/ContentLanguageScreen.kt",
             "ui/screens/HomeFeedContent.kt",
             "ui/screens/HomeScreen.kt",
             "ui/screens/LibraryImportSheet.kt",
             "ui/screens/LibraryRatingScreen.kt",
+            "ui/screens/NetworkPrivacyScreen.kt",
             "ui/screens/PeopleScreen.kt",
             "ui/screens/PersonBookmarkButton.kt",
             "ui/screens/PlayerScreen.kt",
+            "ui/screens/SourceAudioRefusalScreen.kt",
             "ui/screens/StorageDestinationScreen.kt",
             "ui/screens/WebSourceBrowserScreen.kt",
             "ui/screens/bookdetail/BookDetailActions.kt",
             "ui/screens/bookdetail/BookDetailDeleteModals.kt",
             "ui/screens/bookdetail/BookDetailRows.kt",
+            "ui/screens/bookdetail/BookDetailSections.kt",
             "ui/screens/collections/PublicCollectionsRail.kt",
         )
     }

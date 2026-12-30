@@ -316,7 +316,7 @@ fun ChapterRowItem(
                     } else {
                         MaterialTheme.colorScheme.primary
                     },
-                    modifier = Modifier.size(if (paperInk) 22.dp else 32.dp)
+                    modifier = Modifier.size(if (paperInk) PaperInkIconSizes.Chrome else PaperInkIconSizes.LegacyPlay)
                 )
             }
         }

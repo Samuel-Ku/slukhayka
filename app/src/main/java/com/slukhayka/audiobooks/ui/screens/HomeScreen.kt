@@ -1634,7 +1634,7 @@ fun WorkFeedFilters(
                         },
                         label = {
                             if (compact) {
-                                Icon(PaperInkIcons.Filter, null, Modifier.size(if (paperInk) 18.dp else 24.dp))
+                                Icon(PaperInkIcons.Filter, null, Modifier.size(if (paperInk) PaperInkIconSizes.CompactAction else PaperInkIconSizes.Header))
                             } else {
                                 Text(
                                     filtersLabel,
@@ -1649,7 +1649,7 @@ fun WorkFeedFilters(
                                 imageVector = PaperInkIcons.Filter,
                                 contentDescription = null,
                                 modifier = Modifier.size(
-                                    if (paperInk) 18.dp else FilterChipDefaults.IconSize
+                                    if (paperInk) PaperInkIconSizes.CompactAction else FilterChipDefaults.IconSize
                                 )
                             )
                         } },

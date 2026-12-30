@@ -101,6 +101,54 @@ class IconSizeTokenGuardTest {
         }
     }
 
+    @Test
+    fun `the scanner catches conditions, width-only modifiers and Int-to-dp conversions`() {
+        val fixture = buildString {
+            appendLine("package fixture")
+            appendLine()
+            appendLine("fun conditional() {")
+            appendLine("    Icon(heart, null, Modifier.size(if (paperInk) 18.dp else 24.dp))")
+            appendLine("}")
+            appendLine()
+            appendLine("fun namedConditional() {")
+            appendLine("    PaperInkIcon(heart, null, size = if (compact) 12.dp else 14.dp)")
+            appendLine("}")
+            appendLine()
+            appendLine("fun widthOnly() {")
+            appendLine("    Icon(globe, null, Modifier.width(24.dp))")
+            appendLine("}")
+            appendLine()
+            appendLine("fun convertedInt(size: Int) {")
+            appendLine("    Icon(star, null, modifier = Modifier.size(size.dp))")
+            appendLine("}")
+            appendLine()
+            appendLine("fun tokensAndPadding() {")
+            appendLine("    Icon(globe, null, Modifier.padding(14.dp).size(PaperInkIconSizes.Chrome))")
+            appendLine("    Icon(heart, null, Modifier.size(if (paperInk) PaperInkIconSizes.CompactAction else PaperInkIconSizes.Header))")
+            appendLine("    PaperInkIcon(heart, null, size = if (compact) PaperInkIconSizes.DismissBadge else PaperInkIconSizes.Meta)")
+            appendLine("}")
+        }
+        val file = File.createTempFile("icon-size-guard-forms", ".kt")
+        try {
+            file.writeText(fixture)
+            val found = IconSizeGuard.offendersIn(file, file.parentFile)
+            assertEquals(
+                "conditions, width-only modifiers and Int-to-dp converts are the uncovered " +
+                    "forms; padding and token branches must not be flagged: " +
+                    found.joinToString { it.literal },
+                listOf(
+                    "if (paperInk) 18.dp else 24.dp",
+                    "if (compact) 12.dp else 14.dp",
+                    "24.dp",
+                    "size.dp",
+                ).sorted(),
+                found.map { it.literal }.sorted()
+            )
+        } finally {
+            file.delete()
+        }
+    }
+
     private companion object {
 
         /** Kotlin's raw-string delimiter, kept out of the fixture literal. */

@@ -930,7 +930,13 @@ fun LazyListScope.homeFeedContent(
                                 } else {
                                     MaterialTheme.colorScheme.primary
                                 },
-                                modifier = Modifier.size(if (LocalPaperInkDesign.current) 22.dp else 28.dp)
+                                modifier = Modifier.size(
+                                    if (LocalPaperInkDesign.current) {
+                                        PaperInkIconSizes.Chrome
+                                    } else {
+                                        PaperInkIconSizes.Transport
+                                    }
+                                )
                             )
                         }
                     }

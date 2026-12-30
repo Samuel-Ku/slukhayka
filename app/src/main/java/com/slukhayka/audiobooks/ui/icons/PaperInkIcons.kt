@@ -537,6 +537,9 @@ object PaperInkIconSizes {
 
     /** The one play/pause button. */
     val Play = 30.dp
+
+    /** Play/pause on a chapter row in the legacy theme (measured 32 dp). */
+    val LegacyPlay = 32.dp
 }
 
 /**

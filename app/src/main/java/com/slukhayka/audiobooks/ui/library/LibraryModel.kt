@@ -3,6 +3,7 @@ package com.slukhayka.audiobooks.ui.library
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.entries.matchingLibraryRows
@@ -244,10 +245,11 @@ fun filterAndSortLibrary(
     items: List<LibraryBook>,
     filter: LibraryFilter,
     sort: LibrarySort,
-    query: String
+    query: String,
+    searchCache: LibrarySearchCache? = null
 ): List<LibraryBook> {
     val filtered = items.filter { book -> matchesFilter(book, filter) }
-    return filtered.sortedWith(comparatorFor(sort)).matchingLibraryRows(query) { it.book }
+    return filtered.sortedWith(comparatorFor(sort)).matchingLibraryRows(query, searchCache) { it.book }
 }
 
 private fun matchesFilter(book: LibraryBook, filter: LibraryFilter): Boolean = when (filter) {

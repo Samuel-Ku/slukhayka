@@ -525,7 +525,12 @@ fun AudiobookApp(
     val crashReporting = App.instance.crashReporting
     val crashReportingState by crashReporting.state.collectAsState()
     val firstLanguageChoice = App.instance.firstLanguageChoice
-    val firstChoiceVisible by firstLanguageChoice.visible.collectAsState()
+    val profileOpen by viewModel.profileOpen.collectAsState()
+    val firstChoicePending by firstLanguageChoice.visible.collectAsState()
+    // A catalogue read can finish after the listener has already navigated away.
+    val firstChoiceVisible = firstChoicePending && selectedTab == SelectedTab.LISTEN &&
+        selectedBookId == null && shelfDetailId == null && !profileOpen && !showFullPlayer &&
+        !crashReportingState.shouldShowPrompt && narrationSwitchPrompt == null
     val firstChoiceLanguages by firstLanguageChoice.languages.collectAsState()
     var appVisibility by remember { mutableStateOf(AppVisibility.FOREGROUND) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -645,21 +650,16 @@ fun AudiobookApp(
     // Spec-51 (#742) T2: the one-time First Language Choice uses local catalogue data.
     // EVERY action (including dismissal)
     // answers permanently through the engine's persisted marker.
-    if (firstChoiceVisible && !crashReportingState.shouldShowPrompt && narrationSwitchPrompt == null) {
-        fun openCatalogue() {
-            if (selectedTab == SelectedTab.LISTEN && selectedBookId == null && !showFullPlayer) {
-                viewModel.selectTab(SelectedTab.EXPLORE)
-            }
-        }
+    if (firstChoiceVisible) {
         FirstLanguageChoiceScreen(
             languages = firstChoiceLanguages,
             onUkrainianOnly = {
                 firstLanguageChoice.ukrainianOnly()
-                openCatalogue()
+                viewModel.selectTab(SelectedTab.EXPLORE)
             },
             onDone = { languages ->
                 firstLanguageChoice.apply(languages)
-                openCatalogue()
+                viewModel.selectTab(SelectedTab.EXPLORE)
             }
         )
     }
@@ -765,7 +765,6 @@ fun AudiobookApp(
     val showcasePublished by viewModel.showcasePublished.collectAsState()
     val showcasePublishable by viewModel.showcasePublishable.collectAsState()
     val showcasePreview by viewModel.showcasePreview.collectAsState()
-    val profileOpen by viewModel.profileOpen.collectAsState()
     val profileState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val selectedGenre by viewModel.selectedGenre.collectAsState()
     val selectedTop100 by viewModel.selectedTop100.collectAsState()

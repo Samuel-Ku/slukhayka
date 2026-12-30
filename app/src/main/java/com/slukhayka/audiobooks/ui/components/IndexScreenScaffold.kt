@@ -12,9 +12,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkTabHeader
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.horizonBackground
@@ -24,7 +22,7 @@ val NarrowIndexHeaderMaxWidth = 280.dp
 
 /**
  * spec-28 (#202) — the shared pushed-index-screen chrome: one Scaffold with
- * the ONE pushed header of the direction (title, visible back, optional
+ * the ONE pushed header of the direction (title, optional
  * actions, honest count subtitle) that every catalogue index screen («Серії»,
  * «Колекції», «Автори», «Люди», «Рейтинг медіатеки», a person's books, a
  * series page, a shared book list) reuses. Only the chrome is shared — the
@@ -39,19 +37,13 @@ val NarrowIndexHeaderMaxWidth = 280.dp
  * Narrow panes, short windows and large text use the compact header. The subtitle rides the header under the
  * title (v1.4 E6 / R10, ADR-0014 — rendered only when a real count exists).
  *
- * #1235 — a wide window's list pane is 192–208 dp, and the small TopAppBar
- * spent 96 dp of that on the back arrow and one action before the title began.
- * The person page's name is the reason #1235 names the header explicitly, but
- * the rule is the header's: under [NarrowIndexHeaderMaxWidth] the back arrow
- * and actions take their own row and the title (two lines, then ellipsis) keeps
- * the pane's full width. The tags, heading semantics and focus requester are
- * identical in both layouts; only the geometry changes.
+ * Narrow panes put actions above the full-width title.
  */
 @Composable
 fun IndexScreenScaffold(
     title: String,
     onBackClick: () -> Unit,
-    actions: @Composable () -> Unit = {},
+    actions: (@Composable () -> Unit)? = null,
     // v1.4 E6 (ADR-0033): the screen's honest count lives under the title
     // (R10 — the counter rides the canonical header, never a free-standing
     // list row).
@@ -63,7 +55,6 @@ fun IndexScreenScaffold(
         withFrameNanos { }
         headingFocusRequester.requestFocus()
     }
-    val backDescription = stringResource(R.string.secondary_action_back)
 
     // The theme seam of the migration: the scaffold's own body (and every
     // shared component it hosts) reads the paper palette, exactly as the
@@ -83,16 +74,13 @@ fun IndexScreenScaffold(
                         androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f
                     PaperInkTabHeader(
                         title = title,
-                        // In the expanded header the back button replaces the wordmark.
                         compact = !roomy,
-                        showBrandMark = roomy,
+                        showBrandMark = false,
                         subtitle = subtitle,
                         showSubtitleInCompact = true,
                         subtitleTestTag = "secondary_screen_subtitle",
                         onBackClick = onBackClick,
-                        backContentDescription = backDescription,
-                        backTestTag = "secondary_screen_back",
-                        actions = { actions() },
+                        actions = if (actions == null) null else { { actions() } },
                         headingTestTag = "secondary_screen_heading",
                         returnFocusRequester = headingFocusRequester,
                         // Wide: the header grows with its title instead of

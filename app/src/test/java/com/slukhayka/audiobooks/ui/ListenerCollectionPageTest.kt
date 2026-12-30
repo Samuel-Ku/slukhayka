@@ -1,7 +1,8 @@
 package com.slukhayka.audiobooks.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,7 +42,7 @@ import org.robolectric.annotation.Config
 class ListenerCollectionPageTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
     private fun scrollToAction(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
         composeTestRule.onNodeWithTag("discovery_collection_list").performScrollToNode(hasTestTag(tag))
@@ -139,7 +140,8 @@ class ListenerCollectionPageTest {
         var closed = false
         setPage(collections = listOf(collection("c1")), openId = "c1", onClose = { closed = true })
 
-        composeTestRule.onNodeWithTag("collection_detail_page_back").performClick()
+        composeTestRule.onNodeWithTag("collection_detail_page_back").assertDoesNotExist()
+        composeTestRule.runOnIdle { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
 
         assertEquals(true, closed)
     }

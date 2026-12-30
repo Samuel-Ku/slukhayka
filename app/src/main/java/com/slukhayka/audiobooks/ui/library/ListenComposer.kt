@@ -164,7 +164,8 @@ object ListenComposer {
      */
     internal fun effectiveOrder(userOrder: List<BlockId>): List<BlockId> {
         if (userOrder.isEmpty()) return DEFAULT_ORDER
-        val known = userOrder.filter { it in DEFAULT_ORDER }.distinct()
+        // Older preferences may put the transport below ordinary shelves.
+        val known = (listOf(BlockId.HERO) + userOrder).filter { it in DEFAULT_ORDER }.distinct()
         val rest = DEFAULT_ORDER.filter { it !in known }
         return known + rest
     }

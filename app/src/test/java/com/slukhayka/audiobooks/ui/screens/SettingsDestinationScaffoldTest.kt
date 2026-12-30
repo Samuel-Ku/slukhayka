@@ -33,8 +33,7 @@ import org.robolectric.annotation.GraphicsMode
  *
  * The contract a pushed screen must now satisfy: it is inside the «Папір і
  * голос» theme (so the legacy body reads the paper palette instead of the
- * graphite one) and its header is the ONE compact pushed-screen header with a
- * visible back.
+ * graphite one) and its compact header leaves navigation to Android Back.
  */
 @RunWith(RobolectricTestRunner::class)
 // NATIVE graphics: without it Robolectric's text metrics are degenerate
@@ -58,10 +57,10 @@ class SettingsDestinationScaffoldTest {
     }
 
     @Test
-    fun `the pushed header names the destination and carries the visible way back`() {
+    fun `the pushed header names the destination without duplicating Android Back`() {
         showScaffold(darkOuterTheme = false)
         compose.onNodeWithTag("storage_destination_screen_heading").assertExists()
-        compose.onNodeWithTag("settings_back").assertExists()
+        compose.onNodeWithTag("settings_back").assertDoesNotExist()
     }
 
     // F10 review blockers (200 % AND 320 dp): a compact pushed header is not

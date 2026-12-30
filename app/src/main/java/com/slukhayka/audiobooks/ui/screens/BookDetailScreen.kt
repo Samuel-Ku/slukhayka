@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -313,6 +315,7 @@ fun BookDetailScreen(
     var selectionMode by remember { mutableStateOf(false) }
     val selectedChapterIds = remember { mutableStateListOf<String>() }
     val selectedDownloadSize by viewModel.selectedDownloadSize.collectAsState()
+    var revealChapterId by remember { mutableStateOf<String?>(null) }
     var playerReturnFocusChapterId by remember { mutableStateOf<String?>(null) }
     var playerReturnFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
     val deleteTriggerFocusRequester = remember { FocusRequester() }
@@ -321,6 +324,7 @@ fun BookDetailScreen(
         modalVisible = playerModalVisible,
         returnFocusRequester = playerReturnFocusRequester,
         onFocusRestored = {
+            revealChapterId = playerReturnFocusChapterId
             playerReturnFocusChapterId = null
             playerReturnFocusRequester = null
         }
@@ -1373,6 +1377,14 @@ fun BookDetailScreen(
             if (activeTab == 0) {
                 itemsIndexed(chapters) { index, chapter ->
                     val chapterFocusRequester = remember(chapter.id) { FocusRequester() }
+                    val reveal = remember(chapter.id) { BringIntoViewRequester() }
+                    if (revealChapterId == chapter.id) {
+                        // Restoring focus alone can leave the chapter clipped at the viewport edge.
+                        LaunchedEffect(reveal) {
+                            reveal.bringIntoView()
+                            revealChapterId = null
+                        }
+                    }
                     LaunchedEffect(
                         playerReturnFocusChapterId,
                         chapterFocusRequester
@@ -1394,6 +1406,7 @@ fun BookDetailScreen(
                         isCurrent = isCurrentChapter,
                         isPlaying = isPlayingThis,
                         focusRequester = chapterFocusRequester,
+                        modifier = Modifier.bringIntoViewRequester(reveal),
                         onPlayClick = {
                             // Make the activated row the modal's real focus
                             // origin before the background focusRestorer takes

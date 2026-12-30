@@ -274,6 +274,21 @@ class MainActivityAccessibilityTest {
         }
         composeTestRule.waitForIdle()
 
+        // ATF measures only the visible slice of a scrollable button. Reveal
+        // a clipped trailing action so the audit measures its actual target.
+        for (tag in listOf("listen_find_next_book", "listen_manage_shelves")) {
+            val node = composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().singleOrNull()
+                ?: continue
+            if (node.boundsInRoot.height > 0 && node.boundsInRoot.height < node.size.height - 1f) {
+                val action = composeTestRule.onNodeWithTag(tag)
+                action.performScrollTo()
+                composeTestRule.waitForIdle()
+                action.assert(SemanticsMatcher("fully visible listening action") {
+                    it.boundsInRoot.height >= it.size.height - 1f
+                })
+            }
+        }
+
         // The accessibility framework walks EVERY window, including the
         // system navigation/status bars, and then reports THEIR touch targets
         // as the app's. On a gesture-navigation phone that surfaced as
@@ -577,8 +592,11 @@ class MainActivityAccessibilityTest {
             Log.e("AccessibilityFocusReturn", composeTestRule.onRoot(useUnmergedTree = true).printToString())
             throw failure
         }
-        composeTestRule.onNodeWithTag("book_detail_chapter_$fixtureChapterId")
-            .assertIsFocused()
+        composeTestRule.waitForIdle()
+        chapter.assertIsFocused()
+        chapter.assert(SemanticsMatcher("restored chapter is fully visible in the list") { node ->
+            node.boundsInRoot.height >= node.size.height - 1f
+        })
         composeTestRule.onNodeWithTag("app_background", useUnmergedTree = true)
             .assert(
                 SemanticsMatcher("is visible to accessibility") { node ->

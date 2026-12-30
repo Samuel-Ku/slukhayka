@@ -184,7 +184,7 @@ class CastPlaybackController(
                     MediaMetadata.Builder()
                         .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER)
                         .setTitle(chapter.title)
-                        .setArtist(book.author)
+                        .setArtist(book.mediaSessionArtist())
                         .setAlbumTitle(book.title)
                         .apply { book.coverImageUrl?.let { setArtworkUri(android.net.Uri.parse(it)) } }
                         .build()

@@ -2294,7 +2294,7 @@ class AudioPlayerManager(
         val book = _playerState.value.currentBook
         val metadata = MediaMetadata.Builder()
             .setTitle(chapter.title)
-            .setArtist(book?.author?.ifBlank { null } ?: book?.title)
+            .setArtist(book?.mediaSessionArtist())
             .setAlbumTitle(book?.title)
             .setArtworkUri(book?.coverImageUrl?.toUri())
             .build()

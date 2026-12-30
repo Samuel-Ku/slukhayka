@@ -253,9 +253,7 @@ class SluhayuaAdapter(
         author = author,
         narrator = narrator,
         url = "https://sluhay.com.ua/$id:$slug",
-        coverImageUrl = cover.takeIf { it.isNotBlank() }?.let {
-            if (it.startsWith("http")) it else "https://sluhay.com.ua$it"
-        },
+        coverImageUrl = sluhayuaCoverUrl(cover),
         genre = genre,
         totalDurationSeconds = durationSeconds,
         description = description,
@@ -530,4 +528,14 @@ class SluhayuaAdapter(
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
     }
+}
+
+internal fun sluhayuaCoverUrl(value: String?): String? {
+    val path = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val url = when {
+        path.startsWith("//") -> "https:$path"
+        path.startsWith("/") -> "https://sluhay.com.ua$path"
+        else -> path
+    }
+    return url.takeIf(com.slukhayka.audiobooks.data.metadata.CoverSanity::isPlausible)
 }

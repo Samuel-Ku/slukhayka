@@ -102,7 +102,7 @@ object CollectionMatcher {
 
     private class CollectionMatch(val collection: CollectionList) {
         val authors = mutableSetOf<String>()
-        val titlesByAuthor = mutableMapOf<String, MutableSet<String>>()
+        val titlesByAuthor = mutableMapOf<String, MutableMap<String, String?>>()
         val books = mutableListOf<GlobalSearchResult>()
 
         init {
@@ -113,7 +113,9 @@ object CollectionMatcher {
                 if (title == null) {
                     authors.add(author)
                 } else {
-                    titlesByAuthor.getOrPut(author) { mutableSetOf() }.add(normalizeTitle(title))
+                    val titles = titlesByAuthor.getOrPut(author) { mutableMapOf() }
+                    val key = normalizeTitle(title)
+                    if (titles[key] == null) titles[key] = entry.sourceCoverUrl
                 }
             }
         }
@@ -128,7 +130,11 @@ object CollectionMatcher {
         if (collections.isEmpty()) return emptyList()
         // A single row cannot amortize an index; keep the direct entry rule.
         if (catalog.size <= 1) return collections.map { collection ->
-            val books = catalog.filter { book -> collection.entries.any { entryMatches(it, book) } }
+            val books = catalog.mapNotNull { book ->
+                val entries = collection.entries.filter { entryMatches(it, book) }
+                if (entries.isEmpty()) return@mapNotNull null
+                book.withCoverFallback(entries.firstNotNullOfOrNull { it.sourceCoverUrl })
+            }
             MatchedCollection(collection.id, collection.name, collection.sourceNote, books)
         }
         val matches = collections.map(::CollectionMatch)
@@ -141,12 +147,14 @@ object CollectionMatcher {
             // reuse that fold across every collection in this invocation.
             var title: String? = null
             for (match in matches) {
-                if (author in match.authors) {
-                    match.books.add(book)
-                } else {
-                    val titles = match.titlesByAuthor[author] ?: continue
-                    val normalizedTitle = title ?: normalizeTitle(book.title).also { title = it }
-                    if (normalizedTitle in titles) match.books.add(book)
+                val titles = match.titlesByAuthor[author]
+                if (titles == null) {
+                    if (author in match.authors) match.books.add(book)
+                    continue
+                }
+                val normalizedTitle = title ?: normalizeTitle(book.title).also { title = it }
+                if (normalizedTitle in titles || author in match.authors) {
+                    match.books.add(book.withCoverFallback(titles[normalizedTitle]))
                 }
             }
         }
@@ -184,3 +192,6 @@ object CollectionMatcher {
         }
     }
 }
+
+internal fun GlobalSearchResult.withCoverFallback(url: String?): GlobalSearchResult =
+    if (coverImageUrl.isNullOrBlank() && !url.isNullOrBlank()) copy(coverImageUrl = url) else this

@@ -4,6 +4,9 @@ import com.slukhayka.audiobooks.data.search.repairWorkSearchIndex
 import android.app.Application
 import android.util.Log
 import androidx.room.withTransaction
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.slukhayka.audiobooks.data.privacy.TransportClients
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
@@ -172,7 +175,12 @@ import kotlinx.coroutines.launch
  * `MainViewModel`, so the single instance is intentionally kept here rather
  * than duplicated.
  */
-open class App : Application() {
+open class App : Application(), ImageLoaderFactory {
+    // The playback service can use the shared cover cache before the first activity opens.
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .allowHardware(false)
+        .callFactory { TransportClients.calls }
+        .build()
 
     private val database by lazy { AudiobookDatabase.getDatabase(this) }
     private val processExitHistory by lazy { AndroidHistoricalProcessExitSource(this) }
@@ -1420,14 +1428,22 @@ open class App : Application() {
     val appLocalePrefs: AppLocalePrefs by lazy { AppLocalePrefs(this) }
 
     /**
-     * Spec-51 (#742) T2: the one-time First Language Choice — after the first
-     * sync that writes any rendition, the listener answers once which
+     * Spec-51 (#742) T2: the one-time First Language Choice — from the local
+     * catalogue or its bundled snapshot, the listener answers once which
      * languages to show (the spec-45 prompt's fires-once discipline, the
      * multilingual question). One app-scoped owner; sync call sites run
      * [FirstLanguageChoiceEngine.evaluate] when they complete.
      */
     val firstLanguageChoice: FirstLanguageChoiceEngine by lazy {
-        FirstLanguageChoiceEngine(contentLanguagePrefs) { audiobookDao.knownEditionLanguages() }
+        FirstLanguageChoiceEngine(contentLanguagePrefs) {
+            audiobookDao.knownEditionLanguages().ifEmpty {
+                // A fresh install already has a signed catalogue. Room imports it later.
+                runCatching {
+                    val text = assets.open(CatalogSnapshot.ASSET).bufferedReader().use { it.readText() }
+                    CatalogSnapshot.parse(text).languages()
+                }.getOrElse { emptyList() }
+            }
+        }
     }
 
     /** Source Catalog: browse/sync/search + chapter materialisation. */

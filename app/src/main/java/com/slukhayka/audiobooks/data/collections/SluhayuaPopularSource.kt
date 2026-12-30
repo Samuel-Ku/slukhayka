@@ -1,6 +1,7 @@
 package com.slukhayka.audiobooks.data.collections
 
 import com.slukhayka.audiobooks.data.source.HttpFetcher
+import com.slukhayka.audiobooks.data.source.sluhayuaCoverUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -37,7 +38,11 @@ class SluhayuaPopularSource(
                 val author = (card["bookAuthor"] as? List<*>)?.firstOrNull() as? String
                     ?: return@mapNotNull null
                 if (title.isBlank() || author.isBlank()) return@mapNotNull null
-                CollectionEntry(author = author.trim(), title = title.trim())
+                CollectionEntry(
+                    author = author.trim(),
+                    title = title.trim(),
+                    sourceCoverUrl = sluhayuaCoverUrl(card["kindSrc"] as? String),
+                )
             }.take(limit)
             if (entries.isEmpty()) return@withContext emptyList()
             listOf(

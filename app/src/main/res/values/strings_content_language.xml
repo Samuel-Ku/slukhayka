@@ -10,9 +10,13 @@
     <string name="content_language_all">Усі</string>
     <string name="content_language_chip_label">Мова: %1$s</string>
     <!-- Spec-51 (#742) T2: the one-time First Language Choice. -->
-    <string name="first_language_choice_title">Якими мовами показувати книжки?</string>
-    <string name="first_language_choice_body">Обери мови озвучення — потім це можна змінити в налаштуваннях. Книжки з невідомою мовою залишаються видимими.</string>
+    <string name="first_language_choice_welcome">Вітаємо у Слухайці</string>
+    <string name="first_language_choice_title">Якими мовами слухаєш?</string>
+    <string name="first_language_choice_body">Обери мови озвучення. Книжки без позначки мови залишаться в каталозі. Вибір можна змінити в налаштуваннях.</string>
+    <string name="first_language_choice_clear">Зняти всі позначки</string>
+    <string name="first_language_choice_hint">Вибери хоча б одну мову</string>
+    <string name="first_language_choice_skip">Пропустити</string>
     <string name="first_language_choice_ukrainian_only">Лише українські</string>
-    <string name="first_language_choice_all">Усі</string>
-    <string name="first_language_choice_done">Готово</string>
+    <string name="first_language_choice_all">Усі мови</string>
+    <string name="first_language_choice_done">До каталогу</string>
 </resources>

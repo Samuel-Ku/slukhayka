@@ -34,8 +34,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalWindowInfo
-import com.slukhayka.audiobooks.ui.theme.LocalHorizonGlass
-import com.slukhayka.audiobooks.ui.theme.isPaperInkInkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -48,8 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -216,10 +212,9 @@ fun PaperInkHeroCard(
     playContentDescription: String? = null,
     cardContentDescription: String? = null,
     eyebrowHeading: Boolean = false,
-    artworkAccent: Color? = null,
     isPlaying: Boolean = false,
     /**
-     * Real artwork for the cover slot, or null for the paper letter placeholder.
+     * Real artwork for the cover slot, or null for the generated jacket.
      *
      * F29 of the 2026-10-28 device audit: the «Продовжити слухати» hero — the
      * main card of the app — drew a letter tile while the same Work had real
@@ -228,6 +223,7 @@ fun PaperInkHeroCard(
      * size and radius. At large font sizes the cover shrinks to a row thumbnail.
      */
     cover: (@Composable () -> Unit)? = null,
+    textInset: Dp = 0.dp,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     BoxWithConstraints(
@@ -251,138 +247,127 @@ fun PaperInkHeroCard(
             lineHeight = if (stacked) 32.sp else 39.sp,
             lineBreak = LineBreak.Heading,
         )
-        val coverWidth = if (stacked) 40.dp else {
-            val titleLayout = rememberTextMeasurer().measure(
-                text = title,
-                style = titleStyle,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                constraints = Constraints(maxWidth = constraints.maxWidth),
-            )
-            // Reclaim each extra title line from the 2:3 artwork.
-            val extraHeight = with(LocalDensity.current) {
-                (titleLayout.size.height - titleLayout.getLineBottom(0)).toDp()
-            }
-            val fullWidth = minOf(maxWidth * .56f, (screenHeight * .245f).coerceAtLeast(92.dp), 224.dp)
-            (fullWidth - extraHeight * (2f / 3f)).coerceAtLeast(40.dp)
-        }
-        val glow = artworkAccent ?: horizonCoverAccent(title)
-        val glowAlpha = if (isPaperInkInkTheme()) .66f else .24f
-        val glass = LocalHorizonGlass.current
         Column(Modifier.fillMaxWidth()) {
             if (!stacked) {
+                val ground = colorScheme.background
                 Box(
-                    modifier = Modifier.fillMaxWidth().drawWithCache {
-                        val radius = (size.height * .8f).coerceAtLeast(1f)
-                        val wash = Brush.radialGradient(
-                            colors = listOf(glow.copy(alpha = glowAlpha), glow.copy(alpha = 0f)),
-                            center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f),
-                            radius = radius,
-                        )
-                        onDrawBehind {
-                            if (glass) drawCircle(wash, radius)
-                        }
-                    },
-                    contentAlignment = Alignment.Center,
+                    Modifier.fillMaxWidth().aspectRatio(1f)
+                        .testTag(if (cover == null) "hero_cover_placeholder" else "hero_cover_art")
+                        .clearAndSetSemantics {}
+                        .drawWithCache {
+                            val fade = Brush.verticalGradient(
+                                0f to Color.Transparent, .63f to Color.Transparent,
+                                .82f to ground.copy(alpha = .46f), 1f to ground,
+                            )
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(fade)
+                            }
+                        },
                 ) {
-                    HeroCoverSlot(cover, title, coverWidth)
+                    if (cover != null) cover()
+                    else HorizonCover(title, Modifier.matchParentSize(), printed = false)
                 }
-                Spacer(Modifier.height(24.dp))
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    HeroCoverSlot(cover, title, coverWidth)
+                Spacer(Modifier.height(12.dp))
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = textInset)) {
+                if (stacked) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        HeroCoverSlot(cover, title, 40.dp)
+                        Text(
+                            text = eyebrow,
+                            style = PaperInkType.Label,
+                            color = colorScheme.primary,
+                            modifier = if (eyebrowHeading) Modifier.semantics { heading() } else Modifier,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    color = colorScheme.onSurface,
+                    modifier = Modifier.testTag("hero_title")
+                        .then(if (!stacked && eyebrowHeading) Modifier.semantics { heading() } else Modifier),
+                )
+                if (author.isNotBlank()) {
+                    Spacer(Modifier.height(if (stacked) 4.dp else 8.dp))
                     Text(
-                        text = eyebrow,
-                        style = PaperInkType.Label,
-                        color = colorScheme.primary,
-                        modifier = if (eyebrowHeading) Modifier.semantics { heading() } else Modifier,
+                        text = author,
+                        style = if (stacked) PaperInkType.Meta else PaperInkType.Body,
+                        color = colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-            }
-            Text(
-                text = title,
-                style = titleStyle,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                color = colorScheme.onSurface,
-                modifier = if (!stacked && eyebrowHeading) Modifier.semantics { heading() } else Modifier,
-            )
-            if (author.isNotBlank()) {
-                Spacer(Modifier.height(if (stacked) 4.dp else 8.dp))
-                Text(
-                    text = author,
-                    style = if (stacked) PaperInkType.Meta else PaperInkType.Body,
-                    color = colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (narrator.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = narrator,
-                    style = if (stacked) PaperInkType.Micro else PaperInkType.Meta,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("hero_narrator"),
-                )
-            }
-            Spacer(Modifier.height(if (stacked) 4.dp else 20.dp))
-            if (!stacked && shortProgressLabel != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                if (narrator.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = narrator,
+                        style = if (stacked) PaperInkType.Micro else PaperInkType.Meta,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("hero_narrator"),
+                    )
+                }
+                Spacer(Modifier.height(if (stacked) 4.dp else 20.dp))
+                if (!stacked && shortProgressLabel != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = chapterLabel,
+                            style = PaperInkType.Meta,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).testTag("hero_chapter"),
+                        )
+                        Text(shortProgressLabel, style = PaperInkType.Tab, color = colorScheme.onSurface)
+                    }
+                } else {
+                    if (progressLabel != null) {
+                        Text(text = progressLabel, style = PaperInkType.Label, color = colorScheme.onSurface)
+                    }
                     Text(
                         text = chapterLabel,
                         style = PaperInkType.Meta,
                         color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).testTag("hero_chapter"),
+                        modifier = Modifier.testTag("hero_chapter"),
                     )
-                    Text(shortProgressLabel, style = PaperInkType.Tab, color = colorScheme.onSurface)
                 }
-            } else {
-                if (progressLabel != null) {
-                    Text(text = progressLabel, style = PaperInkType.Label, color = colorScheme.onSurface)
+                if (progress != null) {
+                    Spacer(Modifier.height(8.dp))
+                    PaperInkProgress(progress, height = 4.dp, color = colorScheme.primary)
                 }
-                Text(
-                    text = chapterLabel,
-                    style = PaperInkType.Meta,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("hero_chapter"),
+                if (remainingLabel.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = remainingLabel, style = PaperInkType.Meta, color = colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(if (stacked) 8.dp else 16.dp))
+                PaperInkResumeAction(
+                    text = stringResource(if (isPlaying) R.string.book_detail_play_pause else R.string.lib_continue_label),
+                    isPlaying = isPlaying,
+                    onClick = onPlayClick,
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .testTag("hero_play")
+                        .semantics {
+                            if (playContentDescription != null) contentDescription = playContentDescription
+                        },
                 )
             }
-            if (progress != null) {
-                Spacer(Modifier.height(8.dp))
-                PaperInkProgress(progress, height = 4.dp, color = colorScheme.primary)
-            }
-            if (remainingLabel.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(text = remainingLabel, style = PaperInkType.Meta, color = colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(if (stacked) 8.dp else 16.dp))
-            PaperInkResumeAction(
-                text = stringResource(if (isPlaying) R.string.book_detail_play_pause else R.string.lib_continue_label),
-                isPlaying = isPlaying,
-                onClick = onPlayClick,
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .testTag("hero_play")
-                    .semantics {
-                        if (playContentDescription != null) contentDescription = playContentDescription
-                    },
-            )
         }
     }
 }
 
-/** F29/#1675 — the hero's cover slot, shared by both text-size layouts. */
+/** F29/#1675 — the hero's thumbnail for the compact layout. */
 @Composable
 private fun HeroCoverSlot(cover: (@Composable () -> Unit)?, title: String, width: Dp) {
     val size = Modifier.width(width).aspectRatio(2f / 3f)

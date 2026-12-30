@@ -94,6 +94,11 @@ class ListenScreenBlocksSnapshotTest {
         // that would read as 0 % early in a long chapter.
         composeTestRule.onNodeWithText("84%").assertExists()
         composeTestRule.onNodeWithText("21%").assertDoesNotExist()
+        val artwork = composeTestRule
+            .onNodeWithTag("hero_cover_placeholder", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertEquals(0f, artwork.left.value, 0.5f)
+        assertEquals((artwork.right - artwork.left).value, (artwork.bottom - artwork.top).value, 0.5f)
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/listen_hero_card.png"
         )
@@ -523,8 +528,8 @@ class ListenScreenBlocksSnapshotTest {
                 .onNodeWithTag("listen_inset_block_heading", useUnmergedTree = true),
             "shelf first card" to composeTestRule
                 .onNodeWithTag("compact_book_${books.first().id}", useUnmergedTree = true),
-            "hero panel" to composeTestRule
-                .onNodeWithTag("listen_hero_panel", useUnmergedTree = true),
+            "hero title" to composeTestRule
+                .onNodeWithTag("hero_title", useUnmergedTree = true),
             "manage shelves door" to composeTestRule
                 .onNodeWithTag("listen_manage_shelves", useUnmergedTree = true),
         )

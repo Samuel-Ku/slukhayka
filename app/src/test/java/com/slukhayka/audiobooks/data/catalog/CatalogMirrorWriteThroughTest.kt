@@ -370,7 +370,9 @@ class CatalogMirrorWriteThroughTest {
         assertEquals(25, snapshot.unchangedPrefix(25, digest))
         assertEquals(0, snapshot.unchangedPrefix(26, digest))
         assertEquals(0, snapshot.unchangedPrefix(snapshot.rows.size + 1, digest))
-        val ukrainian = snapshot.rows.map { CatalogSnapshot.book(it) }.filter { it.language == "uk" }
+        val books = snapshot.rows.map { CatalogSnapshot.book(it) }
+        assertEquals(books.map { it.language }.distinct(), snapshot.languages())
+        val ukrainian = books.filter { it.language == "uk" }
         val works = ukrainian.map { MergeKey.keyFor(it.title, it.author) }.toSet()
         println("Ukrainian links=" + ukrainian.size + " keys=" + works.size)
         assertTrue(ukrainian.size > 10000)

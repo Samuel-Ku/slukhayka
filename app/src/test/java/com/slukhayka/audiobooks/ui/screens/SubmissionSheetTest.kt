@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * own plainly-worded status (no silent failure, no fake success).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA")
 class SubmissionSheetTest {
 
     @get:Rule

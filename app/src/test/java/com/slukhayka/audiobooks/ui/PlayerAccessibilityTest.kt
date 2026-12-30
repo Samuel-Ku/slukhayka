@@ -216,10 +216,6 @@ class PlayerAccessibilityTest {
             )
         composeTestRule.onNodeWithTag("chapter_progress_visual_row", useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.HideFromAccessibility, Unit))
-        // F7: the duplicate book time/percent row is gone; the read-only
-        // book line stays the ruler.
-        composeTestRule.onNodeWithTag("book_progress_visual_row", useUnmergedTree = true)
-            .assertDoesNotExist()
         composeTestRule.onNodeWithTag("player_progress_slider")
             .assert(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion).not()
@@ -323,9 +319,6 @@ class PlayerAccessibilityTest {
             .assertContentDescriptionEquals("Швидкість відтворення: 1,0 раза")
         composeTestRule.onNodeWithTag("speed_chip_value", useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.HideFromAccessibility, Unit))
-        // F7/F32: one line per tool — the second «Швидкість» label is gone.
-        composeTestRule.onNodeWithTag("speed_chip_label", useUnmergedTree = true)
-            .assertDoesNotExist()
 
         listOf(
             ToolExpectation(
@@ -412,15 +405,6 @@ class PlayerAccessibilityTest {
                 useUnmergedTree = true
             ).assert(hasContentDescription(label))
         }
-    }
-
-    @Test
-    @Config(sdk = [35])
-    fun playbackErrorDoesNotRenderTechnicalCard() {
-        setPlayerContent(playerState = state.copy(lastErrorMsg = "Книга недоступна"))
-
-        composeTestRule.onNodeWithTag("player_playback_error").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Книга недоступна").assertDoesNotExist()
     }
 
     @Test

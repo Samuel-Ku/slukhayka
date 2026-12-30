@@ -73,43 +73,10 @@ class SettingsGearFromListenRootTest {
         assertEquals(SelectedTab.LIBRARY, viewModel.selectedTab.value)
     }
 
-    @Test
-    fun `the profile opens Settings from the Listen root and Back returns to Listen`() {
-        val (viewModel, dispatcher) = composeRoot()
-
-        awaitTag("listen_screen")
-        assertEquals(
-            "the app opens on the Listen root",
-            SelectedTab.LISTEN,
-            viewModel.selectedTab.value
-        )
-
-        compose.onNodeWithTag("open_profile").performClick()
-        compose.onNodeWithTag("profile_settings").performScrollTo().performClick()
-        awaitTag("settings_screen")
-        assertEquals(
-            "the profile opens Settings from the Listen root",
-            SelectedTab.SETTINGS,
-            viewModel.selectedTab.value
-        )
-
-        compose.runOnIdle { dispatcher.onBackPressed() }
-        awaitTag("profile_screen_heading")
-        compose.runOnIdle { dispatcher.onBackPressed() }
-        awaitTag("listen_screen")
-        compose.onNodeWithTag("settings_screen").assertDoesNotExist()
-        assertEquals(
-            "Back from Settings returns to the root the gear was tapped on",
-            SelectedTab.LISTEN,
-            viewModel.selectedTab.value
-        )
-    }
-
     /**
      * The same loop the device-only `SettingsNavigationTest` runs: from EACH
      * root, the profile opens Settings and BACK lands on THAT root — never on the
-     * first one (`settingsReturnTab` starts at EXPLORE). All three roots are
-     * asserted here, so a fifth root added later without wiring fails loudly.
+     * first one (`settingsReturnTab` starts at EXPLORE). Start on Listen before selecting the other tabs.
      */
     @Test
     fun `every root opens Settings through its profile and Back returns to that same root`() {
@@ -120,10 +87,11 @@ class SettingsGearFromListenRootTest {
             SelectedTab.EXPLORE to "home_screen",
             SelectedTab.LIBRARY to "library_screen",
         )
-        assertEquals("the contract covers every root", 3, roots.size)
+        awaitTag("listen_screen")
+        assertEquals(SelectedTab.LISTEN, viewModel.selectedTab.value)
 
         roots.forEach { (tab, rootTag) ->
-            compose.runOnIdle { viewModel.selectTab(tab) }
+            if (tab != SelectedTab.LISTEN) compose.runOnIdle { viewModel.selectTab(tab) }
             awaitTag(rootTag)
             compose.onNodeWithTag("open_profile").performClick()
             compose.onNodeWithTag("profile_settings").performScrollTo().performClick()

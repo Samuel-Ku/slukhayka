@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
  * the listener's audio.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ReorderChaptersDialogTest {
 
     @get:Rule

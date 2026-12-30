@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class CatalogueGenreJourneyTest {
     @get:Rule val rule = createComposeRule()
 

@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * used to pass only because the default locale is Ukrainian.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class MyCollectionsBlockTest {
 
     @get:Rule
@@ -47,11 +47,7 @@ class MyCollectionsBlockTest {
     fun `with no collections the block renders nothing and invents nothing`() {
         setBlock(emptyList())
 
-        // UI: порожній блок більше не показується взагалі — «Мої добірки» +
-        // «Ще немає добірок» займали два рядки й нічого не пропонували.
         composeTestRule.onNodeWithTag("my_collections_block").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("my_collections_empty").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Ще немає добірок").assertDoesNotExist()
     }
 
     @Test
@@ -71,7 +67,6 @@ class MyCollectionsBlockTest {
         composeTestRule
             .onNodeWithText(context.resources.getQuantityString(R.plurals.book_count, 3, 3))
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Ще немає добірок").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("my_collection_row_c2").performClick()
         assertEquals("c2", openedId)

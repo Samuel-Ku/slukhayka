@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * whole point.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class RenamePseudonymDialogTest {
 
     @get:Rule

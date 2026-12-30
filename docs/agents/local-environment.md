@@ -375,9 +375,14 @@ other SDK is rejected at classification time. Today that is 19 classes in
 SDK 35, 97 in SDK 36, 2 in the default cohort, and 124 Robolectric classes that
 load no native Room at all.
 
-Each cohort runs as its own Gradle task with a fresh worker per class
-(`app/build.gradle.kts`, `forkEvery = 1`, four workers at a time), and CI keeps
-them apart on purpose: `jvm-partitions` gives each cohort its own leg, and the
+Each native cohort uses a fresh JVM per class (`forkEvery = 1`, up to four
+workers). Robolectric-only uses up to two workers locally and four on hosted CI.
+CI batches up to four classes per JVM
+on two shards pinned to SDK 36 with an explicit `android.app.Application`.
+The other two shards and local runs isolate each class to avoid reopening
+the native font ZIP across SDKs or leaking startup jobs between classes.
+The combined legacy task still isolates every class. CI keeps the cohorts
+apart: `jvm-partitions` gives each cohort its own leg, and the
 `Kover aggregate gate` then requires two worker probes in two distinct JVMs
 with two distinct `sdk=` values (`NativeRoomWorkerIdentity`, the "Require both
 native worker probes" step in `.github/workflows/ci.yml`). A native SDK 35 run

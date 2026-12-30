@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,33 +26,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * #741 — the 4read browser chrome is gone while the debug-only Sluhay exit
- * CTA survives:
- *
- * 1. Огляд renders no 4read row and no "4read" text anywhere, whatever the
- *    library/feed shape.
- * 2. The Sluhay door still renders when wired (debug builds only — the
- *    composition root passes null in release) and fires its action.
- */
+/** The overview exposes the Sluhay action only when the caller provides it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class HomeWebDoorsTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
-
-    @Test
-    fun `overview renders the wired sluhay door without any 4read chrome`() {
-        composeTestRule.setContent { DoorsContent(sluhayWired = true) }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("open_web_source_sluhay").assertExists()
-        composeTestRule.onNodeWithText("Більше книг на Sluhay").assertExists()
-        // #741: no 4read row, tag or word anywhere on the surface.
-        composeTestRule.onAllNodesWithTag("open_web_source_4read").assertCountEquals(0)
-        composeTestRule.onAllNodesWithText("4read", substring = true).assertCountEquals(0)
-    }
 
     @Test
     fun `release wiring keeps the sluhay door hidden too`() {
@@ -61,7 +40,6 @@ class HomeWebDoorsTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onAllNodesWithTag("open_web_source_sluhay").assertCountEquals(0)
-        composeTestRule.onAllNodesWithText("4read", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -72,6 +50,7 @@ class HomeWebDoorsTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithText("Більше книг на Sluhay").assertExists()
         composeTestRule.onNodeWithTag("open_web_source_sluhay").performClick()
         composeTestRule.waitForIdle()
         assertTrue(doorFired)

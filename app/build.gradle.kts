@@ -607,14 +607,12 @@ afterEvaluate {
           // CI workers contend for memory.
           maxParallelForks = minOf(4, Runtime.getRuntime().availableProcessors())
         } else if (requestedAlias == "testRoomRobolectricOnly") {
-          // Only the hosted matrix opts into four isolated 2 GiB heaps.
+          // Only the hosted matrix opts into four 2 GiB heaps.
           // Keep the two-worker ceiling on local and shared build machines.
           val limit = if (providers.gradleProperty("test.hostedRobolectric").orNull == "true") 4 else 2
           maxParallelForks = minOf(limit, Runtime.getRuntime().availableProcessors())
-          // Robolectric keeps Android framework state for the life of a test
-          // JVM. A fresh worker per class prevents that state from accumulating
-          // across the long non-native accessibility suite.
-          forkEvery = 1
+          // Only the plain Application cohort can share an SDK 36 sandbox.
+          forkEvery = if (providers.gradleProperty("test.batchSdk36").orNull == "true") 4 else 1
         } else {
           maxParallelForks = 1
         }

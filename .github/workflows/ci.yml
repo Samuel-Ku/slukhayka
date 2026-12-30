@@ -410,7 +410,15 @@ jobs:
       # which is the point: mechanical violations stop reaching review.
       - name: Run Android Lint
         if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
-        run: ./gradlew :app:lintDebug
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/lint.log"
+          if ! ./gradlew :app:lintDebug 2>&1 | tee "$log"; then
+            grep -q 'Received status code 429 from server' "$log" || exit 1
+            echo "::warning::Dependency download rate limited. Retrying lint once in 30 seconds."
+            sleep 30
+            ./gradlew :app:lintDebug
+          fi
 
   # #1702 — the build-time half of the R8 guard. `assembleMinifiedDebug` runs
   # the same R8 + resource shrinking as `release` on the debug package, needs
@@ -581,33 +589,33 @@ jobs:
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-1.ic
             needs-robolectric: true
-            cohort: non-native
+            cohort: non-native-sdk36
             shard: '0'
-            shard-count: '4'
+            shard-count: '2'
           - id: room-robolectric-only-2
             name: Room Robolectric-only (2/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-2.ic
             needs-robolectric: true
-            cohort: non-native
+            cohort: non-native-sdk36
             shard: '1'
-            shard-count: '4'
+            shard-count: '2'
           - id: room-robolectric-only-3
             name: Room Robolectric-only (3/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-3.ic
             needs-robolectric: true
-            cohort: non-native
-            shard: '2'
-            shard-count: '4'
+            cohort: non-native-isolated
+            shard: '0'
+            shard-count: '2'
           - id: room-robolectric-only-4
             name: Room Robolectric-only (4/4)
             tasks: ":app:validateTestPartitions :app:testRoomRobolectricOnly"
             ic: robolectric-only-4.ic
             needs-robolectric: true
-            cohort: non-native
-            shard: '3'
-            shard-count: '4'
+            cohort: non-native-isolated
+            shard: '1'
+            shard-count: '2'
           - id: compose-roborazzi
             name: Compose + Roborazzi
             tasks: ":app:validateTestPartitions :app:testComposeRoborazzi"
@@ -713,8 +721,11 @@ jobs:
               | paste -sd, -)
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
+            if [ "$ROOM_COHORT" = non-native-sdk36 ]; then
+              shard_args+=("-Ptest.batchSdk36=true")
+            fi
           fi
-          if [ "$ROOM_COHORT" = "non-native" ]; then
+          if [[ "$ROOM_COHORT" == non-native-* ]]; then
             shard_args+=("-Ptest.hostedRobolectric=true")
           fi
           # Pure JVM needs only Chaquopy's Java API. Other partitions still package Python.
@@ -1285,24 +1296,3 @@ jobs:
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 3
-
-  timing-summary:
-    name: Workflow timing
-    if: always()
-    needs: [coverage, recommendation-eval, accessibility-api35, lint, r8-minified-apk, web, script-tests, signed-smoke-apk]
-    permissions:
-      actions: read
-    runs-on: ubuntu-latest
-    steps:
-      - name: Record end-to-end elapsed time
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Include queue time for this attempt, without scheduling a timer job.
-          if ! started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at) ||
-             ! epoch=$(date -d "$started" +%s); then
-            echo "::warning::Could not read the workflow start time"
-            exit 0
-          fi
-          elapsed=$(( $(date +%s) - epoch ))
-          echo "End to end: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"

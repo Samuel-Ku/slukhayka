@@ -169,6 +169,7 @@ class TestClass:
     room_native: bool
     sdk: int | None
     path: Path
+    batch_sdk36: bool = False
 
 
 CLASS_DECLARATION = re.compile(
@@ -245,10 +246,24 @@ def discover(root: Path) -> list[TestClass]:
         # Naming only the file stem would silently drop every other class from
         # the partition list — and from CI, which runs exactly this list.
         class_names = declared_test_classes(text) or [path.stem]
+        # Mixing SDKs can load the same native font ZIP twice in one JVM.
+        # App.onCreate launches IO that can outlive the sandbox. Only batch
+        # classes that explicitly use the framework Application instead.
+        batch_sdk36 = (
+            partition == "room-robolectric" and not room_native
+            and len(class_names) == 1
+            and text.count("@Config(") == 1
+            and "application = android.app.Application::class" in text
+            and len(re.findall(r"\bsdk\s*=", text)) == 1
+            and bool(re.search(
+                r"@Config\([^)]*\bsdk\s*=\s*\[\s*36\s*\]",
+                text.split("class " + class_names[0], 1)[0],
+            ))
+        )
         for class_name in class_names:
             result.append(
                 TestClass(
-                    f"{package}.{class_name}", package, partition, room_native, sdk, path
+                    f"{package}.{class_name}", package, partition, room_native, sdk, path, batch_sdk36
                 )
             )
     return result
@@ -475,7 +490,8 @@ def parser() -> argparse.ArgumentParser:
     list_parser.add_argument("--partition", choices=PARTITIONS, required=True)
     list_parser.add_argument(
         "--cohort",
-        choices=("all", "native-sdk35", "native-sdk36", "native-default", "non-native"),
+        choices=("all", "native-sdk35", "native-sdk36", "native-default", "non-native",
+                 "non-native-sdk36", "non-native-isolated"),
         default="all",
     )
     select_parser = subparsers.add_parser("select")
@@ -498,6 +514,8 @@ def main() -> int:
                     "native-sdk36": test_class.room_native and test_class.sdk == 36,
                     "native-default": test_class.room_native and test_class.sdk is None,
                     "non-native": not test_class.room_native,
+                    "non-native-sdk36": test_class.batch_sdk36,
+                    "non-native-isolated": not test_class.room_native and not test_class.batch_sdk36,
                 }[args.cohort]
                 if test_class.partition == args.partition and cohort_match:
                     print(test_class.fqcn)

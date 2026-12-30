@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
  * - the narration row keeps its one user action — opening the rendition.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class BookDetailCanonicalRowsTest {
 
     @get:Rule

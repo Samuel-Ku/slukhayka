@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
  * «Повернути» action restores that same work id.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ListenDismissUndoTest {
 
     @get:Rule

@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
  * be reachable as a node before it is earned.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class AchievementsScreenTest {
 
     @get:Rule val rule = createComposeRule()

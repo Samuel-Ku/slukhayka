@@ -51,7 +51,7 @@ import org.robolectric.annotation.Config
 
 /** Votes are answered by the app host. Reports keep the page's undo action. */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class PublicCollectionActionFeedbackTest {
 
     @get:Rule

@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
  * only checks "no bar" would pass even if the bars had been deleted outright.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "uk-rUA", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "uk-rUA", sdk = [36])
 class ListenUnknownDurationBarTest {
 
     @get:Rule

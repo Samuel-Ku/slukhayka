@@ -14,7 +14,7 @@ import org.robolectric.annotation.GraphicsMode
  * «Shelves», not «Saved» — the exact case a saved-only measurement missed.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "en-rUS-w411dp-h891dp-xxhdpi")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "en-rUS-w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LibraryTabsFitEnTest : LibraryTabsFitTestBase() {
     override val labels = listOf("Books", "Shelves", "Saved")

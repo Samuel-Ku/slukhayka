@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * interstitial's 52 s, over fifteen DISTINCT files.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ChapterDurationRepairTest {
 
     private val editionId = "edition-1"

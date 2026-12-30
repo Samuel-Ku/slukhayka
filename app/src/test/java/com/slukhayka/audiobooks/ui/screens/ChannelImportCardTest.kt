@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
  * skipped row, progress with stop, and the resolved add count.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "uk-rUA")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "uk-rUA")
 class ChannelImportCardTest {
 
     @get:Rule

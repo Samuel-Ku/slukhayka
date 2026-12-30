@@ -39,7 +39,7 @@ import java.io.File
  * from chrome the app itself produced.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "en-rUS", sdk = [36])
+@Config(application = android.app.Application::class, qualifiers = "en-rUS", sdk = [36])
 class SeriesScreenEnglishChromeTest {
 
     @get:Rule

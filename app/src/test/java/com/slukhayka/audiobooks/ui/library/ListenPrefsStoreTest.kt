@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * the same preferences file, exactly as a process restart would see it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class ListenPrefsStoreTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

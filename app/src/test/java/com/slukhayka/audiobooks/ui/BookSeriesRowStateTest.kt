@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * showing A's volumes, and tapping them opened a foreign book.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class BookSeriesRowStateTest {
 
     @get:Rule

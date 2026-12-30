@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * merged chapter list / marker object, and `assertSame` goes red.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(application = android.app.Application::class, sdk = [36])
 class PlayerTickRememberTest {
 
     @get:Rule

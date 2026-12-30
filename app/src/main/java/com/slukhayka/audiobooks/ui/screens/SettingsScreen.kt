@@ -40,7 +40,7 @@ import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
 import kotlinx.coroutines.launch
 
-/** Settings keeps the way back in view while the preference groups scroll independently. */
+/** Settings keeps its title in view while the preference groups scroll. */
 @Composable
 internal fun SettingsScreen(
     returnDestination: SettingsDestination? = null,

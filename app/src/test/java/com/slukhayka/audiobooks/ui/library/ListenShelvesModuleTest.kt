@@ -124,7 +124,7 @@ class ListenShelvesModuleTest {
     }
 
     @Test
-    fun `a visible hero claims its work even below travel and a hidden hero releases it`() = runTest {
+    fun `hero stays first after a move attempt and releases its work when hidden`() = runTest {
         val book = book()
         val progress = TestDataFactory.seedPlaybackProgress(listOf(book)).single().copy(lastListenedAt = now)
         books.emit(buildLibraryBooks(listOf(book), listOf(progress), emptyMap()))
@@ -133,7 +133,7 @@ class ListenShelvesModuleTest {
         shelves.swapAdjacent(BlockId.HERO, BlockId.TRAVEL)
         drain()
         val reordered = shelves.state.value
-        assertEquals(listOf(BlockId.TRAVEL, BlockId.HERO, BlockId.SHORT), reordered.managementBlocks.map { it.id })
+        assertEquals(listOf(BlockId.HERO, BlockId.TRAVEL, BlockId.SHORT), reordered.managementBlocks.map { it.id })
         assertEquals(listOf(BlockId.HERO), reordered.displayBlocks.map { it.id })
 
         shelves.hideBlock(BlockId.HERO)

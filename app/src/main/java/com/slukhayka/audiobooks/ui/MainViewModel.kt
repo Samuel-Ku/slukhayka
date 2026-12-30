@@ -5225,6 +5225,55 @@ class MainViewModel @JvmOverloads constructor(
     private val bookDetailSourceState = BookDetailSourceState()
     val bookSources: StateFlow<List<SourceCatalog.WorkSourceRow>> = bookDetailSourceState.sources
 
+    /** Device-local evidence for each exact Source × Edition on the book page. */
+    val sourceContentAssessments: com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup =
+        App.instance.sourceContentAssessments
+
+    private val _sourceAssessmentRevision = MutableStateFlow(0L)
+    val sourceAssessmentRevision: StateFlow<Long> = _sourceAssessmentRevision.asStateFlow()
+
+    private fun bumpSourceAssessmentRevision() {
+        _sourceAssessmentRevision.value = _sourceAssessmentRevision.value + 1L
+    }
+
+    /** Listener complaint: always suspicion, never confirmation and never a profile write. */
+    fun reportSourceContentProblem(
+        sourceId: String,
+        editionId: String,
+        finding: com.slukhayka.audiobooks.data.metadata.SourceContentFinding,
+        evidence: String
+    ) {
+        if (sourceId.isBlank() || editionId.isBlank() || evidence.isBlank()) return
+        App.instance.sourceContentAssessments.report(
+            sourceId,
+            editionId,
+            finding,
+            System.currentTimeMillis(),
+            evidence
+        )
+        bumpSourceAssessmentRevision()
+    }
+
+    /** Explicit listener recheck after listening; only heard evidence reaches CONFIRMED. */
+    fun confirmSourceContentAfterListening(
+        sourceId: String,
+        editionId: String,
+        finding: com.slukhayka.audiobooks.data.metadata.SourceContentFinding,
+        heardEvidence: String
+    ): Boolean {
+        if (sourceId.isBlank() || editionId.isBlank() || heardEvidence.isBlank()) return false
+        val store = App.instance.sourceContentAssessments
+        val recheck = store.beginRecheck(sourceId, editionId)
+        val completed = store.completeAfterListening(
+            recheck,
+            finding,
+            heardEvidence,
+            System.currentTimeMillis()
+        )
+        if (completed) bumpSourceAssessmentRevision()
+        return completed
+    }
+
     fun loadBookSources(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val rows = try {

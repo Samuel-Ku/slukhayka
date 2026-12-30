@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -98,7 +100,7 @@ class SecondaryScreensAccessibilityTest {
     )
 
     @Test
-    fun pushedScaffoldNamesPaneFocusesHeadingAndProvidesUkrainianBackAction() {
+    fun pushedScaffoldNamesPaneFocusesHeadingAndSupportsDismissWithoutBackButton() {
         var backClicked = false
         composeTestRule.setContent {
             val density = LocalDensity.current
@@ -130,9 +132,9 @@ class SecondaryScreensAccessibilityTest {
         composeTestRule.onNodeWithTag("secondary_screen_heading", useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit))
             .assertIsFocused()
-        composeTestRule.onNodeWithContentDescription("Назад")
-            .assertHeightIsAtLeast(24.dp)
-            .performClick()
+        composeTestRule.onNodeWithContentDescription("Назад").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tab_header_root", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.Dismiss)
         assertEquals(true, backClicked)
     }
 

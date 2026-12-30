@@ -33,11 +33,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * against the real list. The caller's per-chapter single-swap budget
  * ([PlaybackFallbackPolicy]) sits above this: one lookup, one swap.
  *
- * Everything behind seams ([allBooks], [chaptersFor]) so JVM tests pin the
+ * Everything behind seams ([siblingsFor], [chaptersFor]) so JVM tests pin the
  * matching rule with fakes — no Room, no network.
  */
 class PlaybackFallbackResolver(
-    private val allBooks: suspend () -> List<BookRow>,
+    private val siblingsFor: suspend (mergeKey: String, failedBookId: String) -> List<BookRow>,
     private val chaptersFor: suspend (String) -> List<SourceCatalog.PlayableChapter>,
     private val refusedSourceIds: () -> Set<String> = { emptySet() },
     private val maxResolutions: Int = 3,
@@ -82,8 +82,7 @@ class PlaybackFallbackResolver(
         if (mergeKey.isBlank()) return null
         val language = LanguageCode.normalize(book.language) ?: return null
         val refused = refusedSourceIds()
-        val candidates = allBooks()
-            .filter { it.id != book.id && it.mergeKey == mergeKey }
+        val candidates = siblingsFor(mergeKey, book.id)
             .mapNotNull { row ->
                 val sourceId = sourceIdForUrl(row.sourceUrl)
                 if (sourceId.isBlank() || sourceId == failedSourceId || sourceId in refused) return@mapNotNull null

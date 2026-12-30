@@ -78,7 +78,7 @@ class ListenPrefsStore(context: Context) : ListenPrefs {
 
         // Eligibility may have changed since rendering. A previous tap may also
         // have reached preferences before the next snapshot reaches this flow.
-        if (!managed.hasPair()) return
+        if (above == BlockId.HERO || below == BlockId.HERO || !managed.hasPair()) return
         val order = ListenComposer.effectiveOrder(this.order).toMutableList()
         if (!order.filter { it in managed }.hasPair()) return
 

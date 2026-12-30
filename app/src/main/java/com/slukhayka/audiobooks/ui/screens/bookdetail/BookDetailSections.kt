@@ -559,7 +559,8 @@ fun BookDetailDescription(presentation: BookDetailPresentation) {
 
 @Composable
 fun BookDetailSourceSection(
-    presentation: BookDetailPresentation
+    presentation: BookDetailPresentation,
+    assessmentActions: SourceAssessmentActions? = null
 ) {
     if (presentation.sources.isEmpty()) return
     // v1.4 E4 / spec-46 T10 (#571, ADR-0033): the «Джерело/Джерела» heading is
@@ -575,7 +576,8 @@ fun BookDetailSourceSection(
     presentation.sources.forEach { source ->
         WorkSourceRowCard(
             source = source,
-            workTitle = presentation.title
+            workTitle = presentation.title,
+            assessmentActions = assessmentActions
         )
     }
 }
@@ -600,7 +602,21 @@ fun BookDetailSourceSection(
 @Composable
 fun WorkSourceRowCard(
     source: BookDetailSourcePresentation,
-    workTitle: String = ""
+    workTitle: String = "",
+    assessmentActions: SourceAssessmentActions? = null
+) {
+    // The canonical BookRow stays informational and unclickable; its
+    // assessment facts and actions live in a sibling block below it.
+    Column(Modifier.fillMaxWidth()) {
+        WorkSourceRowContent(source, workTitle)
+        SourceAssessmentBlock(source, assessmentActions)
+    }
+}
+
+@Composable
+private fun WorkSourceRowContent(
+    source: BookDetailSourcePresentation,
+    workTitle: String
 ) {
     val contextualTitle = workTitle.takeIf(String::isNotBlank)
         ?: stringResource(R.string.book_detail_accent_book)

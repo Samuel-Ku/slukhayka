@@ -70,7 +70,6 @@
     <string name="a11y_widget_rewind_work">Przewiń «%1$s» o 15 sekund do tyłu</string>
     <string name="a11y_work_feed_filter_pane">Filtry katalogu</string>
     <string name="action_apply">Zastosuj</string>
-    <string name="action_back">Wstecz</string>
     <string name="action_restore">Przywróć</string>
     <string name="app_locale_description">Język menu i ekranów aplikacji. Język książek wybiera się osobno w «Językach treści».</string>
     <string name="app_locale_english">English</string>
@@ -430,7 +429,6 @@
     <string name="recommendations_shared_on">Zgoda zapisana lokalnie</string>
     <string name="recommendations_shared_title">Pomóc ulepszać wspólny model</string>
     <string name="recommendations_title">Osobiste rekomendacje</string>
-    <string name="secondary_action_back">Wstecz</string>
     <string name="secondary_genre_empty">W tym gatunku nie ma jeszcze książek.</string>
     <string name="secondary_genre_error">Nie udało się wczytać książek gatunku. Sprawdź połączenie.</string>
     <string name="secondary_person_books_empty">Dla tej osoby nie ma jeszcze książek.</string>

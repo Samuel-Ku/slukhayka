@@ -3,6 +3,10 @@ package com.slukhayka.audiobooks.ui
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.entries.LibraryEntries
+import com.slukhayka.audiobooks.data.metadata.SourceContentAssessment
+import com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup
+import com.slukhayka.audiobooks.data.metadata.SourceContentConfidence
+import com.slukhayka.audiobooks.data.metadata.SourceContentFinding
 import com.slukhayka.audiobooks.ui.screens.bookDetailPresentation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -154,6 +158,51 @@ class BookDetailPresentationTest {
         assertEquals(secondProfile.description, conflicting.differingDescription)
         assertEquals(secondProfile.narrator, conflicting.differingNarrator)
         assertEquals(secondProfile.genres, conflicting.differingGenres)
+    }
+
+    @Test
+    fun `each source row loads only its own exact source and edition assessment`() {
+        val primary = fourReadSource.copy(editionId = "edition-primary", assessmentSourceId = "soundbooks")
+        val alternate = fourReadSource.copy(
+            url = "https://sound-books.net/alternate.html",
+            editionId = "edition-primary",
+            assessmentSourceId = "alternate-copy"
+        )
+        val otherEdition = fourReadSource.copy(
+            url = "https://sound-books.net/other-edition.html",
+            editionId = "edition-other",
+            assessmentSourceId = "soundbooks"
+        )
+        val requested = mutableListOf<Pair<String, String>>()
+        val primaryAssessment = SourceContentAssessment(
+            "soundbooks", "edition-primary", SourceContentFinding.WRONG_WORK,
+            SourceContentConfidence.CONFIRMED, 1234L, "Heard another book"
+        )
+        val lookup = SourceContentAssessmentLookup { sourceId, editionId ->
+            requested += sourceId to editionId
+            primaryAssessment.takeIf { sourceId == "soundbooks" && editionId == "edition-primary" }
+        }
+
+        val presentation = bookDetailPresentation(
+            book = book,
+            sourceProfiles = emptyList(),
+            playableSources = listOf(primary, alternate, otherEdition),
+            contentAssessments = lookup
+        )
+
+        assertEquals(
+            listOf(
+                "soundbooks" to "edition-primary",
+                "alternate-copy" to "edition-primary",
+                "soundbooks" to "edition-other"
+            ),
+            requested
+        )
+        assertEquals("soundbooks", presentation.sources[0].assessmentSourceId)
+        assertEquals("edition-primary", presentation.sources[0].editionId)
+        assertEquals(primaryAssessment, presentation.sources[0].assessment)
+        assertNull(presentation.sources[1].assessment)
+        assertNull(presentation.sources[2].assessment)
     }
 
     @Test

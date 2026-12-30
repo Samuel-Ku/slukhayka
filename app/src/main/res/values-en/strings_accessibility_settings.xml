@@ -4,7 +4,6 @@
     <string name="settings_state_selected">Selected</string>
     <string name="settings_state_not_selected">Not selected</string>
     <string name="action_cancel">Cancel</string>
-    <string name="action_back">Back</string>
     <string name="action_restore">Restore</string>
     <string name="action_apply">Apply</string>
     <string name="action_delete">Delete</string>

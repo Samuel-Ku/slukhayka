@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,8 @@ import type {
   UnifiedWork,
 } from "../worker/types";
 import {
+  AVAILABILITY_POLICY,
+  type EditionSourceAttempt,
   availabilitySortRank,
   isAvailabilityFresh,
   preflightMediaRange,
@@ -30,6 +33,7 @@ import {
 } from "./catalogAvailability";
 import { sourceNeedsBrowserSession } from "./bookPlaybackAvailability";
 import {
+  browserSourceHome,
   isScamSourceKey,
   SOURCE_METADATA,
   SOURCE_ORDER,
@@ -209,7 +213,6 @@ export function Catalog({
   const searchWorks =
     sessionState.search.phase === "idle" ? null : sessionState.search.works;
   const searchFailedSources = sessionState.search.failedSources;
-  const searchFailed = !intentPending && sessionState.search.phase === "failed";
   // #1581 — a failed search must not be a dead end: the same explicit-refresh
   // path the feed's «Оновити» uses starts a NEW generation, so repeating the
   // SAME query is a real retry (a plain re-render is a documented no-op).
@@ -359,6 +362,12 @@ export function Catalog({
   const visibleSearch = sessionState.visibleSearch.filter(
     (work) => !tombstoned.has(work.mergeKey)
   );
+  const searchFailed =
+    !intentPending &&
+    (sessionState.search.phase === "failed" ||
+      (sessionState.search.phase === "ready" &&
+        searchFailedSources.length > 0 &&
+        visibleSearch.length === 0));
   const languageOptions = availableLanguagesOf(
     [...(works ?? []), ...(searchWorks ?? [])],
     contentLanguages
@@ -901,7 +910,7 @@ export function Catalog({
           )}
 
           {query.trim().length >= CATALOG_SEARCH_MIN_CHARS ? (
-            searching ? (
+            searching && (intentPending || visibleSearch.length === 0) ? (
               <EmptyStateRow message={t("searching")} />
             ) : searchFailed ? (
               // #621 — an empty successful search and a failed search are
@@ -925,6 +934,7 @@ export function Catalog({
                   title={t("allSources")}
                   count={visibleSearch.length}
                 />
+                {searching && <EmptyStateRow message={t("searching")} />}
                 {/* #1508 — a short list is not the whole answer: the Sources that
                 failed are named, with the same vocabulary as Android. */}
                 {searchFailedSources.length > 0 && (
@@ -934,6 +944,7 @@ export function Catalog({
                   {visibleSearch.map((work) => (
                     <UnifiedWorkRow
                       key={work.id}
+                      deferPreflight={searching}
                       work={work}
                       onOpenBook={onOpenBook}
                       onPlay={onPlay}
@@ -1045,23 +1056,35 @@ export { appendWorks } from "./catalogSession";
 
 /** One Work card with explicit Edition selection; changing it never mutates progress. */
 function UnifiedWorkRow({
+  deferPreflight,
   work,
   onOpenBook,
   onPlay,
   onSaveWork,
 }: {
+  deferPreflight?: boolean;
   work: UnifiedWork;
   onOpenBook: (url: string, source: SourceId) => void;
   onPlay: (detail: BookDetail, chapterIndex: number) => Promise<boolean>;
   onSaveWork?: (work: UnifiedWork, edition: UnifiedEdition) => void;
 }) {
   const t = useTranslate();
-  const [editionIndex, setEditionIndex] = useState(0);
-  const [editions, setEditions] = useState(() =>
-    rankEditionsForPlayback(work.editions)
-  );
+  // Only a listener's choice overrides the current availability ranking.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // A new search snapshot is actionable before its availability reads finish.
+  const [ranking, setRanking] = useState<{
+    input: UnifiedEdition[];
+    ranked: UnifiedEdition[];
+  }>();
+  const editions =
+    ranking?.input === work.editions
+      ? ranking.ranked
+      : rankEditionsForPlayback(work.editions);
   useEffect(() => {
     let alive = true;
+    setSelectedId((id) =>
+      work.editions.some((edition) => edition.id === id) ? id : null
+    );
     void Promise.all(
       work.editions.map(async (edition) => {
         const resolvedSources = await Promise.all(
@@ -1099,13 +1122,18 @@ function UnifiedWorkRow({
         };
       })
     ).then((resolved) => {
-      if (alive) setEditions(rankEditionsForPlayback(resolved));
+      if (alive)
+        setRanking({
+          input: work.editions,
+          ranked: rankEditionsForPlayback(resolved),
+        });
     });
     return () => {
       alive = false;
     };
   }, [work.id, work.editions]);
-  const edition = editions[editionIndex] ?? editions[0];
+  const edition =
+    editions.find((candidate) => candidate.id === selectedId) ?? editions[0];
   const source = edition.sources[0];
   if (!source) return null;
   const card: CatalogCard = {
@@ -1120,7 +1148,9 @@ function UnifiedWorkRow({
   return (
     <>
       <CatalogCardRow
+        key={edition.id}
         card={card}
+        deferPreflight={deferPreflight}
         editionId={edition.id}
         sources={edition.sources}
         onOpenBook={onOpenBook}
@@ -1138,12 +1168,12 @@ function UnifiedWorkRow({
           <label>
             {t("narrationSelect")}{" "}
             <select
-              value={editionIndex}
-              onChange={(event) => setEditionIndex(Number(event.target.value))}
+              value={edition.id}
+              onChange={(event) => setSelectedId(event.target.value)}
               aria-label={t("chooseNarrationAria", { title: work.title })}
             >
-              {editions.map((candidate, index) => (
-                <option key={candidate.id} value={index}>
+              {editions.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
                   {candidate.narrator || t("unknownNarrator")}
                 </option>
               ))}
@@ -1174,12 +1204,9 @@ export function cardResultState(
   return sessionRequired ? "browser-required" : "audio-missing";
 }
 
-function sourceHome(source: SourceId): string {
-  return SOURCE_METADATA[source].homeUrl;
-}
-
 /** A card's body opens details; its neighbouring actions alone start playback or save. */
 export function CatalogCardRow({
+  deferPreflight,
   card,
   editionId,
   sources,
@@ -1187,6 +1214,7 @@ export function CatalogCardRow({
   onPlay,
   onSave,
 }: {
+  deferPreflight?: boolean;
   card: CatalogCard;
   editionId: string;
   sources: UnifiedSource[];
@@ -1196,16 +1224,73 @@ export function CatalogCardRow({
   onSave?: (alreadySaved: boolean) => void;
 }) {
   const t = useTranslate();
-  const [state, setState] = useState<CardActionState>("idle");
+  // A verdict describes one uninterrupted set of sources. A → empty → A
+  // must not revive it. The active click has its own pair-level lifetime.
+  const sourceKey = JSON.stringify([
+    editionId,
+    ...new Set(sources.map((s) => JSON.stringify([s.sourceId, s.url])).sort()),
+  ]);
+  const scope = useMemo(() => ({ sourceKey }), [sourceKey]);
+  const committedScope = useRef(scope);
+  const [status, setStatus] = useState<{
+    scope: typeof scope;
+    state: CardActionState;
+    sessionSource?: SourceId;
+  }>();
+  const state =
+    status?.state === "checking" || status?.scope === scope
+      ? status.state
+      : "idle";
+  // Only a still-current click may finish in a later snapshot. Preflight
+  // keeps the scope it actually inspected.
+  const setActionState = (state: CardActionState, sessionSource?: SourceId) =>
+    setStatus({ scope: committedScope.current, state, sessionSource });
   const [saved, setSaved] = useState(false);
-  const [rankedSources, setRankedSources] = useState(sources);
-  const [sessionSource, setSessionSource] = useState<SourceId | null>(null);
-  const generation = useRef(0);
-  const activeAbort = useRef<AbortController | null>(null);
+  const [ranking, setRanking] = useState<{
+    editionId: string;
+    input: UnifiedSource[];
+    ranked: UnifiedSource[];
+  }>();
+  const rankedSources =
+    ranking?.input === sources && ranking.editionId === editionId
+      ? ranking.ranked
+      : sources;
+
+  const active = useRef<Map<EditionSourceAttempt, AbortController> | null>(
+    null
+  );
   const preflightAbort = useRef<AbortController | null>(null);
   const rowRef = useRef<HTMLLIElement | null>(null);
   const primarySource = rankedSources[0];
   const source = primarySource?.sourceId;
+  const primaryUrl = primarySource?.url;
+  const stop = () => {
+    active.current?.forEach((controller) => controller.abort());
+    active.current = null;
+  };
+  useLayoutEffect(() => stop, []);
+  // A click owns its original contenders. A new snapshot can withdraw a
+  // pair, never add a contender or revive a withdrawn one.
+  useLayoutEffect(() => {
+    committedScope.current = scope;
+    const action = active.current;
+    if (!action) return;
+    for (const [candidate, controller] of action) {
+      if (
+        candidate.editionId === editionId &&
+        sources.some(
+          (s) => s.sourceId === candidate.sourceId && s.url === candidate.url
+        )
+      )
+        continue;
+      action.delete(candidate);
+      controller.abort();
+    }
+    if (!action.size) {
+      active.current = null;
+      setActionState("idle");
+    }
+  }, [editionId, sources, scope]);
 
   useEffect(() => {
     let alive = true;
@@ -1220,8 +1305,10 @@ export function CatalogCardRow({
     ).then((resolved) => {
       if (!alive) return;
       const now = Date.now();
-      setRankedSources(
-        resolved
+      setRanking({
+        editionId,
+        input: sources,
+        ranked: resolved
           .map((entry, index) => ({ ...entry, index }))
           .sort(
             (left, right) =>
@@ -1229,22 +1316,33 @@ export function CatalogCardRow({
                 availabilitySortRank(right.assertion, now) ||
               left.index - right.index
           )
-          .map((entry) => entry.candidate)
-      );
+          .map((entry) => entry.candidate),
+      });
     });
     return () => {
       alive = false;
     };
   }, [editionId, sources]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const row = rowRef.current;
-    if (!row || !primarySource || typeof IntersectionObserver === "undefined")
+    if (
+      deferPreflight ||
+      !row ||
+      !source ||
+      !primaryUrl ||
+      typeof IntersectionObserver === "undefined"
+    )
       return;
     let checked = false;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (checked || !entries.some((entry) => entry.isIntersecting)) return;
+        if (
+          checked ||
+          active.current ||
+          !entries.some((entry) => entry.isIntersecting)
+        )
+          return;
         checked = true;
         observer.disconnect();
         const controller = new AbortController();
@@ -1254,7 +1352,7 @@ export function CatalogCardRow({
             AvailabilityVerdict,
             "playing" | "verified-profile"
           > | null = null;
-          if (sourceNeedsBrowserSession(primarySource.sourceId)) {
+          if (sourceNeedsBrowserSession(source)) {
             verdict = "session-required";
           } else if (
             typeof navigator !== "undefined" &&
@@ -1263,8 +1361,8 @@ export function CatalogCardRow({
             verdict = "no-network";
           } else {
             const detail = await api.book(
-              primarySource.sourceId,
-              primarySource.url,
+              source,
+              primaryUrl,
               controller.signal
             );
             if (controller.signal.aborted) return;
@@ -1281,16 +1379,25 @@ export function CatalogCardRow({
           if (!verdict || controller.signal.aborted) return;
           void writeAvailabilityAssertion({
             editionId,
-            sourceId: primarySource.sourceId,
+            sourceId: source,
             verdict,
             observedAt: Date.now(),
           });
-          setState((current) =>
-            current === "idle"
-              ? verdict === "session-required"
-                ? "browser-required"
-                : verdict
-              : current
+          // One automatic probe cannot rule out another playable source.
+          if (
+            sources.some(
+              (s) =>
+                !isScamSourceKey(s.sourceId) &&
+                (s.sourceId !== source || s.url !== primaryUrl)
+            )
+          )
+            return;
+          const state =
+            verdict === "session-required" ? "browser-required" : verdict;
+          setStatus((current) =>
+            current?.scope === scope && current.state !== "idle"
+              ? current
+              : { scope, state, sessionSource: source }
           );
         })();
       },
@@ -1298,40 +1405,47 @@ export function CatalogCardRow({
     );
     observer.observe(row);
     return () => {
+      checked = true;
       observer.disconnect();
       preflightAbort.current?.abort();
       preflightAbort.current = null;
     };
-  }, [editionId, primarySource]);
+  }, [deferPreflight, scope, source, primaryUrl]);
 
   if (!source || !primarySource) return null;
 
   const cancel = (): void => {
-    generation.current += 1;
     preflightAbort.current?.abort();
-    activeAbort.current?.abort();
-    activeAbort.current = null;
-    setState("idle");
+    stop();
+    setActionState("idle");
   };
   const play = (): void => {
-    const request = ++generation.current;
     preflightAbort.current?.abort();
-    activeAbort.current?.abort();
-    const actionAbort = new AbortController();
-    activeAbort.current = actionAbort;
-    setState("checking");
-    setSessionSource(null);
-    const details = new Map<string, BookDetail>();
+    stop();
+    const action = new Map<EditionSourceAttempt, AbortController>();
+    const details = new Map<EditionSourceAttempt, BookDetail>();
     // A scam source (4read) never enters the playback race: its audio is not
     // the book. With no candidates left the card reads the honest
     // «Джерело не віддає аудіо» instead of a fake browser door.
     const candidates = rankedSources
       .filter((candidate) => !isScamSourceKey(candidate.sourceId))
-      .map((candidate) => ({ ...candidate, editionId }));
+      .slice(0, AVAILABILITY_POLICY.maxParallelSources)
+      .map((source) => {
+        const controller = new AbortController();
+        const candidate = {
+          ...source,
+          editionId,
+          withdrawn: controller.signal,
+        };
+        action.set(candidate, controller);
+        return candidate;
+      });
     if (candidates.length === 0) {
-      setState("audio-missing");
+      setActionState("audio-missing");
       return;
     }
+    active.current = action;
+    setActionState("checking");
     void raceEditionSources(
       editionId,
       candidates,
@@ -1339,7 +1453,7 @@ export function CatalogCardRow({
         candidate,
         signal
       ): Promise<Exclude<AvailabilityVerdict, "verified-profile">> => {
-        if (actionAbort.signal.aborted || signal.aborted) return "timeout";
+        if (signal.aborted) return "timeout";
         if (sourceNeedsBrowserSession(candidate.sourceId))
           return "session-required";
         if (typeof navigator !== "undefined" && navigator.onLine === false)
@@ -1349,22 +1463,24 @@ export function CatalogCardRow({
           candidate.url,
           signal
         );
+        if (signal.aborted) return "timeout";
         if (!detail)
           return typeof navigator !== "undefined" && navigator.onLine === false
             ? "no-network"
             : "temporary-failure";
         if (detail.chapters.length === 0) return "audio-missing";
-        details.set(candidate.url, detail);
+        details.set(candidate, detail);
         return (await probeStreamPlaying(detail.chapters[0].streamUrl, signal))
           ? "playing"
           : "audio-missing";
-      },
-      undefined,
-      actionAbort.signal
+      }
     )
       .then(async (result) => {
-        if (request !== generation.current || actionAbort.signal.aborted)
+        if (active.current !== action) return;
+        if (result.candidate && !action.has(result.candidate)) {
+          setActionState("idle");
           return;
+        }
         if (result.verdict !== "playing") {
           if (result.candidate) {
             void writeAvailabilityAssertion({
@@ -1374,29 +1490,31 @@ export function CatalogCardRow({
               observedAt: Date.now(),
             });
           }
-          if (result.verdict === "session-required")
-            setSessionSource(result.candidate?.sourceId ?? null);
-          setState(
+          setActionState(
             result.verdict === "timeout"
               ? "temporary-failure"
               : result.verdict === "session-required"
                 ? "browser-required"
-                : result.verdict
+                : result.verdict,
+            result.candidate?.sourceId
           );
           return;
         }
         if (!result.candidate) {
-          setState("temporary-failure");
+          setActionState("temporary-failure");
           return;
         }
-        const detail = details.get(result.candidate.url);
+        // Once playback starts only the winning pair can keep it current.
+        for (const candidate of action.keys()) {
+          if (candidate !== result.candidate) action.delete(candidate);
+        }
+        const detail = details.get(result.candidate);
         if (!detail) {
-          setState("temporary-failure");
+          setActionState("temporary-failure");
           return;
         }
-        const playing = await onPlay(detail, 0);
-        if (request !== generation.current || actionAbort.signal.aborted)
-          return;
+        const playing = await onPlay(detail, 0).catch(() => false);
+        if (active.current !== action || !action.has(result.candidate)) return;
         const finalFailure: Exclude<
           CardActionState,
           "idle" | "checking" | "browser-required"
@@ -1412,13 +1530,16 @@ export function CatalogCardRow({
           verdict: finalVerdict,
           observedAt: Date.now(),
         });
-        setState(playing ? "idle" : finalFailure);
+        setActionState(playing ? "idle" : finalFailure);
       })
       .finally(() => {
-        if (request === generation.current) activeAbort.current = null;
+        if (active.current === action) active.current = null;
       });
   };
 
+  const sessionSource =
+    state === "browser-required" ? status?.sessionSource : undefined;
+  const home = sessionSource && browserSourceHome(sessionSource);
   return (
     <BookRow
       innerRef={(node) => {
@@ -1486,18 +1607,15 @@ export function CatalogCardRow({
           {state === "browser-required" && (
             <EmptyStateRow message={t("sessionRequired")}>
               {" "}
-              <a
-                href={sourceHome(sessionSource ?? source)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("openSourceLabel", {
-                  label:
-                    SOURCES.find(
-                      (item) => item.id === (sessionSource ?? source)
-                    )?.label ?? "",
-                })}
-              </a>
+              {sessionSource && home && (
+                <a href={home} target="_blank" rel="noreferrer">
+                  {t("openSourceLabel", {
+                    label:
+                      SOURCES.find((item) => item.id === sessionSource)
+                        ?.label ?? "",
+                  })}
+                </a>
+              )}
             </EmptyStateRow>
           )}
         </>

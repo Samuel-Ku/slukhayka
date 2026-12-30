@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="secondary_action_back">Назад</string>
     <string name="secondary_loading">Завантаження вмісту</string>
     <string name="secondary_play_book">Відтворити «%1$s»</string>
     <string name="secondary_state_error">Помилка</string>

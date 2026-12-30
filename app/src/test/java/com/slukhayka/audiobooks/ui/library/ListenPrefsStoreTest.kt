@@ -182,12 +182,13 @@ class ListenPrefsStoreTest {
         val store = store()
         store.dismissBook("book-x")
         store.swapAdjacent(ListenComposer.DEFAULT_ORDER, BlockId.HERO, BlockId.ALMOST_DONE)
+        assertTrue(store.order.isEmpty())
+        store.swapAdjacent(ListenComposer.DEFAULT_ORDER, BlockId.ALMOST_DONE, BlockId.RETURN)
 
         val reloaded = store()
         assertTrue(reloaded.dismissedBookIds.contains("book-x"))
         assertFalse(reloaded.dismissedBookIds.contains("book-1"))
-        // One move-down puts HERO at position 1 (0-based); dismiss unaffected.
-        assertEquals(1, reloaded.order.indexOf(ListenComposer.BlockId.HERO))
+        assertEquals(listOf(BlockId.HERO, BlockId.RETURN, BlockId.ALMOST_DONE), reloaded.order.take(3))
     }
 
     /**

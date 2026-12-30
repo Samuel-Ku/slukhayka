@@ -17,7 +17,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,7 +55,7 @@ import org.robolectric.annotation.Config
 class PublicCollectionActionFeedbackTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
@@ -155,7 +156,8 @@ class PublicCollectionActionFeedbackTest {
         setContent(online = false)
         val message = context.getString(R.string.collection_vote_error, collection.title)
         compose.onNodeWithTag("rating_star_4").performScrollTo().performClick()
-        compose.onNodeWithTag("public_collection_page_back").performClick()
+        compose.onNodeWithTag("public_collection_page_back").assertDoesNotExist()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText(message).assertDoesNotExist()
         compose.runOnIdle { hostVisible = true }
         compose.onNodeWithText(message).assertIsDisplayed()

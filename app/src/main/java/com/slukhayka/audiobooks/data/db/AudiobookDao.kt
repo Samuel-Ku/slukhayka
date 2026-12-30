@@ -243,6 +243,30 @@ interface AudiobookDao {
     @Query(BOOK_SELECT)
     suspend fun getAllAudiobooksOnce(): List<BookRow>
 
+    // Preserve the old table scan order explicitly. Filter before LIMIT so local
+    // imports never take a slot, even when their URL contains only whitespace.
+    @Query(
+        BOOK_SELECT + """
+        WHERE (a.totalDurationSeconds <= 0 OR a.totalDurationSeconds = :legacySeconds)
+          AND trim(a.sourceUrl, :whitespace) != ''
+        ORDER BY a.rowid LIMIT :limit
+        """
+    )
+    suspend fun durationCandidates(legacySeconds: Long, whitespace: String, limit: Int): List<BookRow>
+
+    // A nonblank key requires both links. Keep the old audiobook scan order
+    // because equal source IDs resolve through the first matching row.
+    @Query(
+        BOOK_COLUMNS + """
+            FROM works w
+            JOIN library_entries le ON le.workId = w.id
+            JOIN audiobooks a ON a.id = le.id
+            WHERE w.mergeKey = :mergeKey AND a.id != :failedBookId
+            ORDER BY a.rowid
+        """
+    )
+    suspend fun getPlaybackSiblings(mergeKey: String, failedBookId: String): List<BookRow>
+
     // Start from works so only linked books can match either identity.
     @Query(
         BOOK_COLUMNS + """
@@ -2579,13 +2603,14 @@ interface AudiobookDao {
     )
     fun observeLibraryAuthorIndex(): Flow<List<AuthorSummary>>
 
+    // IN collapses matching aliases before counting. work_facets has one row per workId.
     @Query(
-        "SELECT a.id, a.displayName, a.normalizedName, COUNT(DISTINCT wf.workId) AS workCount " +
-            "FROM author_aliases aa INDEXED BY index_author_aliases_normalizedAlias " +
-            "JOIN author_facets a ON a.id=aa.authorId " +
-            "JOIN work_facets wf ON wf.canonicalAuthorId=a.id " +
-            "WHERE aa.normalizedAlias >= :lowerBound AND aa.normalizedAlias < :upperBound " +
-            "GROUP BY a.id, a.displayName, a.normalizedName " +
+        "SELECT a.id, a.displayName, a.normalizedName, " +
+            "(SELECT COUNT(*) FROM work_facets wf WHERE wf.canonicalAuthorId=a.id) AS workCount " +
+            "FROM author_facets a WHERE a.id IN (" +
+            "SELECT aa.authorId FROM author_aliases aa INDEXED BY index_author_aliases_normalizedAlias " +
+            "WHERE aa.normalizedAlias >= :lowerBound AND aa.normalizedAlias < :upperBound) " +
+            "AND EXISTS (SELECT 1 FROM work_facets wf WHERE wf.canonicalAuthorId=a.id) " +
             "ORDER BY a.normalizedName ASC, a.id ASC LIMIT :limit"
     )
     suspend fun searchAuthors(lowerBound: String, upperBound: String, limit: Int): List<AuthorSummary>
@@ -2825,15 +2850,28 @@ interface AudiobookDao {
         sourceIds: List<String> = emptyList(), sourceActive: Int = 0): Flow<List<Long>>
 
 
-    @Query("""SELECT * FROM (SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,
+    // Start each UNION arm with at most one row. An empty table skips even a
+    // blank key matching every work, without suppressing the other arm.
+    // A library entry shadows a direct work id even if it points to another work.
+    @Query("""
+        WITH selected AS (
+            SELECT id, mergeKey FROM works WHERE id IN (:keys) OR mergeKey IN (:keys)
+        )
+        SELECT w.id AS workId, w.mergeKey, ef.editionId, COALESCE(NULLIF(ef.language,''), NULLIF(e.language,'')) AS language,
             COALESCE(ef.durationSeconds, CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END) AS durationSeconds, COALESCE(NULLIF(e.narrator,''), NULLIF(ef.narratorId,'')) AS narrator
-        FROM edition_facets ef JOIN works w ON w.id=ef.workId LEFT JOIN editions e ON e.id=ef.editionId
+        FROM (SELECT 1 FROM edition_facets LIMIT 1)
+        CROSS JOIN selected w CROSS JOIN edition_facets ef ON ef.workId=w.id
+        LEFT JOIN editions e ON e.id=ef.editionId
         UNION
         SELECT w.id AS workId, w.mergeKey, e.id AS editionId, e.language,
             CASE WHEN e.totalDurationSeconds>0 THEN e.totalDurationSeconds ELSE NULL END AS durationSeconds, NULLIF(e.narrator,'') AS narrator
-        FROM editions e LEFT JOIN library_entries le ON le.id=e.workId
-        JOIN works w ON w.id=COALESCE(le.workId, e.workId)
-        WHERE NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)) WHERE workId IN (:keys) OR mergeKey IN (:keys)""")
+        FROM (SELECT 1 FROM editions LIMIT 1)
+        CROSS JOIN selected w CROSS JOIN editions e ON e.workId IN (
+            SELECT w.id WHERE NOT EXISTS (SELECT 1 FROM library_entries le WHERE le.id=w.id)
+            UNION ALL
+            SELECT le.id FROM library_entries le WHERE le.workId=w.id
+        )
+        WHERE NOT EXISTS (SELECT 1 FROM edition_facets ef WHERE ef.editionId=e.id)""")
     suspend fun catalogEditionMetadataForKeys(keys: List<String>): List<CatalogEditionMetadata>
 
 

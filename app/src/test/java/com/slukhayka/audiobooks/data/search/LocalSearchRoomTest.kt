@@ -531,6 +531,62 @@ class LocalSearchRoomTest {
     }
 
     @Test
+    fun `empty replies refilter the original cards and still report failures`() = runBlocking {
+        write("t1", "Кобзар", "Тарас Шевченко", "https://t1.example/kobzar")
+        val selection = MutableStateFlow(setOf("uk"))
+        val failed = object : SourceAdapter by LiveAdapter("t2", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> = error("offline")
+        }
+        val adapters = listOf(LiveAdapter("t1", emptyList()), failed)
+        val repository = SourceCatalog(dao, adapters, LibraryImport(dao, context, adapters),
+            contentLanguageSelection = selection)
+        val updates = mutableListOf<GlobalSearchUpdate>()
+        val settled = repository.searchAllSources("кобзар") { update ->
+            updates += update
+            selection.value = if (updates.size == 1) setOf("en") else setOf("uk")
+        }
+
+        assertEquals(listOf(1, 0, 1, 1), updates.map { it.results.size })
+        assertEquals(listOf(true, true, true, false), updates.map { it.isSearchingSources })
+        assertTrue(updates.takeLast(2).all { it.hasSourceFailures })
+        assertEquals(updates.first().results, updates[2].results)
+        assertEquals(updates.last().results, settled)
+    }
+
+    @Test
+    fun `empty reply keeps live duplicates merged and settlement uses adapter order`() = runBlocking {
+        val fastShown = CompletableDeferred<Unit>()
+        val emptyShown = CompletableDeferred<Unit>()
+        val slow = object : SourceAdapter by LiveAdapter("t1", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> {
+                emptyShown.await()
+                return listOf(book("Кобзар", "Тарас Шевченко", "https://t1.example/book").copy(narrator = "Перший"))
+            }
+        }
+        val empty = object : SourceAdapter by LiveAdapter("t3", emptyList()) {
+            override suspend fun search(query: String): List<SourceBook> {
+                fastShown.await()
+                return emptyList()
+            }
+        }
+        val hit = book("Кобзар", "Тарас Шевченко", "https://t2.example/book", "t2").copy(narrator = "Другий")
+        val updates = mutableListOf<GlobalSearchUpdate>()
+        val settled = withTimeout(10_000) {
+            catalog(slow, LiveAdapter("t2", listOf(hit, hit)), empty).searchAllSources("кобзар") { update ->
+                updates += update
+                if (updates.size == 2) fastShown.complete(Unit)
+                if (updates.size == 3) emptyShown.complete(Unit)
+            }
+        }
+
+        assertEquals(listOf(0, 1, 1, 2, 2), updates.map { it.results.singleOrNull()?.sources?.size ?: 0 })
+        assertEquals(updates[1].results, updates[2].results)
+        assertEquals("Другий", updates[3].results.single().narrator)
+        assertEquals("Перший", settled.single().narrator)
+        assertEquals(settled, updates.last().results)
+    }
+
+    @Test
     fun `cancelled search cannot publish or mirror a late source answer`() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

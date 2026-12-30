@@ -11,7 +11,7 @@
  * vitest; this layer is deliberately thin.
  */
 import { createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
-import { AUDIO_CACHE_NAME, buildRangeResponse, parseRange, shouldCacheResponse } from './offline/policy'
+import { AUDIO_CACHE_NAME, buildRangeResponse, shouldCacheResponse } from './offline/policy'
 
 /** Minimal structural typing: tsc compiles this with the DOM lib. */
 type SwFetchEvent = {
@@ -61,13 +61,7 @@ sw.addEventListener('fetch', (event) => {
         const cached = await caches.match(request)
         if (cached === undefined) throw new TypeError('offline: not cached')
         const rangeHeader = request.headers.get('Range')
-        if (rangeHeader !== null) {
-          const body = await cached.arrayBuffer()
-          const range = parseRange(rangeHeader, body.byteLength)
-          if (range !== null) {
-            return buildRangeResponse(body, body.byteLength, range, cached.headers.get('Content-Type') ?? 'audio/mpeg')
-          }
-        }
+        if (rangeHeader !== null) return buildRangeResponse(cached, rangeHeader)
         return cached
       }
     })(),

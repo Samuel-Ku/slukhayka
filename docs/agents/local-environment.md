@@ -376,7 +376,8 @@ SDK 35, 97 in SDK 36, 2 in the default cohort, and 124 Robolectric classes that
 load no native Room at all.
 
 Each native cohort uses a fresh JVM per class (`forkEvery = 1`, up to four
-workers). Robolectric-only uses two workers. CI batches up to four classes per JVM
+workers). Robolectric-only uses up to two workers locally and four on hosted CI.
+CI batches up to four classes per JVM
 on two shards pinned to SDK 36 with an explicit `android.app.Application`.
 The other two shards and local runs isolate each class to avoid reopening
 the native font ZIP across SDKs or leaking startup jobs between classes.
@@ -679,6 +680,10 @@ measured **159–239 s** locally under load 5.4 on this shared machine, and read
 it as the job's time; the mechanism now refuses that reading — an unlabelled
 local figure is a finding rather than a pass. It does not touch `ci.yml`:
 raising `timeout-minutes` is the owner's call, not a fix for a red number.
+
+CI distributes discovered modules across four processes on Linux. For a
+serial reproduction use `python3 -m unittest discover -s scripts/tests -p "test_*.py"`.
+The profiler also runs serially, so module times do not add up to parallel elapsed time.
 
 Where those seconds go is a separate command: `python3 scripts/suite_time.py`
 reads the same command out of the `script-tests` block, takes the modules from the

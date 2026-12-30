@@ -3,6 +3,8 @@
 > **Status:** Approved — grilling session 2026-08-11 («rebranding, тепер вже не тільки 4read.org»); scope, name and icon decided with the user.
 > **Tracker:** filed as `spec-12` issues (`spec-12` + `ready-for-agent` labels).
 
+> 30.12.2026 обрано [новий логотип та іконку Слухайки](../brand/README.md). Рішення про іконку нижче збережено для історії.
+
 ## Problem Statement
 
 The product has outgrown its name. The app started as a player for the single source 4read.org, but since spec-10 M1 it aggregates **5+ Ukrainian audiobook sources** (4read, sound-books.net, audiobook-mp3.com/uk, lihtar.in.ua, sluhay.com.ua — with the WebView-pattern sources sluhay.com / sluhayknigi.com charted next) plus the user's own local files. The launcher still says **«4Read Audiobooks»** and the launcher icon is 4read-derived — the user-facing identity promises a single-source product while the app delivers a unified multi-source library. From the user's perspective: **«На іконці 4read, а в застосунку книги з п'яти джерел — який це продукт?»**

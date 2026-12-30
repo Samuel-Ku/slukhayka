@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Слухайка · L1-2 · Хвоя · Тінь</title>
+  <defs>
+    <filter id="pine02" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6"/>
+      <feOffset dx="3" dy="8" result="s"/>
+      <feFlood flood-color="#291C16" flood-opacity="0.28"/>
+      <feComposite in2="s" operator="in"/>
+      <feOffset result="ambient"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1.8"/>
+      <feOffset dx="1" dy="3" result="s"/>
+      <feFlood flood-color="#291C16" flood-opacity="0.24"/>
+      <feComposite in2="s" operator="in"/>
+      <feOffset result="contact"/>
+      <feMerge>
+        <feMergeNode in="ambient"/>
+        <feMergeNode in="contact"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g transform="translate(21 16) scale(.84)">
+    <g filter="url(#pine02)">
+      <path fill="#103734" d="M27 145V120a101 101 0 0 1 202 0V145h-12V120a89 89 0 0 0 -178 0V145Z"/>
+      <path fill="#246259" d="M27 120a101 101 0 0 1 202 0a101 94.4 0 0 0 -202 0"/>
+      <rect fill="#F4A764" x="27" y="105" width="12" height="35" rx="5"/>
+      <path fill="#103734" d="M51 117Q15 117 15 155Q15 190 51 190Z"/>
+      <path fill="#AE482A" d="M43 121C11 123 11 185 43 185Z"/>
+      <path fill="#F4A764" d="M43 121C15 123 13 171 43 174Z"/>
+      <path fill="#FFF4D9" d="M36 126Q25 131 25 147Q29 133 36 132Z"/>
+      <rect fill="#103734" x="39" y="110" width="20" height="89" rx="8"/>
+      <rect fill="#246259" x="44" y="114" width="10" height="68" rx="5"/>
+      <g transform="translate(256 0) scale(-1 1)">
+        <rect fill="#F4A764" x="27" y="105" width="12" height="35" rx="5"/>
+        <path fill="#103734" d="M51 117Q15 117 15 155Q15 190 51 190Z"/>
+        <path fill="#AE482A" d="M43 121C11 123 11 185 43 185Z"/>
+        <path fill="#F4A764" d="M43 121C15 123 13 171 43 174Z"/>
+        <path fill="#FFF4D9" d="M36 126Q25 131 25 147Q29 133 36 132Z"/>
+        <rect fill="#103734" x="39" y="110" width="20" height="89" rx="8"/>
+        <rect fill="#246259" x="44" y="114" width="10" height="68" rx="5"/>
+      </g>
+      <path fill="#AE482A" d="M59 75Q101 85 128 116V236Q94 208 59 199Z"/>
+      <path fill="#D66B40" d="M59 75Q101 85 128 116V225L59 171Z"/>
+      <path fill="#AE482A" d="M71 90Q88 96 100 118L72 111Z"/>
+      <path fill="#FFF4D9" d="M59 125Q109 133 128 211V229Q100 200 59 193Z"/>
+      <path fill="#E3BF90" d="M59 179Q93 187 128 229Q98 201 59 193Z"/>
+      <path fill="#103734" d="M74 144Q86 157 101 153Q83 172 74 144Z"/>
+      <g transform="translate(256 0) scale(-1 1)">
+        <path fill="#AE482A" d="M59 75Q101 85 128 116V236Q94 208 59 199Z"/>
+        <path fill="#D66B40" d="M59 75Q101 85 128 116V225L59 171Z"/>
+        <path fill="#AE482A" d="M71 90Q88 96 100 118L72 111Z"/>
+        <path fill="#FFF4D9" d="M59 125Q109 133 128 211V229Q100 200 59 193Z"/>
+        <path fill="#E3BF90" d="M59 179Q93 187 128 229Q98 201 59 193Z"/>
+        <path fill="#103734" d="M74 144Q86 157 101 153Q83 172 74 144Z"/>
+      </g>
+      <path fill="#103734" d="M113 204Q128 198 143 204Q142 214 128 222Q114 214 113 204"/>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.1 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.1 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.2 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.2 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.3 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.3 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.4 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.4 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.5 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.5 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.6 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.6 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.7 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.7 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.8 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.8 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(0.9 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(0.9 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="0.033">
+        <g transform="translate(59 0) scale(1 1) translate(-59 0)">
+          <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+        </g>
+        <g transform="translate(256 0) scale(-1 1)">
+          <g transform="translate(59 0) scale(1 1) translate(-59 0)">
+            <path fill="#402617" d="M59 113Q70 139 68 167Q67 189 59 199Z"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

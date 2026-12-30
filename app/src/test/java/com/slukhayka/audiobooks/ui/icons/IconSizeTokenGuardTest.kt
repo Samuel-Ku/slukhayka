@@ -102,7 +102,6 @@ class IconSizeTokenGuardTest {
          * file absent from the map has a budget of 0.
          */
         val ALLOWANCE: Map<String, Int> = mapOf(
-            "ui/components/AppTabHeader.kt" to 1,
             "ui/components/BookRow.kt" to 3,
             "ui/components/BookmarkDialog.kt" to 1,
             "ui/components/CatalogCoverImage.kt" to 1,

@@ -127,7 +127,7 @@ class PeopleNewArrivalWorker(
                 NotificationManagerCompat.from(context).notify(
                     NOTIFICATION_ID,
                     NotificationCompat.Builder(context, CHANNEL_ID)
-                        .setSmallIcon(com.slukhayka.audiobooks.R.drawable.ic_launcher_foreground)
+                        .setSmallIcon(com.slukhayka.audiobooks.R.drawable.ic_notification_khvoia)
                         .setContentTitle(copy.title)
                         .setContentText(copy.body)
                         .setContentIntent(pending)

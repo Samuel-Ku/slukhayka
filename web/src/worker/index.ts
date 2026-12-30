@@ -50,14 +50,16 @@ async function guardedFetchText(
   entry: SourceEntry,
   url: string,
   referer: string,
-  depth = 0,
-  extraHeaders: Record<string, string> = {}
+  signal?: AbortSignal,
+  extraHeaders: Record<string, string> = {},
+  depth = 0
 ): Promise<string | null> {
   if (!mayFetch(entry, url)) return null;
   if (depth > MAX_REDIRECTS) return null;
   try {
     const response = await fetch(url, {
       headers: { referer, "user-agent": DEFAULT_UA, ...extraHeaders },
+      signal,
       redirect: "manual",
     });
     if (response.status >= 300 && response.status < 400) {
@@ -67,8 +69,9 @@ async function guardedFetchText(
         entry,
         new URL(location, url).toString(),
         referer,
-        depth + 1,
-        extraHeaders
+        signal,
+        extraHeaders,
+        depth + 1
       );
     }
     if (!response.ok) return null;
@@ -148,7 +151,12 @@ export default {
               cards: [] as CatalogCard[],
               nextPageUrl: undefined,
             };
-          const html = await guardedFetchText(entry, pageUrl, pageUrl);
+          const html = await guardedFetchText(
+            entry,
+            pageUrl,
+            pageUrl,
+            request.signal
+          );
           if (html === null)
             return {
               sourceId: id as SourceId,
@@ -225,7 +233,7 @@ export default {
                 entry,
                 searchUrl,
                 entry.adapter.baseUrl,
-                0,
+                request.signal,
                 searchEntry.searchHeaders ?? {}
               )
             : null;
@@ -277,7 +285,7 @@ export default {
           entry,
           searchUrl,
           entry.adapter.baseUrl,
-          0,
+          request.signal,
           entry.searchHeaders ?? {}
         );
         if (payload === null)
@@ -309,7 +317,7 @@ export default {
               entry,
               searchUrl,
               entry.adapter.baseUrl,
-              0,
+              request.signal,
               searchEntry.searchHeaders ?? {}
             );
             if (payload === null)

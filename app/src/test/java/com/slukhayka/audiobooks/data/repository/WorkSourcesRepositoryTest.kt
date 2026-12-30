@@ -7,6 +7,8 @@ import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.EditionEntity
+import com.slukhayka.audiobooks.data.db.SourceEntity
 import com.slukhayka.audiobooks.data.db.WorkEntity
 import com.slukhayka.audiobooks.data.db.WorkSourceEntity
 import com.slukhayka.audiobooks.data.imports.LibraryImport
@@ -132,6 +134,78 @@ class WorkSourcesRepositoryTest {
         assertFalse(soundbooks.streamOnly)
         assertTrue(lihtar.streamOnly)
         assertEquals("https://sound-books.net/pasazhir.html", soundbooks.url)
+    }
+
+    @Test
+    fun `source rows carry the exact edition and physical assessment key`() = runBlocking {
+        val catalog = catalog()
+        val work = WorkEntity(
+            id = "w-target-1",
+            mergeKey = "пасажир|жанкрісторгранже",
+            title = "Пасажир",
+            author = "Жан-Крістоф Гранже",
+            addedAt = 0L
+        )
+        dao.upsertWork(work)
+        val edition = EditionEntity(
+            id = "edition-target",
+            workId = work.id,
+            narrator = "Читець",
+            language = "uk",
+            addedAt = 0L
+        )
+        dao.insertEdition(edition)
+        libraryBook("lib-target", "Пасажир", "https://sound-books.net/pasazhir.html", workId = work.id)
+        val primaryUrl = "https://sound-books.net/pasazhir.html"
+        val alternateUrl = "https://sound-books.net/alternate.html"
+        dao.insertSources(
+            listOf(
+                SourceEntity(
+                    id = "soundbooks-edition-target",
+                    bookId = "lib-target",
+                    editionId = edition.id,
+                    type = "soundbooks",
+                    url = primaryUrl
+                ),
+                SourceEntity(
+                    id = "alternate-copy",
+                    bookId = "lib-target",
+                    editionId = edition.id,
+                    type = "soundbooks",
+                    url = alternateUrl
+                )
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "w-target-1|soundbooks|primary",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = primaryUrl,
+                editionId = edition.id,
+                addedAt = 0L
+            )
+        )
+        dao.upsertWorkSource(
+            WorkSourceEntity(
+                id = "w-target-1|soundbooks|alternate",
+                workId = work.id,
+                sourceId = "soundbooks",
+                sourceUrl = alternateUrl,
+                editionId = edition.id,
+                addedAt = 0L
+            )
+        )
+
+        val rows = catalog.sourcesForBook("lib-target")
+
+        assertEquals(2, rows.size)
+        val primary = rows.first { it.url == primaryUrl }
+        val alternate = rows.first { it.url == alternateUrl }
+        assertEquals(edition.id, primary.editionId)
+        assertEquals("soundbooks", primary.assessmentSourceId)
+        assertEquals(edition.id, alternate.editionId)
+        assertEquals("alternate-copy", alternate.assessmentSourceId)
     }
 
     @Test

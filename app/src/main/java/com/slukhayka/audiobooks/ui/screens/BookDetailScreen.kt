@@ -492,12 +492,38 @@ fun BookDetailScreen(
     // #358 — the delete confirmation lives here (destructive action never
     // looks neutral, spec-27); the row only raises the request.
     var showNarrationRatingDeleteConfirm by remember { mutableStateOf(false) }
-    val detailPresentation = remember(currentBook, sourceProfiles, bookSources, confirmedReviewRatings) {
+    val sourceAssessmentRevision by viewModel.sourceAssessmentRevision.collectAsState()
+    val sourceAssessmentActions = remember(viewModel) {
+        SourceAssessmentActions(
+            onReport = { source, finding, evidence ->
+                val sourceId = source.assessmentSourceId
+                val editionId = source.editionId
+                if (sourceId != null && editionId != null) {
+                    viewModel.reportSourceContentProblem(sourceId, editionId, finding, evidence)
+                }
+            },
+            onRecheckAfterListening = { source, finding, evidence ->
+                val sourceId = source.assessmentSourceId
+                val editionId = source.editionId
+                if (sourceId != null && editionId != null) {
+                    viewModel.confirmSourceContentAfterListening(sourceId, editionId, finding, evidence)
+                }
+            }
+        )
+    }
+    val detailPresentation = remember(
+        currentBook,
+        sourceProfiles,
+        bookSources,
+        confirmedReviewRatings,
+        sourceAssessmentRevision
+    ) {
         bookDetailPresentation(
             book = currentBook,
             sourceProfiles = sourceProfiles,
             playableSources = bookSources,
-            listenerRatings = confirmedReviewRatings
+            listenerRatings = confirmedReviewRatings,
+            contentAssessments = viewModel.sourceContentAssessments
         )
     }
     LaunchedEffect(currentBook.id) {
@@ -1291,7 +1317,10 @@ fun BookDetailScreen(
                     // Spec-23 T5/#426: «Джерела» is informational — it shows
                     // which sources carry the Work and whether a browser is
                     // required. Playback chooses the shared source order.
-                    BookDetailSourceSection(detailPresentation)
+                    BookDetailSourceSection(
+                        presentation = detailPresentation,
+                        assessmentActions = sourceAssessmentActions
+                    )
 
                     Spacer(modifier = Modifier.height(20.dp))
 

@@ -4,6 +4,8 @@ import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.metadata.MetadataAssertions
+import com.slukhayka.audiobooks.data.metadata.SourceContentAssessment
+import com.slukhayka.audiobooks.data.metadata.SourceContentAssessmentLookup
 import com.slukhayka.audiobooks.data.reviews.CombinedAverage
 import com.slukhayka.audiobooks.data.reviews.CombinedAverageResult
 import com.slukhayka.audiobooks.ui.displayAuthor
@@ -35,14 +37,18 @@ data class BookDetailSourcePresentation(
     val selectable: Boolean,
     val differingDescription: String?,
     val differingNarrator: String?,
-    val differingGenres: List<String>
+    val differingGenres: List<String>,
+    val editionId: String? = null,
+    val assessmentSourceId: String? = null,
+    val assessment: SourceContentAssessment? = null
 )
 
 fun bookDetailPresentation(
     book: AudiobookEntity,
     sourceProfiles: List<LibraryEntries.SourceProfile>,
     playableSources: List<SourceCatalog.WorkSourceRow>,
-    listenerRatings: List<Int> = emptyList()
+    listenerRatings: List<Int> = emptyList(),
+    contentAssessments: SourceContentAssessmentLookup = SourceContentAssessmentLookup { _, _ -> null }
 ): BookDetailPresentation {
     val description = MetadataAssertions.pickBestBlurb(
         listOf(book.description) + sourceProfiles.map { it.description }
@@ -74,7 +80,15 @@ fun bookDetailPresentation(
             },
             differingGenres = profileGenres.takeUnless {
                 genreTokens(it.joinToString(" · ")) == canonicalGenres
-            }.orEmpty()
+            }.orEmpty(),
+            editionId = source.editionId,
+            assessmentSourceId = source.assessmentSourceId,
+            assessment = source.assessmentSourceId?.let { key ->
+                source.editionId?.let { edition ->
+                    contentAssessments.get(key, edition)
+                        ?.takeIf { it.sourceId == key && it.editionId == edition }
+                }
+            }
         )
     }
     return BookDetailPresentation(

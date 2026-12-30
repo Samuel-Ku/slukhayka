@@ -2919,7 +2919,11 @@ class SourceCatalog(
         val sourceId: String,
         val sourceName: String,
         val url: String,
-        val streamOnly: Boolean
+        val streamOnly: Boolean,
+        /** Exact Edition this carrier belongs to, when the row proves one. */
+        val editionId: String? = null,
+        /** The physical Source key used by content assessments and playback filters. */
+        val assessmentSourceId: String? = null
     )
 
     /**
@@ -2933,26 +2937,57 @@ class SourceCatalog(
     suspend fun sourcesForBook(bookId: String): List<WorkSourceRow> {
         val book = dao.getAudiobookById(bookId) ?: return emptyList()
         val workSources = book.workId?.let { dao.getWorkSourcesForWorkSync(it) }.orEmpty()
+        val currentEditionId = dao.getEditionForWork(bookId)?.id
+        val bookPhysicalSources = dao.getSourcesForBookSync(bookId)
+        val physicalByEdition = mutableMapOf<String, List<SourceEntity>>()
+        suspend fun physicalSources(editionId: String): List<SourceEntity> =
+            physicalByEdition[editionId] ?: (dao.getSourcesForEditionSync(editionId) + bookPhysicalSources)
+                .distinctBy { it.id }
+                .also { physicalByEdition[editionId] = it }
+        suspend fun contentAssessmentTarget(
+            sourceType: String,
+            url: String,
+            editionId: String?
+        ): Pair<String?, String?> {
+            if (editionId == null) return null to null
+            val physical = physicalSources(editionId)
+            val source = physical.firstOrNull { it.type == sourceType && it.url == url && it.editionId == editionId }
+                ?: physical.firstOrNull { it.type == sourceType && it.url == url }
+            val key = source?.let { contentAssessmentIdentity(it, editionId)?.first }
+                ?: sourceType.takeIf { it.isNotBlank() && it != "local" }
+            return key to editionId
+        }
         val rows = if (workSources.isNotEmpty()) {
             // #433 — the informational list follows the shared runtime policy
             // (LOCAL → DIRECT → UNKNOWN → BROWSER, tie-break by name/id/url),
             // so the book page's order matches playback's own selection order.
             workSourcesForWork(book.workId!!).map { source ->
+                val editionId = source.editionId ?: currentEditionId?.takeIf {
+                    source.sourceId == sourceIdForUrl(book.sourceUrl) && source.sourceUrl == book.sourceUrl
+                }
+                val (assessmentSourceId, provenEdition) =
+                    contentAssessmentTarget(source.sourceId, source.sourceUrl, editionId)
                 WorkSourceRow(
                     sourceId = source.sourceId,
                     sourceName = sourceDisplayName(source.sourceId),
                     url = source.sourceUrl,
-                    streamOnly = source.streamOnly
+                    streamOnly = source.streamOnly,
+                    editionId = provenEdition,
+                    assessmentSourceId = assessmentSourceId
                 )
             }
         } else {
             val id = sourceIdForUrl(book.sourceUrl)
+            val (assessmentSourceId, editionId) =
+                contentAssessmentTarget(id, book.sourceUrl, currentEditionId)
             listOf(
                 WorkSourceRow(
                     sourceId = id,
                     sourceName = sourceDisplayName(id),
                     url = book.sourceUrl,
-                    streamOnly = streamOnlyFor(id)
+                    streamOnly = streamOnlyFor(id),
+                    editionId = editionId,
+                    assessmentSourceId = assessmentSourceId
                 )
             )
             // #741: a scam source (4read) never renders a source row/badge.

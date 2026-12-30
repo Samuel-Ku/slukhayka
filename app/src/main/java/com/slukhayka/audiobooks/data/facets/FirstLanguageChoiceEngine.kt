@@ -60,7 +60,7 @@ class FirstLanguageChoiceEngine(
             knownContentLanguages().filter { it in ContentLanguagePrefs.KNOWN_CONTENT_LANGUAGES }
         )
         // Nothing catalogued yet: ask after the sync that actually finds books.
-        if (known.isEmpty()) return
+        if (known.isEmpty() || prefs.answerRecorded || _visible.value) return
         _languages.value = known
         _visible.value = true
     }

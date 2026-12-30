@@ -682,7 +682,7 @@ The local-only set of content languages shown in discovery: every known language
 _Avoid_: server-side preference, hiding unknown-language rows, an all-off state, a hardcoded two-language toggle
 
 **First Language Choice**:
-The one-time first-run question «якими мовами хочеш книжки»: after the first successful catalog sync the listener is offered every known content language, all on, with the quick actions «Лише українські» and «Усі». Any answer — explicit selection or quick action — is terminal: persisted locally, never re-asked across restarts, and an already-narrowed preference counts as the answer. It replaces the earlier bilingual uk/en prompt and inherits its fires-once discipline. It shapes the Content Language Preference only; it never syncs and never touches Listening State.
+The one-time first-run question «якими мовами хочеш книжки»: the listener sees the languages in the local catalog, using the signed bundled snapshot when the database is empty. All start selected. «Лише українські» and «Усі мови» finish immediately. Skipping keeps all languages. Any answer — explicit selection or quick action — is terminal: persisted locally, never re-asked across restarts, and an already-narrowed preference counts as the answer. It replaces the earlier bilingual uk/en prompt and inherits its fires-once discipline. It shapes the Content Language Preference only; it never syncs and never touches Listening State.
 _Avoid_: asking before any content exists, a second prompt after an answer, pre-selecting from the device locale
 
 ## v1.4 UI consistency (spec-27, ADR-0033)

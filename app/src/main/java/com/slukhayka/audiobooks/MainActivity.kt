@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.lifecycle.LifecycleEventObserver
@@ -80,7 +81,7 @@ import com.slukhayka.audiobooks.ui.screens.ListenScreen
 import com.slukhayka.audiobooks.ui.screens.AchievementsScreen
 import com.slukhayka.audiobooks.ui.screens.AppLocaleScreen
 import com.slukhayka.audiobooks.ui.screens.ContentLanguageScreen
-import com.slukhayka.audiobooks.ui.screens.FirstLanguageChoiceSheet
+import com.slukhayka.audiobooks.ui.screens.FirstLanguageChoiceScreen
 import com.slukhayka.audiobooks.ui.screens.FriendsFeedState
 import com.slukhayka.audiobooks.ui.screens.FriendsScreen
 import com.slukhayka.audiobooks.ui.screens.NetworkPrivacyScreen
@@ -641,14 +642,25 @@ fun AudiobookApp(
         )
     }
 
-    // Spec-51 (#742) T2: the one-time First Language Choice — shown after the
-    // first sync that wrote renditions; EVERY action (including dismissal)
+    // Spec-51 (#742) T2: the one-time First Language Choice uses local catalogue data.
+    // EVERY action (including dismissal)
     // answers permanently through the engine's persisted marker.
-    if (firstChoiceVisible) {
-        FirstLanguageChoiceSheet(
+    if (firstChoiceVisible && !crashReportingState.shouldShowPrompt && narrationSwitchPrompt == null) {
+        fun openCatalogue() {
+            if (selectedTab == SelectedTab.LISTEN && selectedBookId == null && !showFullPlayer) {
+                viewModel.selectTab(SelectedTab.EXPLORE)
+            }
+        }
+        FirstLanguageChoiceScreen(
             languages = firstChoiceLanguages,
-            onUkrainianOnly = firstLanguageChoice::ukrainianOnly,
-            onDone = firstLanguageChoice::apply
+            onUkrainianOnly = {
+                firstLanguageChoice.ukrainianOnly()
+                openCatalogue()
+            },
+            onDone = { languages ->
+                firstLanguageChoice.apply(languages)
+                openCatalogue()
+            }
         )
     }
 
@@ -672,6 +684,7 @@ fun AudiobookApp(
                 context, Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            viewModel.playerState.first { it.isPlaying }
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }

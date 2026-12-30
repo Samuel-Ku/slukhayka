@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
 import com.slukhayka.audiobooks.ui.components.CycleCard
 import com.slukhayka.audiobooks.ui.components.MetadataChip
 import com.slukhayka.audiobooks.ui.components.PosterCard
@@ -340,7 +341,8 @@ fun HomeScreen(
     // the query.
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val filteredBooks = remember(allBooks, searchQuery) { allBooks.matchingLibraryQuery(searchQuery) }
+    val searchCache = if (searchQuery.isBlank()) null else remember(allBooks) { LibrarySearchCache() }
+    val filteredBooks = remember(allBooks, searchQuery) { allBooks.matchingLibraryQuery(searchQuery, searchCache) }
 
     // Text-search mode: genre filtering has one home in the feed sheet.
     val inSearchMode = searchQuery.isNotBlank()

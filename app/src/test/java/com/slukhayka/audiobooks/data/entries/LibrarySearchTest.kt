@@ -34,6 +34,52 @@ class LibrarySearchTest {
     )
 
     @Test
+    fun cachedLiteralDescriptionKeepsCasePunctuationAndTheFullTail() {
+        val cache = LibrarySearchCache()
+        val rows = listOf("ОСІНЬ.İςſ", "𐐀 КИЇВ", "я".repeat(1500) + " СЛІД!").mapIndexed { i, description ->
+            book(i.toString(), "Твір", "Автор").copy(description = description)
+        }
+        assertTrue(rows.matchingLibraryQuery("невідомий", cache).isEmpty())
+        for (q in listOf("ь.", ".i", "Σs", "𐐨 ", "ЇВ", "д!", "л!", "я с")) {
+            val expected = rows.filter { it.description.contains(q.trim(), ignoreCase = true) }
+            assertEquals(q, expected, rows.matchingLibraryQuery(q, cache))
+        }
+    }
+
+    @Test
+    fun cachedSearchTracksMutableSeriesAndReplacementRowsWithTheSameId() {
+        val cache = LibrarySearchCache()
+        val row = book("1", "Осінь", "Автор").apply { seriesTitle = "Відьмак"; seriesIndex = 27 }
+        val rows = listOf(row)
+        assertEquals(rows, rows.matchingLibraryQuery("vidmak 27", cache))
+        row.seriesIndex = 29
+        assertTrue(rows.matchingLibraryQuery("vidmak 27", cache).isEmpty())
+        assertEquals(rows, rows.matchingLibraryQuery("vidmak 29", cache))
+        row.seriesTitle = "Мандрівка"
+        assertTrue(rows.matchingLibraryQuery("vidmak 29", cache).isEmpty())
+        val replacement = row.copy(title = "Кобзар")
+        assertEquals(listOf(replacement), listOf(row, replacement).matchingLibraryQuery("kobzar", cache))
+    }
+
+    @Test
+    fun typingAndErasingKeepTheSameEditionsAndRanksOnBothScreens() {
+        val cache = LibrarySearchCache()
+        val title = book("1", "Відьмак", "Один")
+        val rows = listOf(
+            book("2", "Зима", "Відьмак"),
+            book("3", "Весна", "Два").copy(description = "х ".repeat(270) + "Відьмак"),
+            book("4", "Літо", "Три").copy(narrator = "Відьмак"),
+            title, title, book("5", "Осінь", "Чотири").copy(genre = "Відьмак")
+        )
+        val items = rows.map { LibraryBook(it, null, 0L, 0L, false) }
+        for (q in listOf("", "в", "ві", "відь", "відьмок", "відьмак", "vidmak", "dslmvfr", "відь", "в", "")) {
+            assertEquals(q, rows.matchingLibraryQuery(q), rows.matchingLibraryQuery(q, cache))
+            assertEquals(q, filterAndSortLibrary(items, LibraryFilter.ALL, LibrarySort.TITLE, q),
+                filterAndSortLibrary(items, LibraryFilter.ALL, LibrarySort.TITLE, q, cache))
+        }
+    }
+
+    @Test
     fun parenthesizedOwnedTitleRetainsCorrectedAndTransliteratedWordsOnBothSurfaces() {
         val target = book("parenthetical", "Мандрівка (Додаток 27)", "Орися Лугова")
         val rows = listOf(book("noise", "Зимова долина", "Данило Степовий"), target)

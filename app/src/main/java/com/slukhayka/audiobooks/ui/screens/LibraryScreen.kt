@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.slukhayka.audiobooks.data.entries.LibrarySearchCache
 import com.slukhayka.audiobooks.ui.components.ChapterDragAutoScroll
 import com.slukhayka.audiobooks.ui.components.ChapterDragHandle
 import androidx.compose.ui.draw.clip
@@ -454,6 +455,7 @@ fun LibraryScreen(
     // shape on to the renderer, so the entries and the layout can never be
     // built from two different assumptions (the old `browsing = false` had to
     // be written twice and kept in step by hand).
+    val searchCache = if (query.isBlank()) null else remember(libraryBooks) { LibrarySearchCache() }
     val libraryProjection = remember(libraryBooks, filter, sort, query, gridMode, denseTitle) {
         projectLibraryBooks(
             books = libraryBooks,
@@ -461,7 +463,8 @@ fun LibraryScreen(
             sort = sort,
             query = query,
             gridMode = gridMode,
-            denseTitle = denseTitle
+            denseTitle = denseTitle,
+            searchCache = searchCache
         )
     }
     // The dense header's total is CHROME (a composable read of the string

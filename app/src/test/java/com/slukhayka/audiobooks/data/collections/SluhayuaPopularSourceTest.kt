@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.data.collections
 
+import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 import com.slukhayka.audiobooks.testing.FakeFetcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -24,6 +25,7 @@ class SluhayuaPopularSourceTest {
               "bookName": "Тореадори з Васюківки",
               "bookAuthor": ["Всеволод Нестайко"],
               "audioAuthor": ["Андрій Сова"],
+              "kindSrc": "/uploads/1615818424.png",
               "views": 343422
             },
             {
@@ -71,6 +73,23 @@ class SluhayuaPopularSourceTest {
         assertEquals("Тореадори з Васюківки", list.entries[0].title)
         assertEquals("Іван Багряний", list.entries[1].author)
         assertEquals("Тигролови", list.entries[1].title)
+    }
+
+    @Test
+    fun `popular shelf fills a missing catalog cover and keeps a known cover`() = runBlocking {
+        val fetcher = FakeFetcher(mapOf(SluhayuaPopularSource.POPULAR_ENDPOINT to popularFixture))
+        val list = SluhayuaPopularSource(fetcher = fetcher).fetchLiveCollections().single()
+        val uncovered = GlobalSearchResult(
+            title = "Тореадори з Васюківки", author = "Всеволод Нестайко",
+            mergeKey = "toreadory", sources = emptyList(),
+        )
+        val known = uncovered.copy(coverImageUrl = "https://example.com/canonical.png")
+        val unrelated = uncovered.copy(title = "Інша книжка", mergeKey = "unrelated")
+        val sourceCover = "https://sluhay.com.ua/uploads/1615818424.png"
+
+        assertEquals(sourceCover, CollectionMatcher.match(list, listOf(uncovered)).books.single().coverImageUrl)
+        assertEquals(sourceCover, CollectionMatcher.match(list, listOf(uncovered, unrelated)).books.single().coverImageUrl)
+        assertEquals(known, CollectionMatcher.match(list, listOf(known)).books.single())
     }
 
     @Test

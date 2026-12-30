@@ -25,8 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -96,10 +99,13 @@ import com.slukhayka.audiobooks.ui.screens.DownloadManagerScreen
 import com.slukhayka.audiobooks.ui.screens.LibraryRatingScreen
 import com.slukhayka.audiobooks.ui.screens.WebSourceBrowserScreen
 import com.slukhayka.audiobooks.ui.screens.SourceWebViewSession
+import com.slukhayka.audiobooks.ui.components.paperink.DockBackdrop
+import com.slukhayka.audiobooks.ui.components.paperink.LocalDockContentInset
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkNavItem
 import com.slukhayka.audiobooks.ui.components.paperink.PaperInkNavigationBar
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.theme.AppThemeMode
+import com.slukhayka.audiobooks.ui.theme.LocalHorizonGlass
 import com.slukhayka.audiobooks.ui.theme.AppearancePreferencesStore
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
 import com.slukhayka.audiobooks.ui.theme.isPaperInkInkTheme
@@ -315,22 +321,6 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch { App.instance.chapterDurationRepair.runOnce() }
         enableEdgeToEdge()
         
-        // Globally disable hardware bitmaps in Coil to prevent E/ashmem Pinning is deprecated errors
-        // Spec-38 (#252): cover-image traffic is transport traffic too — it rides
-        // the same browser identity (real WebView UA) and the same privacy route
-        // as the shared fetcher.
-        // Spec-38 T4 (#256): that one client is now the shared
-        // [TransportClients.okHttp] — same pool, current route, and
-        // domain names resolved through the DoH door, so cover lookups no
-        // longer leak to the system resolver either.
-        val imageLoader = coil.ImageLoader.Builder(this)
-            .allowHardware(false)
-            .callFactory {
-                com.slukhayka.audiobooks.data.privacy.TransportClients.calls
-            }
-            .build()
-        coil.Coil.setImageLoader(imageLoader)
-
         setContent {
             // Plan 2026-2027 — the visible theme follows the listener's choice;
             // migrated screens resolve it to paper/ink, the rest to the legacy
@@ -1384,6 +1374,21 @@ fun AudiobookApp(
         )
     }
 
+    val rootTabUnderDock = windowLayout == WindowLayout.COMPACT &&
+        (selectedTab == SelectedTab.LISTEN || selectedTab == SelectedTab.EXPLORE || selectedTab == SelectedTab.LIBRARY) &&
+        selectedBookId == null && selectedWebSource == null && !bookDetailChildRouteOpen &&
+        selectedSeries == null && !seriesIndexOpen && !collectionsIndexOpen &&
+        !storageDestinationOpen && !privacySettingsOpen && !recommendationSettingsOpen &&
+        !contentLanguagesOpen && !sourceAudioRefusalOpen && !achievementsOpen &&
+        !appLocaleOpen && !profileOpen && selectedGenre == null && !selectedTop100 &&
+        !authorsIndexOpen && selectedPerson == null && selectedPeopleKind == null
+    val dockBackdrop = if (rootTabUnderDock && LocalHorizonGlass.current &&
+        LocalView.current.isHardwareAccelerated
+    ) {
+        val layer = rememberGraphicsLayer()
+        remember(layer) { DockBackdrop(layer) }
+    } else null
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
@@ -1411,6 +1416,7 @@ fun AudiobookApp(
                 if (windowLayout == WindowLayout.COMPACT || bottomMiniPlayer) {
                     com.slukhayka.audiobooks.ui.components.paperink.ListeningDock(
                         joined = windowLayout == WindowLayout.COMPACT && bottomMiniPlayer,
+                        backdrop = dockBackdrop,
                     ) {
                         // #1205 — the phone's slot for the bar. A window with
                         // room draws the same [miniPlayerContent] in its leading
@@ -1458,6 +1464,15 @@ fun AudiobookApp(
                 }
             }
         ) { innerPadding ->
+            val bodyPadding = if (rootTabUnderDock) PaddingValues(
+                start = innerPadding.calculateStartPadding(LocalLayoutDirection.current),
+                top = innerPadding.calculateTopPadding(),
+                end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
+            ) else innerPadding
+            val dockContentInset = if (rootTabUnderDock) {
+                val ime = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+                (innerPadding.calculateBottomPadding() - ime).coerceAtLeast(0.dp)
+            } else 0.dp
             AdaptiveNavigationLayout(
                 layout = windowLayout,
                 selectedTab = selectedTab,
@@ -1480,18 +1495,19 @@ fun AudiobookApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(bodyPadding)
                     // #1711 — the host has already paid these insets. Nested
                     // Scaffolds (IndexScreenScaffold, SettingsDestinationScaffold)
                     // and the player's own top bar must not add them a second
                     // time.
-                    .consumeWindowInsets(innerPadding)
+                    .consumeWindowInsets(bodyPadding)
                     // #1712 — the one IME padding for the whole window content.
                     // It sits on the content container, below the Scaffold
                     // whose contentWindowInsets carry the system bars, so one
                     // keyboard inset is applied once and consumed for the
                     // screens below.
                     .imePadding()
+                    .then(dockBackdrop?.record ?: Modifier)
             ) {
                 // #1205 — the Scaffold's content as ONE value: the phone
                 // route draws it alone, a window with room draws it beside the
@@ -2023,6 +2039,7 @@ fun AudiobookApp(
                 )
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.slukhayka.audiobooks.ui.components.paperink.LocalHeaderProfile provides profile,
+                    LocalDockContentInset provides dockContentInset,
                 ) {
                 if (playerPaneOpen) {
                     PlayerPane(

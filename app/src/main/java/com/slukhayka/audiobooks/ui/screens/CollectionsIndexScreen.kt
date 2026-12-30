@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
+import com.slukhayka.audiobooks.data.collections.withCoverFallback
 import com.slukhayka.audiobooks.data.collections.CollectionMatcher
 import com.slukhayka.audiobooks.data.source.GlobalSearchResult
 import com.slukhayka.audiobooks.ui.MainViewModel
@@ -116,7 +117,11 @@ fun CollectionsIndexContent(
         stateHolder.SaveableStateProvider("${collectionScopeId}_${selected.id}") {
             DiscoveryCollectionScreen(
                 title = selected.name,
-                books = selected.books.map { catalogueBooksByKey[it.key] ?: DiscoveryCollectionBook(it) },
+                books = selected.books.map { matched ->
+                    catalogueBooksByKey[matched.key]?.let { canonical ->
+                        canonical.copy(result = canonical.result.withCoverFallback(matched.coverImageUrl))
+                    } ?: DiscoveryCollectionBook(matched)
+                },
                 onBackClick = { selectedCollectionId = null }, onBookClick = onBookClick,
                 onSearchAll = onSearchAll, collectionId = "${collectionScopeId}_${selected.id}",
                 onOpenEdition = onOpenEdition, onHideCompletedChange = onHideCompletedChange,

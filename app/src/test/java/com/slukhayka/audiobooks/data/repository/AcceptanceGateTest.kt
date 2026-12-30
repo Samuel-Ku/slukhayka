@@ -58,25 +58,34 @@ class AcceptanceGateTest {
     @After
     fun tearDown() = db.close()
 
-    /** 10k Works: multiple genres, sources. */
+    // This test measures paging, so seed the three tables it reads in bulk.
+    // The smaller cases below exercise the real edition and facet writers.
     private suspend fun seed10kWorks() {
-        val genres = listOf("Фантастика", "Детектив", "Фентезі", "Історичний", "Науковий")
-        val sources = listOf("4read", "sluhay", "soundbooks")
-        val startedAt = System.nanoTime()
         db.withTransaction {
-            for (i in 0 until 10_000) {
-                val sourceId = sources[i % sources.size]
-                catalog.writeWorkEdition(
-                    sourceId = sourceId,
-                    title = "Книга $i",
-                    author = "Автор ${i % 200}",
-                    narrator = "",
-                    sourceUrl = "https://$sourceId.org/book-$i.html",
-                    genreTexts = listOf(genres[i % genres.size])
+            val sql = db.openHelper.writableDatabase
+            sql.execSQL("""
+                WITH RECURSIVE numbers(i) AS (
+                    SELECT 0 UNION ALL SELECT i + 1 FROM numbers WHERE i < 9999
                 )
-            }
+                INSERT INTO works (id, mergeKey, title, author, addedAt)
+                SELECT 'work-' || i, 'work-' || i, 'Книга ' || i, 'Автор ' || (i % 200), i
+                FROM numbers
+            """)
+            sql.execSQL("""
+                INSERT INTO work_sources (id, workId, sourceId, sourceUrl, streamOnly, addedAt)
+                SELECT 'source-' || id, id,
+                    CASE addedAt % 3 WHEN 0 THEN '4read' WHEN 1 THEN 'sluhay' ELSE 'soundbooks' END,
+                    'https://example.org/' || id, 0, addedAt
+                FROM works
+            """)
+            sql.execSQL("""
+                INSERT INTO work_genres (workId, genreId, sourceId)
+                SELECT workId, CASE addedAt % 5
+                    WHEN 0 THEN 'science-fiction' WHEN 1 THEN 'detective'
+                    WHEN 2 THEN 'fantasy' WHEN 3 THEN 'history' ELSE 'science' END, sourceId
+                FROM work_sources
+            """)
         }
-        println("AcceptanceGateTest 10k fixture: ${(System.nanoTime() - startedAt) / 1_000_000} ms")
         assertEquals(10_000, dao.countWorks())
     }
 

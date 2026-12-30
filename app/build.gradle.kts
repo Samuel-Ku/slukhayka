@@ -631,13 +631,10 @@ afterEvaluate {
           // CI workers contend for memory.
           maxParallelForks = minOf(4, Runtime.getRuntime().availableProcessors())
         } else if (requestedAlias == "testRoomRobolectricOnly") {
-          // Two PR #2075 runs reached the one-hour limit with one worker.
-          // Bound concurrency to two 2 GiB heaps and keep each class isolated.
+          // Amortize Android startup across a small batch, then discard the
+          // sandbox before framework state accumulates across the whole shard.
           maxParallelForks = minOf(2, Runtime.getRuntime().availableProcessors())
-          // Robolectric keeps Android framework state for the life of a test
-          // JVM. A fresh worker per class prevents that state from accumulating
-          // across the long non-native accessibility suite.
-          forkEvery = 1
+          forkEvery = 4
         } else {
           maxParallelForks = 1
         }

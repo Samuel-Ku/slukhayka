@@ -51,6 +51,22 @@ class ModelCacheTest(unittest.TestCase):
             subprocess.run(["bash", helper, "download"], cwd=root, check=True)
             subprocess.run(["bash", helper, "verify"], cwd=root, check=True)
 
+    def test_bad_second_asset_preserves_the_installed_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mirror = self.stage(root)
+            helper = root / "scripts/e5-assets.sh"
+            helper.write_text(re.sub(r"https://huggingface.co/[^\s]+", mirror.as_uri(), helper.read_text()))
+            assets = root / "app/src/main/assets/models/e5"
+            assets.mkdir(parents=True)
+            (assets / "model.onnx").write_bytes(b"old model")
+            (assets / "tokenizer.json").write_bytes(b"old tokenizer")
+            (mirror / "tokenizer.json").write_bytes(b"corrupt")
+            result = subprocess.run(["bash", helper, "download"], cwd=root, capture_output=True)
+            self.assertNotEqual(0, result.returncode)
+            self.assertEqual(b"old model", (assets / "model.onnx").read_bytes())
+            self.assertEqual(b"old tokenizer", (assets / "tokenizer.json").read_bytes())
+
     def test_only_complete_cache_skips_gradle(self):
         workflow = WORKFLOW.read_text()
         for job in ("coverage", "recommendation-eval", "signed-smoke-apk"):

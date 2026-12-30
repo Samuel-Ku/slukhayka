@@ -34,8 +34,13 @@ case "${1:-}" in
       curl --fail --silent --show-error --location --retry 2 --max-time 1200 \
         --output "$stage/$file" "$base/$remote"
       (cd "$stage" && printf '%s  %s\n' "$hash" "$file" | "${checksum[@]}" -c -)
-      mv "$stage/$file" "$assets/$file"
     done < "$manifest"
+    # Publish only after every required download has passed verification.
+    for file in model.onnx tokenizer.json; do
+      if [[ -f "$stage/$file" ]]; then
+        mv "$stage/$file" "$assets/$file"
+      fi
+    done
     ;;
   *) exit 2 ;;
 esac

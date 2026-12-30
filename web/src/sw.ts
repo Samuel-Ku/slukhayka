@@ -13,9 +13,12 @@
 import { createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { AUDIO_CACHE_NAME, buildRangeResponse, parseRange, shouldCacheResponse } from './offline/policy'
 
+import { storeAudio } from './offline/primer'
+
 /** Minimal structural typing: tsc compiles this with the DOM lib. */
 type SwFetchEvent = {
   request: Request
+  waitUntil(work: Promise<void>): void
   respondWith(response: Promise<Response> | Response): void
 }
 type SwSelf = {
@@ -42,39 +45,31 @@ sw.addEventListener('fetch', (event) => {
     return
   }
 
+  const network = fetch(request)
+  // Register before dispatch ends and clone before the browser consumes the stream.
+  event.waitUntil(network.then(async response => {
+    if (!shouldCacheResponse(request.url, response.status, request.headers.get('Range'))) return
+    const copy = response.clone()
+    await storeAudio(await caches.open(AUDIO_CACHE_NAME), request, copy)
+  }).catch(() => undefined))
+
   event.respondWith(
-    (async () => {
-      try {
-        const response = await fetch(request)
-        // Cache full relay audio responses the SW happens to see (the page
-        // primer on the playing event is the main path; this covers any
-        // straggler). Partial Range asks are never cached (the policy).
-        if (shouldCacheResponse(request.url, response.status, request.headers.get('Range'))) {
-          try {
-            const cache = await caches.open(AUDIO_CACHE_NAME)
-            void cache.put(request, response.clone()).catch(() => undefined)
-          } catch {
-            // Storage access can be denied while the network is working.
-          }
+    network.catch(async () => {
+      // The network failed — serve the offline cache if it honestly has
+      // this resource; otherwise let the request fail (the player's own
+      // fallback machinery decides what «honestly unavailable» means).
+      const cached = await caches.match(request)
+      if (cached === undefined) throw new TypeError('offline: not cached')
+      const rangeHeader = request.headers.get('Range')
+      if (rangeHeader !== null) {
+        const body = await cached.arrayBuffer()
+        const range = parseRange(rangeHeader, body.byteLength)
+        if (range !== null) {
+          return buildRangeResponse(body, body.byteLength, range, cached.headers.get('Content-Type') ?? 'audio/mpeg')
         }
-        return response
-      } catch {
-        // The network failed — serve the offline cache if it honestly has
-        // this resource; otherwise let the request fail (the player's own
-        // fallback machinery decides what «honestly unavailable» means).
-        const cached = await caches.match(request)
-        if (cached === undefined) throw new TypeError('offline: not cached')
-        const rangeHeader = request.headers.get('Range')
-        if (rangeHeader !== null) {
-          const body = await cached.arrayBuffer()
-          const range = parseRange(rangeHeader, body.byteLength)
-          if (range !== null) {
-            return buildRangeResponse(body, body.byteLength, range, cached.headers.get('Content-Type') ?? 'audio/mpeg')
-          }
-          return new Response(body, cached)
-        }
-        return cached
+        return new Response(body, cached)
       }
-    })(),
+      return cached
+    }),
   )
 })

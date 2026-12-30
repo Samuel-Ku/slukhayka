@@ -714,6 +714,9 @@ jobs:
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
+          if [ "$ROOM_COHORT" = "non-native" ]; then
+            shard_args+=("-Ptest.hostedRobolectric=true")
+          fi
           # Pure JVM needs only Chaquopy's Java API. Other partitions still package Python.
           EXTRA_FLAGS="--no-configuration-cache"
           if [ "${{ matrix.id }}" = "pure-jvm" ]; then

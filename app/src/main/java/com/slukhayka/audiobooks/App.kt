@@ -1407,7 +1407,7 @@ open class App : Application() {
      */
     val playbackFallbackResolver: PlaybackFallbackResolver by lazy {
         PlaybackFallbackResolver(
-            allBooks = { audiobookDao.getAllAudiobooksOnce() },
+            siblingsFor = audiobookDao::getPlaybackSiblings,
             chaptersFor = sourceCatalog::getPlayableChapters,
             refusedSourceIds = { sourceAudioRefusal.refusedSources.value },
             sameEditionChapters = sourceCatalog::storedEditionSources,

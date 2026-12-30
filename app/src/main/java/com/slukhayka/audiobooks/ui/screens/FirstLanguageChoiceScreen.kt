@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
+import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 
@@ -80,7 +81,7 @@ fun FirstLanguageChoiceContent(
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(PaperInkIcons.Headphones, null, Modifier.size(32.dp), tint = colors.primary)
+                    Icon(PaperInkIcons.Headphones, null, Modifier.size(PaperInkIconSizes.Header), tint = colors.primary)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { onDone(emptySet()) }) {
                         Text(stringResource(R.string.first_language_choice_skip))

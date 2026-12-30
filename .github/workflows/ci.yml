@@ -952,7 +952,8 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:koverXmlReport :app:koverHtmlReport :app:koverVerify \
+          # The three Kotlin variants share the Gradle heap when compiled in-process.
+          ./gradlew :app:koverXmlReport :app:koverHtmlReport :app:koverVerify --max-workers=1 \
             -x :app:testDebugUnitTest \
             -Pkover.additionalBinaryReportsDir=build/kover/ci \
             -Pkover.instructionThreshold=15 \

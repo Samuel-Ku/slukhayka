@@ -10,6 +10,11 @@ import java.net.URI
 
 /** The same signed, public, metadata-only snapshot ships offline and over HTTPS. */
 internal class CatalogSnapshot private constructor(val revision: Long, val rows: List<String>) {
+    // Read the language column without creating tens of thousands of SourceBooks at startup.
+    fun languages(): List<String> = rows.asSequence()
+        .map { it.substringAfter('\t').substringAfter('\t').substringBefore('\t') }
+        .distinct().toList()
+
     // Only skip rows whose exact signed bytes already reached a completed import.
     fun prefixDigest(count: Int): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")

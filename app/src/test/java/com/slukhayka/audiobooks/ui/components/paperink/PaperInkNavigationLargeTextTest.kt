@@ -1,13 +1,21 @@
 package com.slukhayka.audiobooks.ui.components.paperink
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -18,12 +26,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.slukhayka.audiobooks.AppBottomBar
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.testing.TestDataFactory
 import com.slukhayka.audiobooks.ui.SelectedTab
 import com.slukhayka.audiobooks.ui.components.MiniPlayerBar
 import com.slukhayka.audiobooks.ui.theme.AudiobookTheme
+import java.io.File
+import javax.imageio.ImageIO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,6 +81,50 @@ class PaperInkNavigationLargeTextTest {
             assertEquals(1, layout.lineCount)
             assertEquals(false, layout.isLineEllipsized(0))
         }
+    }
+
+    @Test
+    fun `glass shows changes in the screen layer at its position`() {
+        val artwork = mutableStateOf(Color.Red)
+        compose.setContent {
+            AudiobookTheme(darkTheme = true) {
+                val layer = rememberGraphicsLayer()
+                val backdrop = remember(layer) { DockBackdrop(layer) }
+                Box(Modifier.size(200.dp)) {
+                    Box(Modifier.matchParentSize().then(backdrop.record).background(Color.Black)) {
+                        Box(Modifier.align(Alignment.BottomCenter).size(200.dp, 80.dp).background(artwork.value))
+                    }
+                    // Hide the original draw so any color in the dock must come from its sample.
+                    Box(Modifier.matchParentSize().background(Color.Black))
+                    CompositionLocalProvider(LocalDockBackdrop provides backdrop) {
+                        DockGlass(
+                            Modifier.align(Alignment.BottomCenter).size(160.dp, 56.dp).testTag("glass_sample"),
+                            radiusDp = 24,
+                        ) {}
+                    }
+                }
+            }
+        }
+
+        fun glassColor(): Color {
+            val file = File.createTempFile("dock-glass", ".png")
+            try {
+                compose.onNodeWithTag("glass_sample").captureRoboImage(
+                    filePath = file.path,
+                    roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
+                )
+                val image = requireNotNull(ImageIO.read(file))
+                return Color(image.getRGB(image.width / 2, image.height / 2))
+            } finally {
+                file.delete()
+            }
+        }
+
+        val red = glassColor()
+        compose.runOnIdle { artwork.value = Color.Blue }
+        val blue = glassColor()
+        assertTrue("The dock should show the red artwork", red.red > blue.red + .08f)
+        assertTrue("The dock should follow changes to the artwork", blue.blue > red.blue + .08f)
     }
 
     private fun assertLabelsNotEllipsized(fontScale: Float) {

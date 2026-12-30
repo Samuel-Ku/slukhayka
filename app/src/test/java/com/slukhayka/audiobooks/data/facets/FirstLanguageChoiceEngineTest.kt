@@ -48,6 +48,17 @@ class FirstLanguageChoiceEngineTest {
     }
 
     @Test
+    fun `a late catalogue result cannot reopen an answered question`() = runBlocking {
+        val prefs = ContentLanguagePrefs(context())
+        val engine = FirstLanguageChoiceEngine(prefs) {
+            prefs.markAnswered()
+            listOf("uk")
+        }
+        engine.evaluate()
+        assertFalse(engine.visible.value)
+    }
+
+    @Test
     fun `keepAll keeps Uusi and is terminal across restarts`() = runBlocking {
         val context = context()
         val engine = FirstLanguageChoiceEngine(ContentLanguagePrefs(context)) { listOf("uk", "en") }

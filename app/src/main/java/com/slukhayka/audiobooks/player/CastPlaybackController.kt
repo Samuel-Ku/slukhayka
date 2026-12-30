@@ -40,6 +40,7 @@ import java.util.concurrent.Executor
  * and the hand-back is a distinct ended/lost/error notice (#1752, #1751),
  * never a silent pause or a silent still-"active" cast.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class CastPlaybackController(
     private val context: Context,
     private val managerProvider: () -> AudioPlayerManager,

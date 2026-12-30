@@ -4,6 +4,9 @@ import com.slukhayka.audiobooks.data.search.repairWorkSearchIndex
 import android.app.Application
 import android.util.Log
 import androidx.room.withTransaction
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.slukhayka.audiobooks.data.privacy.TransportClients
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
@@ -172,7 +175,12 @@ import kotlinx.coroutines.launch
  * `MainViewModel`, so the single instance is intentionally kept here rather
  * than duplicated.
  */
-open class App : Application() {
+open class App : Application(), ImageLoaderFactory {
+    // The playback service can use the shared cover cache before the first activity opens.
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .allowHardware(false)
+        .callFactory { TransportClients.calls }
+        .build()
 
     private val database by lazy { AudiobookDatabase.getDatabase(this) }
     private val processExitHistory by lazy { AndroidHistoricalProcessExitSource(this) }

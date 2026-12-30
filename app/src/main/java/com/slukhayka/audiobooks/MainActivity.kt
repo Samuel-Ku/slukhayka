@@ -320,22 +320,6 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch { App.instance.chapterDurationRepair.runOnce() }
         enableEdgeToEdge()
         
-        // Globally disable hardware bitmaps in Coil to prevent E/ashmem Pinning is deprecated errors
-        // Spec-38 (#252): cover-image traffic is transport traffic too — it rides
-        // the same browser identity (real WebView UA) and the same privacy route
-        // as the shared fetcher.
-        // Spec-38 T4 (#256): that one client is now the shared
-        // [TransportClients.okHttp] — same pool, current route, and
-        // domain names resolved through the DoH door, so cover lookups no
-        // longer leak to the system resolver either.
-        val imageLoader = coil.ImageLoader.Builder(this)
-            .allowHardware(false)
-            .callFactory {
-                com.slukhayka.audiobooks.data.privacy.TransportClients.calls
-            }
-            .build()
-        coil.Coil.setImageLoader(imageLoader)
-
         setContent {
             // Plan 2026-2027 — the visible theme follows the listener's choice;
             // migrated screens resolve it to paper/ink, the rest to the legacy

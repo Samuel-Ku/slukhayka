@@ -10,6 +10,7 @@ import android.os.Process
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -106,6 +107,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession = mediaSessionFactory?.invoke(this)
             ?: MediaSession.Builder(this, localSessionPlayer)
                 .setSessionActivity(sessionActivity)
+                .setBitmapLoader(CacheBitmapLoader(SessionCoverBitmapLoader(this, resumeScope)))
                 .setCallback(PlaybackResumptionCallback())
                 .setCustomLayout(seekButtons())
                 .build()

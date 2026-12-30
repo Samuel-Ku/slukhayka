@@ -1,34 +1,45 @@
-# 🎧 Слухайка — аудіокниги українською
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/ic_brand_khvoia.png" width="104" height="104" alt="Хвоя, лисичка Слухайки в навушниках"/>
+</p>
 
-![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)
-![Android](https://img.shields.io/badge/Platform-Android%207%2B-green.svg)
-![Latest release](https://img.shields.io/github/v/release/Samuel-Ku/slukhayka?label=Latest%20release)
-![Free forever](https://img.shields.io/badge/Free-forever-brightgreen.svg)
+<h1 align="center">Слухайка</h1>
 
-**Слухайка** — безкоштовний застосунок для прослуховування аудіокниг
-українською мовою на Android. Я зробив його для себе як цікавий особистий
-проєкт: хотів зібрати книги з різних українських сайтів в одному зручному
-плеєрі без реклами та підписок.
-
-У програмі вже є всі функції, які я хотів у ній бачити. Якщо вона стане в
-пригоді ще комусь — завантажуйте й користуйтеся. Я відкритий до пропозицій і,
-ймовірно, покращуватиму Слухайку далі, коли матиму час та натхнення.
+<p align="center"><b>Аудіокнижки українською на Android</b></p>
 
 <p align="center">
-  <a href="https://github.com/Samuel-Ku/slukhayka/releases"><b>⬇️ Завантажити для Android</b></a>
+  <a href="https://github.com/Samuel-Ku/slukhayka/releases"><b>Завантажити APK</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Samuel-Ku/slukhayka/issues">Запропонувати ідею або повідомити про помилку</a>
+  <a href="https://github.com/Samuel-Ku/slukhayka/issues">Пропозиції й помилки</a>
 </p>
 
+**Понад 29 000 творів у каталозі.** Вбудований каталог містить 35 140
+записів, із них 13 477 українською. Різні начитки однієї книжки зібрано
+в її картці. Щоб знайти українські начитки, відкрийте «Усі книжки» й
+виберіть «Українська» в меню «Мови».
+
+Я зробив Слухайку, щоб шукати українські аудіокнижки в одному місці й
+продовжувати з того самого розділу. Застосунок безкоштовний, без реклами
+та підписок.
+
 <p align="center">
-  <img src="docs/screenshots/01-listen.webp" width="30%" alt="Екран Слухати"/>
-  <img src="docs/screenshots/02-overview.webp" width="30%" alt="Огляд каталогу"/>
-  <img src="docs/screenshots/03-library.webp" width="30%" alt="Медіатека"/>
+  <a href="docs/screenshots/02-overview.webp"><img src="docs/screenshots/02-overview.webp" width="44%" alt="Повний каталог із 29 020 творами та оригінальними обкладинками"/></a>
+  <a href="docs/screenshots/06-ukrainian.webp"><img src="docs/screenshots/06-ukrainian.webp" width="44%" alt="Українські аудіокнижки з обкладинками в каталозі Слухайки"/></a>
 </p>
+
+## Папір і скло
+
+Тепле паперове тло для світлої теми, темна тема для вечора й плеєр
+«Обрій», у якому зі ввімкненим склом тло підхоплює кольори обкладинки.
+«Хвоя», новий логотип Слухайки, — лисичка в навушниках із розгорнутою книжкою.
+
 <p align="center">
-  <img src="docs/screenshots/04-book.webp" width="30%" alt="Сторінка книги"/>
-  <img src="docs/screenshots/05-player.webp" width="30%" alt="Плеєр"/>
+  <a href="docs/screenshots/01-listen.webp"><img src="docs/screenshots/01-listen.webp" width="29%" alt="Екран «Слухати» з книжкою, яку можна продовжити"/></a>
+  <a href="docs/screenshots/04-book.webp"><img src="docs/screenshots/04-book.webp" width="29%" alt="Картка книжки зі справжньою обкладинкою у світлій темі"/></a>
+  <a href="docs/screenshots/05-player.webp"><img src="docs/screenshots/05-player.webp" width="29%" alt="Плеєр «Обрій» під час відтворення аудіокнижки"/></a>
 </p>
+
+[Бібліотека зі збереженою книжкою й мініплеєром](docs/screenshots/03-library.webp).
+Знімки зроблено на OnePlus 8 Pro у збірці з гілки `main`.
 
 ## Що вже реалізовано
 

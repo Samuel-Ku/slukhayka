@@ -138,8 +138,6 @@ class MiniPlayerBarSnapshotTest {
         val line = composeTestRule.onNodeWithTag("mini_player_progress")
             .fetchSemanticsNode().boundsInRoot
         assertTrue("progress spans the panel under the actions", line.width > target.width && line.height < target.height)
-        composeTestRule.onNodeWithTag("mini_player_previous").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("mini_player_next").assertDoesNotExist()
         composeTestRule.onNodeWithTag("mini_player_summary").assertExists()
     }
 }

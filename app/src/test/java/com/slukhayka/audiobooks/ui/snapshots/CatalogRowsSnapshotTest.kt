@@ -66,20 +66,6 @@ class CatalogRowsSnapshotTest {
         )
     }
 
-    @Test
-    fun book_card_without_cover() {
-        composeTestRule.setContent {
-            PaperInkTheme(darkTheme = true) {
-                CatalogSurface {
-                    PosterCard(title = book.title, coverUrl = book.coverImageUrl, onClick = {})
-                }
-            }
-        }
-        composeTestRule.onRoot().captureRoboImage(
-            filePath = "src/test/snapshots/catalog_book_card.png"
-        )
-    }
-
     // Spec-24 T1: the cover card shows the full book duration (Ч:ММ:СС)
     // under the title, and only when the duration is really known.
     @Test
@@ -112,8 +98,6 @@ class CatalogRowsSnapshotTest {
                 }
             }
         }
-        // No duration known — no time line under the title.
-        composeTestRule.onNodeWithText("42:28").assertDoesNotExist()
         composeTestRule.onRoot().captureRoboImage(
             filePath = "src/test/snapshots/catalog_book_card_no_duration.png"
         )

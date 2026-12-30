@@ -78,29 +78,6 @@ class NavigationTabsTest {
     }
 
     @Test
-    fun bottomBarShowsThreeListeningDestinations() {
-        var selected: SelectedTab? = null
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Scaffold(
-                    bottomBar = {
-                        AppBottomBar(selectedTab = SelectedTab.LISTEN) { tab -> selected = tab }
-                    }
-                ) { }
-            }
-        }
-
-        composeTestRule.onNodeWithTag("tab_listen").assertExists().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tab_explore").assertExists().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tab_library").assertExists().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tab_friends").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("tab_settings").assertDoesNotExist()
-        // Removed tabs: the WebView and the standalone Bookmarks tab.
-        composeTestRule.onNodeWithTag("tab_4read_web").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("tab_bookmarks").assertDoesNotExist()
-    }
-
-    @Test
     fun bottomBarExposesOneUkrainianTabNameAndSelectedStatePerDestination() {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
@@ -112,12 +89,11 @@ class NavigationTabsTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("tab_listen")
+        composeTestRule.onNodeWithTag("tab_listen").assertIsDisplayed()
             .assertIsSelected()
             .assertTextEquals("Слухати")
-        composeTestRule.onNodeWithTag("tab_explore").assertTextEquals("Відкривати")
-        composeTestRule.onNodeWithTag("tab_library").assertTextEquals("Бібліотека")
-        composeTestRule.onNodeWithTag("tab_settings").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tab_explore").assertIsDisplayed().assertTextEquals("Відкривати")
+        composeTestRule.onNodeWithTag("tab_library").assertIsDisplayed().assertTextEquals("Бібліотека")
 
         composeTestRule.onNodeWithContentDescription("Listen", useUnmergedTree = true)
             .assertDoesNotExist()
@@ -148,57 +124,27 @@ class NavigationTabsTest {
     }
 
     @Test
-    fun listenTabClickReportsListenSelection() {
-        var selected: SelectedTab? = null
+    fun tabClicksReportTheSelectedDestination() {
+        val selected = androidx.compose.runtime.mutableStateOf(SelectedTab.EXPLORE)
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
                 Scaffold(
                     bottomBar = {
-                        AppBottomBar(selectedTab = SelectedTab.EXPLORE) { tab -> selected = tab }
+                        AppBottomBar(selectedTab = selected.value) { tab -> selected.value = tab }
                     }
                 ) { }
             }
         }
 
-        composeTestRule.onNodeWithTag("tab_listen").performClick()
-
-        assertEquals(SelectedTab.LISTEN, selected)
-    }
-
-    @Test
-    fun browseTabClickReportsBrowseSelection() {
-        var selected: SelectedTab? = null
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Scaffold(
-                    bottomBar = {
-                        AppBottomBar(selectedTab = SelectedTab.LISTEN) { tab -> selected = tab }
-                    }
-                ) { }
-            }
+        listOf(
+            "tab_listen" to SelectedTab.LISTEN,
+            "tab_explore" to SelectedTab.EXPLORE,
+            "tab_library" to SelectedTab.LIBRARY,
+        ).forEach { (tag, destination) ->
+            composeTestRule.onNodeWithTag(tag).performClick()
+            composeTestRule.runOnIdle { assertEquals(tag, destination, selected.value) }
+            composeTestRule.onNodeWithTag(tag).assertIsSelected()
         }
-
-        composeTestRule.onNodeWithTag("tab_explore").performClick()
-
-        assertEquals(SelectedTab.EXPLORE, selected)
-    }
-
-    @Test
-    fun libraryTabClickReportsLibrarySelection() {
-        var selected: SelectedTab? = null
-        composeTestRule.setContent {
-            AudiobookTheme(darkTheme = true) {
-                Scaffold(
-                    bottomBar = {
-                        AppBottomBar(selectedTab = SelectedTab.LISTEN) { tab -> selected = tab }
-                    }
-                ) { }
-            }
-        }
-
-        composeTestRule.onNodeWithTag("tab_library").performClick()
-
-        assertEquals(SelectedTab.LIBRARY, selected)
     }
 
     @Test

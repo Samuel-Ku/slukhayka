@@ -9,6 +9,18 @@ class LocalRecommendationRankerTest {
     private fun signal(id: String, genre: String = "", author: String = id, weight: Double = 1.0) =
         RecommendationEngine.Signal(id, id, author, genre, weight = weight)
 
+    @Test fun `verified recording headers and a shared first name do not create lexical affinity`() {
+        val catalog = listOf(
+            book("Voyage", author = "Alice North", description = "LibriVox recording of Voyage by Alice North. Glacier"),
+            book("Seaside", author = "Alice West", description = "LibriVox recording of Seaside by Alice West. Dolphins"),
+            book("Mountain", author = "Sam Green", description = "Glacier")
+        )
+        val results = LocalRecommendationRanker().rank(catalog, listOf(signal("Voyage", author = "Alice North")))
+            .associateBy { it.candidate.id }
+        assertEquals(0.0, results.getValue("Seaside").semanticScore, 0.0)
+        assertTrue(results.getValue("Mountain").semanticScore > 0.0)
+    }
+
     @Test fun `open shelf keeps eligible cards in order and fills only vacancies until reopened`() {
         val catalog = listOf(book("a"), book("b", "Жахи"), book("c", "Новела"))
         val ranker = LocalRecommendationRanker()

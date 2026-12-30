@@ -345,9 +345,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/gradle
 
       - name: Make gradlew executable
         if: needs.classify.outputs.android == 'true' && steps.receipt.outputs.verified != 'true'
@@ -452,9 +450,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/gradle
 
       - name: Make gradlew executable
         if: needs.classify.outputs.android == 'true'
@@ -542,7 +538,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [classify]
-    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'
+    if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     strategy:
       fail-fast: false
       matrix:
@@ -645,11 +641,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          # compileSdk is 36.1 — install it explicitly everywhere so AGP
-          # never pays an implicit sdkmanager download per job.
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/gradle
 
       - name: Make gradlew executable
         if: needs.classify.outputs.android == 'true'
@@ -722,8 +714,11 @@ jobs:
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
           fi
-          # Chaquopy discards the configuration cache for testDebugUnitTest.
+          # Pure JVM needs only Chaquopy's Java API. Other partitions still package Python.
           EXTRA_FLAGS="--no-configuration-cache"
+          if [ "${{ matrix.id }}" = "pure-jvm" ]; then
+            EXTRA_FLAGS="--configuration-cache --configuration-cache-problems=fail"
+          fi
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             EXTRA_FLAGS+=" -Proborazzi.test.record=true"
             echo "Snapshot gate: ON (fresh record, then a clean-tree check)" >> "$GITHUB_STEP_SUMMARY"
@@ -782,6 +777,11 @@ jobs:
             rm -rf /tmp/robolectric-*
           done
 
+          # A task marked incompatible can discard the entry even on a successful build.
+          if [ "${{ matrix.id }}" = "pure-jvm" ] && grep -Fq 'Configuration cache entry discarded' "$attempt_log"; then
+            echo "::error::Pure JVM discarded its configuration cache"
+            exit 1
+          fi
           # The clean-tree check IS the gate: a fresh record must reproduce the
           # committed files byte for byte. It MUST run AFTER the record above —
           # placed before it (#977) it inspected a pristine checkout and passed
@@ -879,9 +879,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/gradle
 
       - name: Download all partition coverage
         if: needs.classify.outputs.android == 'true'
@@ -993,9 +991,7 @@ jobs:
 
       - name: Setup Android SDK
         if: needs.classify.outputs.android == 'true'
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-36.1 build-tools;36.0.0 platform-tools'
+        uses: ./.github/gradle
 
       - name: Cache e5 model
         if: needs.classify.outputs.android == 'true'
@@ -1110,7 +1106,7 @@ jobs:
   accessibility-api35:
     name: Accessibility journey (API 35)
     needs: [release-lineage, classify]
-    if: github.event_name != 'pull_request' || needs.classify.outputs.android == 'true'
+    if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # A signed candidate must pass the real listener accessibility journey.

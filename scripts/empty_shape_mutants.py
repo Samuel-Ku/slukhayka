@@ -541,6 +541,10 @@ def check(script: Path, tests_dir: Path, root: Path) -> Report:
                 )
                 return report
 
+        # Every baseline above must pass. On mutants, try the script's
+        # own suite before incidental mentions such as documentation tests.
+        direct = "test_" + script.stem.replace("-", "_") + ".py"
+        modules.sort(key=lambda module: module.name != direct)
         for shape in found:
             verdict = Verdict(shape)
             mutant_text = mutate(text, shape)

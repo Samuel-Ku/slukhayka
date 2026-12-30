@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +33,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -98,10 +99,9 @@ class SettingsAccessibilityTest {
             .assertTextEquals("Профіль")
             .assertIsDisplayed()
             .assertIsFocused()
-        composeTestRule.onNodeWithContentDescription("Назад")
-            .assertWidthIsAtLeast(24.dp)
-            .assertHeightIsAtLeast(24.dp)
-            .performClick()
+        composeTestRule.onNodeWithContentDescription("Назад").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tab_header_root", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.Dismiss)
         composeTestRule.onNodeWithTag("profile_nickname_field")
             .performScrollTo()
             .assertIsDisplayed()
@@ -605,10 +605,9 @@ class SettingsAccessibilityTest {
             .assertTextEquals(title)
             .assertIsDisplayed()
             .assertIsFocused()
-        composeTestRule.onNodeWithContentDescription("Назад")
-            .assertWidthIsAtLeast(24.dp)
-            .assertHeightIsAtLeast(24.dp)
-            .performClick()
+        composeTestRule.onNodeWithContentDescription("Назад").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tab_header_root", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.Dismiss)
         composeTestRule.onNodeWithTag("settings_destination_action")
             .performScrollTo()
             .assertIsDisplayed()

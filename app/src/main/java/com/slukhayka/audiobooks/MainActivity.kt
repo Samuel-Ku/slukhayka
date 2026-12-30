@@ -497,11 +497,16 @@ fun AudiobookApp(
     // this composition (and the Scaffold's bottomBar slot that holds the
     // navigation bar with it).
     val barHasBook by viewModel.hasPlayerBook.collectAsState()
+    // Only subscribe to shelves while Listen can supply its own transport.
+    val listenHeroVisible = if (selectedTab == SelectedTab.LISTEN) {
+        val shelves = viewModel.listenShelves.state.collectAsState()
+        remember(shelves) { derivedStateOf { shelves.value.heroVisible } }.value
+    } else false
     // #1205 — the bar's own gate, asked in the bar's OWN words
     // ([miniPlayerHasBook]): the leading column must not widen for a bar that
     // will draw nothing.
     val miniPlayerVisible = !miniPlayerDismissed &&
-        selectedTab != SelectedTab.LISTEN && selectedBookId == null
+        selectedBookId == null && !listenHeroVisible
     // The bar leaves the leading column while the full player is open — pane or
     // modal. That is what the modal does today by covering it, and it is what
     // keeps the player pane on a window with room at the width the audit
@@ -862,16 +867,13 @@ fun AudiobookApp(
     }
 
     // Handle system back press
-    BackHandler(enabled = showFullPlayer || selectedBookId != null ||
+    BackHandler(enabled = selectedBookId != null ||
         selectedWebSource != null || selectedSeries != null || seriesIndexOpen || collectionsIndexOpen ||
         storageDestinationOpen || privacySettingsOpen || recommendationSettingsOpen || contentLanguagesOpen ||
         sourceAudioRefusalOpen || appLocaleOpen || achievementsOpen || profileOpen || selectedGenre != null ||
         selectedTop100 || selectedPeopleKind != null || selectedPerson != null ||
         authorsIndexOpen) {
-        if (showFullPlayer) {
-            if (hiddenAutomaticRecovery) viewModel.closeWebSource()
-            viewModel.setShowFullPlayer(false)
-        } else if (shelfDetailOpen) {
+        if (shelfDetailOpen) {
             returnToPlayer()
         } else if (selectedWebSource != null) {
             viewModel.closeWebSource()
@@ -1139,6 +1141,10 @@ fun AudiobookApp(
         }
     }
 
+    val dismissPlayer: () -> Unit = {
+        if (hiddenAutomaticRecovery) viewModel.closeWebSource()
+        viewModel.setShowFullPlayer(false)
+    }
     val playerContent: @Composable () -> Unit = {
         PlayerScreen(
             viewModel = viewModel,
@@ -1155,10 +1161,7 @@ fun AudiobookApp(
             // ADR-0008 batch 4 (#159): the module comes in as a parameter from
             // the composition root.
             libraryEntries = viewModel.libraryEntries,
-            onDismiss = {
-                if (hiddenAutomaticRecovery) viewModel.closeWebSource()
-                viewModel.setShowFullPlayer(false)
-            }
+            onDismiss = dismissPlayer
         )
     }
 
@@ -1168,8 +1171,6 @@ fun AudiobookApp(
     // surface must not drift into two bars (the risk the #900 audit named).
     // Closed by a leftward swipe on the bar (TalkBack gets the same action from
     // the summary's actions menu); it returns when audio does.
-    // UI: на «Слухати» міні-плеєр не потрібен — угорі вже стоїть hero-картка
-    // «Продовжити слухати» з тим самим керуванням, тож панель лише дублювала її.
     val miniPlayerContent: @Composable () -> Unit = {
         MiniPlayerHost(
             playerState = viewModel.playerState,
@@ -1853,31 +1854,42 @@ fun AudiobookApp(
                             // screen moved onto «Папір і голос». The other roots
                             // keep the legacy theme until their own migration, so a
                             // half-migrated screen cannot leak into another tab.
-                            SelectedTab.LISTEN -> PaperInkThemedContent { ListenScreen(
-                                // #958 — the gear opens Settings from THIS root,
-                                // wired exactly as EXPLORE, LIBRARY and FRIENDS
-                                // already are (ADR-0049: the gear sits in the SAME
-                                // place on EVERY root). Without it the header
-                                // button fell through to ListenScreen's
-                                // `onOpenSettings = {}` default and did nothing.
-                                onOpenSettings = { openSettings(SelectedTab.LISTEN) },
-                                shelves = viewModel.listenShelves,
-                                onHeroChanged = viewModel::loadNextInSeries,
-                                onBookClick = { id -> viewModel.selectBook(id) },
-                                onPlayClick = { book ->
-                                    viewModel.playAudiobook(book)
-                                    viewModel.setShowFullPlayer(true)
-                                },
-                                onBrowseClick = { viewModel.selectTab(SelectedTab.EXPLORE) },
-                                onImportClick = {
-                                    libraryImportOpen = true
-                                    viewModel.selectTab(SelectedTab.LIBRARY)
-                                },
-                                // #1703 — dismissals are answered by the root
-                                // undo snackbar, so changing tabs cannot
-                                // silently consume the only way back.
-                                onDismissBook = { bookId -> listenDismissUndo.dismiss(bookId) }
-                            ) }
+                            SelectedTab.LISTEN -> PaperInkThemedContent {
+                                val playback = viewModel.playerState.collectAsState()
+                                val playingBookId by remember(playback) {
+                                    derivedStateOf { playback.value.takeIf { it.isPlaying }?.currentBook?.id }
+                                }
+                                ListenScreen(
+                                    playingBookId = playingBookId,
+                                    onHeroPause = { id ->
+                                        val current = viewModel.playerState.value
+                                        if (current.isPlaying && current.currentBook?.id == id) viewModel.playerManager.pause()
+                                    },
+                                    // #958 — the gear opens Settings from THIS root,
+                                    // wired exactly as EXPLORE, LIBRARY and FRIENDS
+                                    // already are (ADR-0049: the gear sits in the SAME
+                                    // place on EVERY root). Without it the header
+                                    // button fell through to ListenScreen's
+                                    // `onOpenSettings = {}` default and did nothing.
+                                    onOpenSettings = { openSettings(SelectedTab.LISTEN) },
+                                    shelves = viewModel.listenShelves,
+                                    onHeroChanged = viewModel::loadNextInSeries,
+                                    onBookClick = { id -> viewModel.selectBook(id) },
+                                    onPlayClick = { book ->
+                                        viewModel.playAudiobook(book)
+                                        viewModel.setShowFullPlayer(true)
+                                    },
+                                    onBrowseClick = { viewModel.selectTab(SelectedTab.EXPLORE) },
+                                    onImportClick = {
+                                        libraryImportOpen = true
+                                        viewModel.selectTab(SelectedTab.LIBRARY)
+                                    },
+                                    // #1703 — dismissals are answered by the root
+                                    // undo snackbar, so changing tabs cannot
+                                    // silently consume the only way back.
+                                    onDismissBook = { bookId -> listenDismissUndo.dismiss(bookId) }
+                                )
+                            }
                             // Plan 2026-2027: «Огляд» is the next screen on the
                             // direction. The header/search/chips are migrated;
                             // the rails follow while they keep their layout.
@@ -2029,6 +2041,9 @@ fun AudiobookApp(
         }
         playerContent()
     }
+
+    // Give the player priority over Back handlers on the screen beneath it.
+    BackHandler(enabled = showFullPlayer, onBack = dismissPlayer)
 
     com.slukhayka.audiobooks.ui.screens.BookFeedbackHost(
         viewModel.bookFeedback, viewModel.bookFeedbackStore,

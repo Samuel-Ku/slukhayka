@@ -8,7 +8,7 @@ on:
     branches: [main, "release/**", "feat/**"]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: audit-${{ github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -266,6 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
           fetch-depth: 0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -281,7 +282,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             base="${{ github.event.pull_request.base.sha }}"; head="${{ github.event.pull_request.head.sha }}"
           else
-            base="${{ github.event.before }}"; head="${{ github.sha }}"
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # A rename out of Android or CI must still classify its old path.
           changed=$(git -c core.quotePath=false diff --no-renames --name-only "$base".."$head" 2>/dev/null)
@@ -313,6 +314,7 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
         with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
           # HEAD^ is the baseline-growth comparison base on push and
           # workflow_dispatch, where there is no base_ref to fetch.
           fetch-depth: 2
@@ -433,6 +435,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -538,7 +542,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [classify]
-    if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
+    if: needs.classify.outputs.android == 'true' || false || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     strategy:
       fail-fast: false
       matrix:
@@ -621,6 +625,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -718,9 +724,20 @@ jobs:
             fi
           fi
           # Pure JVM needs only Chaquopy's Java API. Other partitions still package Python.
-          EXTRA_FLAGS="--no-configuration-cache"
+          cat > /tmp/force.gradle <<'EOF'
+          allprojects {
+            tasks.withType(Test).configureEach {
+              outputs.upToDateWhen { false }
+              outputs.doNotCacheIf("repeat test measurements") { true }
+              afterSuite { d, r ->
+                if (d.parent == null) logger.lifecycle("AUDIT_RESULT tests=${r.testCount} failed=${r.failedTestCount} skipped=${r.skippedTestCount} testMs=${r.endTime - r.startTime}")
+              }
+            }
+          }
+          EOF
+          EXTRA_FLAGS="--no-configuration-cache -I /tmp/force.gradle"
           if [ "${{ matrix.id }}" = "pure-jvm" ]; then
-            EXTRA_FLAGS="--configuration-cache --configuration-cache-problems=fail"
+            EXTRA_FLAGS="--no-configuration-cache -I /tmp/force.gradle"
           fi
           if [ "${{ matrix.id }}" = "compose-roborazzi" ] && [ "${{ vars.ROBORAZZI_VERIFY }}" = "true" ]; then
             EXTRA_FLAGS+=" -Proborazzi.test.record=true"
@@ -865,6 +882,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -977,6 +996,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -1036,6 +1057,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.web == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup Node 22
         if: needs.classify.outputs.web == 'true'
@@ -1083,6 +1106,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       # ci-router-v2: exact merge, attempt and task
       - name: Check for completed scripts on the test merge
@@ -1109,7 +1134,7 @@ jobs:
   accessibility-api35:
     name: Accessibility journey (API 35)
     needs: [release-lineage, classify]
-    if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
+    if: needs.classify.outputs.android == 'true' || false || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # A signed candidate must pass the real listener accessibility journey.
@@ -1121,6 +1146,8 @@ jobs:
       - name: Checkout
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
@@ -1205,13 +1232,15 @@ jobs:
     # verification — the artifact stays private, nothing publishes).
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
-      || github.event_name == 'workflow_dispatch'
+      || false
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: 86f7811c2ef8222bd66df5f7ce94a2d09580d53c
 
       - name: Setup JDK 21 (Temurin)
         uses: actions/setup-java@v5

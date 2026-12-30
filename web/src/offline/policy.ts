@@ -85,6 +85,7 @@ export interface ByteRange {
  * full body, which every media element accepts.
  */
 export function parseRange(rangeHeader: string, size: number): ByteRange | null {
+  if (size === 0) return null
   const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
   if (match === null) return null
   const startText = match[1]
@@ -104,23 +105,22 @@ export function parseRange(rangeHeader: string, size: number): ByteRange | null 
   return { start, end: size - 1 }
 }
 
-/**
- * Builds the synthesized 206 for a cached full body — the honest answer to
- * an offline Range request. jsdom-tested; the SW wires it into respondWith.
- */
-export function buildRangeResponse(
-  body: ArrayBuffer,
-  size: number,
-  range: ByteRange,
-  contentType: string,
-): Response {
+/** Slice the cached Blob without copying the entire chapter into a JS buffer. */
+export async function buildRangeResponse(cached: Response, rangeHeader: string): Promise<Response> {
+  if (cached.status !== 200 || cached.body === null) return cached
+
+  const body = await cached.blob()
+  const range = parseRange(rangeHeader, body.size)
+  // Reading the Blob consumed the original response. Return a readable full body.
+  if (range === null) return new Response(body, cached)
+
   const slice = body.slice(range.start, range.end + 1)
   return new Response(slice, {
     status: 206,
     headers: {
-      'Content-Type': contentType,
-      'Content-Length': String(slice.byteLength),
-      'Content-Range': `bytes ${range.start}-${range.end}/${size}`,
+      'Content-Type': cached.headers.get('Content-Type') ?? 'audio/mpeg',
+      'Content-Length': String(slice.size),
+      'Content-Range': `bytes ${range.start}-${range.end}/${body.size}`,
       'Accept-Ranges': 'bytes',
     },
   })

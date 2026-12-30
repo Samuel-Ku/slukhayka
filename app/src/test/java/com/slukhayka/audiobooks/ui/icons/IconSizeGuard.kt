@@ -6,9 +6,8 @@ import java.io.File
  * #1772 (unslop wave 1) — the scanner behind [IconSizeTokenGuardTest].
  *
  * The audit counted 69 literal icon sizes across 30 UI files against 13 uses of
- * `PaperInkIconSizes`. The direction has ONE scale (Inline 20 · Chrome 22 ·
- * Navigation 23 · Header 24 · Transport 28 · Play 30); a literal `18.dp` next to
- * it is how icon rhythm drifts, one call site at a time.
+ * `PaperInkIconSizes`. The shared scale names each role, so size changes can
+ * be reviewed at the role definition rather than at individual call sites.
  *
  * This object answers two questions about a UI source tree: which
  * `Icon(...)` / `PaperInkIcon(...)` calls size their glyph with a literal `dp`

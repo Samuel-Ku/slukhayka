@@ -116,7 +116,7 @@ fun EmptyState(
                 // moment on the screen.
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .size(EmptyStateIconSize)
+                    .size(PaperInkIconSizes.EmptyState)
                     // A stable seam for the «no placeholder glyph» rule: a
                     // migrated empty state asserts this node does not exist.
                     .testTag("empty_state_icon")
@@ -423,4 +423,3 @@ fun EmptyStateRow(
  * `.sl-empty svg` (`:1215-1217`). One constant, because there is one empty
  * state app-wide (ADR-0033) and a second size would be a second shape.
  */
-private val EmptyStateIconSize = 35.dp

@@ -77,6 +77,7 @@ class IconSizeMigrationBatchBTest {
         assertEquals("Transport", 28f, PaperInkIconSizes.Transport.value, 0f)
         assertEquals("Play", 30f, PaperInkIconSizes.Play.value, 0f)
         assertEquals("LegacyPlay", 32f, PaperInkIconSizes.LegacyPlay.value, 0f)
+        assertEquals("EmptyState", 35f, PaperInkIconSizes.EmptyState.value, 0f)
     }
 
     private companion object {

@@ -540,6 +540,9 @@ object PaperInkIconSizes {
 
     /** Play/pause on a chapter row in the legacy theme (measured 32 dp). */
     val LegacyPlay = 32.dp
+
+    /** Illustration glyph in the shared empty state. */
+    val EmptyState = 35.dp
 }
 
 /**

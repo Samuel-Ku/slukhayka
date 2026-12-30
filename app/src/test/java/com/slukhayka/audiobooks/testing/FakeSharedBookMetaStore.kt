@@ -113,7 +113,6 @@ class FakeSharedBookMetaStore(
      */
     fun seedSubmission(publication: SubmissionPublication) {
         if (throwOnPublishSubmission) throw IllegalStateException("shared base down")
-        if (SubmissionPublicationCodec.toMap(publication) == null) return
         submissionPuts += publication
         submissions[SubmissionPublicationCodec.documentId(publication.sourceUrl)] = publication
     }

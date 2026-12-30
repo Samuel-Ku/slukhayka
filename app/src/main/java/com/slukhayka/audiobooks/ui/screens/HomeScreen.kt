@@ -458,6 +458,26 @@ fun HomeScreen(
                     resultGroups = searchResultGroups
                 )
             } else {
+                // #2038 — a catalog walk cut short by the politeness gate was
+                // visible only to TalkBack. Reuse the search status and retry
+                // so the listener can see the partial state and ask the gate
+                // again for the missing sources.
+                if (incompleteCatalog) {
+                    item(key = "catalog_partial_status") {
+                        GlobalSearchStatus(
+                            isLoading = refreshingUnion,
+                            hasError = true,
+                            resultsEmpty = false
+                        )
+                        if (!refreshingUnion) {
+                            TextButton(
+                                onClick = refreshCatalog,
+                                modifier = Modifier.padding(horizontal = 16.dp).testTag("catalog_retry")
+                            ) { Text(retryLabel) }
+                        }
+                    }
+                }
+
                 // ---- Netflix feed ---------------------------------------------
                 // spec-42 T1 (#302): one hierarchy keeps curated content above the
                 // final endless feed, pinned by HomeFeedOrderSnapshotTest. The body lives in

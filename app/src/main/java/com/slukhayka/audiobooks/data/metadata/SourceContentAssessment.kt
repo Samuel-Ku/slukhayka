@@ -22,6 +22,8 @@ data class SourceContentAssessment(
         finding in setOf(SourceContentFinding.ADVERTISEMENT, SourceContentFinding.WRONG_WORK)
     val needsRecheck: Boolean get() = confidence == SourceContentConfidence.SUSPECTED ||
         finding == SourceContentFinding.DUPLICATE_AUDIO || finding == SourceContentFinding.MISSING_CHAPTER
+    val verifiedClean: Boolean get() = confidence == SourceContentConfidence.CONFIRMED &&
+        !confirmedMismatch && !needsRecheck
 }
 
 /** A lookup must return evidence for this exact source and Edition, never the source globally. */

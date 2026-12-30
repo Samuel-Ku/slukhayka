@@ -2919,7 +2919,11 @@ class SourceCatalog(
         val sourceId: String,
         val sourceName: String,
         val url: String,
-        val streamOnly: Boolean
+        val streamOnly: Boolean,
+        /** Exact Edition this carrier belongs to, when the row proves one. */
+        val editionId: String? = null,
+        /** The physical Source key used by content assessments and playback filters. */
+        val assessmentSourceId: String? = null
     )
 
     /**
@@ -2933,26 +2937,79 @@ class SourceCatalog(
     suspend fun sourcesForBook(bookId: String): List<WorkSourceRow> {
         val book = dao.getAudiobookById(bookId) ?: return emptyList()
         val workSources = book.workId?.let { dao.getWorkSourcesForWorkSync(it) }.orEmpty()
+        val currentEditionId = dao.getEditionForWork(bookId)?.id
+        val bookPhysicalSources = dao.getSourcesForBookSync(bookId)
+        val physicalByEdition = mutableMapOf<String, List<SourceEntity>>()
+        suspend fun physicalSources(editionId: String): List<SourceEntity> =
+            physicalByEdition[editionId] ?: (
+                dao.getSourcesForEditionSync(editionId) +
+                    if (editionId == currentEditionId) bookPhysicalSources else emptyList()
+                ).distinctBy { it.id }
+                .also { physicalByEdition[editionId] = it }
+        suspend fun contentAssessmentTarget(
+            sourceType: String,
+            url: String,
+            editionId: String?
+        ): Pair<String?, String?> {
+            if (editionId == null || sourceType.isBlank() || url.isBlank()) return null to null
+            val relevant = physicalSources(editionId)
+            val exact = relevant.filter {
+                it.type == sourceType && it.url == url && it.editionId == editionId
+            }
+            // Legacy current-book rows can lack an Edition column. Only the
+            // runtime's canonical-primary id rule may stand in for an exact
+            // physical match, and only on this book; anything else is unknown.
+            val legacyCanonicalPrimary = if (editionId == currentEditionId) {
+                relevant.filter {
+                    it.editionId == null && it.bookId == bookId &&
+                        it.type == sourceType && it.url == url &&
+                        it.id == "${it.type}-$editionId"
+                }
+            } else {
+                emptyList()
+            }
+            if (exact.size > 1 || exact.isNotEmpty() && legacyCanonicalPrimary.isNotEmpty()) {
+                return null to null
+            }
+            val source = when {
+                exact.size == 1 -> exact.single()
+                legacyCanonicalPrimary.size == 1 -> legacyCanonicalPrimary.single()
+                else -> return null to null
+            }
+            val key = contentAssessmentIdentity(source, editionId)?.first ?: return null to null
+            return key to editionId
+        }
         val rows = if (workSources.isNotEmpty()) {
             // #433 — the informational list follows the shared runtime policy
             // (LOCAL → DIRECT → UNKNOWN → BROWSER, tie-break by name/id/url),
             // so the book page's order matches playback's own selection order.
             workSourcesForWork(book.workId!!).map { source ->
+                val editionId = source.editionId ?: currentEditionId?.takeIf {
+                    source.sourceId == sourceIdForUrl(book.sourceUrl) && source.sourceUrl == book.sourceUrl
+                }
+                val (assessmentSourceId, provenEdition) =
+                    contentAssessmentTarget(source.sourceId, source.sourceUrl, editionId)
                 WorkSourceRow(
                     sourceId = source.sourceId,
                     sourceName = sourceDisplayName(source.sourceId),
                     url = source.sourceUrl,
-                    streamOnly = source.streamOnly
+                    streamOnly = source.streamOnly,
+                    editionId = provenEdition,
+                    assessmentSourceId = assessmentSourceId
                 )
             }
         } else {
             val id = sourceIdForUrl(book.sourceUrl)
+            val (assessmentSourceId, editionId) =
+                contentAssessmentTarget(id, book.sourceUrl, currentEditionId)
             listOf(
                 WorkSourceRow(
                     sourceId = id,
                     sourceName = sourceDisplayName(id),
                     url = book.sourceUrl,
-                    streamOnly = streamOnlyFor(id)
+                    streamOnly = streamOnlyFor(id),
+                    editionId = editionId,
+                    assessmentSourceId = assessmentSourceId
                 )
             )
             // #741: a scam source (4read) never renders a source row/badge.
@@ -2965,21 +3022,22 @@ class SourceCatalog(
             .associate { source ->
                 (source.type to source.url) to dao.getTracksForSourceSync(source.id).any { it.isDownloaded }
             }
-        return SourceAccessPolicy.order(
-            rows.distinctBy { it.sourceId to it.url }.map {
-                SourceAccessCandidate(
-                    it.sourceId,
-                    it.sourceName,
-                    it.url,
-                    // A downloaded physical track is local regardless of the
-                    // remote source's name: an offline 4read copy must outrank
-                    // a fresh DIRECT source just like any other valid file.
-                    localAvailable = it.sourceId == "local" ||
-                        downloadedBySource[it.sourceId to it.url] == true
-                )
-            }
-        ).map { candidate ->
-            rows.first { it.sourceId == candidate.sourceId && it.url == candidate.url }
+        val candidateRows = rows.distinctBy { it.sourceId to it.url }.map { row ->
+            row to SourceAccessCandidate(
+                row.sourceId,
+                row.sourceName,
+                row.url,
+                // A downloaded physical track is local regardless of the
+                // remote source's name: an offline 4read copy must outrank
+                // a fresh DIRECT source just like any other valid file.
+                localAvailable = row.sourceId == "local" ||
+                    downloadedBySource[row.sourceId to row.url] == true
+            )
+        }
+        val remaining = candidateRows.toMutableList()
+        return SourceAccessPolicy.order(candidateRows.map { it.second }).mapNotNull { candidate ->
+            val match = remaining.indexOfFirst { it.second == candidate }
+            if (match >= 0) remaining.removeAt(match).first else null
         }
     }
 

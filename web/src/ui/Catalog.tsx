@@ -1231,6 +1231,7 @@ export function CatalogCardRow({
     ...new Set(sources.map((s) => JSON.stringify([s.sourceId, s.url])).sort()),
   ]);
   const scope = useMemo(() => ({ sourceKey }), [sourceKey]);
+  const committedScope = useRef(scope);
   const [status, setStatus] = useState<{
     scope: typeof scope;
     state: CardActionState;
@@ -1240,8 +1241,10 @@ export function CatalogCardRow({
     status?.state === "checking" || status?.scope === scope
       ? status.state
       : "idle";
-  const setState = (state: CardActionState, sessionSource?: SourceId) =>
-    setStatus({ scope, state, sessionSource });
+  // Only a still-current click may finish in a later snapshot. Preflight
+  // keeps the scope it actually inspected.
+  const setActionState = (state: CardActionState, sessionSource?: SourceId) =>
+    setStatus({ scope: committedScope.current, state, sessionSource });
   const [saved, setSaved] = useState(false);
   const [ranking, setRanking] = useState<{
     editionId: string;
@@ -1269,6 +1272,7 @@ export function CatalogCardRow({
   // A click owns its original contenders. A new snapshot can withdraw a
   // pair, never add a contender or revive a withdrawn one.
   useLayoutEffect(() => {
+    committedScope.current = scope;
     const action = active.current;
     if (!action) return;
     for (const [candidate, controller] of action) {
@@ -1284,9 +1288,9 @@ export function CatalogCardRow({
     }
     if (!action.size) {
       active.current = null;
-      setState("idle");
+      setActionState("idle");
     }
-  }, [editionId, sources]);
+  }, [editionId, sources, scope]);
 
   useEffect(() => {
     let alive = true;
@@ -1413,7 +1417,7 @@ export function CatalogCardRow({
   const cancel = (): void => {
     preflightAbort.current?.abort();
     stop();
-    setState("idle");
+    setActionState("idle");
   };
   const play = (): void => {
     preflightAbort.current?.abort();
@@ -1437,11 +1441,11 @@ export function CatalogCardRow({
         return candidate;
       });
     if (candidates.length === 0) {
-      setState("audio-missing");
+      setActionState("audio-missing");
       return;
     }
     active.current = action;
-    setState("checking");
+    setActionState("checking");
     void raceEditionSources(
       editionId,
       candidates,
@@ -1474,7 +1478,7 @@ export function CatalogCardRow({
       .then(async (result) => {
         if (active.current !== action) return;
         if (result.candidate && !action.has(result.candidate)) {
-          setState("idle");
+          setActionState("idle");
           return;
         }
         if (result.verdict !== "playing") {
@@ -1486,7 +1490,7 @@ export function CatalogCardRow({
               observedAt: Date.now(),
             });
           }
-          setState(
+          setActionState(
             result.verdict === "timeout"
               ? "temporary-failure"
               : result.verdict === "session-required"
@@ -1497,7 +1501,7 @@ export function CatalogCardRow({
           return;
         }
         if (!result.candidate) {
-          setState("temporary-failure");
+          setActionState("temporary-failure");
           return;
         }
         // Once playback starts only the winning pair can keep it current.
@@ -1506,11 +1510,11 @@ export function CatalogCardRow({
         }
         const detail = details.get(result.candidate);
         if (!detail) {
-          setState("temporary-failure");
+          setActionState("temporary-failure");
           return;
         }
         const playing = await onPlay(detail, 0).catch(() => false);
-        if (active.current !== action) return;
+        if (active.current !== action || !action.has(result.candidate)) return;
         const finalFailure: Exclude<
           CardActionState,
           "idle" | "checking" | "browser-required"
@@ -1526,7 +1530,7 @@ export function CatalogCardRow({
           verdict: finalVerdict,
           observedAt: Date.now(),
         });
-        setState(playing ? "idle" : finalFailure);
+        setActionState(playing ? "idle" : finalFailure);
       })
       .finally(() => {
         if (active.current === action) active.current = null;

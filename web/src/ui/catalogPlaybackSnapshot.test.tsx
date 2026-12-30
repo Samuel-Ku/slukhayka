@@ -7,6 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
 import { api } from "../api/client";
 import type { BookDetail, UnifiedSource } from "../worker/types";
 import { CatalogCardRow } from "./Catalog";
@@ -31,10 +32,25 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+const readCached = availability.readAvailabilityAssertion;
+async function expectVerdict(
+  source: UnifiedSource,
+  verdict: availability.AvailabilityVerdict,
+  message: RegExp
+) {
+  const writes = vi.mocked(availability.writeAvailabilityAssertion);
+  expect(writes).toHaveBeenCalledOnce();
+  await writes.mock.results[0].value;
+  expect(await readCached("edition", source.sourceId)).toMatchObject({
+    verdict,
+  });
+  expect(screen.getByText(message)).toBeTruthy();
+}
 beforeEach(() => {
   localStorage.setItem("slukhayka.ui_language", "uk");
   vi.spyOn(availability, "readAvailabilityAssertion").mockResolvedValue(null);
-  vi.spyOn(availability, "writeAvailabilityAssertion").mockResolvedValue();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.spyOn(availability, "writeAvailabilityAssertion");
   vi.spyOn(availability, "probeStreamPlaying").mockResolvedValue(true);
   vi.spyOn(api, "book").mockImplementation(async (_, url) => detail(url));
 });
@@ -129,12 +145,8 @@ it("ignores an already settled failure when its pair leaves the race", async () 
   const { update } = await start([a, b]);
   update([b]);
   await act(async () => second.resolve(null));
-  expect(availability.writeAvailabilityAssertion).toHaveBeenCalledWith(
-    expect.objectContaining({
-      sourceId: b.sourceId,
-      verdict: "temporary-failure",
-    })
-  );
+  await expectVerdict(b, "temporary-failure", failed);
+  expect(await readCached("edition", a.sourceId)).toBeNull();
 });
 
 it("an old onPlay failure and finally cannot publish or detach a second click", async () => {
@@ -291,13 +303,79 @@ it("expires a preflight verdict and ignores a late preflight after replacement",
   expect(availability.writeAvailabilityAssertion).not.toHaveBeenCalled();
 });
 
-it("does not apply an old failure to a newly expanded set", async () => {
+it("publishes the retained failure on expansion and clears it on a successful retry", async () => {
   const pending = deferred<BookDetail | null>();
   vi.mocked(api.book).mockReturnValueOnce(pending.promise);
   const { update, click, play } = await start();
   update([b, a]);
   await act(async () => pending.resolve(null));
-  expect(screen.queryByText(failed)).toBeNull();
+  await expectVerdict(a, "temporary-failure", failed);
+  update([a, b]);
+  expect(screen.getByText(failed)).toBeTruthy();
+  vi.mocked(availability.writeAvailabilityAssertion).mockClear();
   await click();
   expect(play).toHaveBeenCalledOnce();
+  expect(screen.queryByText(failed)).toBeNull();
+  const writes = vi.mocked(availability.writeAvailabilityAssertion);
+  await writes.mock.results[0].value;
+  expect(await readCached("edition", a.sourceId)).toMatchObject({
+    verdict: "playing",
+  });
 });
+
+it("shows the retained browser candidate after the other source leaves", async () => {
+  const pending = deferred<BookDetail | null>();
+  vi.mocked(api.book).mockReturnValueOnce(pending.promise);
+  const { update } = await start([gated, a]);
+  await act(async () => update([gated]));
+  await expectVerdict(gated, "session-required", session);
+  expect(screen.getByRole<HTMLAnchorElement>("link").href).toBe(
+    "https://ukrainianaudiobooks.com/"
+  );
+  update([a, gated]);
+  expect(screen.queryByText(session)).toBeNull();
+  await act(async () => pending.resolve(null));
+  expect(availability.writeAvailabilityAssertion).toHaveBeenCalledOnce();
+});
+
+it.each(["retained", "removed then restored"])(
+  "publishes onPlay refusal only for an uninterrupted winner: %s",
+  async (mode) => {
+    const started = deferred<boolean>();
+    const play = vi.fn(async (_: BookDetail) => started.promise);
+    const { update } = await start([a], play);
+    expect(play).toHaveBeenCalledOnce();
+    if (mode === "removed then restored") update([latest]);
+    update([b, a]);
+    await act(async () => started.resolve(false));
+    if (mode === "retained")
+      await expectVerdict(a, "temporary-failure", failed);
+    else {
+      expect(screen.queryByText(failed)).toBeNull();
+      expect(availability.writeAvailabilityAssertion).not.toHaveBeenCalled();
+      expect(await readCached("edition", a.sourceId)).toBeNull();
+    }
+  }
+);
+
+it.each(["audio-missing", "no-network"] as const)(
+  "publishes %s for the surviving pair",
+  async (verdict) => {
+    const pending = deferred<BookDetail | null>();
+    vi.mocked(api.book).mockReturnValueOnce(pending.promise);
+    const { update } = await start();
+    update([a, b]);
+    if (verdict === "no-network")
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await act(async () =>
+      pending.resolve(
+        verdict === "no-network" ? null : { ...detail(a.url), chapters: [] }
+      )
+    );
+    await expectVerdict(
+      a,
+      verdict,
+      verdict === "no-network" ? offline : missing
+    );
+  }
+);

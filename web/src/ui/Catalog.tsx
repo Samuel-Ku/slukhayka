@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,8 @@ import type {
   UnifiedWork,
 } from "../worker/types";
 import {
+  AVAILABILITY_POLICY,
+  type EditionSourceAttempt,
   availabilitySortRank,
   isAvailabilityFresh,
   preflightMediaRange,
@@ -1236,14 +1239,40 @@ export function CatalogCardRow({
       ? ranking.ranked
       : sources;
   const [sessionSource, setSessionSource] = useState<SourceId | null>(null);
-  const generation = useRef(0);
-  const activeAbort = useRef<AbortController | null>(null);
+  const active = useRef<Map<EditionSourceAttempt, AbortController> | null>(
+    null
+  );
   const preflightAbort = useRef<AbortController | null>(null);
   const rowRef = useRef<HTMLLIElement | null>(null);
   const primarySource = rankedSources[0];
   const source = primarySource?.sourceId;
   const primaryUrl = primarySource?.url;
-  useEffect(() => () => activeAbort.current?.abort(), []);
+  const stop = () => {
+    active.current?.forEach((controller) => controller.abort());
+    active.current = null;
+  };
+  useLayoutEffect(() => stop, []);
+  // A click owns its original contenders. A new snapshot can withdraw a
+  // pair, never add a contender or revive a withdrawn one.
+  useLayoutEffect(() => {
+    const action = active.current;
+    if (!action) return;
+    for (const [candidate, controller] of action) {
+      if (
+        candidate.editionId === editionId &&
+        sources.some(
+          (s) => s.sourceId === candidate.sourceId && s.url === candidate.url
+        )
+      )
+        continue;
+      action.delete(candidate);
+      controller.abort();
+    }
+    if (!action.size) {
+      active.current = null;
+      setState("idle");
+    }
+  }, [editionId, sources]);
 
   useEffect(() => {
     let alive = true;
@@ -1353,31 +1382,38 @@ export function CatalogCardRow({
   if (!source || !primarySource) return null;
 
   const cancel = (): void => {
-    generation.current += 1;
     preflightAbort.current?.abort();
-    activeAbort.current?.abort();
-    activeAbort.current = null;
+    stop();
     setState("idle");
   };
   const play = (): void => {
-    const request = ++generation.current;
     preflightAbort.current?.abort();
-    activeAbort.current?.abort();
-    const actionAbort = new AbortController();
-    activeAbort.current = actionAbort;
-    setState("checking");
+    stop();
     setSessionSource(null);
-    const details = new Map<string, BookDetail>();
+    const action = new Map<EditionSourceAttempt, AbortController>();
+    const details = new Map<EditionSourceAttempt, BookDetail>();
     // A scam source (4read) never enters the playback race: its audio is not
     // the book. With no candidates left the card reads the honest
     // «Джерело не віддає аудіо» instead of a fake browser door.
     const candidates = rankedSources
       .filter((candidate) => !isScamSourceKey(candidate.sourceId))
-      .map((candidate) => ({ ...candidate, editionId }));
+      .slice(0, AVAILABILITY_POLICY.maxParallelSources)
+      .map((source) => {
+        const controller = new AbortController();
+        const candidate = {
+          ...source,
+          editionId,
+          withdrawn: controller.signal,
+        };
+        action.set(candidate, controller);
+        return candidate;
+      });
     if (candidates.length === 0) {
       setState("audio-missing");
       return;
     }
+    active.current = action;
+    setState("checking");
     void raceEditionSources(
       editionId,
       candidates,
@@ -1385,7 +1421,7 @@ export function CatalogCardRow({
         candidate,
         signal
       ): Promise<Exclude<AvailabilityVerdict, "verified-profile">> => {
-        if (actionAbort.signal.aborted || signal.aborted) return "timeout";
+        if (signal.aborted) return "timeout";
         if (sourceNeedsBrowserSession(candidate.sourceId))
           return "session-required";
         if (typeof navigator !== "undefined" && navigator.onLine === false)
@@ -1395,22 +1431,24 @@ export function CatalogCardRow({
           candidate.url,
           signal
         );
+        if (signal.aborted) return "timeout";
         if (!detail)
           return typeof navigator !== "undefined" && navigator.onLine === false
             ? "no-network"
             : "temporary-failure";
         if (detail.chapters.length === 0) return "audio-missing";
-        details.set(candidate.url, detail);
+        details.set(candidate, detail);
         return (await probeStreamPlaying(detail.chapters[0].streamUrl, signal))
           ? "playing"
           : "audio-missing";
-      },
-      undefined,
-      actionAbort.signal
+      }
     )
       .then(async (result) => {
-        if (request !== generation.current || actionAbort.signal.aborted)
+        if (active.current !== action) return;
+        if (result.candidate && !action.has(result.candidate)) {
+          setState("idle");
           return;
+        }
         if (result.verdict !== "playing") {
           if (result.candidate) {
             void writeAvailabilityAssertion({
@@ -1435,14 +1473,17 @@ export function CatalogCardRow({
           setState("temporary-failure");
           return;
         }
-        const detail = details.get(result.candidate.url);
+        // Once playback starts only the winning pair can keep it current.
+        for (const candidate of action.keys()) {
+          if (candidate !== result.candidate) action.delete(candidate);
+        }
+        const detail = details.get(result.candidate);
         if (!detail) {
           setState("temporary-failure");
           return;
         }
-        const playing = await onPlay(detail, 0);
-        if (request !== generation.current || actionAbort.signal.aborted)
-          return;
+        const playing = await onPlay(detail, 0).catch(() => false);
+        if (active.current !== action) return;
         const finalFailure: Exclude<
           CardActionState,
           "idle" | "checking" | "browser-required"
@@ -1461,7 +1502,7 @@ export function CatalogCardRow({
         setState(playing ? "idle" : finalFailure);
       })
       .finally(() => {
-        if (request === generation.current) activeAbort.current = null;
+        if (active.current === action) active.current = null;
       });
   };
 

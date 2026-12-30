@@ -22,6 +22,7 @@ export interface EditionSourceAttempt {
   editionId: string;
   sourceId: SourceId;
   url: string;
+  withdrawn?: AbortSignal;
 }
 
 export interface EditionRaceResult {
@@ -150,10 +151,13 @@ export async function raceEditionSources(
         clearTimeout(timeout);
         resolve({ index, candidate, verdict });
       };
-      const timeout = setTimeout(() => {
-        controller.abort();
-        finish("timeout");
-      }, sourceBudgetMs);
+      const timeout = setTimeout(() => controller.abort(), sourceBudgetMs);
+      controller.signal.addEventListener("abort", () => finish("timeout"), {
+        once: true,
+      });
+      candidate.withdrawn?.addEventListener("abort", () => controller.abort(), {
+        once: true,
+      });
       void attempt(candidate, controller.signal)
         .then(finish)
         .catch(() =>
@@ -172,6 +176,7 @@ export async function raceEditionSources(
       [...remaining].map((index) => pending[index])
     );
     remaining.delete(result.index);
+    if (result.candidate.withdrawn?.aborted) continue;
     if (result.verdict === "playing") {
       controllers.forEach((controller, index) => {
         if (index !== result.index && remaining.has(index)) controller.abort();
@@ -182,15 +187,17 @@ export async function raceEditionSources(
     failures.push({ candidate: result.candidate, verdict: result.verdict });
   }
 
+  const current = failures.filter(
+    ({ candidate }) => !candidate.withdrawn?.aborted
+  );
   const verdict =
     TERMINAL_PRIORITY.find((candidate) =>
-      failures.some((failure) => failure.verdict === candidate)
+      current.some((failure) => failure.verdict === candidate)
     ) ?? "temporary-failure";
   actionSignal?.removeEventListener("abort", abortAll);
   return {
     candidate:
-      failures.find((failure) => failure.verdict === verdict)?.candidate ??
-      null,
+      current.find((failure) => failure.verdict === verdict)?.candidate ?? null,
     verdict,
   };
 }

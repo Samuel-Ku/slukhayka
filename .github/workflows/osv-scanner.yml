@@ -1,8 +1,10 @@
 # Autonomous vulnerability search for every dependency surface the repository
 # ships or builds with. The Android app has no committed Gradle lockfile, so a
 # small metadata-only Gradle task extracts the resolved release runtime graph
-# into the custom lockfile format OSV-Scanner accepts; npm lockfiles are picked
-# up by OSV-Scanner's recursive source scan.
+# into the custom lockfile format OSV-Scanner accepts. npm lockfiles are picked
+# up by OSV-Scanner's recursive source scan; scripts/recommend/requirements.lock
+# is the hashed pip lockfile CI installs, so it is passed explicitly with the
+# requirements.txt parser (the .lock filename alone is not auto-detected).
 #
 # Policy: only pull requests fail on *new* vulnerabilities compared with the
 # base branch (the official reusable PR workflow and the Gradle job both diff
@@ -45,6 +47,7 @@ jobs:
             relevant:
               - "**/package-lock.json"
               - "**/requirements.txt"
+              - "**/requirements*.lock"
               - "**/gradle.lockfile"
               - "gradle/**"
               - "build.gradle.kts"
@@ -54,12 +57,17 @@ jobs:
               - "scripts/osv-dependencies.py"
               - ".github/workflows/osv-scanner.yml"
 
-  # Lockfiles OSV-Scanner understands natively (npm, Python, Gradle lockfiles).
+  # npm/Python lockfiles, including the hashed pip lockfile CI installs.
   scan-pr-lockfiles:
     name: Scan PR lockfiles
     needs: pr-paths
     if: needs.pr-paths.outputs.relevant == 'true'
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: |-
+        --lockfile=requirements.txt:scripts/recommend/requirements.lock
+        --recursive
+        ./
     permissions:
       actions: read
       contents: read
@@ -134,6 +142,14 @@ jobs:
         if: steps.changes.outputs.gradle == 'true'
         run: python3 head/scripts/osv-dependencies.py --root head --output head/osv-deps.json
 
+      # Both scans must use the SAME relative lockfile path. When a new finding
+      # appears the OSV reporter falls back to source-aware diffing, and
+      # base/osv-deps.json vs head/osv-deps.json would make every existing head
+      # finding look new.
+      - name: Stage base dependency lockfile at the shared scan path
+        if: steps.changes.outputs.gradle == 'true'
+        run: cp base/osv-deps.json osv-deps.json
+
       - name: Scan base Android dependencies
         id: scan-base
         if: steps.changes.outputs.gradle == 'true'
@@ -143,7 +159,11 @@ jobs:
           scan-args: |-
             --format=json
             --output=old-results.json
-            --lockfile=osv-scanner:base/osv-deps.json
+            --lockfile=osv-scanner:osv-deps.json
+
+      - name: Stage pull request dependency lockfile at the shared scan path
+        if: steps.changes.outputs.gradle == 'true'
+        run: cp head/osv-deps.json osv-deps.json
 
       - name: Scan pull request Android dependencies
         id: scan-new
@@ -154,7 +174,7 @@ jobs:
           scan-args: |-
             --format=json
             --output=new-results.json
-            --lockfile=osv-scanner:head/osv-deps.json
+            --lockfile=osv-scanner:osv-deps.json
 
       # osv-scanner exits 1 both when vulnerabilities are found and when the
       # scan itself failed. The reporter below only sees a valid comparison when
@@ -270,6 +290,7 @@ jobs:
       download-artifact: osv-gradle-dependencies
       scan-args: |-
         --lockfile=osv-scanner:osv-deps.json
+        --lockfile=requirements.txt:scripts/recommend/requirements.lock
         --recursive
         ./
       fail-on-vuln: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}

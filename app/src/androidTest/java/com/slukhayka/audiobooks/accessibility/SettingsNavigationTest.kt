@@ -24,6 +24,13 @@ import android.view.KeyEvent
 import android.view.KeyCharacterMap
 import android.view.MotionEvent
 import androidx.lifecycle.Lifecycle
+import com.slukhayka.audiobooks.App
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.WorkEntity
+import com.slukhayka.audiobooks.data.entries.LibraryEntryOrigin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -136,6 +143,108 @@ class SettingsNavigationTest {
                     .getOrNull(SemanticsProperties.EditableText)?.text == ""
             }
         }
+    }
+
+    /**
+     * #1762 — the Explore search field and its Back handler must survive a
+     * scrolled result list: the field lives above the LazyColumn, so a real
+     * scroll cannot remove either. The first system Back hides the IME, the
+     * next clears the query without finishing the Activity.
+     */
+    @Test fun systemBackClearsQueryAfterScrollingExploreSearchResults() {
+        val viewModel = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        runBlocking(Dispatchers.IO) {
+            val dao = App.instance.audiobookDao
+            val books = (1..30).map { index ->
+                val id = "scroll-result-${index.toString().padStart(2, '0')}"
+                val title = "q Пошук ${index.toString().padStart(2, '0')}"
+                val author = "Автор прокрутки"
+                dao.upsertWork(
+                    WorkEntity(
+                        id = id,
+                        mergeKey = "${title.lowercase()}|${author.lowercase()}",
+                        title = title,
+                        author = author,
+                        addedAt = 1L
+                    )
+                )
+                dao.upsertLibraryEntry(
+                    id = id,
+                    workId = id,
+                    isFavorite = false,
+                    createdAt = 1L,
+                    downloadProgress = 0f,
+                    origin = LibraryEntryOrigin.EXPLICIT_IMPORT.name
+                )
+                AudiobookEntity(
+                    id = id,
+                    title = title,
+                    author = author,
+                    narrator = "Оповідач",
+                    description = "",
+                    coverDrawableRes = 0,
+                    genre = "Класика",
+                    sourceUrl = "",
+                    totalDurationSeconds = 1800L,
+                    totalChapters = 1
+                )
+            }
+            dao.insertAudiobooks(books)
+        }
+        rule.runOnUiThread { viewModel.selectTab(SelectedTab.EXPLORE) }
+        waitFor("home_screen")
+        val searchTag = "home_search_input"
+        rule.onNodeWithTag(searchTag).performTouchInput { click() }
+        rule.waitUntil(20_000) { keyboardVisible() }
+        waitForSystemInputIdle()
+        systemInput("input text q")
+        rule.waitUntil(20_000) {
+            rule.onNodeWithTag(searchTag).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.EditableText)?.text == "q"
+        }
+        waitFor("search_library_header")
+        systemBack()
+        rule.waitUntil(20_000) { !keyboardVisible() }
+        // The test clock controls Compose frames that settle animated IME insets.
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        rule.onNodeWithTag(searchTag).assertTextContains("q")
+
+        val list = rule.onNodeWithTag("home_screen")
+        fun scrollRange() =
+            list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        rule.waitUntil(20_000) {
+            runCatching { scrollRange().maxValue() > 0f }.getOrDefault(false)
+        }
+        val scrollBefore = scrollRange().value()
+        val searchBoundsBefore =
+            rule.onNodeWithTag("home_search_surface").fetchSemanticsNode().boundsInRoot
+        list.performTouchInput { swipeUp() }
+        rule.waitUntil(20_000) { scrollRange().value() > scrollBefore }
+        assertTrue("the Explore result list must really scroll", scrollRange().value() > scrollBefore)
+
+        rule.onNodeWithTag(searchTag).assertIsDisplayed().assertTextContains("q")
+        rule.onNodeWithTag("home_search_surface").assertIsDisplayed()
+        assertEquals(
+            "a scrolled result list must not move the Explore search field",
+            searchBoundsBefore,
+            rule.onNodeWithTag("home_search_surface").fetchSemanticsNode().boundsInRoot
+        )
+        val activity = rule.activity
+        assertTrue("the scrolled Explore root must still be alive", !activity.isFinishing)
+
+        systemBack()
+        rule.waitUntil(20_000) {
+            rule.onNodeWithTag(searchTag).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.EditableText)?.text == ""
+        }
+        rule.onNodeWithTag(searchTag).assertIsDisplayed()
+        rule.onNodeWithTag("home_screen").assertIsDisplayed()
+        assertTrue("the clearing Back must not finish the Explore root", !activity.isFinishing)
+        assertTrue(
+            "the Explore root must remain resumed after clearing the query",
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        )
     }
 
     private fun keyboardVisible(): Boolean {

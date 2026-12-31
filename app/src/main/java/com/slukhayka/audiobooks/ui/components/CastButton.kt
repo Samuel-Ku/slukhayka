@@ -1,5 +1,7 @@
 package com.slukhayka.audiobooks.ui.components
 
+import android.content.Context
+import android.os.Bundle
 import android.widget.Toast
 import android.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.size
@@ -16,6 +18,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.gms.cast.framework.CastButtonFactory
 import androidx.mediarouter.app.MediaRouteButton
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.mediarouter.app.MediaRouteChooserDialogFragment
+import androidx.mediarouter.app.MediaRouteControllerDialog
+import androidx.mediarouter.app.MediaRouteControllerDialogFragment
+import androidx.mediarouter.app.MediaRouteDialogFactory
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.player.CastPlaybackController
@@ -51,6 +58,7 @@ fun CastButton(
             )
             MediaRouteButton(themedContext).also {
                 CastButtonFactory.setUpMediaRouteButton(themedContext, it)
+                it.setDialogFactory(CastDialogFactory())
             }
         }.getOrNull()
     }
@@ -74,4 +82,40 @@ fun CastButton(
             Icon(Icons.Default.Cast, contentDescription = unavailableDescription)
         }
     }
+}
+
+/**
+ * #2063 — MediaRouteButton.showDialog() launches a DialogFragment attached to
+ * the Activity, so the chooser/controller dialog receives the Activity theme,
+ * not the button's ContextThemeWrapper(Theme_AppCompat). Theme.MyApplication is
+ * a platform DeviceDefault theme and does not define androidx.appcompat's
+ * colorPrimary/isLightTheme; MediaRouterThemeHelper resolved colorPrimary to
+ * #0 and ColorUtils.calculateContrast threw "background can not be
+ * translucent: #0". Wrap only the Cast dialog contexts in an AppCompat dialog
+ * theme with an opaque colorPrimary; the app-wide DeviceDefault/edge-to-edge
+ * theme stays untouched.
+ */
+internal fun castDialogContext(context: Context): Context =
+    ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat_Dialog)
+
+internal class CastDialogFactory : MediaRouteDialogFactory() {
+    override fun onCreateChooserDialogFragment(): MediaRouteChooserDialogFragment =
+        CastChooserDialogFragment()
+
+    override fun onCreateControllerDialogFragment(): MediaRouteControllerDialogFragment =
+        CastControllerDialogFragment()
+}
+
+internal class CastChooserDialogFragment : MediaRouteChooserDialogFragment() {
+    override fun onCreateChooserDialog(
+        context: Context,
+        savedInstanceState: Bundle?
+    ): MediaRouteChooserDialog = MediaRouteChooserDialog(castDialogContext(context))
+}
+
+internal class CastControllerDialogFragment : MediaRouteControllerDialogFragment() {
+    override fun onCreateControllerDialog(
+        context: Context,
+        savedInstanceState: Bundle?
+    ): MediaRouteControllerDialog = MediaRouteControllerDialog(castDialogContext(context))
 }

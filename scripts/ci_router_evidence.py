@@ -38,29 +38,29 @@ def validate_sdk36_fixture(scope: JvmReceiptScope, reports: dict[str, Path]) -> 
         raise ValueError("fixture requires exactly the three SDK 36 artifacts")
 
     expected = {f"testDebugUnitTest/TEST-{name}.xml": name for name in classes}
-    for path, content in _read_fixture_zip(reports[junit], set(expected)).items():
+    for path, content in read_exact_zip(reports[junit], set(expected)).items():
         _check_suite(content, expected[path])
 
-    _read_fixture_zip(reports[kover], {"native-sdk36.ic"})
-    probe = _read_fixture_zip(reports[worker], {"test-worker-identities.tsv"})
+    read_exact_zip(reports[kover], {"native-sdk36.ic"})
+    probe = read_exact_zip(reports[worker], {"test-worker-identities.tsv"})
     if not re.fullmatch(rb"[1-9][0-9]{0,18}\tsdk=36;sqlite=framework\n", probe["test-worker-identities.tsv"]):
         raise ValueError("fixture requires one SDK 36 framework SQLite worker row")
 
 
-def _read_fixture_zip(path: Path, expected: set[str]) -> dict[str, bytes]:
+def read_exact_zip(path: Path, expected: set[str], limit: int = _FIXTURE_BYTES) -> dict[str, bytes]:
     # Bound both the ZIP directory input and the total expanded data. Read each
     # member through EOF for CRC validation and never extract paths to disk.
     try:
         with path.open("rb") as source:
-            data = source.read(_FIXTURE_BYTES + 1)
-        if len(data) > _FIXTURE_BYTES:
+            data = source.read(limit + 1)
+        if len(data) > limit:
             raise ValueError("ZIP exceeds the fixture size limit")
         with ZipFile(BytesIO(data)) as archive:
             members = archive.infolist()
             names = {member.orig_filename for member in members}
             if names != expected or len(members) != len(expected):
                 raise ValueError("ZIP members differ from the fixture inventory")
-            if sum(member.file_size for member in members) > _FIXTURE_BYTES:
+            if sum(member.file_size for member in members) > limit:
                 raise ValueError("ZIP exceeds the expanded fixture size limit")
             contents = {}
             for member in members:

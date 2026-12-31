@@ -45,6 +45,9 @@ object SmartRetryPolicy {
         /** (b) one bounded re-resolve of the book's sources may run. */
         data object ReResolve : Decision
 
+        /** (b.1) the local import's document is unreadable — restore access, never loop it or switch narration. */
+        data object LocalAccessRecovery : Decision
+
         /** (c) honest «Книга недоступна» + the explicit browser doors. */
         data object Unavailable : Decision
     }
@@ -52,9 +55,16 @@ object SmartRetryPolicy {
     /**
      * The retry decision. The local file wins UNCONDITIONALLY — even when the
      * re-resolve memo already spent its window; a re-resolve runs only while
-     * the memo allows it ([SmartRetryMemo.canAttempt]).
+     * the memo allows it ([SmartRetryMemo.canAttempt]). A proven-unreadable
+     * local import document goes to [Decision.LocalAccessRecovery] before both:
+     * retrying the dead URI or switching to another source/narration is wrong.
      */
-    fun decide(localAddressReady: Boolean, canReResolve: Boolean): Decision = when {
+    fun decide(
+        localAddressReady: Boolean,
+        canReResolve: Boolean,
+        localDocumentUnreadable: Boolean = false
+    ): Decision = when {
+        localDocumentUnreadable -> Decision.LocalAccessRecovery
         localAddressReady -> Decision.PlayLocal
         canReResolve -> Decision.ReResolve
         else -> Decision.Unavailable
@@ -89,6 +99,21 @@ object SmartRetryPolicy {
      */
     fun localAddressReady(localFilePath: String?, url: String?): Boolean =
         localFileReady(localFilePath) || isLocalDocumentAddress(url)
+
+    /**
+     * The same shared verdict with the caller's REAL readability probe for a
+     * by-reference SAF document. The scheme-only overload above stays the
+     * source-selection rule (so a revoked local grant still produces the
+     * honest local failure instead of a silent network switch); retry/error
+     * paths that already have an off-main probe use this overload and never
+     * treat a dead `content://` address as ready.
+     */
+    fun localAddressReady(
+        localFilePath: String?,
+        url: String?,
+        isDocumentReadable: (String) -> Boolean
+    ): Boolean = localFileReady(localFilePath) ||
+        (isLocalDocumentAddress(url) && isDocumentReadable(requireNotNull(url)))
 
     /**
      * The distinct BROWSER-mode source ids of a book, in the given order —

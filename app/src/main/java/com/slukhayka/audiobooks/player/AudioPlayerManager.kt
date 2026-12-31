@@ -74,12 +74,16 @@ sealed interface SleepTimerNotice {
  * The manager classifies every failure itself:
  * - [TRANSIENT] — recoverable in principle (stream error, 45 s prepare
  *   timeout, generic prepare exceptions): the detail text is shown as-is;
+ * - [LOCAL_ACCESS] — a local import's SAF document is truly unreadable:
+ *   the player shows the shared access-recovery actions first, never a retry
+ *   loop on the dead `content://` URI or an automatic narration switch;
  * - [UNAVAILABLE] — the permanent honest state (exhausted heal budget, no
  *   resolved chapters, failed YouTube resolution): title-only card.
  */
 enum class PlaybackErrorKind {
     NONE,
     TRANSIENT,
+    LOCAL_ACCESS,
     UNAVAILABLE
 }
 
@@ -306,7 +310,13 @@ class AudioPlayerManager(
      * success (ADR-0014).
      */
     private val onStreamHealed: (() -> Unit)? = null,
-    private val audioEffectsController: PlaybackAudioEffects = LocalPlaybackAudioEffects()
+    private val audioEffectsController: PlaybackAudioEffects = LocalPlaybackAudioEffects(),
+    /**
+     * #2062 — the off-main readability probe for a by-reference local SAF
+     * document. Production reads the ContentResolver; tests inject a verdict.
+     * Only a truly unreadable local import document becomes LOCAL_ACCESS.
+     */
+    private val localDocumentReadable: ((String) -> Boolean)? = null
 ) {
 
     private val _playerState = MutableStateFlow(PlayerState())
@@ -1257,6 +1267,19 @@ class AudioPlayerManager(
             if (isCasting) return
             prepareTimeoutJob?.cancel()
             Log.w("AudioPlayer", "Stream playback error (${error.errorCodeName}) for URL: ${currentTrack?.url}")
+            // #2062 — a local import's by-reference document may lose its SAF
+            // grant. Do not guess from the scheme or treat every content://
+            // error as a lost import: confirm on IO that the document really
+            // cannot open, and only then show the local-access recovery card.
+            val localDocumentUrl = currentTrack?.url?.takeIf { url ->
+                SmartRetryPolicy.isLocalDocumentAddress(url) &&
+                    !SmartRetryPolicy.localFileReady(currentTrack?.localFilePath) &&
+                    playableChapters.getOrNull(_playerState.value.currentChapterIndex)?.sourceId == "local"
+            }
+            if (localDocumentUrl != null) {
+                confirmLocalDocumentFailure(error, localDocumentUrl)
+                return
+            }
             val responseCode = StreamHealPolicy.responseCodeOf(error)
             // Refuse the redirect, not the original allowed source: Soundbooks
             // also redirects EXPIRED signed URLs to this notice. Re-resolve its
@@ -1311,6 +1334,54 @@ class AudioPlayerManager(
             }
             reportPrimaryFailure(responseCode, error.errorCodeName)
         }
+    }
+
+    private fun confirmLocalDocumentFailure(error: PlaybackException, url: String) {
+        val requestId = prepareRequestId
+        val bookId = _playerState.value.currentBook?.id
+        val chapterIndex = _playerState.value.currentChapterIndex
+        val trackId = currentTrack?.id
+        scope.launch {
+            val readable = probeLocalDocument(url)
+            withContext(Dispatchers.Main) {
+                if (requestId != prepareRequestId ||
+                    _playerState.value.currentBook?.id != bookId ||
+                    _playerState.value.currentChapterIndex != chapterIndex ||
+                    currentTrack?.id != trackId
+                ) return@withContext
+                if (readable) {
+                    reportPrimaryFailure(StreamHealPolicy.responseCodeOf(error), error.errorCodeName)
+                } else {
+                    reportLocalAccessUnavailable()
+                }
+            }
+        }
+    }
+
+    /** Off-main, read-only open of a SAF document; a failing provider means unreadable. */
+    private suspend fun probeLocalDocument(url: String): Boolean = withContext(ioDispatcher) {
+        try {
+            localDocumentReadable?.invoke(url) ?: run {
+                context.contentResolver.openInputStream(Uri.parse(url))?.use { true } ?: false
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * #2062 — the local import's only document is unreadable. Keep the exact
+     * book/chapter/position and let the player render the shared recovery
+     * actions; no dead-URI retry and no silent switch to another narration.
+     */
+    fun reportLocalAccessUnavailable() {
+        reportPlaybackFailure(
+            errorCodeName = "LOCAL_ACCESS_UNAVAILABLE",
+            detail = context.getString(R.string.book_detail_local_access_unavailable),
+            kind = PlaybackErrorKind.LOCAL_ACCESS
+        )
     }
 
     /**

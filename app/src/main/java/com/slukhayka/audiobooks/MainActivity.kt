@@ -1042,6 +1042,17 @@ fun AudiobookApp(
         }
     }
 
+    // #2062 — the book page and the full player open the same SAF recovery
+    // doors; one picker wiring keeps the actions identical on both surfaces.
+    val openRecoveryFilePicker: (String) -> Unit = { bookId ->
+        recoveryTargetBookId = bookId
+        recoveryFileLauncher.launch(arrayOf("audio/*", "application/ogg", "application/mpeg"))
+    }
+    val openRecoveryFolderPicker: (String) -> Unit = { bookId ->
+        recoveryTargetBookId = bookId
+        recoveryFolderLauncher.launch(null)
+    }
+
     val bookDetailContent: @Composable () -> Unit = {
         val detailBook by viewModel.selectedBook.collectAsState()
         val detailGenres = remember(detailBook?.workId) {
@@ -1105,14 +1116,8 @@ fun AudiobookApp(
                 ?.takeIf { bookDetailChildEditionId == selectedBookId },
             fullPlayerModalActive = fullPlayerModalActive,
             // #1230 — local-access recovery opens the SAF picker for THIS book.
-            onRecoverAccessFile = { bookId ->
-                recoveryTargetBookId = bookId
-                recoveryFileLauncher.launch(arrayOf("audio/*", "application/ogg", "application/mpeg"))
-            },
-            onRecoverAccessFolder = { bookId ->
-                recoveryTargetBookId = bookId
-                recoveryFolderLauncher.launch(null)
-            },
+            onRecoverAccessFile = openRecoveryFilePicker,
+            onRecoverAccessFolder = openRecoveryFolderPicker,
             onChildRouteOpened = { origin ->
                 shelfOverChild = false
                 bookDetailChildRouteOpen = true
@@ -1163,6 +1168,8 @@ fun AudiobookApp(
             // ADR-0008 batch 4 (#159): the module comes in as a parameter from
             // the composition root.
             libraryEntries = viewModel.libraryEntries,
+            onRecoverAccessFile = openRecoveryFilePicker,
+            onRecoverAccessFolder = openRecoveryFolderPicker,
             onDismiss = dismissPlayer
         )
     }

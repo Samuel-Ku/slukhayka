@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
+import com.slukhayka.audiobooks.data.imports.LocalAccessRecovery
+import com.slukhayka.audiobooks.player.PlaybackErrorKind
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.ui.screens.PlayerProgressUi
 import com.slukhayka.audiobooks.ui.screens.PlayerQuickTool
@@ -440,6 +442,54 @@ class PlayerAccessibilityTest {
     }
 
     @Test
+    @Config(sdk = [35])
+    fun unreadableLocalDocumentOffersAccessRecoveryBeforeTheNetwork() {
+        val recovery = LocalAccessRecovery.State(
+            localBook = true,
+            hasKnownFolder = true,
+            localFilesUnreadable = true,
+            otherPlayableSource = false
+        )
+        setPlayerContent(
+            playerState = state.copy(
+                lastErrorMsg = "document unavailable",
+                errorKind = PlaybackErrorKind.LOCAL_ACCESS
+            ),
+            localAccess = recovery
+        )
+
+        composeTestRule.onNodeWithTag("player_recovery_failed").assertExists()
+        composeTestRule.onNodeWithTag("book_detail_recover_file").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("book_detail_recover_folder").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("book_detail_recover_rescan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("book_detail_watch_source").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("player_retry").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("player_find_another_source").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun sourceFailureKeepsRetryAndSourceOrderEvenForALocalBook() {
+        val recovery = LocalAccessRecovery.State(
+            localBook = true,
+            hasKnownFolder = true,
+            localFilesUnreadable = true,
+            otherPlayableSource = false
+        )
+        setPlayerContent(
+            playerState = state.copy(
+                lastErrorMsg = "network source failure",
+                errorKind = PlaybackErrorKind.TRANSIENT
+            ),
+            localAccess = recovery
+        )
+
+        composeTestRule.onNodeWithTag("player_retry").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("player_find_another_source").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("book_detail_recover_file").assertDoesNotExist()
+    }
+
+    @Test
     fun twoHundredPercentFontKeepsEveryPrimaryControlReachable() {
         val density = composeTestRule.density.density
         composeTestRule.setContent {
@@ -480,7 +530,8 @@ class PlayerAccessibilityTest {
         book: AudiobookEntity = this.book,
         progressUi: PlayerProgressUi = progress,
         onSeek: (Float) -> Unit = {},
-        onBookSeek: (Float) -> Unit = {}
+        onBookSeek: (Float) -> Unit = {},
+        localAccess: LocalAccessRecovery.State? = null
     ) {
         composeTestRule.setContent {
             AudiobookTheme(darkTheme = true) {
@@ -490,7 +541,8 @@ class PlayerAccessibilityTest {
                         book = book,
                         progressUi = progressUi,
                         onSeek = onSeek,
-                        onBookSeek = onBookSeek
+                        onBookSeek = onBookSeek,
+                        localAccess = localAccess
                     )
                 }
             }
@@ -508,7 +560,8 @@ class PlayerAccessibilityTest {
         onSpeed: () -> Unit = {},
         onTimer: () -> Unit = {},
         onBookmark: () -> Unit = {},
-        onChapters: () -> Unit = {}
+        onChapters: () -> Unit = {},
+        localAccess: LocalAccessRecovery.State? = null
     ) {
         PlayerScreenContent(
             playerState = playerState,
@@ -532,7 +585,8 @@ class PlayerAccessibilityTest {
             onTimer = onTimer,
             onBookmark = onBookmark,
             onChapters = onChapters,
-            activeTool = activeTool
+            activeTool = activeTool,
+            localAccess = localAccess
         )
     }
 

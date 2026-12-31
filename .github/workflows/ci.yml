@@ -898,6 +898,7 @@ jobs:
       - name: Download all partition coverage
         if: needs.classify.outputs.android == 'true'
         uses: actions/download-artifact@v8
+        # Keep the download scoped to this workflow run and its revision.
         with:
           pattern: kover-*
           path: app/build/kover/ci
@@ -911,7 +912,12 @@ jobs:
 
       - name: Require all partition reports
         if: needs.classify.outputs.android == 'true'
-        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 10
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::coverage checkout differs from the workflow run revision"
+            exit 1
+          fi
+          test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 10
 
       - name: Require both native worker probes
         if: needs.classify.outputs.android == 'true'
@@ -952,13 +958,12 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:koverXmlReport :app:koverHtmlReport :app:koverVerify \
+          ./gradlew :app:koverXmlReport :app:koverHtmlReport \
             -x :app:testDebugUnitTest \
             -Pkover.additionalBinaryReportsDir=build/kover/ci \
-            -Pkover.instructionThreshold=15 \
-            -Pkover.branchThreshold=9 \
             --max-workers=1 --no-daemon --stacktrace
-          python3 scripts/verify_partition_coverage.py app/build/reports/kover/report.xml
+          # The published XML already contains the aggregate counters.
+          python3 scripts/verify_partition_coverage.py app/build/reports/kover/report.xml --ci-thresholds
 
       - name: Upload Kover HTML report
         if: (always()) && needs.classify.outputs.android == 'true'

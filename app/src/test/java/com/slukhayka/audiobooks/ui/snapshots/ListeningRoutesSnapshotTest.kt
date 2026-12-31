@@ -5,6 +5,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -72,7 +74,7 @@ class ListeningRoutesSnapshotTest {
         capture("route_listen", hasTestTag("listen_hero_panel"))
     }
 
-    @Test fun localBookWithPlaybackActions() {
+    private fun openLocalBook() {
         val vm = library()
         vm.selectBook(books.first().id)
         compose.setContent {
@@ -80,8 +82,30 @@ class ListeningRoutesSnapshotTest {
                 BookDetailScreen(vm, vm.listeningState, vm.offlineDownloads, vm.libraryEntries, vm.personBookmarks)
             }
         }
-        capture("route_book", hasTestTag("play_book_button"))
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("play_book_button").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("play_book_button").assertIsDisplayed()
+    }
+
+    @Test fun localBookWithPlaybackActions() {
+        openLocalBook()
+        capture("route_book", hasTestTag("play_book_button"))
+    }
+
+    @Test
+    @Config(qualifiers = "uk-rUA-w411dp-h600dp-420dpi")
+    fun bookDetailScrollsBehindTopBar() {
+        openLocalBook()
+        val artwork = compose.onNodeWithTag("book_detail_cover", useUnmergedTree = true)
+        val menu = compose.onNodeWithTag("book_detail_delete_trigger")
+        val toolbarBottom = menu.fetchSemanticsNode().boundsInRoot.bottom
+        check(artwork.fetchSemanticsNode().boundsInRoot.top >= toolbarBottom)
+
+        val scrollDistance = with(compose.density) { 32.dp.toPx() }
+        compose.onNodeWithTag("book_detail_screen").performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(0f, scrollDistance)
+        }
+        compose.waitUntil(5_000) { artwork.fetchSemanticsNode().boundsInRoot.top < toolbarBottom }
+        menu.assertIsDisplayed()
     }
 
     @Test fun searchLocalLibrary() {

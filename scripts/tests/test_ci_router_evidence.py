@@ -1,6 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 import stat
+import struct
 import sys
 import tempfile
 import unittest
@@ -189,5 +190,17 @@ class Sdk36Fixture(unittest.TestCase):
         with ZipFile(path, "w") as archive:
             archive.writestr("native-sdk36.ic", b"fixture")
         path.write_bytes(path.read_bytes().replace(b"fixture", b"corrupt"))
+        with self.assertRaises(ValueError):
+            validate_sdk36_fixture(self.scope, self.reports)
+
+    def test_rejects_zip_data_shorter_than_its_declared_size(self):
+        path = self.reports[KOVER]
+        with ZipFile(path, "w") as archive:
+            archive.writestr("native-sdk36.ic", b"fixture")
+        data = bytearray(path.read_bytes())
+        struct.pack_into("<I", data, 22, 8)  # Local file header uncompressed size.
+        directory = data.index(b"PK\x01\x02")
+        struct.pack_into("<I", data, directory + 24, 8)
+        path.write_bytes(data)
         with self.assertRaises(ValueError):
             validate_sdk36_fixture(self.scope, self.reports)

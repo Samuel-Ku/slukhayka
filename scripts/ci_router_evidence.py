@@ -62,6 +62,7 @@ def _read_fixture_zip(path: Path, expected: set[str]) -> dict[str, bytes]:
                 raise ValueError("ZIP members differ from the fixture inventory")
             if sum(member.file_size for member in members) > _FIXTURE_BYTES:
                 raise ValueError("ZIP exceeds the expanded fixture size limit")
+            contents = {}
             for member in members:
                 mode = stat.S_IFMT(member.external_attr >> 16)
                 if (
@@ -69,7 +70,12 @@ def _read_fixture_zip(path: Path, expected: set[str]) -> dict[str, bytes]:
                     or member.flag_bits & 1 or member.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
                 ):
                     raise ValueError("ZIP fixture requires nonempty regular file members")
-            return {member.filename: archive.read(member) for member in members}
+                with archive.open(member) as entry:
+                    content = entry.read(member.file_size + 1)
+                if len(content) != member.file_size:
+                    raise ValueError("ZIP member differs from its declared size")
+                contents[member.filename] = content
+            return contents
     except (OSError, EOFError, BadZipFile, NotImplementedError, zlib.error) as error:
         raise ValueError("unreadable fixture ZIP") from error
 

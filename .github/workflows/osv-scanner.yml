@@ -1,16 +1,17 @@
-# Autonomous vulnerability search for every dependency surface the repository
-# ships or builds with. The Android app has no committed Gradle lockfile, so a
-# small metadata-only Gradle task extracts the resolved release runtime graph
-# into the custom lockfile format OSV-Scanner accepts. npm lockfiles are picked
-# up by OSV-Scanner's recursive source scan; scripts/recommend/requirements.lock
-# is the hashed pip lockfile CI installs, so it is passed explicitly with the
-# requirements.txt parser (the .lock filename alone is not auto-detected).
+# Vulnerability search for the dependency lockfiles the repository runs on:
+# npm lockfiles (found recursively), the hashed scripts/recommend/requirements.lock
+# that CI installs (passed explicitly with the requirements.txt parser, because
+# the .lock name is not auto-detected) and the resolved :app
+# releaseRuntimeClasspath Maven graph. Gradle build plugins and vendored
+# jars/AARs (app/libs/) are not scanned; a small metadata-only Gradle task
+# extracts the Android runtime graph into the custom lockfile format
+# OSV-Scanner accepts.
 #
 # Policy: only pull requests fail on *new* vulnerabilities compared with the
 # base branch (the official reusable PR workflow and the Gradle job both diff
-# base against head). Pushes stay green and publish code-scanning alerts for
-# the existing debt; the weekly schedule fails while anything is still open so
-# the backlog cannot go quiet.
+# base against the pull request's merge result). Pushes stay green and publish
+# code-scanning alerts for the existing debt; the weekly schedule fails while
+# anything is still open so the backlog cannot go quiet.
 name: OSV vulnerability scan
 
 on:
@@ -93,10 +94,13 @@ jobs:
           path: base
           persist-credentials: false
 
-      - name: Checkout pull request
+      - name: Checkout pull request merge result
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          # Compare against GitHub's PR merge commit (github.sha), not the
+          # possibly stale branch head: base changes must not make an unchanged
+          # PR branch look like it added vulnerabilities.
+          ref: ${{ github.sha }}
           path: head
           persist-credentials: false
 

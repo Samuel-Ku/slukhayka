@@ -263,6 +263,9 @@ jobs:
     outputs:
       android: ${{ steps.d.outputs.android }}
       web: ${{ steps.d.outputs.web }}
+      # Freeze one timing input for every matrix leg. JSON string encoding
+      # preserves multiline values when the runner writes the job output.
+      jvm-shard-durations: ${{ toJSON(vars.JVM_SHARD_DURATIONS || '') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -686,6 +689,8 @@ jobs:
           ROOM_COHORT: ${{ matrix.cohort }}
           ROOM_SHARD: ${{ matrix.shard }}
           ROOM_SHARD_COUNT: ${{ matrix.shard-count }}
+          # {"seconds":{"fully.qualified.TestClass":12.5},"workerStartupSeconds":5}
+          JVM_SHARD_DURATIONS: ${{ fromJSON(needs.classify.outputs.jvm-shard-durations || '""') }}
           ROOM_SHARD_ZERO_CLASS: ${{ matrix.cohort == 'native-sdk36' && 'com.slukhayka.audiobooks.data.metadata.StoredMetadataScrubRoomTest' || '' }}
         run: |
           started_at=$(date +%s)
@@ -710,15 +715,14 @@ jobs:
           shard_args=()
           if [ -n "$ROOM_SHARD" ]; then
             set -o pipefail
-            # Sorted disjoint stripes include new classes automatically. The
-            # SDK 36 worker identity is uploaded by shard zero.
-            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric --cohort "$ROOM_COHORT" \
-              | LC_ALL=C sort \
-              | awk -v shard="$ROOM_SHARD" -v count="$ROOM_SHARD_COUNT" -v first="$ROOM_SHARD_ZERO_CLASS" '
-                  $0 == first { if (shard == 0) print; next }
-                  (offset++) % count == shard
-                ' \
-              | paste -sd, -)
+            # Keep the native SDK 36 worker identity in its evidence-producing leg.
+            probe_args=()
+            if [ -n "$ROOM_SHARD_ZERO_CLASS" ]; then
+              probe_args+=(--shard-zero-class "$ROOM_SHARD_ZERO_CLASS")
+            fi
+            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric \
+              --cohort "$ROOM_COHORT" --shard "$ROOM_SHARD" --shard-count "$ROOM_SHARD_COUNT" \
+              --durations /dev/stdin "${probe_args[@]}" <<< "$JVM_SHARD_DURATIONS" | paste -sd, -)
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
             if [ "$ROOM_COHORT" = non-native-sdk36 ]; then

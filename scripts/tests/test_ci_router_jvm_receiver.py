@@ -156,7 +156,10 @@ class ReceiverTest(unittest.TestCase):
     def test_declared_head_and_actual_merge_are_checked_independently(self):
         self.assertNotEqual(self.env["ROUTER_JVM_PILOT_HEAD"], self.env["GITHUB_SHA"])
         self.assertTrue(self.receive())
-        self.event["pull_request"]["merge_commit_sha"] = "e" * 40
+        for snapshot_sha in (None, "e" * 40):
+            self.event["pull_request"]["merge_commit_sha"] = snapshot_sha
+            self.assertTrue(self.receive())
+        self.env["GITHUB_SHA"] = "e" * 40
         self.calls.clear()
         self.assertFalse(self.receive())
         self.assertEqual(self.calls, [])

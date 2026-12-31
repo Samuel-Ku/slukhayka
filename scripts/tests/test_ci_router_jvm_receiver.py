@@ -50,7 +50,7 @@ class ReceiverTest(unittest.TestCase):
             "GITHUB_EVENT_NAME": "pull_request", "GITHUB_ACTOR": "Samuel-Ku",
             "GITHUB_TRIGGERING_ACTOR": "Samuel-Ku", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_JOB": "jvm-partitions", "GITHUB_EVENT_PATH": str(self.event_file),
-            "GITHUB_SHA": merge, "ROUTER_JVM_PILOT_MERGE": merge,
+            "GITHUB_SHA": merge, "ROUTER_JVM_PILOT_HEAD": self.head,
             "ROUTER_JVM_GROUP": GROUP, "JVM_SHARD_DURATIONS": '""',
         }
         classes = subprocess.check_output([
@@ -153,6 +153,14 @@ class ReceiverTest(unittest.TestCase):
         self.status["updated_at"] = START
         self.assertFalse(self.receive())
 
+    def test_declared_head_and_actual_merge_are_checked_independently(self):
+        self.assertNotEqual(self.env["ROUTER_JVM_PILOT_HEAD"], self.env["GITHUB_SHA"])
+        self.assertTrue(self.receive())
+        self.event["pull_request"]["merge_commit_sha"] = "e" * 40
+        self.calls.clear()
+        self.assertFalse(self.receive())
+        self.assertEqual(self.calls, [])
+
     def test_receipt_must_be_strictly_before_the_exact_job_started(self):
         self.assertTrue(self.receive())
         for date in (START, "2026-12-31T12:05:01Z", None, "invalid"):
@@ -167,7 +175,7 @@ class ReceiverTest(unittest.TestCase):
         for field, value in {
             "GITHUB_EVENT_NAME": "push", "GITHUB_RUN_ATTEMPT": "2", "GITHUB_JOB": "coverage",
             "GITHUB_ACTOR": "other", "GITHUB_TRIGGERING_ACTOR": "other", "GITHUB_REPOSITORY": "fork/repo",
-            "ROUTER_JVM_PILOT_MERGE": self.scope.merge_sha.upper(), "ROUTER_JVM_GROUP": f"{GROUP}-2",
+            "ROUTER_JVM_PILOT_HEAD": self.head.upper(), "ROUTER_JVM_GROUP": f"{GROUP}-2",
         }.items():
             with self.subTest(field=field):
                 env = self.env.copy()
@@ -275,7 +283,7 @@ class ReceiverTest(unittest.TestCase):
         pilot = matrix.split("      - name: Receive SDK 36 evidence\n")[1].split("\n      - name:")[0]
         self.assertIn("matrix.id == 'room-native-sdk36'", pilot)
         self.assertIn("matrix.shard == '0'", pilot)
-        self.assertIn("vars.ROUTER_JVM_PILOT_MERGE == github.sha", pilot)
+        self.assertIn("vars.ROUTER_JVM_PILOT_HEAD == github.event.pull_request.head.sha", pilot)
         self.assertIn("continue-on-error: true", pilot)
         preflight = matrix.split("      - name: Preflight SDK 36 candidate with Kover\n")[1].split("\n      - name:")[0]
         self.assertIn("steps.sdk36-receipt.outcome == 'success'", preflight)

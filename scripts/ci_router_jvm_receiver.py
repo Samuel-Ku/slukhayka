@@ -111,13 +111,14 @@ def receive_sdk36(env, root, api):
             and env["GITHUB_EVENT_NAME"] == "pull_request" and env["GITHUB_RUN_ATTEMPT"] == "1"
             and env["GITHUB_JOB"] == "jvm-partitions" and env["ROUTER_JVM_GROUP"] == GROUP
             and env["GITHUB_ACTOR"] == env["GITHUB_TRIGGERING_ACTOR"] == OWNER
-            and re.fullmatch(r"[a-f0-9]{40}", merge) and env["ROUTER_JVM_PILOT_MERGE"] == merge
+            and re.fullmatch(r"[a-f0-9]{40}", merge)
             and re.fullmatch(r"[1-9][0-9]{0,18}", env["GITHUB_RUN_ID"])
         )
         pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]
         head = pr["head"]["sha"]
         require(
             pr["user"]["login"] == OWNER and pr["merge_commit_sha"] == merge
+            and env["ROUTER_JVM_PILOT_HEAD"] == head
             and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == REPOSITORY
             and pr["base"]["ref"] == "main" and re.fullmatch(r"[a-f0-9]{40}", head)
         )
@@ -170,6 +171,7 @@ def main():
             path.write_bytes(content)
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"candidate={stage}", file=output)
+            print(f"merge={env['GITHUB_SHA']}", file=output)
         print("Verified SDK 36 receipt. Candidate staged for Kover preflight.")
     else:
         print("Verified SDK 36 shadow evidence. Hosted tests still run.")

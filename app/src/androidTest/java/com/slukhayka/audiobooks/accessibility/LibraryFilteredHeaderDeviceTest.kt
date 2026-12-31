@@ -2,6 +2,8 @@ package com.slukhayka.audiobooks.accessibility
 
 import android.app.Application
 import android.content.res.Configuration
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -135,6 +137,7 @@ class LibraryFilteredHeaderDeviceTest {
     @Test
     fun filteredHeaderTotalsFollowShownWorkCardsInListAndGrid() {
         val viewModel = MainViewModel(app, collectiveSources = { emptyList() })
+        val activity = rule.activity
         rule.setContent {
             val base = LocalContext.current
             val configuration = Configuration(LocalConfiguration.current).apply {
@@ -143,7 +146,9 @@ class LibraryFilteredHeaderDeviceTest {
             val localized = base.createConfigurationContext(configuration)
             CompositionLocalProvider(
                 LocalContext provides localized,
-                LocalConfiguration provides configuration
+                LocalConfiguration provides configuration,
+                LocalActivityResultRegistryOwner provides activity,
+                LocalOnBackPressedDispatcherOwner provides activity
             ) {
                 AudiobookTheme(darkTheme = true) {
                     AudiobookApp(viewModel = viewModel)

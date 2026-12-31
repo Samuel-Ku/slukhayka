@@ -1,5 +1,6 @@
 package com.slukhayka.audiobooks.ui.screens
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import com.slukhayka.audiobooks.ui.theme.horizonBackground
 import androidx.compose.ui.Modifier
@@ -18,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -38,7 +39,10 @@ import com.slukhayka.audiobooks.ui.theme.ContentDensity
 import com.slukhayka.audiobooks.ui.theme.PaperInkDimens
 import com.slukhayka.audiobooks.ui.theme.PaperInkThemedContent
 import com.slukhayka.audiobooks.ui.theme.PaperInkType
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 
 /** Settings keeps its title in view while the preference groups scroll. */
 @Composable
@@ -101,16 +105,34 @@ internal fun SettingsScreen(
     }
 
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    // #1873 — the mini player is the host's bottomBar. When it appears while the
-    // listener is already at the end of this list, the host re-pays the inset,
-    // the viewport shrinks, and the last rows slide out of sight under the
-    // newly drawn bar — the bar becomes the reason a row cannot be read.
-    // Keep the end anchored where it was: a viewport that shrank by Δ means
-    // today's max grew by the same Δ, so the max the listener was at is
-    // `maxValue - Δ`. Nothing is added to the content, so the clearance stays
-    // the bar's own height and disappears with the bar.
-    var viewportHeight by remember { mutableIntStateOf(0) }
+    // #1873/#1765 — the mini player is the host's bottomBar, and a text-size
+    // change reflows the list. Either change moves `maxValue`; when the
+    // listener was pinned at the previous end, the last rows slide out of
+    // sight unless the list follows the new max. Remember the previous max
+    // across save/restore (a tab switch or activity recreation restores the
+    // scroll offset but not this state), and compare the listener's offset
+    // with it before each change: an end-pinned listener re-anchors to the
+    // new max, while a mid-list offset stays where the listener put it. -1
+    // means "not laid out yet", so a clean start arms the anchor instead of
+    // jumping to the end. `viewportSize` gates the first real max before
+    // layout; nothing is added to the content, so the clearance stays the
+    // bar's own height and disappears with the bar.
+    var previousMax by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(scrollState) {
+        snapshotFlow {
+            if (scrollState.viewportSize > 0) scrollState.maxValue else null
+        }.collect { max ->
+            if (max == null) return@collect
+            val oldMax = previousMax
+            if (oldMax < 0) {
+                previousMax = max
+            } else if (max != oldMax) {
+                val wasAtEnd = scrollState.value >= oldMax - 1
+                previousMax = max
+                if (wasAtEnd) pinToEnd(scrollState, oldMax)
+            }
+        }
+    }
     PaperInkThemedContent {
         Column(
             Modifier
@@ -132,16 +154,6 @@ internal fun SettingsScreen(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        val shrankBy = viewportHeight - size.height
-                        if (viewportHeight > 0 && shrankBy > 0) {
-                            val maxBefore = (scrollState.maxValue - shrankBy).coerceAtLeast(0)
-                            if (scrollState.value >= maxBefore - 1) {
-                                scope.launch { scrollState.scrollTo(scrollState.maxValue) }
-                            }
-                        }
-                        viewportHeight = size.height
-                    }
                     .verticalScroll(scrollState)
                     .padding(horizontal = PaperInkDimens.SpacePage)
                     .padding(bottom = PaperInkDimens.SpaceLg)
@@ -195,6 +207,27 @@ internal fun SettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Re-anchor the list to the end after its max changed while the listener was
+ * at [anchorMax]'s end. A Default-priority [ScrollState.scrollTo] cannot
+ * interrupt a UserInput gesture: MutatorMutex refuses it with a
+ * CancellationException. Ignore only that refusal ([ensureActive] rethrows a
+ * real structural cancellation), wait for the gesture to finish, and pin only
+ * if the listener is still at the anchored end.
+ */
+private suspend fun pinToEnd(scrollState: ScrollState, anchorMax: Int) {
+    while (true) {
+        try {
+            if (scrollState.value < anchorMax - 1) return
+            scrollState.scrollTo(scrollState.maxValue)
+            return
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            snapshotFlow { scrollState.isScrollInProgress }.first { !it }
         }
     }
 }

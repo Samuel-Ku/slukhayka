@@ -104,6 +104,7 @@ def evidence_artifact(api, scope, publisher_id):
 
 def receive_sdk36(env, root, api):
     """Return reports only after validating their receipt and contents."""
+    stage = "workflow context"
     try:
         merge = env["GITHUB_SHA"]
         require(
@@ -111,19 +112,24 @@ def receive_sdk36(env, root, api):
             and env["GITHUB_EVENT_NAME"] == "pull_request" and env["GITHUB_RUN_ATTEMPT"] == "1"
             and env["GITHUB_JOB"] == "jvm-partitions" and env["ROUTER_JVM_GROUP"] == GROUP
             and env["GITHUB_ACTOR"] == env["GITHUB_TRIGGERING_ACTOR"] == OWNER
-            and re.fullmatch(r"[a-f0-9]{40}", merge) and env["ROUTER_JVM_PILOT_MERGE"] == merge
+            and re.fullmatch(r"[a-f0-9]{40}", merge)
             and re.fullmatch(r"[1-9][0-9]{0,18}", env["GITHUB_RUN_ID"])
         )
+        stage = "pull request identity"
         pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]
         head = pr["head"]["sha"]
         require(
-            pr["user"]["login"] == OWNER and pr["merge_commit_sha"] == merge
+            pr["user"]["login"] == OWNER
+            and env["ROUTER_JVM_PILOT_HEAD"] == head
             and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == REPOSITORY
             and pr["base"]["ref"] == "main" and re.fullmatch(r"[a-f0-9]{40}", head)
         )
+        stage = "merge checkout"
         require(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True, timeout=5).strip() == merge)
         run = int(env["GITHUB_RUN_ID"])
+        stage = "runner assignment"
         started = runner_start(api, run, head)
+        stage = "test class inventory"
         with TemporaryDirectory() as temporary:
             tmp = Path(temporary)
             durations = tmp / "durations.json"
@@ -135,8 +141,11 @@ def receive_sdk36(env, root, api):
                 "--hosted-only-class", "com.slukhayka.audiobooks.ui.WorkFeedFilterWiringTest",
             ], cwd=root, text=True, timeout=15).splitlines()
             scope = JvmReceiptScope(merge, run, 1, GROUP, tuple(classes), needs_worker_ids=True)
+            stage = "receipt scope and timing"
             publisher, description = publisher_receipt(api, scope, started)
+            stage = "publisher provenance"
             artifact, size, digest = evidence_artifact(api, scope, publisher)
+            stage = "report integrity and contents"
             outer = api(f"actions/artifacts/{artifact}/zip")
             require(len(outer) == size and f"sha256:{hashlib.sha256(outer).hexdigest()}" == digest)
             reports = {}
@@ -148,6 +157,7 @@ def receive_sdk36(env, root, api):
             require(jvm_receipt_description(scope, reports) == description)
             return validate_sdk36_fixture(scope, reports)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, StopIteration, subprocess.SubprocessError):
+        print(f"SDK 36 evidence unavailable at {stage}.")
         return None
 
 
@@ -170,6 +180,7 @@ def main():
             path.write_bytes(content)
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"candidate={stage}", file=output)
+            print(f"merge={env['GITHUB_SHA']}", file=output)
         print("Verified SDK 36 receipt. Candidate staged for Kover preflight.")
     else:
         print("Verified SDK 36 shadow evidence. Hosted tests still run.")

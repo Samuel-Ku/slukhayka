@@ -98,6 +98,7 @@ fun LazyListScope.searchResultsContent(
     resultGroups: Map<Pair<Int, String>, List<GlobalSearchResult>> = groupSearchResults(globalResults, searchQuery)
 ) {
     val directCount = resultGroups.filterKeys { it.first != R.string.search1826_related }.values.sumOf { it.size }
+    val relatedCount = resultGroups.filterKeys { it.first == R.string.search1826_related }.values.sumOf { it.size }
     val onlyRelated = liveSearchActive && directCount == 0 && globalResults.isNotEmpty() &&
         !isGlobalLoading && !globalError && localBooks.isEmpty()
     val localEmpty = localBooks.isEmpty()
@@ -170,7 +171,9 @@ fun LazyListScope.searchResultsContent(
         // search is in flight the header would read «Знайдені книги (0)» right
         // next to «Шукаємо в усіх джерелах» (ADR-0014; web already waits for
         // settlement). The status and the results below must stay visible.
-        if (!isGlobalLoading && !onlyRelated && directCount > 0) {
+        // Mixed direct + related groups also omit the general counter: it
+        // counts only direct matches while the list below includes «схожі».
+        if (!isGlobalLoading && !onlyRelated && directCount > 0 && relatedCount == 0) {
             item(key = "all_sources_header") {
                 AppSectionHeader(
                     title = stringResource(R.string.home_all_sources, directCount),

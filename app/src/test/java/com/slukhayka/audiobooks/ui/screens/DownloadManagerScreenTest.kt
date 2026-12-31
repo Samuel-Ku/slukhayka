@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -68,6 +69,41 @@ class DownloadManagerScreenTest {
         progress = progress,
         bytesOnDisk = bytesOnDisk
     )
+
+    @Test
+    fun `auto next chapter switch starts off and forwards the listener choice`() {
+        val changes = mutableListOf<Boolean>()
+        compose.setContent {
+            AudiobookTheme(darkTheme = true) {
+                TestSurface {
+                    DownloadManagerPane(
+                        items = emptyList(),
+                        occupiedBytes = 1_200_000_000L,
+                        freeBytes = 42_600_000_000L,
+                        hasLocalBooks = false,
+                        showDelete = false,
+                        bookCount = 0,
+                        bytes = 0L,
+                        onPause = {},
+                        onContinue = {},
+                        onCancel = {},
+                        onRemove = {},
+                        onRemoveCompleted = {},
+                        onRescan = {},
+                        onDeleteAllConfirmed = {},
+                        autoDownloadNextChapter = false,
+                        onAutoDownloadNextChapterChange = { changes += it }
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("download_manager_auto_next")
+            .assertIsDisplayed()
+            .assertIsOff()
+            .performClick()
+        assertEquals(listOf(true), changes)
+    }
 
     @Test
     fun `empty queue explains honestly and offers no fabricated item`() {

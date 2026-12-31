@@ -226,6 +226,8 @@ class SearchResultsContentTest {
         compose.onNodeWithText("Результати неповні").assertExists()
         compose.onNodeWithTag("search_retry").assertExists().performClick()
         assertEquals(1, retries)
+        compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
+        assertEquals(0, compose.onAllNodesWithText("Знайдені книги (0)").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("За цим запитом нічого не знайдено").fetchSemanticsNodes().size)
         compose.onNodeWithTag("search_no_results").assertDoesNotExist()
     }
@@ -352,12 +354,25 @@ class SearchResultsContentTest {
         val hits = listOf("Острів скарбів", "Острів надії", "Море", "Берег", "Океан").mapIndexed { i, title ->
             sourceHit.copy(title = title, mergeKey = "work-$i", catalogWorkId = "work-$i")
         }
-        setSearchContent(emptyList(), hits, globalError = true, searchQuery = "Острів", onRetrySearch = {})
-        compose.onNodeWithText("Знайдені книги (2)").assertExists()
-        compose.onNodeWithText("Результати неповні").assertExists()
+        var retries = 0
+        setSearchContent(emptyList(), hits, globalError = true, searchQuery = "Острів", onRetrySearch = { retries++ })
+        compose.waitForIdle()
+
+        // 2 direct + 3 related rows with a deferred source: the general
+        // «Знайдені книги (2)» header would read as the total while five rows
+        // are visible, so mixed groups show no general counter.
+        compose.onNodeWithTag("search_sources_header").assertDoesNotExist()
+        compose.onNodeWithText("Знайдені книги (2)").assertDoesNotExist()
+        compose.onNodeWithText("Знайдені книги (5)").assertDoesNotExist()
+        hits.forEach { compose.onNodeWithTag("global_search_result_${it.key}").assertExists() }
+        compose.onNodeWithText("Схожі результати").assertExists()
         val group = compose.onNodeWithTag("search_group_${R.string.search1826_related}_").fetchSemanticsNode()
         assertEquals("3", group.config[SemanticsProperties.StateDescription])
-        hits.forEach { compose.onNodeWithTag("global_search_result_${it.key}").assertExists() }
+        // The partial status and retry stay visible for the deferred source.
+        compose.onNodeWithText("Результати неповні").assertExists()
+        compose.onNodeWithTag("search_retry").assertExists().performClick()
+        assertEquals(1, retries)
+        compose.onNodeWithText("За цим запитом нічого не знайдено").assertDoesNotExist()
     }
 
     @Test

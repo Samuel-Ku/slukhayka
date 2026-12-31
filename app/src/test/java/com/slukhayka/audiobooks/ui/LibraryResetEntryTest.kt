@@ -5,12 +5,17 @@ import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
@@ -142,6 +147,42 @@ class LibraryResetEntryTest {
         awaitTag("library_book_item_${secondBook.id}")
         awaitGone("library_results_summary")
         composeTestRule.onNodeWithTag("library_search_clear").assertDoesNotExist()
+    }
+
+    @Test
+    fun searchOnlyEmptyResultUsesCanonicalGlyphFreePanelAndOneVisibleReset() {
+        composeLibrary()
+        composeTestRule.onNodeWithTag("library_search").performTextInput(noMatch)
+        awaitTag("library_results_summary")
+        awaitGone("library_book_item_${firstBook.id}")
+        awaitGone("library_book_item_${secondBook.id}")
+
+        composeTestRule.onNodeWithTag("empty_state_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithText(app.getString(R.string.lib_no_results_title))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(app.getString(R.string.lib_no_results_body))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("empty_state_icon", useUnmergedTree = true)
+            .assertDoesNotExist()
+        // #1890 — the summary counts the filtered projection: zero here.
+        composeTestRule.onNodeWithTag("library_results_summary")
+            .assertIsDisplayed()
+            .assertTextEquals("Усі · 0 книжок")
+        // #1979 — the visible reset stays the one clear path, not duplicated
+        // inside the empty panel.
+        composeTestRule.onAllNodesWithTag("library_reset_filter").assertCountEquals(1)
+        composeTestRule.onNodeWithTag("library_reset_filter")
+            .assertIsDisplayed()
+            .assertTextEquals(app.getString(R.string.lib_reset_search))
+        composeTestRule.onNode(
+            hasClickAction() and hasAnyAncestor(hasTestTag("empty_state_panel")),
+            useUnmergedTree = true
+        ).assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("library_reset_filter").performClick()
+        awaitTag("library_book_item_${firstBook.id}")
+        awaitTag("library_book_item_${secondBook.id}")
+        composeTestRule.onNodeWithTag("empty_state_panel").assertDoesNotExist()
     }
 
     @Test

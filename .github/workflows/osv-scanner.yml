@@ -1,0 +1,304 @@
+# Vulnerability search for the dependency lockfiles the repository runs on:
+# npm lockfiles (found recursively), the hashed scripts/recommend/requirements.lock
+# that CI installs (passed explicitly with the requirements.txt parser, because
+# the .lock name is not auto-detected) and the resolved :app
+# releaseRuntimeClasspath Maven graph. Gradle build plugins and vendored
+# jars/AARs (app/libs/) are not scanned; a small metadata-only Gradle task
+# extracts the Android runtime graph into the custom lockfile format
+# OSV-Scanner accepts.
+#
+# Policy: only pull requests fail on *new* vulnerabilities compared with the
+# base branch (the official reusable PR workflow and the Gradle job both diff
+# base against the pull request's merge result). Pushes stay green and publish
+# code-scanning alerts for the existing debt; the weekly schedule fails while
+# anything is still open so the backlog cannot go quiet.
+name: OSV vulnerability scan
+
+on:
+  pull_request:
+    branches: [main, "release/**", "feat/**"]
+  push:
+    branches: [main, "release/**"]
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: osv-scanner-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Keep the workflow visible to required checks even on unrelated PRs.
+  pr-paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.paths.outputs.relevant }}
+    steps:
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
+        id: paths
+        with:
+          filters: |
+            relevant:
+              - "**/package-lock.json"
+              - "**/requirements.txt"
+              - "**/requirements*.lock"
+              - "**/gradle.lockfile"
+              - "gradle/**"
+              - "build.gradle.kts"
+              - "settings.gradle.kts"
+              - "app/build.gradle.kts"
+              - "app/libs/**"
+              - "scripts/osv-dependencies.py"
+              - ".github/workflows/osv-scanner.yml"
+
+  # npm/Python lockfiles, including the hashed pip lockfile CI installs.
+  scan-pr-lockfiles:
+    name: Scan PR lockfiles
+    needs: pr-paths
+    if: needs.pr-paths.outputs.relevant == 'true'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: |-
+        --lockfile=requirements.txt:scripts/recommend/requirements.lock
+        --recursive
+        ./
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+  # The resolved Android graph has no committed lockfile, so resolve it for
+  # both sides of the PR and fail only when the PR adds a Maven vulnerability.
+  scan-pr-gradle:
+    name: Scan PR Android dependencies
+    needs: pr-paths
+    if: needs.pr-paths.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - name: Checkout base
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Checkout pull request merge result
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Compare against GitHub's PR merge commit (github.sha), not the
+          # possibly stale branch head: base changes must not make an unchanged
+          # PR branch look like it added vulnerabilities.
+          ref: ${{ github.sha }}
+          path: head
+          persist-credentials: false
+
+      - name: Check whether the Android dependency graph changed
+        id: changes
+        run: |
+          set -euo pipefail
+          changed=false
+          for path in gradle app/build.gradle.kts build.gradle.kts settings.gradle.kts app/libs; do
+            if [ -e "base/$path" ] || [ -e "head/$path" ]; then
+              if ! diff -rq "base/$path" "head/$path" >/dev/null 2>&1; then
+                changed=true
+              fi
+            fi
+          done
+          echo "gradle=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JDK 21 (Temurin)
+        if: steps.changes.outputs.gradle == 'true'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        if: steps.changes.outputs.gradle == 'true'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: steps.changes.outputs.gradle == 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: "platforms;android-36.1 build-tools;36.0.0 platform-tools"
+
+      - name: Resolve base dependency graph
+        if: steps.changes.outputs.gradle == 'true'
+        run: python3 head/scripts/osv-dependencies.py --root base --output base/osv-deps.json
+
+      - name: Resolve pull request dependency graph
+        if: steps.changes.outputs.gradle == 'true'
+        run: python3 head/scripts/osv-dependencies.py --root head --output head/osv-deps.json
+
+      # Both scans must use the SAME relative lockfile path. When a new finding
+      # appears the OSV reporter falls back to source-aware diffing, and
+      # base/osv-deps.json vs head/osv-deps.json would make every existing head
+      # finding look new.
+      - name: Stage base dependency lockfile at the shared scan path
+        if: steps.changes.outputs.gradle == 'true'
+        run: cp base/osv-deps.json osv-deps.json
+
+      - name: Scan base Android dependencies
+        id: scan-base
+        if: steps.changes.outputs.gradle == 'true'
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: |-
+            --format=json
+            --output=old-results.json
+            --lockfile=osv-scanner:osv-deps.json
+
+      - name: Stage pull request dependency lockfile at the shared scan path
+        if: steps.changes.outputs.gradle == 'true'
+        run: cp head/osv-deps.json osv-deps.json
+
+      - name: Scan pull request Android dependencies
+        id: scan-new
+        if: steps.changes.outputs.gradle == 'true'
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: |-
+            --format=json
+            --output=new-results.json
+            --lockfile=osv-scanner:osv-deps.json
+
+      # osv-scanner exits 1 both when vulnerabilities are found and when the
+      # scan itself failed. The reporter below only sees a valid comparison when
+      # both JSON files exist; a failed scan that wrote no file must fail here.
+      - name: Check that both scans completed
+        if: ${{ steps.changes.outputs.gradle == 'true' && (steps.scan-base.outcome == 'failure' || steps.scan-new.outcome == 'failure') }}
+        env:
+          BASE_OUTCOME: ${{ steps.scan-base.outcome }}
+          NEW_OUTCOME: ${{ steps.scan-new.outcome }}
+        run: |
+          status=0
+          if [ "${BASE_OUTCOME}" = "failure" ] && [ ! -s "old-results.json" ]; then
+            echo "::error::OSV-Scanner failed on the base branch without writing old-results.json. See the \"Scan base Android dependencies\" step for the cause."
+            status=1
+          fi
+          if [ "${NEW_OUTCOME}" = "failure" ] && [ ! -s "new-results.json" ]; then
+            echo "::error::OSV-Scanner failed on this branch without writing new-results.json. See the \"Scan pull request Android dependencies\" step for the cause."
+            status=1
+          fi
+          if [ "${status}" -ne 0 ]; then
+            echo "::error::A scan did not complete, so the two sets of results cannot be compared. Failing the job rather than reporting no new Android vulnerabilities found."
+          fi
+          exit "${status}"
+
+      - name: Report new Android vulnerabilities
+        if: steps.changes.outputs.gradle == 'true'
+        uses: google/osv-scanner-action/osv-reporter-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: |-
+            --output=results.sarif
+            --old=old-results.json
+            --new=new-results.json
+            --gh-annotations=true
+            --fail-on-vuln=true
+
+      - name: Preserve the report even if the previous step failed
+        id: report
+        if: ${{ !cancelled() && steps.changes.outputs.gradle == 'true' && hashFiles('results.sarif') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-report-${{ github.run_attempt }}
+          path: results.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  # Never run PR code in the job with write access.
+  publish-android-report:
+    needs: scan-pr-gradle
+    if: ${{ !cancelled() && needs.scan-pr-gradle.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.scan-pr-gradle.outputs.report }}
+          merge-multiple: true
+      - name: Upload Android findings to code scanning
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: results.sarif
+          category: osv-gradle-pr
+
+  # Schedule and push: resolve the app graph once, then let the official
+  # reusable scan add the npm lockfiles and publish the SARIF report.
+  resolve-full-dependencies:
+    name: Resolve Android dependency graph
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          gradle-version: wrapper
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: "platforms;android-36.1 build-tools;36.0.0 platform-tools"
+
+      - name: Resolve dependency graph
+        run: python3 scripts/osv-dependencies.py --root . --output osv-deps.json
+
+      - name: Upload resolved dependency lockfile
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: osv-gradle-dependencies
+          path: osv-deps.json
+          if-no-files-found: error
+          retention-days: 2
+
+  scan-full:
+    name: Scan all dependencies
+    needs: resolve-full-dependencies
+    if: github.event_name != 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      download-artifact: osv-gradle-dependencies
+      scan-args: |-
+        --lockfile=osv-scanner:osv-deps.json
+        --lockfile=requirements.txt:scripts/recommend/requirements.lock
+        --recursive
+        ./
+      fail-on-vuln: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    permissions:
+      actions: read
+      contents: read
+      security-events: write

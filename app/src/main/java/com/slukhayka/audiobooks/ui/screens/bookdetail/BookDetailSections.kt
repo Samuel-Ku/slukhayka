@@ -29,13 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import com.slukhayka.audiobooks.ui.screens.contentLanguageLabel
 import androidx.compose.ui.platform.LocalDensity
@@ -73,6 +70,7 @@ import com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarks
 import com.slukhayka.audiobooks.data.source.sourceDisplayName
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
+import com.slukhayka.audiobooks.player.BookListeningTime
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
@@ -84,6 +82,8 @@ import com.slukhayka.audiobooks.ui.screens.NarrationRatingRow
 import com.slukhayka.audiobooks.ui.screens.ReviewStarsRow
 import com.slukhayka.audiobooks.ui.screens.PersonBookmarkButton
 import com.slukhayka.audiobooks.ui.library.siblingNarrations
+import com.slukhayka.audiobooks.ui.library.formatRemainingTime
+import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
 import com.slukhayka.audiobooks.ui.bookPersonPath
@@ -111,6 +111,7 @@ import com.slukhayka.audiobooks.ui.theme.*
 fun BookDetailIdentityHeader(
     book: AudiobookEntity,
     presentation: BookDetailPresentation,
+    listeningTime: BookListeningTime? = null,
     universeName: String? = null,
     narrationAverage: Double? = null,
     narrationVoteCount: Int = 0,
@@ -133,7 +134,6 @@ fun BookDetailIdentityHeader(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
-    artworkAccent: Color? = null,
     onArtworkLoaded: ((android.graphics.drawable.Drawable) -> Unit)? = null,
     playbackActions: (@Composable () -> Unit)? = null,
 ) {
@@ -153,28 +153,12 @@ fun BookDetailIdentityHeader(
         var aspect by remember(book.id, book.coverImageUrl) { mutableStateOf(2f / 3f) }
         val cover: @Composable () -> Unit = {
             val shape = RoundedCornerShape(12.dp)
-            val glow = if (LocalHorizonGlass.current) artworkAccent else null
-            val intensity = if (LocalPaperInkDarkTheme.current) .52f else .16f
             BookCoverImage(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
                 modifier = Modifier
                     .width(coverWidth)
                     .aspectRatio(aspect)
-                    .drawBehind {
-                        if (glow != null) {
-                            val radius = size.maxDimension * 1.15f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0f to glow.copy(alpha = intensity),
-                                    .42f to glow.copy(alpha = intensity * .72f),
-                                    1f to glow.copy(alpha = 0f),
-                                    radius = radius,
-                                ),
-                                radius = radius,
-                            )
-                        }
-                    }
                     .shadow(18.dp, shape)
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), shape)
                     .testTag("book_detail_cover_art"),
@@ -191,6 +175,7 @@ fun BookDetailIdentityHeader(
         Column(Modifier.fillMaxWidth()) {
             BookDetailCanonicalSummary(
                 presentation = presentation,
+                listeningTime = listeningTime,
                 startAligned = true,
                 entryFocusKey = book.id,
                 universeName = universeName,
@@ -228,6 +213,7 @@ fun BookDetailIdentityHeader(
 @Composable
 fun BookDetailCanonicalSummary(
     presentation: BookDetailPresentation,
+    listeningTime: BookListeningTime? = null,
     // F31 — the compact hero puts this summary BESIDE the cover, so its text
     // reads from the start edge instead of being centred. Standalone callers
     // (snapshots, tests) keep the centred default.
@@ -432,13 +418,25 @@ fun BookDetailCanonicalSummary(
                 }
             }
         }
+        val resolvedTime = listeningTime ?: BookListeningTime(
+            totalSeconds = presentation.totalDurationSeconds.takeIf { it > 0L },
+            remainingSeconds = null,
+            hasUnknownChapterDurations = false,
+        )
         val chaptersKnown = presentation.totalChapters > 0
-        val durationKnown = presentation.totalDurationSeconds > 0L
         val facts = buildList {
             if (chaptersKnown) add(pluralStringResource(
                 R.plurals.chapter_count, presentation.totalChapters, presentation.totalChapters
             ))
-            if (durationKnown) add(MainViewModel.formatTime(presentation.totalDurationSeconds))
+            val total = resolvedTime.totalSeconds
+            if (total != null) add(MainViewModel.formatTime(total))
+            else add(stringResource(R.string.a11y_player_duration_unknown))
+            resolvedTime.remainingSeconds?.let { remaining ->
+                add(stringResource(
+                    R.string.library_remaining,
+                    formatRemainingTime(remaining, stringRemainingTimeUnits())
+                ))
+            }
         }
         if (facts.isNotEmpty()) {
             Text(

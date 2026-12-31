@@ -75,7 +75,6 @@ class BookDetailRatingGestureTest {
                                 isBookmarked = narratorSaved,
                                 onToggle = { narratorSaved = !narratorSaved }
                             ),
-                            artworkAccent = accent,
                             onArtworkLoaded = { accent = extractArtworkAccent(it) ?: accent; loaded = true },
                             playbackActions = {
                                 Column {

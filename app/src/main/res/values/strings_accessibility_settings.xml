@@ -130,6 +130,8 @@
     <string name="storage_delete_dialog_title">Видалити завантажені файли?</string>
 
     <!-- #899 — the download manager, the screen the «Завантаження та пам'ять» row now opens. -->
+    <string name="download_manager_auto_next_title">Наступний розділ через Wi‑Fi</string>
+    <string name="download_manager_auto_next_description">Коли увімкнено, під час прослуховування завантажується лише наступний розділ поточної начитки через Wi‑Fi. Мобільні дані, лімітовані мережі й ручні завантаження не зачіпаються.</string>
     <string name="download_manager_queue_heading">Черга завантажень</string>
     <string name="download_manager_empty_title">Немає завантажень</string>
     <string name="download_manager_empty_body">Коли ви завантажите книгу зі сторінки книги, вона з\'явиться тут зі своїм станом, розміром і керуванням.</string>

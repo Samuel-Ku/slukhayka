@@ -139,6 +139,8 @@
 
     <!-- #1551 — the download manager's queue, status and confirmation copy;
          before this the whole manager spoke Ukrainian on an English phone. -->
+    <string name="download_manager_auto_next_title">Next chapter over Wi‑Fi</string>
+    <string name="download_manager_auto_next_description">When on, while listening, only the next chapter of the current narration is downloaded over Wi‑Fi. Mobile data, metered networks and manual downloads are not touched.</string>
     <string name="download_manager_queue_heading">Download queue</string>
     <string name="download_manager_status_queued">Queued</string>
     <string name="download_manager_status_downloading">Downloading</string>

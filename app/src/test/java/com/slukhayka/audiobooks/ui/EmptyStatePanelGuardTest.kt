@@ -88,6 +88,35 @@ class EmptyStatePanelGuardTest {
     }
 
     @Test
+    fun `the library no-results state stays on the shared panel with no glyph`() {
+        val source = read("ui/screens/LibraryScreen.kt")
+        val panelCalls = calls(source).filter { arguments ->
+            arguments.contains("R.string.lib_no_results_title") &&
+                arguments.contains("R.string.lib_no_results_body")
+        }
+        assertEquals(
+            "Медіатека's no-results state must render through EmptyStatePanel with " +
+                "the existing lib_no_results strings",
+            1,
+            panelCalls.size
+        )
+        assertTrue(
+            "the no-results panel must not draw a placeholder glyph",
+            panelCalls.none { arguments ->
+                ICON_CALL.containsMatchIn(maskCommentsAndStrings(arguments))
+            }
+        )
+        val legacyNoResults = EmptyStateGlyphGuard.calls(source).filter { arguments ->
+            arguments.contains("R.string.lib_no_results_")
+        }
+        assertTrue(
+            "the no-results state must not regress to legacy EmptyState with an " +
+                "icon glyph: $legacyNoResults",
+            legacyNoResults.isEmpty()
+        )
+    }
+
+    @Test
     fun `the component's parameter list is exactly the allowed slots`() {
         val header = componentHeader(read("ui/components/DesignSystem.kt"))
             ?: error("the EmptyStatePanel declaration moved — this guard cannot read it")

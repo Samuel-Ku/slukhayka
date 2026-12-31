@@ -264,7 +264,8 @@ class WidePlayerPaneTest {
     private fun composeRootWithAPausedBook(
         statusBarDp: Int = 0,
         navigationBarDp: Int = 0,
-        imeDp: Int = 0
+        imeDp: Int = 0,
+        initialPositionSeconds: Long = 0L
     ): MainViewModel {
         val app = ApplicationProvider.getApplicationContext<App>()
         val viewModel = MainViewModel(app)
@@ -299,6 +300,7 @@ class WidePlayerPaneTest {
             viewModel.playerManager.loadAndPlayBook(
                 book = book,
                 chapters = listOf(chapter),
+                initialPositionSeconds = initialPositionSeconds,
                 playable = listOf(
                     SourceCatalog.PlayableChapter(
                         chapter = chapter,
@@ -520,6 +522,73 @@ class WidePlayerPaneTest {
         compose.runOnIdle { viewModel.listenShelves.unhideBlock(BlockId.HERO) }
         awaitTag("listen_hero_panel")
         awaitGone("mini_player_bar")
+    }
+
+    /**
+     * #2056 / #1975 — hiding the Listen hero, pressing system Back out of the
+     * full player and switching roots must keep the loaded transport and the
+     * playback position. The hidden hero must not come back on the Listen root.
+     */
+    @Test
+    @Config(qualifiers = "uk-rUA-" + RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+    fun `hidden Listen hero keeps position and transport through Back and tab switches`() {
+        val dao = AudiobookDatabase.getDatabase(ApplicationProvider.getApplicationContext<App>())
+            .audiobookDao()
+        runBlocking {
+            dao.insertAudiobooks(listOf(book))
+            dao.insertChapters(listOf(chapter))
+            dao.upsertWork(WorkEntity(book.id, book.id, book.title, book.author))
+            dao.upsertLibraryEntry(book.id, book.id, false, 1L, 0f)
+            dao.savePlaybackProgress(PlaybackProgressEntity(book.id, book.id, currentPositionSeconds = 5L))
+        }
+        val viewModel = composeRootWithAPausedBook(initialPositionSeconds = 12L)
+        compose.runOnIdle { viewModel.selectTab(SelectedTab.LISTEN) }
+        awaitTag("listen_hero_panel")
+        awaitGone("mini_player_bar")
+
+        compose.runOnIdle { viewModel.listenShelves.hideBlock(BlockId.HERO) }
+        awaitGone("listen_hero_panel")
+        awaitTag("mini_player_bar")
+        compose.runOnIdle {
+            assertEquals(12_000L, viewModel.playerState.value.currentPositionMs)
+        }
+        compose.onNodeWithTag("mini_player_play_pause", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.runOnIdle { viewModel.setShowFullPlayer(true) }
+        awaitTag("full_player_screen")
+        compose.runOnIdle { backDispatcher.onBackPressed() }
+        awaitGone("full_player_screen")
+        compose.runOnIdle {
+            assertFalse(viewModel.showFullPlayer.value)
+            assertEquals(SelectedTab.LISTEN, viewModel.selectedTab.value)
+            assertEquals(book.id, viewModel.playerState.value.currentBook?.id)
+            assertEquals(12_000L, viewModel.playerState.value.currentPositionMs)
+        }
+        compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("mini_player_bar", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("mini_player_play_pause", useUnmergedTree = true).assertIsDisplayed()
+
+        for (tab in listOf(SelectedTab.EXPLORE, SelectedTab.LIBRARY)) {
+            compose.runOnIdle { viewModel.selectTab(tab) }
+            awaitTag(if (tab == SelectedTab.EXPLORE) "home_screen" else "library_screen")
+            awaitTag("mini_player_bar")
+            compose.onNodeWithTag("mini_player_play_pause", useUnmergedTree = true).assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(tab, viewModel.selectedTab.value)
+                assertEquals(book.id, viewModel.playerState.value.currentBook?.id)
+                assertEquals(12_000L, viewModel.playerState.value.currentPositionMs)
+            }
+        }
+
+        compose.runOnIdle { viewModel.selectTab(SelectedTab.LISTEN) }
+        awaitTag("listen_screen")
+        awaitTag("mini_player_bar")
+        compose.onNodeWithTag("listen_hero_panel", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("mini_player_play_pause", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(SelectedTab.LISTEN, viewModel.selectedTab.value)
+            assertEquals(12_000L, viewModel.playerState.value.currentPositionMs)
+        }
     }
 
     /**

@@ -839,6 +839,11 @@ class SnapshotGoldenBytesGuardTest {
          * Canonical record 52736893982 changed only the brand mark in these
          * five pinned frames. The surrounding title and controls kept their
          * pixel positions.
+        * ## Player time re-pinned on 2026-12-31 (#1974)
+        *
+        * The player now shows the whole-book total and speed-adjusted
+        * remaining text under the book caption. Only the three player frames
+        * moved; the six non-player pins kept their bytes.
          */
         val PINS = listOf(
             Pin(
@@ -874,17 +879,17 @@ class SnapshotGoldenBytesGuardTest {
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_" + "no_narrator.png",
-                "d0fbaceb6d3ae92c640c68443cd0c7c9" + "df37aaae4d5345b2456a2c623de9dcbc"
+                "6504440a806fe1f9cee671b923106661" + "b87f40c6c39fa948ae5afaded732149e"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_redesign_" + "dark.png",
-                "c9adfcf7f6c59de25d652d77d109ef54" + "11e43538843697ba636d4f8280a09e44"
+                "72c10e7f2f12b64a21bc962402833950" + "481234d4889e4f40e665c5cdb590e38f"
             ),
             Pin(
                 "PlayerScreen" + "SnapshotTest",
                 "player_tight_" + "viewport.png",
-                "dd233d97f3199386b4244cbf3ee447c4" + "9f12b6cd1f9e2e42c89d4f502f1d4242"
+                "2f9ac96d3186b2d0c9e44d96da17a317" + "fd7d01ff07b084487ee01b9e53aa806e"
             )
         )
     }

@@ -1663,6 +1663,7 @@ fun AudiobookApp(
                         // beneath it.
                         storageDestinationOpen -> DownloadManagerScreen(
                             viewModel = viewModel,
+                            autoDownloadPrefs = App.instance.nextChapterDownloadPrefs,
                             onBackClick = {
                                 viewModel.closeStorageDestination()
                             }

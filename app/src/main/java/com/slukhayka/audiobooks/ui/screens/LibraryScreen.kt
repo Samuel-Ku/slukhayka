@@ -678,10 +678,13 @@ fun LibraryScreen(
                             )
                         }
 
-                        libraryProjection.shownBooks.isEmpty() -> EmptyState(
-                            icon = PaperInkIcons.Search,
+                        libraryProjection.shownBooks.isEmpty() -> EmptyStatePanel(
+                            // #1888 — an empty result is an absence, not a
+                            // decorative Search glyph. #1979's visible reset in
+                            // LibraryResultsSummary stays its one clear path.
                             title = stringResource(R.string.lib_no_results_title),
-                            body = stringResource(R.string.lib_no_results_body)
+                            body = stringResource(R.string.lib_no_results_body),
+                            modifier = Modifier.weight(1f).fillMaxWidth()
                         )
 
                         // #1206 — the book area is `LibraryBookGrid`, the same
@@ -2037,6 +2040,57 @@ private fun LibraryAbandonedBadge(bookId: String, modifier: Modifier = Modifier)
     )
 }
 
+/** One compact submission state for a grid tile; the list still shows each row badge. */
+private data class GridSubmissionBadgeState(
+    val label: String,
+    val color: Color,
+    val tag: String
+)
+
+/**
+ * #2012 — the tile shows ONE submission state (the list order is the
+ * deterministic precedence), while the card's state description announces
+ * every active one. The tag matches the list badge so both modes are addressed
+ * by the same contract.
+ */
+@Composable
+private fun gridSubmissionBadgeState(
+    bookId: String,
+    awaitingPlayback: Boolean,
+    watchingSource: Boolean,
+    deferredPublication: Boolean,
+    submissionBadge: SubmissionBadge
+): GridSubmissionBadgeState? {
+    val colors = MaterialTheme.colorScheme
+    return when {
+        awaitingPlayback -> GridSubmissionBadgeState(
+            label = stringResource(R.string.submission_awaiting_badge),
+            color = colors.primary,
+            tag = "submission_awaiting_badge_$bookId"
+        )
+        watchingSource -> GridSubmissionBadgeState(
+            label = stringResource(R.string.submission_watching_source),
+            color = PaperInkColors.lampText,
+            tag = "submission_watching_badge_$bookId"
+        )
+        deferredPublication -> GridSubmissionBadgeState(
+            label = stringResource(R.string.submission_deferred_publication_badge),
+            color = colors.secondary,
+            tag = "submission_deferred_publication_badge_$bookId"
+        )
+        submissionBadge != SubmissionBadge.NONE -> GridSubmissionBadgeState(
+            label = stringResource(submissionBadgeRes(submissionBadge)),
+            color = when (submissionBadge) {
+                SubmissionBadge.REJECTED -> colors.error
+                SubmissionBadge.IN_SHARED_BASE -> PaperInkColors.lampText
+                else -> colors.secondary
+            },
+            tag = "submission_badge_${submissionBadge.name.lowercase()}_$bookId"
+        )
+        else -> null
+    }
+}
+
 /**
  * The honest a11y state of a library entry: progress + offline/online + source
  * + the availability verdict of a problem Work (ADR-0042 §1).
@@ -2131,9 +2185,29 @@ fun LibraryBookCard(
         null
     }
     val abandonedState = if (showAbandoned) stringResource(R.string.library_abandoned_badge) else null
+    // #2012 — the card clears its descendants' semantics, so the submission
+    // lifecycle states must be spoken here too, in both list and grid.
+    val awaitingState = if (awaitingPlayback) {
+        stringResource(R.string.submission_awaiting_badge)
+    } else {
+        null
+    }
+    val watchingState = if (watchingSource) {
+        stringResource(R.string.submission_watching_source)
+    } else {
+        null
+    }
+    val deferredState = if (deferredPublication) {
+        stringResource(R.string.submission_deferred_publication_badge)
+    } else {
+        null
+    }
     val state = listOfNotNull(
         libraryEntryStateDescription(book, availability).takeIf { it.isNotBlank() },
         abandonedState,
+        awaitingState,
+        watchingState,
+        deferredState,
         badgeState
     ).joinToString(", ")
     val openLabel = stringResource(
@@ -2192,7 +2266,18 @@ fun LibraryBookCard(
                         }
                     }
             ) {
-                LibraryBookGridContent(book, availability, recheck, downloadCount, showAbandoned, loneTile)
+                LibraryBookGridContent(
+                    book = book,
+                    availability = availability,
+                    onRecheck = recheck,
+                    downloadCount = downloadCount,
+                    abandoned = showAbandoned,
+                    loneTile = loneTile,
+                    awaitingPlayback = awaitingPlayback,
+                    watchingSource = watchingSource,
+                    deferredPublication = deferredPublication,
+                    submissionBadge = submissionBadge
+                )
             }
         } else {
             // F30a — the list form is ONE canonical row that owns its whole
@@ -2443,9 +2528,24 @@ private fun LibraryBookGridContent(
     downloadCount: com.slukhayka.audiobooks.data.db.BookDownloadCount? = null,
     /** spec-52 US28 (#1174) — the live «Покинуто» mark of this book. */
     abandoned: Boolean = false,
-    loneTile: Boolean = false
+    loneTile: Boolean = false,
+    /** Spec-53 T3 — the submission awaits its real playback verdict. */
+    awaitingPlayback: Boolean = false,
+    /** Spec-53 T5 — a TG card waits for a direct source (the preview has no audio). */
+    watchingSource: Boolean = false,
+    /** Spec-53 T12 — the real verdict landed, the day's budget had not. */
+    deferredPublication: Boolean = false,
+    /** #837 — the honest moderation badge of MY submission of this book. */
+    submissionBadge: SubmissionBadge = SubmissionBadge.NONE
 ) {
     val paperInk = com.slukhayka.audiobooks.ui.theme.LocalPaperInkDesign.current
+    val submission = gridSubmissionBadgeState(
+        bookId = book.book.id,
+        awaitingPlayback = awaitingPlayback,
+        watchingSource = watchingSource,
+        deferredPublication = deferredPublication,
+        submissionBadge = submissionBadge
+    )
     Column {
         Box(Modifier.clip(RoundedCornerShape(10.dp))) {
             BookCoverImage(
@@ -2472,6 +2572,20 @@ private fun LibraryBookGridContent(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(3.dp)
+                )
+            }
+            // #2012 — the grid tile has room for ONE compact submission state;
+            // it rides the artwork like the abandoned mark, so the reserved
+            // row under the progress bar and the tile's height never change.
+            submission?.let { state ->
+                MetadataChip(
+                    text = state.label,
+                    contentColor = state.color,
+                    border = BorderStroke(1.dp, state.color),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(3.dp)
+                        .testTag(state.tag)
                 )
             }
         }

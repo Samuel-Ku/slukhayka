@@ -204,6 +204,9 @@ class InstrumentedCoverageGuardTest {
             // these journeys are outside the hosted CI set.
             "CatalogReturn" + "Navigation",
             "EditionLanguageFilter" + "Device",
+            // #1890: opt-in repro on the dedicated physical test phone; seeds two
+            // narrations of one Work plus another Work through the isolated runner.
+            "LibraryFiltered" + "Header" + "Device",
             "LanguageFilter" + "Layout",
             "LanguageFilter",
             "LiveBookDetail" + "Navigation",

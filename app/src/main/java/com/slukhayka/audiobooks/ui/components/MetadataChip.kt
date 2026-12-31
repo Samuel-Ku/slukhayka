@@ -9,6 +9,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,7 +32,8 @@ import com.slukhayka.audiobooks.ui.theme.AppDimens
  *   absence (US3). TalkBack announces the full language name.
  * - [source] — provenance: which source carries this card (spec-10 T4).
  * - [text] — a plain fact (genre, chapter count, duration, the
- *   recommendation reason). Optional [border] for the outlined variant.
+ *   recommendation reason). Optional [border] for the outlined variant and
+ *   [contentColor] for a state-tinted label (defaults to onSurface).
  *
  * Pure `@Composable` so every surface — feed row, search card, book page —
  * shares one look and one a11y contract.
@@ -42,7 +44,8 @@ fun MetadataChip(
     language: String? = null,
     source: String? = null,
     text: String? = null,
-    border: BorderStroke? = null
+    border: BorderStroke? = null,
+    contentColor: Color? = null
 ) {
     if (language != null) {
         val code = LanguageCode.normalize(language) ?: return
@@ -92,7 +95,7 @@ fun MetadataChip(
     if (text != null) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = contentColor ?: MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(AppDimens.RadiusXs),
             modifier = modifier.then(
                 if (border != null) {

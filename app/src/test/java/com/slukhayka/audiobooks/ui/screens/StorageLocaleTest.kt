@@ -187,6 +187,7 @@ class StorageLocaleTest {
     @Test
     fun `english download manager localizes the queue row and remove-completed dialog`() {
         downloadManager()
+        compose.onNodeWithText("Next chapter over Wi‑Fi").assertIsDisplayed()
         compose.onNodeWithTag("download_queue_detail_done1")
             .assertTextEquals("2.3 GB · 10 of 10 chapters")
         compose.onNodeWithTag("remove_completed_button").performClick()
@@ -201,6 +202,7 @@ class StorageLocaleTest {
     @Config(qualifiers = "pl-rPL-w411dp-h891dp")
     fun `polish download manager localizes the queue row and remove-completed dialog`() {
         downloadManager()
+        compose.onNodeWithText("Następny rozdział przez Wi‑Fi").assertIsDisplayed()
         compose.onNodeWithTag("download_queue_detail_done1")
             .assertTextEquals("2,3 GB · 10 z 10 rozdziałów")
         compose.onNodeWithTag("remove_completed_button").performClick()

@@ -43,7 +43,7 @@ class PaperInkHeaderGlyphGuardTest {
      */
     private val surfaces: Map<String, List<String>> = mapOf(
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/LibraryScreen.kt" to
-            listOf("More", "Plus", "Search"),
+            listOf("More", "Plus"),
         "app/src/main/java/com/slukhayka/audiobooks/ui/screens/HomeScreen.kt" to
             listOf("More"),
         // #1874 — the root search row (and its family magnifier) moved out of

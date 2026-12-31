@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -69,6 +70,7 @@ import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.imports.NarrationClaimPolicy
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.data.listening.bookProgress
+import com.slukhayka.audiobooks.player.calculateBookListeningTime
 import com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarks
 import com.slukhayka.audiobooks.data.source.sourceDisplayName
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
@@ -207,13 +209,13 @@ internal fun BookDetailSizeText(sizeLine: BookDetailSizeLine) {
 
 @Composable
 internal fun BookDetailTopBar(actions: @Composable RowScope.() -> Unit) {
-    // The host has already consumed the status bar. The list is clipped below this row.
+    // The host has already consumed the status bar. The list can scroll behind this row.
     Box(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage),
         contentAlignment = Alignment.CenterEnd
     ) {
         Row(
-            modifier = Modifier.horizonPanel(RoundedCornerShape(50)),
+            modifier = Modifier.horizonPanel(RoundedCornerShape(50), filmOpacity = .48f),
             verticalAlignment = Alignment.CenterVertically,
             content = actions
         )
@@ -717,6 +719,41 @@ fun BookDetailScreen(
         progress = progress,
         bookTotalDurationSeconds = currentBook.totalDurationSeconds
     )
+    val bookListeningTime = remember(
+        chapters,
+        currentBook.id,
+        currentBook.totalDurationSeconds,
+        currentBook.totalChapters,
+        currentBook.preferredSpeed,
+        progress?.currentChapterIndex,
+        progress?.currentPositionSeconds,
+        playerState.currentBook?.id,
+        playerState.currentChapterIndex,
+        playerState.currentPositionMs,
+        playerState.durationMs,
+        playerState.playbackSpeed,
+    ) {
+        val loaded = playerState.currentBook?.id == currentBook.id
+        val chapterIndex = if (loaded) playerState.currentChapterIndex
+            else progress?.currentChapterIndex ?: 0
+        val positionMs = if (loaded) playerState.currentPositionMs
+            else (progress?.currentPositionSeconds ?: 0L) * 1_000L
+        val chapterDurationMs = if (loaded) playerState.durationMs else 0L
+        val speed = when {
+            loaded -> playerState.playbackSpeed
+            currentBook.preferredSpeed != null -> currentBook.preferredSpeed!!
+            else -> 1f
+        }
+        calculateBookListeningTime(
+            chapters = chapters,
+            currentChapterIndex = chapterIndex,
+            currentPositionMs = positionMs,
+            currentChapterDurationMs = chapterDurationMs,
+            bookTotalDurationSeconds = currentBook.totalDurationSeconds,
+            playbackSpeed = speed,
+            expectedChapterCount = currentBook.totalChapters.takeIf { it > 0 } ?: chapters.size,
+        )
+    }
     val playState = bookPlayState(
         // "Playing" means the audio is ACTUALLY playing, not merely that the
         // player has this book loaded: a restored-but-paused session must read
@@ -1020,18 +1057,27 @@ fun BookDetailScreen(
             )
         }
     ) { padding ->
+        val layoutDirection = LocalLayoutDirection.current
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    bottom = padding.calculateBottomPadding(),
+                )
+                .consumeWindowInsets(padding)
                 .accessibilityPane(paneTitle)
                 .testTag("book_detail_screen"),
-            contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = AppDimens.SpaceAboveMiniPlayer,
+            ),
         ) {
             // Book Header Section
             item {
                 BookDetailIdentityHeader(
-                        artworkAccent = artworkAccent ?: horizonCoverAccent(currentBook.title),
+                        listeningTime = bookListeningTime,
                         onArtworkLoaded = { artworkAccent = extractArtworkAccent(it) },
                         playbackActions = {
                             Column(Modifier.fillMaxWidth()) {

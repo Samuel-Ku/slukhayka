@@ -8,6 +8,7 @@ import com.slukhayka.audiobooks.data.db.SourceTrackEntity
 import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import com.slukhayka.audiobooks.testing.FakeAudiobookDao
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -15,7 +16,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -78,5 +81,33 @@ class SharedAudioOwnershipTest {
         assertFalse(file.exists())
         assertFalse(requireNotNull(dao.getTrackById(target.id)).isDownloaded)
         assertTrue(dao.getTracksByFilePath(file.absolutePath).isEmpty())
+    }
+
+    @Test
+    fun `cancelled ownership transition neither commits nor publishes`() = runBlocking {
+        val dao = FakeAudiobookDao()
+        val file = folder.newFile("shared-cancel.mp3").apply { writeBytes(ByteArray(1024)) }
+        val original = SourceTrackEntity(
+            "track-a", "a", 0, "https://example.org/shared.mp3",
+            localFilePath = file.absolutePath, isDownloaded = true, contentHash = "shared"
+        )
+        val target = SourceTrackEntity("track-b", "b", 0, "https://example.org/copy")
+        dao.insertSources(listOf("a", "b").map { SourceEntity(it, it, type = "web", url = "https://example.org/$it") })
+        dao.insertSourceTrackRows(listOf(original, target))
+        val candidate = requireNotNull(dao.getTrackById(original.id))
+        var published: String? = null
+
+        try {
+            dao.adoptSharedAudio(target, candidate, afterCommit = { published = it }) {
+                throw CancellationException("cancelled before commit")
+            }
+            fail("cancellation must propagate")
+        } catch (_: CancellationException) {
+            // expected
+        }
+
+        assertNull("cancelled transition must not publish a hint", published)
+        assertFalse(requireNotNull(dao.getTrackById(target.id)).isDownloaded)
+        assertTrue(file.exists())
     }
 }

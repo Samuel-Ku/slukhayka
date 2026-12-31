@@ -38,6 +38,7 @@ import com.slukhayka.audiobooks.data.db.PlaybackEventFilter
 import com.slukhayka.audiobooks.data.db.PlaybackEventKind
 import com.slukhayka.audiobooks.data.db.PlaybackEventPolicy
 import com.slukhayka.audiobooks.data.db.SourceTrackEntity
+import com.slukhayka.audiobooks.data.downloads.LocalCopyFreshness
 import com.slukhayka.audiobooks.data.listening.ListeningObservation
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.data.listening.ProgressSyncController
@@ -2040,8 +2041,30 @@ class AudioPlayerManager(
 
         val chapter = chapters[chapterIndex]
         val durationMs = chapter.durationSeconds * 1000L
-        val track = playableChapters.getOrNull(chapterIndex)?.track
-        val chapterSourceId = playableChapters.getOrNull(chapterIndex)?.sourceId
+        val queued = playableChapters.getOrNull(chapterIndex)
+        // #2062 — a local copy that arrived after loadAndPlayBook (auto or
+        // manual download) is published by OfflineDownloads; pick it up at
+        // this resolution boundary so next/seek/auto-advance never sends the
+        // stale remote URL to the engine.
+        val track = queued?.track?.let { queuedTrack ->
+            val bookId = _playerState.value.currentBook?.id
+            val freshPath = bookId?.let { LocalCopyFreshness.pathFor(it, queuedTrack.id) }
+            if (freshPath != null && SmartRetryPolicy.localFileReady(freshPath) &&
+                (queuedTrack.localFilePath != freshPath || !queuedTrack.isDownloaded)) {
+                val refreshed = queuedTrack.copy(localFilePath = freshPath, isDownloaded = true)
+                playableChapters = playableChapters.mapIndexed { index, pair ->
+                    if (index == chapterIndex && pair.track?.id == queuedTrack.id) {
+                        pair.copy(track = refreshed)
+                    } else {
+                        pair
+                    }
+                }
+                refreshed
+            } else {
+                queuedTrack
+            }
+        }
+        val chapterSourceId = queued?.sourceId
             ?: sourceIdForUrl(_playerState.value.currentBook?.sourceUrl.orEmpty())
 
         // #1722 — only 4read's audio hosts receive the session cookie; keep

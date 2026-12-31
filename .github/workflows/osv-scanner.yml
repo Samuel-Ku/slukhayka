@@ -14,17 +14,6 @@ name: OSV vulnerability scan
 on:
   pull_request:
     branches: [main, "release/**", "feat/**"]
-    paths:
-      - "**/package-lock.json"
-      - "**/requirements.txt"
-      - "**/gradle.lockfile"
-      - "gradle/**"
-      - "build.gradle.kts"
-      - "settings.gradle.kts"
-      - "app/build.gradle.kts"
-      - "app/libs/**"
-      - "scripts/osv-dependencies.py"
-      - ".github/workflows/osv-scanner.yml"
   push:
     branches: [main, "release/**"]
   schedule:
@@ -39,11 +28,38 @@ permissions:
   contents: read
 
 jobs:
+  # Keep the workflow visible to required checks even on unrelated PRs.
+  pr-paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.paths.outputs.relevant }}
+    steps:
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
+        id: paths
+        with:
+          filters: |
+            relevant:
+              - "**/package-lock.json"
+              - "**/requirements.txt"
+              - "**/gradle.lockfile"
+              - "gradle/**"
+              - "build.gradle.kts"
+              - "settings.gradle.kts"
+              - "app/build.gradle.kts"
+              - "app/libs/**"
+              - "scripts/osv-dependencies.py"
+              - ".github/workflows/osv-scanner.yml"
+
   # Lockfiles OSV-Scanner understands natively (npm, Python, Gradle lockfiles).
   scan-pr-lockfiles:
     name: Scan PR lockfiles
-    if: github.event_name == 'pull_request'
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.8.1
+    needs: pr-paths
+    if: needs.pr-paths.outputs.relevant == 'true'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
     permissions:
       actions: read
       contents: read
@@ -53,23 +69,24 @@ jobs:
   # both sides of the PR and fail only when the PR adds a Maven vulnerability.
   scan-pr-gradle:
     name: Scan PR Android dependencies
-    if: github.event_name == 'pull_request'
+    needs: pr-paths
+    if: needs.pr-paths.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
-      actions: read
       contents: read
-      security-events: write
+    outputs:
+      report: ${{ steps.report.outputs.artifact-id }}
     steps:
       - name: Checkout base
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
           persist-credentials: false
 
       - name: Checkout pull request
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: head
@@ -91,21 +108,21 @@ jobs:
 
       - name: Setup JDK 21 (Temurin)
         if: steps.changes.outputs.gradle == 'true'
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Setup Gradle
         if: steps.changes.outputs.gradle == 'true'
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: wrapper
           cache-read-only: true
 
       - name: Setup Android SDK
         if: steps.changes.outputs.gradle == 'true'
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: "platforms;android-36.1 build-tools;36.0.0 platform-tools"
 
@@ -119,7 +136,7 @@ jobs:
 
       - name: Scan base Android dependencies
         if: steps.changes.outputs.gradle == 'true'
-        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             --format=json
@@ -128,7 +145,7 @@ jobs:
 
       - name: Scan pull request Android dependencies
         if: steps.changes.outputs.gradle == 'true'
-        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             --format=json
@@ -137,7 +154,7 @@ jobs:
 
       - name: Report new Android vulnerabilities
         if: steps.changes.outputs.gradle == 'true'
-        uses: google/osv-scanner-action/osv-reporter-action@v2.8.1
+        uses: google/osv-scanner-action/osv-reporter-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             --output=results.sarif
@@ -146,9 +163,33 @@ jobs:
             --gh-annotations=true
             --fail-on-vuln=true
 
+      - name: Preserve the report even if the previous step failed
+        id: report
+        if: ${{ !cancelled() && steps.changes.outputs.gradle == 'true' && hashFiles('results.sarif') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-report-${{ github.run_attempt }}
+          path: results.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  # Never run PR code in the job with write access.
+  publish-android-report:
+    needs: scan-pr-gradle
+    if: ${{ !cancelled() && needs.scan-pr-gradle.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.scan-pr-gradle.outputs.report }}
+          merge-multiple: true
       - name: Upload Android findings to code scanning
-        if: ${{ !cancelled() && steps.changes.outputs.gradle == 'true' }}
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: results.sarif
           category: osv-gradle-pr
@@ -162,23 +203,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup JDK 21 (Temurin)
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: wrapper
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: "platforms;android-36.1 build-tools;36.0.0 platform-tools"
 
@@ -186,7 +227,7 @@ jobs:
         run: python3 scripts/osv-dependencies.py --root . --output osv-deps.json
 
       - name: Upload resolved dependency lockfile
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: osv-gradle-dependencies
           path: osv-deps.json
@@ -197,7 +238,7 @@ jobs:
     name: Scan all dependencies
     needs: resolve-full-dependencies
     if: github.event_name != 'pull_request'
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.8.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
     with:
       download-artifact: osv-gradle-dependencies
       scan-args: |-

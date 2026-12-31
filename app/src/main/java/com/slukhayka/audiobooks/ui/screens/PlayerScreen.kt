@@ -1979,6 +1979,7 @@ private fun DualProgress(
     } ?: if (bookListeningTime.totalSeconds == null || bookListeningTime.hasUnknownChapterDurations) {
         unknownDuration
     } else null
+    val compactTypography = LocalDensity.current.fontScale >= 1.5f
     val bookTimeDescription = if (bookRemainingLabel == null ||
         bookRemainingLabel == bookTimeDescriptionBase
     ) {
@@ -2027,7 +2028,7 @@ private fun DualProgress(
             BookProgressLine(
                 modifier = Modifier.weight(1f),
                 caption = bookCaption,
-                remainingLabel = bookRemainingLabel,
+                remainingLabel = bookRemainingLabel.takeUnless { compactTypography },
                 progress = progress,
                 positionLabel = bookPositionLabel,
                 timeDescription = bookTimeDescription,
@@ -2199,6 +2200,8 @@ private fun BookProgressLine(
                 text = caption,
                 style = PaperInkType.Meta,
                 color = MaterialTheme.colorScheme.tertiary,
+                maxLines = if (LocalDensity.current.fontScale >= 1.5f) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("book_progress_caption").semantics { hideFromAccessibility() },
             )
             remainingLabel?.let { label ->

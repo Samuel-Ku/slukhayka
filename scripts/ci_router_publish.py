@@ -52,7 +52,7 @@ def _matches(data, fields):
     return all(key in data and type(data[key]) is type(value) and data[key] == value for key, value in fields.items())
 
 
-def _private_run(fetch, private_id, scope):
+def _private_run(fetch, private_id, scope, private_sha):
     base = f"runs/{private_id}"
     run = json.loads(fetch(base))
     repo = {"id": PRIVATE_ID, "full_name": PRIVATE, "private": True}
@@ -65,7 +65,7 @@ def _private_run(fetch, private_id, scope):
         })
         and all(_matches(run[key], repo) for key in ("repository", "head_repository"))
         and all(_matches(run[key], {"login": _OWNER}) for key in ("actor", "triggering_actor"))
-        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"])
+        and run["head_sha"] == private_sha
     ):
         raise ValueError("private run provenance mismatch")
 
@@ -119,9 +119,10 @@ def _write_zip(path, files):
             archive.writestr(ZipInfo(name), body, compress_type=ZIP_DEFLATED)
 
 
-def prepare(public_run, private_run, merge, inventory, output, *, fetch=fetch_private):
+def prepare(public_run, private_run, merge, inventory, output, *, private_sha, fetch=fetch_private):
     """Populate output only after the entire bundle passes validation."""
-    if len(inventory) > 65536 or not re.fullmatch(r"[0-9a-f]{40}", merge):
+    if (len(inventory) > 65536 or not re.fullmatch(r"[0-9a-f]{40}", merge)
+            or not re.fullmatch(r"[0-9a-f]{40}", private_sha)):
         raise ValueError("invalid publisher scope")
     classes = tuple(inventory.removesuffix("\n").split("\n"))
     scope = JvmReceiptScope(merge, _id(public_run), 1, _GROUP, classes, True)
@@ -130,7 +131,7 @@ def prepare(public_run, private_run, merge, inventory, output, *, fetch=fetch_pr
         raise ValueError("expected a sorted class inventory")
     sdk36_classes(scope)
 
-    backing_sha = _private_run(fetch, private_id, scope)
+    backing_sha = _private_run(fetch, private_id, scope, private_sha)
     _private_job(fetch, private_id, backing_sha)
     artifacts = _artifacts(fetch, private_id, backing_sha)
     xml_paths = {f"TEST-{name}.xml": name for name in classes}
@@ -138,7 +139,7 @@ def prepare(public_run, private_run, merge, inventory, output, *, fetch=fetch_pr
     kover = _download(fetch, artifacts[_KOVER], {_IC})
     workers = _download(fetch, artifacts[_WORKER], {_WORKER_FILE})
     # Artifact metadata identifies the run but does not identify its attempt.
-    if _private_run(fetch, private_id, scope) != backing_sha:
+    if _private_run(fetch, private_id, scope, private_sha) != backing_sha:
         raise ValueError("private run changed during transfer")
     reports = {
         _JUNIT: {f"testDebugUnitTest/{path}": sanitize_junit(body, xml_paths[path]) for path, body in junit.items()},
@@ -169,7 +170,10 @@ def main():
     try:
         if not os.environ.get("GH_TOKEN"):
             raise ValueError("missing private Actions credential")
-        prepare(os.environ["PUBLIC_RUN"], os.environ["PRIVATE_RUN"], os.environ["MERGE"], os.environ["CLASSES"], args.output)
+        prepare(
+            os.environ["PUBLIC_RUN"], os.environ["PRIVATE_RUN"], os.environ["MERGE"],
+            os.environ["CLASSES"], args.output, private_sha=os.environ["ROUTER_JVM_PRIVATE_SHA"],
+        )
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(f"SDK 36 publisher rejected the private evidence ({type(error).__name__}).", file=sys.stderr)
         return 1

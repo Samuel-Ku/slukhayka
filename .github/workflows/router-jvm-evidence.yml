@@ -47,6 +47,7 @@ jobs:
           GH_TOKEN: ${{ secrets.ROUTER_PRIVATE_ACTIONS_READ }}
           PUBLIC_RUN: ${{ inputs.public-run }}
           PRIVATE_RUN: ${{ inputs.private-run }}
+          ROUTER_JVM_PRIVATE_SHA: ${{ vars.ROUTER_JVM_PRIVATE_SHA }}
           MERGE: ${{ inputs.merge }}
           CLASSES: ${{ inputs.classes }}
         run: python3 scripts/ci_router_publish.py --output "$RUNNER_TEMP/router-jvm-publish"

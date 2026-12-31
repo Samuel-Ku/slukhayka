@@ -102,7 +102,14 @@ class Publisher(unittest.TestCase):
     def publish(self, classes=PROBE + "\n", *, fetch=None):
         import ci_router_publish
 
-        ci_router_publish.prepare("123", "456", MERGE, classes, self.output, fetch=fetch or self.fetch)
+        ci_router_publish.prepare("123", "456", MERGE, classes, self.output, private_sha=PRIVATE_SHA, fetch=fetch or self.fetch)
+
+    def test_unapproved_private_workflow_revision_is_rejected(self):
+        self.run["head_sha"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            self.publish()
+        self.assertEqual(self.calls, [RUN])
+        self.assertFalse(self.output.exists())
 
     def test_publishes_only_sanitized_archives_and_bound_receipt(self):
         self.publish()

@@ -122,7 +122,7 @@ class ReceiverTest(unittest.TestCase):
 
     def test_accepts_the_carrier_created_by_the_protected_publisher(self):
         from ci_router_publish import prepare
-        from scripts.tests.test_ci_router_publish import JUNIT, KOVER, Publisher, coverage
+        from scripts.tests.test_ci_router_publish import JUNIT, KOVER, PRIVATE_SHA, Publisher, coverage
 
         private = Publisher()
         private.setUp()
@@ -135,7 +135,7 @@ class ReceiverTest(unittest.TestCase):
         private.supply(42, KOVER, archive_bytes({"native-sdk36.ic": coverage()}))
         prepare(
             str(self.scope.run_id), "456", self.scope.merge_sha,
-            "\n".join(sorted(self.scope.classes)) + "\n", private.output, fetch=private.fetch,
+            "\n".join(sorted(self.scope.classes)) + "\n", private.output, private_sha=PRIVATE_SHA, fetch=private.fetch,
         )
         receipt = json.loads((private.output / "sdk36-receipt" / "receipt.json").read_bytes())
         self.status["description"] = receipt["description"]

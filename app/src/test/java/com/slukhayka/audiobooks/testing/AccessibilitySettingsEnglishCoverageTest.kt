@@ -97,6 +97,8 @@ class AccessibilitySettingsEnglishCoverageTest {
             "crash_reporting_prompt_body",
             "crash_reporting_allow",
             "crash_reporting_switch_title",
+            "download_manager_auto_next_title",
+            "download_manager_auto_next_description",
             "download_manager_queue_heading",
             "download_manager_status_downloading",
             "download_manager_remove_message",

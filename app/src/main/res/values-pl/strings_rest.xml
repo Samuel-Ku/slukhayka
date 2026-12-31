@@ -167,6 +167,8 @@
     <string name="download_action_cancel">Anuluj</string>
     <string name="download_action_continue">Kontynuuj</string>
     <string name="download_action_pause">Pauza</string>
+    <string name="download_manager_auto_next_description">Po włączeniu podczas słuchania pobierany jest tylko następny rozdział bieżącego nagrania przez Wi‑Fi. Dane komórkowe, sieci z limitem i ręczne pobieranie pozostają bez zmian.</string>
+    <string name="download_manager_auto_next_title">Następny rozdział przez Wi‑Fi</string>
     <string name="download_manager_cancel">Anuluj</string>
     <string name="download_manager_cancel_description">Anuluj pobieranie. Pobrane pliki pozostaną na urządzeniu.</string>
     <string name="download_manager_continue">Kontynuuj</string>

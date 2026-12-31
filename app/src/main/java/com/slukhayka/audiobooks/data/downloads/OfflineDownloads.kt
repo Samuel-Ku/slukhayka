@@ -18,6 +18,8 @@ import com.slukhayka.audiobooks.data.source.downloadPermittedFor
 import com.slukhayka.audiobooks.data.db.DownloadState
 import com.slukhayka.audiobooks.data.imports.LibraryImport
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CoroutineDispatcher
@@ -215,6 +218,7 @@ class OfflineDownloads(
 
     /** Continues only the persisted 4read queue after explicit WebView recovery. */
     suspend fun resumePendingBrowserRefresh(bookId: String): OfflineDownloadResult? {
+        cancelAutoDownload()
         val queue = pendingBrowserRefresh(bookId) ?: return null
         if (!queue.recoveryConfirmed) {
             return OfflineDownloadResult(
@@ -267,6 +271,36 @@ class OfflineDownloads(
 
     // #394 — active download jobs per bookId, for pause / cancel.
     private val _activeDownloadJobs = MutableStateFlow<Map<String, Job>>(emptyMap())
+
+    // #2062 — the separate auto next-chapter job never enters the manual
+    // queue map, so manual pause/cancel state stays untouched; it does occupy
+    // the one-download slot and yields when a manual download starts.
+    private data class AutoDownloadHandle(
+        val bookId: String,
+        val chapterId: String,
+        val job: Job
+    )
+    private var activeAutoDownload: AutoDownloadHandle? = null
+    private val autoDownloadLock = Any()
+
+    private fun hasActiveManualJob(): Boolean =
+        _activeDownloadJobs.value.values.any { it.isActive }
+
+    /** A manual download start yields the separate auto next-chapter job. */
+    fun cancelAutoDownload() {
+        synchronized(autoDownloadLock) { activeAutoDownload?.job?.cancel() }
+    }
+
+    private fun cancelAutoDownloadForBook(bookId: String): Job? =
+        synchronized(autoDownloadLock) {
+            val active = activeAutoDownload
+            if (active != null && active.bookId == bookId) {
+                active.job.cancel()
+                active.job
+            } else {
+                null
+            }
+        }
 
     /**
      * #394 — Register an externally-launched download job. The ViewModel calls
@@ -345,16 +379,63 @@ class OfflineDownloads(
         return@withContext estimate
     }
 
-    suspend fun downloadAudiobookOffline(bookId: String): OfflineDownloadResult =
-        downloadAudiobookOffline(bookId, requestedChapterIds = null)
+    suspend fun downloadAudiobookOffline(bookId: String): OfflineDownloadResult {
+        cancelAutoDownload()
+        return downloadAudiobookOffline(bookId, requestedChapterIds = null)
+    }
 
     /**
      * #396 — downloads ONLY the selected chapters (by chapter id) through the
      * same pipeline (URL/hash dedup, pacing, private route). A repeated call
      * with other ids adds them without re-downloading finished Source Tracks.
      */
-    suspend fun downloadSelectedChapters(bookId: String, chapterIds: Set<String>): OfflineDownloadResult =
-        downloadAudiobookOffline(bookId, requestedChapterIds = chapterIds)
+    suspend fun downloadSelectedChapters(bookId: String, chapterIds: Set<String>): OfflineDownloadResult {
+        cancelAutoDownload()
+        return downloadAudiobookOffline(bookId, requestedChapterIds = chapterIds)
+    }
+
+    /**
+     * #2062 — voluntary next-chapter auto-download seam. It launches on its
+     * own slot and yields to every manual download; [eligible] is checked at
+     * the trigger and again at the actual start and before the request.
+     */
+    fun triggerNextChapterAutoDownload(
+        bookId: String,
+        chapterId: String,
+        scope: CoroutineScope,
+        eligible: () -> Boolean
+    ): Job? {
+        if (bookId.isBlank() || chapterId.isBlank() || !eligible()) return null
+        synchronized(autoDownloadLock) {
+            val current = activeAutoDownload
+            if (current != null && current.job.isActive) {
+                if (current.bookId == bookId && current.chapterId == chapterId) return null
+                current.job.cancel()
+            }
+            val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                try {
+                    downloadAudiobookOffline(
+                        bookId,
+                        requestedChapterIds = setOf(chapterId),
+                        autoMode = true,
+                        autoEligibility = eligible
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("OfflineDownloads", "auto next chapter failed: ${failure.message}")
+                }
+            }
+            activeAutoDownload = AutoDownloadHandle(bookId, chapterId, job)
+            job.invokeOnCompletion {
+                synchronized(autoDownloadLock) {
+                    if (activeAutoDownload?.job === job) activeAutoDownload = null
+                }
+            }
+            job.start()
+            return job
+        }
+    }
 
     // A bounded cancel can unregister a socket read before it actually exits.
     // Count the writers themselves, including any superseded generation.
@@ -363,14 +444,16 @@ class OfflineDownloads(
 
     private suspend fun downloadAudiobookOffline(
         bookId: String,
-        requestedChapterIds: Set<String>?
+        requestedChapterIds: Set<String>?,
+        autoMode: Boolean = false,
+        autoEligibility: (() -> Boolean)? = null
     ): OfflineDownloadResult {
         synchronized(writers) {
             if (bookId in removing) return OfflineDownloadResult(0, 0)
             writers[bookId] = (writers[bookId] ?: 0) + 1
         }
         try {
-            return writeOfflineDownload(bookId, requestedChapterIds)
+            return writeOfflineDownload(bookId, requestedChapterIds, autoMode, autoEligibility)
         } finally {
             synchronized(writers) {
                 val left = writers.getValue(bookId) - 1
@@ -381,9 +464,25 @@ class OfflineDownloads(
 
     private suspend fun writeOfflineDownload(
         bookId: String,
-        requestedChapterIds: Set<String>?
+        requestedChapterIds: Set<String>?,
+        autoMode: Boolean = false,
+        autoEligibility: (() -> Boolean)? = null
     ): OfflineDownloadResult {
         val streamOnlyBook = dao.getAudiobookById(bookId)
+        fun autoEligibleNow(): Boolean = autoEligibility?.invoke() == true
+        fun ensureAutoEligible() {
+            if (autoMode && !autoEligibleNow()) throw CancellationException("Auto download ineligible")
+        }
+        if (autoMode) {
+            if (!autoEligibleNow() || hasActiveManualJob()) return OfflineDownloadResult(0, 0)
+            if (streamOnlyBook == null) return OfflineDownloadResult(0, 0)
+            if (streamOnlyBook.downloadState == DownloadState.DOWNLOADING ||
+                streamOnlyBook.downloadState == DownloadState.PAUSED ||
+                hasPendingBrowserRefresh(bookId)
+            ) {
+                return OfflineDownloadResult(0, 0)
+            }
+        }
         // ADR-0037 — the refusal refuses the download up front, before any
         // pacing, fetch or file write. The pairing path below already
         // excludes refused sources; this early verdict makes the reason
@@ -439,6 +538,32 @@ class OfflineDownloads(
             Log.w("OfflineDownloads", "downloadAudiobookOffline refused: no download permission for $sourceId")
             return OfflineDownloadResult(0, 0)
         }
+        if (autoMode) {
+            val only = playable.singleOrNull() ?: return OfflineDownloadResult(0, 0)
+            if (requestedChapterIds?.size != 1 ||
+                sourceId == "local" ||
+                only.track?.url?.startsWith("http") != true ||
+                !sourceCatalog.isDownloadContentAllowed(only) ||
+                !autoEligibleNow() ||
+                hasActiveManualJob()
+            ) {
+                return OfflineDownloadResult(0, 0)
+            }
+            val currentBook = dao.getAudiobookById(bookId) ?: return OfflineDownloadResult(0, 0)
+            if (currentBook.downloadState == DownloadState.DOWNLOADING ||
+                currentBook.downloadState == DownloadState.PAUSED ||
+                hasPendingBrowserRefresh(bookId)
+            ) {
+                return OfflineDownloadResult(0, 0)
+            }
+            val existingPath = only.track?.localFilePath
+            if (only.track?.isDownloaded == true && existingPath != null) {
+                val existingFile = File(existingPath)
+                if (existingFile.isFile && existingFile.length() > READY_FILE_MIN_BYTES) {
+                    return OfflineDownloadResult(0, 0)
+                }
+            }
+        }
 
         // Phase 2.5 hotfix (SF-004 / SEC-008): the previous /sdcard fallback
         // was unreachable on Android 11+ scoped storage and would have failed
@@ -446,7 +571,9 @@ class OfflineDownloads(
         // Context, so fail loudly when it isn't there.
         val baseDir = resolveBaseDir() ?: run {
             Log.e("OfflineDownloads", "downloadAudiobookOffline called without Context; aborting")
-            dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0f, state = DownloadState.IDLE)
+            if (!autoMode) {
+                dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0f, state = DownloadState.IDLE)
+            }
             return OfflineDownloadResult(0, 0)
         }
         // Phase 2.5 hotfix (HI-002 / PERF-015): the cache size reader and
@@ -462,6 +589,7 @@ class OfflineDownloads(
         // #507 — this run owns terminal state only while its generation is
         // current; pause/cancel/restart bump the counter first.
         currentCoroutineContext().ensureActive()
+        if (autoMode && !autoEligibleNow()) return OfflineDownloadResult(0, 0)
         val generation = nextGeneration(bookId)
         suspend fun ensureCurrentRun() {
             currentCoroutineContext().ensureActive()
@@ -491,7 +619,9 @@ class OfflineDownloads(
         val estimatedTotalBytes = estimated.totalBytes
         val isApproximate = estimated.isApproximate
         val downloadedBytes = AtomicLong(0)
-        _downloadBytesProgress.value = _downloadBytesProgress.value + (bookId to DownloadBytesProgress(0, total, 0, estimatedTotalBytes, isApproximate))
+        if (!autoMode) {
+            _downloadBytesProgress.value = _downloadBytesProgress.value + (bookId to DownloadBytesProgress(0, total, 0, estimatedTotalBytes, isApproximate))
+        }
 
         // #531 — the cross-source resume rule, evaluated BEFORE any file write.
         // A ready file is addressed by Edition + chapter (never by the source
@@ -519,16 +649,20 @@ class OfflineDownloads(
                 "downloadAudiobookOffline paused: chapter mapping spans ${editionIds.size} " +
                     "editions for bookId=$bookId"
             )
-            dao.updateDownloadStateWithState(
-                bookId,
-                isDownloaded = false,
-                progress = 0f,
-                state = DownloadState.PAUSED
-            )
+            if (!autoMode) {
+                dao.updateDownloadStateWithState(
+                    bookId,
+                    isDownloaded = false,
+                    progress = 0f,
+                    state = DownloadState.PAUSED
+                )
+            }
             return OfflineDownloadResult(0, 0)
         }
 
-        dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0f, state = DownloadState.DOWNLOADING)
+        if (!autoMode) {
+            dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0f, state = DownloadState.DOWNLOADING)
+        }
 
         try {
             coroutineScope {
@@ -549,6 +683,7 @@ class OfflineDownloads(
                             val track = playableChapter.track
                             val targetFile = File(audioDir, "${chapter.id}.mp3")
                             ensureCurrentRun()
+                            ensureAutoEligible()
                             val tempFile = File(audioDir, "${chapter.id}.mp3.${downloadSessionId}.${generation}.tmp")
                             var chapterOk = false
                             var publishedFreshBytes = false
@@ -564,11 +699,13 @@ class OfflineDownloads(
                             if (sourceId == "4read" && browserRefreshRequired.get() == 1) {
                                 browserPendingChapterIds += chapter.id
                                 ensureCurrentRun()
-                                dao.updateDownloadState(
-                                    bookId,
-                                    isDownloaded = false,
-                                    progress = readyCount.get().toFloat() / total
-                                )
+                                if (!autoMode) {
+                                    dao.updateDownloadState(
+                                        bookId,
+                                        isDownloaded = false,
+                                        progress = readyCount.get().toFloat() / total
+                                    )
+                                }
                                 return@withPermit
                             }
 
@@ -645,6 +782,7 @@ class OfflineDownloads(
                                             // Consent can expire or be withdrawn while pacing suspends.
                                             // Do not open even a Range request after that point.
                                             ensureCurrentRun()
+                                            ensureAutoEligible()
                                             ensureDownloadPermitted(trackSourceId, playableChapter)
                                             val headers = headersFor(trackSourceId, streamUrl, cookieProvider())
                                             // #387: a kept partial resumes through Range —
@@ -688,6 +826,7 @@ class OfflineDownloads(
                                                     } else {
                                                         try { tempFile.delete() } catch (_: Exception) {}
                                                         resumeFrom = 0
+                                                        ensureAutoEligible()
                                                         ensureDownloadPermitted(trackSourceId, playableChapter)
                                                         response = fetcher.getSizedStreamResult(streamUrl, headers)
                                                     }
@@ -910,22 +1049,24 @@ class OfflineDownloads(
                                 else -> readyCount.get()
                             }
                             val currentProgress = ready.toFloat() / total
-                            _downloadBytesProgress.value = _downloadBytesProgress.value + (
-                                bookId to DownloadBytesProgress(
-                                    completedChapters = ready,
-                                    totalChapters = total,
-                                    downloadedBytes = downloadedBytes.get(),
-                                    totalBytes = estimatedTotalBytes,
-                                    isApproximate = isApproximate
-                                )
-                                )
                             ensureCurrentRun()
-                            dao.updateDownloadStateWithState(
-                                bookId,
-                                isDownloaded = false,
-                                progress = currentProgress,
-                                state = DownloadState.DOWNLOADING
-                            )
+                            if (!autoMode) {
+                                _downloadBytesProgress.value = _downloadBytesProgress.value + (
+                                    bookId to DownloadBytesProgress(
+                                        completedChapters = ready,
+                                        totalChapters = total,
+                                        downloadedBytes = downloadedBytes.get(),
+                                        totalBytes = estimatedTotalBytes,
+                                        isApproximate = isApproximate
+                                    )
+                                    )
+                                dao.updateDownloadStateWithState(
+                                    bookId,
+                                    isDownloaded = false,
+                                    progress = currentProgress,
+                                    state = DownloadState.DOWNLOADING
+                                )
+                            }
                         }
                     }
                 }
@@ -963,14 +1104,16 @@ class OfflineDownloads(
             // the book fully downloaded if totalSuccess == total.
             val allOk = totalSuccess == total
             val needsBrowserRefresh = browserRefreshRequired.get() == 1
-            if (needsBrowserRefresh) {
-                markPendingBrowserRefresh(
-                    bookId = bookId,
-                    failedChapterIds = browserFailedChapterIds,
-                    pendingChapterIds = browserPendingChapterIds
-                )
-            } else if (allOk) {
-                clearPendingBrowserRefresh(bookId)
+            if (!autoMode) {
+                if (needsBrowserRefresh) {
+                    markPendingBrowserRefresh(
+                        bookId = bookId,
+                        failedChapterIds = browserFailedChapterIds,
+                        pendingChapterIds = browserPendingChapterIds
+                    )
+                } else if (allOk) {
+                    clearPendingBrowserRefresh(bookId)
+                }
             }
             // But also need to consider already-existing files that were not counted
             // as success in this run? Actually they were counted as success (chapterOk true and successCount incremented).
@@ -982,14 +1125,25 @@ class OfflineDownloads(
                 allChapters.count { it.track?.id in readyIds }
             }
             if (isCurrentGeneration(bookId, generation)) {
-                dao.updateDownloadStateWithState(
-                    bookId,
-                    isDownloaded = downloaded == allChapters.size,
-                    progress = downloaded.toFloat() / allChapters.size,
-                    state = if (needsBrowserRefresh) DownloadState.PAUSED else DownloadState.IDLE
-                )
-                // #392 — clear bytes progress for this book after finish
-                _downloadBytesProgress.value = _downloadBytesProgress.value - bookId
+                if (autoMode) {
+                    // Auto only owns the tracks it fetched; leave the manual
+                    // queue's state field untouched while keeping the aggregate
+                    // offline progress honest.
+                    dao.updateDownloadState(
+                        bookId,
+                        isDownloaded = downloaded == allChapters.size,
+                        progress = downloaded.toFloat() / allChapters.size
+                    )
+                } else {
+                    dao.updateDownloadStateWithState(
+                        bookId,
+                        isDownloaded = downloaded == allChapters.size,
+                        progress = downloaded.toFloat() / allChapters.size,
+                        state = if (needsBrowserRefresh) DownloadState.PAUSED else DownloadState.IDLE
+                    )
+                    // #392 — clear bytes progress for this book after finish
+                    _downloadBytesProgress.value = _downloadBytesProgress.value - bookId
+                }
             }
             // A stale generation writes nothing — a restarted queue owns the
             // terminal state. (Deliberately silent: this path runs in
@@ -1013,7 +1167,7 @@ class OfflineDownloads(
             // with honest progress so the next run resumes the missing
             // chapters. A stale generation writes nothing — a restarted
             // queue owns the terminal state.
-            if (isCurrentGeneration(bookId, generation)) {
+            if (!autoMode && isCurrentGeneration(bookId, generation)) {
                 dao.updateDownloadStateWithState(
                     bookId,
                     isDownloaded = false,
@@ -1044,6 +1198,7 @@ class OfflineDownloads(
         // so it still writes its honest PAUSED; the explicit write below
         // re-affirms only while no newer queue took over meanwhile.
         val generation = nextGeneration(bookId)
+        val autoJob = cancelAutoDownloadForBook(bookId)
         val job = _activeDownloadJobs.value[bookId]
         if (job != null && job.isActive) {
             // Cancel the active download coroutine.
@@ -1055,6 +1210,11 @@ class OfflineDownloads(
                 kotlinx.coroutines.withTimeoutOrNull(5_000) { job.join() }
             } catch (_: Exception) {}
             unregisterDownloadJob(bookId, job)
+        }
+        if (autoJob != null) {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { autoJob.join() }
+            } catch (_: Exception) {}
         }
 
         // Clean up temp files of in-progress chapters (always, even without
@@ -1085,6 +1245,7 @@ class OfflineDownloads(
     suspend fun continueDownload(bookId: String): OfflineDownloadResult {
         val entry = dao.getAudiobookById(bookId) ?: return OfflineDownloadResult(0, 0)
         if (entry.downloadState != DownloadState.PAUSED) return OfflineDownloadResult(0, 0)
+        cancelAutoDownload()
         // Resume the download — downloadAudiobookOffline already skips chapters
         // whose targetFile exists and is valid (>100 bytes), so calling it again
         // effectively downloads only the missing chapters.
@@ -1108,6 +1269,7 @@ class OfflineDownloads(
         // this cancel is still the newest intent.
         val generation = nextGeneration(bookId)
         // Cancel active download if any (bounded wait — see pauseDownload).
+        val autoJob = cancelAutoDownloadForBook(bookId)
         val job = _activeDownloadJobs.value[bookId]
         if (job != null && job.isActive) {
             job.cancel()
@@ -1116,6 +1278,11 @@ class OfflineDownloads(
             } catch (_: Exception) {}
         }
         if (job != null) unregisterDownloadJob(bookId, job)
+        if (autoJob != null) {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { autoJob.join() }
+            } catch (_: Exception) {}
+        }
 
         // Delete only temp files of in-progress chapters; completed copies
         // stay so the next run downloads just the missing chapters.
@@ -1257,11 +1424,21 @@ class OfflineDownloads(
      */
     fun isDownloading(bookId: String): Boolean {
         val job = _activeDownloadJobs.value[bookId]
-        return job != null && job.isActive
+        if (job != null && job.isActive) return true
+        return synchronized(autoDownloadLock) {
+            val auto = activeAutoDownload
+            auto != null && auto.bookId == bookId && auto.job.isActive
+        }
     }
 
     /** One download at a time is the UI contract; notification actions honour it too. */
-    fun hasActiveDownload(): Boolean = _activeDownloadJobs.value.values.any { it.isActive }
+    fun hasActiveDownload(): Boolean =
+        hasActiveManualJob() || synchronized(autoDownloadLock) {
+            activeAutoDownload?.job?.isActive == true
+        }
+
+    /** Whether a user-started queue is active (auto work is separate). */
+    fun hasActiveManualDownload(): Boolean = hasActiveManualJob()
 
     /**
      * Whether a download is paused for the given bookId.
@@ -1499,6 +1676,7 @@ class OfflineDownloads(
      * other download, because those tracks really were downloads.
      */
     suspend fun clearAllAudioCache() {
+        cancelAutoDownload()
         val baseDir = resolveBaseDir()
         withContext(Dispatchers.IO) {
             sharedAudioOwnership.withLock {

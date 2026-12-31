@@ -678,10 +678,13 @@ fun LibraryScreen(
                             )
                         }
 
-                        libraryProjection.shownBooks.isEmpty() -> EmptyState(
-                            icon = PaperInkIcons.Search,
+                        libraryProjection.shownBooks.isEmpty() -> EmptyStatePanel(
+                            // #1888 — an empty result is an absence, not a
+                            // decorative Search glyph. #1979's visible reset in
+                            // LibraryResultsSummary stays its one clear path.
                             title = stringResource(R.string.lib_no_results_title),
-                            body = stringResource(R.string.lib_no_results_body)
+                            body = stringResource(R.string.lib_no_results_body),
+                            modifier = Modifier.weight(1f).fillMaxWidth()
                         )
 
                         // #1206 — the book area is `LibraryBookGrid`, the same

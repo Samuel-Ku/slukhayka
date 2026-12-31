@@ -37,6 +37,14 @@ class FakePlayerEngine(
 
     private var playbackState: Int = Player.STATE_IDLE
     private var playing: Boolean = false
+    /**
+     * Media3 keeps `playWhenReady` (the user's armed intent) separate from
+     * `isPlaying` (sound actually rendering). A transient audio focus loss
+     * suppresses playback while `playWhenReady` stays armed, so the player
+     * resumes when the call ends; a manual pause clears `playWhenReady`.
+     */
+    private var playWhenReady: Boolean = false
+    private var focusSuppressed: Boolean = false
     private var positionMs: Long = 0L
     private var durationMs: Long = initialDurationMs
     private var volume: Float = 1.0f
@@ -107,6 +115,46 @@ class FakePlayerEngine(
         listeners.toList().forEach { it.onPlayWhenReadyChanged(playWhenReady, reason) }
     }
 
+    /**
+     * A phone call takes transient audio focus while playback is armed.
+     *
+     * Mirrors ExoPlayer 1.3.1's `AudioFocusManager` /
+     * `PLAYER_COMMAND_WAIT_FOR_CALLBACK`: suppression pauses rendering but
+     * leaves `playWhenReady` armed. Only suppression and `isPlaying` change —
+     * `playWhenReady` itself did not change, so Media3 emits no
+     * `onPlayWhenReadyChanged` callback here.
+     */
+    fun simulateAudioFocusLoss() {
+        if (!playWhenReady || focusSuppressed) return
+        focusSuppressed = true
+        playing = false
+        listeners.toList().forEach {
+            it.onPlaybackSuppressionReasonChanged(
+                Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+            )
+            it.onIsPlayingChanged(false)
+        }
+    }
+
+    /**
+     * The call ends and audio focus returns.
+     *
+     * Media3 issues `PLAY_WHEN_READY` on focus gain: playback resumes only if
+     * `playWhenReady` is still armed. A manual pause in between cleared it, so
+     * focus gain must not resurrect playback by itself.
+     */
+    fun simulateAudioFocusGain() {
+        if (!focusSuppressed) return
+        focusSuppressed = false
+        listeners.toList().forEach {
+            it.onPlaybackSuppressionReasonChanged(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+        }
+        if (playWhenReady) {
+            playing = playbackState == Player.STATE_READY
+            listeners.toList().forEach { it.onIsPlayingChanged(playing) }
+        }
+    }
+
     override fun setMediaItem(p0: MediaItem) {
         recordedMediaItems.add(p0)
     }
@@ -128,12 +176,22 @@ class FakePlayerEngine(
 
     override fun play() {
         playCount += 1
+        playWhenReady = true
         playing = true
     }
 
     override fun pause() {
         pauseCount += 1
+        val wasSuppressed = focusSuppressed
+        playWhenReady = false
+        focusSuppressed = false
         playing = false
+        if (wasSuppressed) {
+            listeners.toList().forEach {
+                it.onPlaybackSuppressionReasonChanged(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+                it.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }
+        }
     }
 
     override fun seekTo(p0: Long) {
@@ -175,12 +233,16 @@ class FakePlayerEngine(
 
     override fun stop() {
         stopCount += 1
+        playWhenReady = false
+        focusSuppressed = false
         playing = false
         playbackState = Player.STATE_IDLE
     }
 
     override fun release() {
         releaseCount += 1
+        playWhenReady = false
+        focusSuppressed = false
         playing = false
         playbackState = Player.STATE_IDLE
         listeners.clear()

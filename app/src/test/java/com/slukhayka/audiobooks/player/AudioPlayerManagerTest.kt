@@ -847,6 +847,53 @@ class AudioPlayerManagerTest {
         }
     }
 
+    /**
+     * #2063 — a phone call suppresses Media3 playback while leaving
+     * `playWhenReady` armed, so focus gain resumes an automatically
+     * suppressed stream. That is the control for the manual-pause test below:
+     * a fixture where focus gain could never resume anything would make the
+     * "still paused" assertion vacuous.
+     */
+    @Test
+    fun `automatic focus suppression resumes playback when audio focus returns`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        assertTrue(manager.playerState.value.isPlaying)
+
+        engine.simulateAudioFocusLoss()
+        assertFalse(engine.isPlaying)
+        assertFalse(manager.playerState.value.isPlaying)
+
+        engine.simulateAudioFocusGain()
+        assertTrue(engine.isPlaying)
+    }
+
+    /**
+     * #2063 — a manual pause during a call disarms Media3's `playWhenReady`
+     * even though `isPlaying` is already false under focus suppression.
+     * Otherwise focus gain would resume the stream the listener paused.
+     */
+    @Test
+    fun `manual pause during a call is not cancelled when audio focus returns`() = playerTest { manager, factory ->
+        manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)
+        val engine = factory.current
+        engine.simulateReady(chapters[0].durationSeconds * MILLIS_PER_SECOND)
+        assertTrue(manager.playerState.value.isPlaying)
+
+        engine.simulateAudioFocusLoss()
+        assertFalse(engine.isPlaying)
+        assertFalse(manager.playerState.value.isPlaying)
+
+        manager.pause()
+        assertEquals("manual pause must reach the suppressed engine", 1, engine.pauseCount)
+        assertFalse(manager.playerState.value.isPlaying)
+
+        engine.simulateAudioFocusGain()
+        assertFalse("focus return must not resurrect a manual pause", engine.isPlaying)
+        assertFalse(manager.playerState.value.isPlaying)
+    }
+
     @Test
     fun `pause during rebuffer disarms the engine before ready`() = playerTest { manager, factory ->
         manager.loadAndPlayBook(book, chapters, playable = playable, autoPlay = true)

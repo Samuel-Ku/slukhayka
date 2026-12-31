@@ -41,6 +41,7 @@ if (!pureJvmOnly) {
 
 fun intProperty(name: String): Int? = providers.gradleProperty(name).orNull?.toIntOrNull()
 
+val sdk36PreflightXml = providers.gradleProperty("router.sdk36PreflightXml").orNull
 kover {
   reports {
     total {
@@ -66,13 +67,20 @@ kover {
 val coverageRequested =
   !System.getenv("CI").isNullOrEmpty() ||
     gradle.startParameter.taskNames.any { it.contains("kover", ignoreCase = true) }
-if (!coverageRequested) {
+// Kover excludes its test tasks and their default binary reports when
+// instrumentation is disabled. Preflight reads only the additional report.
+if (!coverageRequested || sdk36PreflightXml != null) {
   kover {
     currentProject {
       instrumentation {
         disabledForAll = true
       }
     }
+  }
+}
+if (sdk36PreflightXml != null) {
+  gradle.taskGraph.whenReady {
+    check(allTasks.none { it is Test }) { "SDK 36 Kover preflight must not run tests" }
   }
 }
 
@@ -655,11 +663,19 @@ tasks.register<Exec>("validateTestPartitions") {
 // to run the standard full test task as before.
 kover {
   reports {
-    total {
-      providers.gradleProperty("kover.additionalBinaryReportsDir").orNull?.let { reportsDir ->
-        additionalBinaryReports.addAll(
-          fileTree(reportsDir) { include("**/*.ic") },
-        )
+    providers.gradleProperty("kover.additionalBinaryReportsDir").orNull?.let { reportsDir ->
+      val binaryReports = fileTree(reportsDir) { include("**/*.ic") }
+      if (sdk36PreflightXml == null) {
+        total {
+          additionalBinaryReports.addAll(binaryReports)
+        }
+      } else {
+        // The SDK 36 tests instrument Debug. The preflight does not need
+        // compilation for Release or MinifiedDebug to read that report.
+        variant("debug") {
+          xml { xmlFile.set(file(sdk36PreflightXml)) }
+          additionalBinaryReports.addAll(binaryReports)
+        }
       }
     }
   }

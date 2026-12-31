@@ -16,7 +16,7 @@ _PROBE_CLASS = "com.slukhayka.audiobooks.data.metadata.StoredMetadataScrubRoomTe
 _FIXTURE_BYTES = 16 * 1024 * 1024
 
 
-def validate_sdk36_fixture(scope: JvmReceiptScope, reports: dict[str, Path]) -> None:
+def validate_sdk36_fixture(scope: JvmReceiptScope, reports: dict[str, Path]) -> dict[str, bytes]:
     """Raise ValueError for invalid evidence from already public-compatible fixtures.
 
     The JUnit ZIP contains only testDebugUnitTest/TEST-<class>.xml files.
@@ -32,13 +32,19 @@ def validate_sdk36_fixture(scope: JvmReceiptScope, reports: dict[str, Path]) -> 
         raise ValueError("fixture requires exactly the three SDK 36 artifacts")
 
     expected = {f"testDebugUnitTest/TEST-{name}.xml": name for name in classes}
-    for path, content in _read_fixture_zip(reports[junit], set(expected)).items():
+    suites = _read_fixture_zip(reports[junit], set(expected))
+    for path, content in suites.items():
         _check_suite(content, expected[path])
 
-    _read_fixture_zip(reports[kover], {"native-sdk36.ic"})
+    binary = _read_fixture_zip(reports[kover], {"native-sdk36.ic"})
     probe = _read_fixture_zip(reports[worker], {"test-worker-identities.tsv"})
     if not re.fullmatch(rb"[1-9][0-9]{0,18}\tsdk=36;sqlite=framework\n", probe["test-worker-identities.tsv"]):
         raise ValueError("fixture requires one SDK 36 framework SQLite worker row")
+    return {
+        **{f"test-results/{path}": content for path, content in suites.items()},
+        "kover/partition/native-sdk36.ic": binary["native-sdk36.ic"],
+        **probe,
+    }
 
 
 def sdk36_classes(scope: JvmReceiptScope) -> set[str]:

@@ -1,4 +1,4 @@
-"""Read-only receiver for the SDK 36 shard-zero shadow pilot."""
+"""Verify the SDK 36 shard-zero receipt and optionally stage its reports."""
 
 from datetime import datetime
 import hashlib
@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 from ci_router_evidence import read_report_zip, validate_sdk36_fixture
 from ci_router_receipt import REPOSITORY, JvmReceiptScope, jvm_receipt_description
@@ -103,7 +103,7 @@ def evidence_artifact(api, scope, publisher_id):
 
 
 def receive_sdk36(env, root, api):
-    """Verify a shadow sample. Every miss leaves the hosted shard authoritative."""
+    """Return reports only after validating their receipt and contents."""
     try:
         merge = env["GITHUB_SHA"]
         require(
@@ -146,10 +146,9 @@ def receive_sdk36(env, root, api):
                 path.write_bytes(data)
                 reports[path.stem] = path
             require(jvm_receipt_description(scope, reports) == description)
-            validate_sdk36_fixture(scope, reports)
-        return True
+            return validate_sdk36_fixture(scope, reports)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, StopIteration, subprocess.SubprocessError):
-        return False
+        return None
 
 
 def github_api(endpoint):
@@ -158,8 +157,23 @@ def github_api(endpoint):
     )
 
 
-if __name__ == "__main__":
-    if receive_sdk36(os.environ, Path.cwd(), github_api):
-        print("Verified SDK 36 shadow evidence. Hosted tests still run. Kover readability has not been verified.")
-    else:
+def main():
+    env = os.environ
+    reports = receive_sdk36(env, Path.cwd(), github_api)
+    if reports is None:
         print("No verified SDK 36 shadow evidence. Hosted tests still run.")
+    elif env.get("ROUTER_JVM_PILOT_MODE") == "accept":
+        stage = Path(mkdtemp(prefix="router-sdk36-candidate-", dir=env["RUNNER_TEMP"]))
+        for name, content in reports.items():
+            path = stage / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"candidate={stage}", file=output)
+        print("Verified SDK 36 receipt. Candidate staged for Kover preflight.")
+    else:
+        print("Verified SDK 36 shadow evidence. Hosted tests still run.")
+
+
+if __name__ == "__main__":
+    main()

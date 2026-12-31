@@ -637,9 +637,9 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
 
-      # Kover reads the IC only in the aggregate job. Until the receiver can
-      # validate it before acceptance, only the hosted test step supplies CI artifacts.
-      - name: Validate SDK 36 shadow evidence
+      # The receipt is frozen at runner start. Only accept mode stages files.
+      - name: Receive SDK 36 evidence
+        id: sdk36-receipt
         if: >-
           needs.classify.outputs.android == 'true' && matrix.id == 'room-native-sdk36' &&
           matrix.cohort == 'native-sdk36' && matrix.shard == '0' && matrix.shard-count == '2' &&
@@ -650,6 +650,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ROUTER_JVM_GROUP: ${{ matrix.id }}
           ROUTER_JVM_PILOT_MERGE: ${{ vars.ROUTER_JVM_PILOT_MERGE }}
+          ROUTER_JVM_PILOT_MODE: ${{ vars.ROUTER_JVM_PILOT_MODE }}
           JVM_SHARD_DURATIONS: ${{ fromJSON(needs.classify.outputs.jvm-shard-durations || '""') }}
         run: python3 scripts/ci_router_jvm_receiver.py
 
@@ -685,8 +686,23 @@ jobs:
           path: app/src/main/assets/models/e5
           key: e5-model-${{ hashFiles('scripts/e5-assets.sha256') }}
 
+      - name: Preflight SDK 36 candidate with Kover
+        id: sdk36-preflight
+        if: >-
+          vars.ROUTER_JVM_PILOT_MODE == 'accept' &&
+          steps.sdk36-receipt.outcome == 'success' && steps.sdk36-receipt.outputs.candidate != ''
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          ROUTER_JVM_PILOT_MERGE: ${{ vars.ROUTER_JVM_PILOT_MERGE }}
+          ROUTER_JVM_PILOT_MODE: ${{ vars.ROUTER_JVM_PILOT_MODE }}
+          ROUTER_JVM_CANDIDATE: ${{ steps.sdk36-receipt.outputs.candidate }}
+        run: python3 scripts/ci_router_kover_preflight.py
+
       - name: Cache Robolectric android-all jars
-        if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
+        if: >-
+          matrix.needs-robolectric && needs.classify.outputs.android == 'true' &&
+          (steps.sdk36-preflight.outcome != 'success' || steps.sdk36-preflight.outputs.reports == '')
         uses: actions/cache@v6
         with:
           # Every job prepares the same SDK set. Whichever finishes first
@@ -699,12 +715,16 @@ jobs:
             robolectric-androidall-v1-
 
       - name: Prepare offline Robolectric SDKs
-        if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
+        if: >-
+          matrix.needs-robolectric && needs.classify.outputs.android == 'true' &&
+          (steps.sdk36-preflight.outcome != 'success' || steps.sdk36-preflight.outputs.reports == '')
         timeout-minutes: 10
         run: bash .github/scripts/prepare-robolectric.sh
 
       - name: Run ${{ matrix.name }}
-        if: needs.classify.outputs.android == 'true'
+        if: >-
+          needs.classify.outputs.android == 'true' &&
+          (steps.sdk36-preflight.outcome != 'success' || steps.sdk36-preflight.outputs.reports == '')
         env:
           ROOM_COHORT: ${{ matrix.cohort }}
           ROOM_SHARD: ${{ matrix.shard }}
@@ -859,7 +879,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: worker-ids-${{ matrix.id }}
-          path: app/build/test-worker-identities.tsv
+          path: ${{ steps.sdk36-preflight.outcome == 'success' && steps.sdk36-preflight.outputs.reports != '' && format('{0}/test-worker-identities.tsv', steps.sdk36-preflight.outputs.reports) || 'app/build/test-worker-identities.tsv' }}
           if-no-files-found: error
           retention-days: 2
 
@@ -868,7 +888,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: kover-${{ matrix.id }}
-          path: app/build/kover/partition/
+          path: ${{ steps.sdk36-preflight.outcome == 'success' && steps.sdk36-preflight.outputs.reports != '' && format('{0}/kover/partition/', steps.sdk36-preflight.outputs.reports) || 'app/build/kover/partition/' }}
           if-no-files-found: error
           retention-days: 2
 
@@ -877,7 +897,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.id }}
-          path: app/build/test-results/
+          path: ${{ steps.sdk36-preflight.outcome == 'success' && steps.sdk36-preflight.outputs.reports != '' && format('{0}/test-results/', steps.sdk36-preflight.outputs.reports) || 'app/build/test-results/' }}
           if-no-files-found: warn
           retention-days: 14
 

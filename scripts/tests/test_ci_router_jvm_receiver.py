@@ -122,7 +122,7 @@ class ReceiverTest(unittest.TestCase):
 
     def test_accepts_the_carrier_created_by_the_protected_publisher(self):
         from ci_router_publish import prepare
-        from test_ci_router_publish import JUNIT, KOVER, Publisher, coverage
+        from scripts.tests.test_ci_router_publish import JUNIT, KOVER, Publisher, coverage
 
         private = Publisher()
         private.setUp()
@@ -146,7 +146,10 @@ class ReceiverTest(unittest.TestCase):
         self.artifact["size_in_bytes"] = len(outer)
         self.artifact["digest"] = "sha256:" + hashlib.sha256(outer).hexdigest()
         self.responses["actions/artifacts/555/zip"] = outer
-        self.assertTrue(self.receive())
+        received = self.receive()
+        self.assertEqual(len(self.scope.classes) + 2, len(received))
+        self.assertEqual(b"123\tsdk=36;sqlite=framework\n", received["test-worker-identities.tsv"])
+        self.assertTrue(received["kover/partition/native-sdk36.ic"])
         self.status["updated_at"] = START
         self.assertFalse(self.receive())
 
@@ -266,17 +269,28 @@ class ReceiverTest(unittest.TestCase):
                 self.assertFalse(self.receive())
                 self.archives[name] = original
 
-    def test_pilot_step_cannot_gate_hosted_execution_or_uploads(self):
+    def test_only_successfully_adopted_sdk36_reports_replace_hosted_outputs(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         matrix = workflow.split("\n  jvm-partitions:\n")[1].split("\n  coverage:\n")[0]
-        self.assertIn("      - name: Validate SDK 36 shadow evidence\n", matrix)
-        pilot = matrix.split("      - name: Validate SDK 36 shadow evidence\n")[1].split("\n      - name:")[0]
+        pilot = matrix.split("      - name: Receive SDK 36 evidence\n")[1].split("\n      - name:")[0]
         self.assertIn("matrix.id == 'room-native-sdk36'", pilot)
         self.assertIn("matrix.shard == '0'", pilot)
         self.assertIn("vars.ROUTER_JVM_PILOT_MERGE == github.sha", pilot)
         self.assertIn("continue-on-error: true", pilot)
-        for name in ("Run ${{ matrix.name }}", "Upload worker-identity fragment", "Upload partition coverage",
-                     "Upload test results"):
+        preflight = matrix.split("      - name: Preflight SDK 36 candidate with Kover\n")[1].split("\n      - name:")[0]
+        self.assertIn("steps.sdk36-receipt.outcome == 'success'", preflight)
+        self.assertIn("vars.ROUTER_JVM_PILOT_MODE == 'accept'", preflight)
+        self.assertIn("continue-on-error: true", preflight)
+        self.assertNotIn("GH_TOKEN", preflight)
+        hosted = matrix.split("      - name: Run ${{ matrix.name }}\n")[1].split("\n      - name:")[0]
+        self.assertIn("steps.sdk36-preflight.outcome != 'success'", hosted)
+        self.assertIn("steps.sdk36-preflight.outputs.reports == ''", hosted)
+        for name, path in (
+            ("Upload worker-identity fragment", "test-worker-identities.tsv"),
+            ("Upload partition coverage", "kover/partition/"),
+            ("Upload test results", "test-results/"),
+        ):
             step = matrix.split(f"      - name: {name}\n")[1].split("\n      - name:")[0]
-            self.assertNotIn("steps.", step)
-            self.assertIn("needs.classify.outputs.android == 'true'", step)
+            self.assertIn("steps.sdk36-preflight.outcome == 'success'", step)
+            self.assertIn("steps.sdk36-preflight.outputs.reports != ''", step)
+            self.assertIn(f"'app/build/{path}'", step)

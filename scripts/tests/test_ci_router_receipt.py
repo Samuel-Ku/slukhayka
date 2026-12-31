@@ -150,13 +150,12 @@ class JvmReceipt(unittest.TestCase):
     def test_hosted_fallback_keeps_the_matrix_and_coverage_active(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
         matrix = workflow.split("\n  jvm-partitions:\n")[1].split("\n  coverage:\n")[0]
-        active_matrix = "\n".join(line for line in matrix.splitlines() if not line.lstrip().startswith("#"))
-        self.assertNotIn("receipt", active_matrix)
-        for step in ("Run ${{ matrix.name }}", "Upload partition coverage"):
-            block = matrix.split(f"      - name: {step}\n")[1].split("\n      - name:")[0]
-            self.assertIn("if: needs.classify.outputs.android == 'true'\n", block)
+        self.assertIn("steps.sdk36-preflight.outcome != 'success'", matrix)
         coverage = workflow.split("\n  coverage:\n")[1]
         self.assertIn("needs: [classify, jvm-partitions]", coverage)
+        self.assertIn("Require all partition reports", coverage)
+        self.assertIn("Require both native worker probes", coverage)
+        self.assertIn("verify_partition_coverage.py app/build/reports/kover/report.xml --ci-thresholds", coverage)
 
 
 class Receipt(unittest.TestCase):

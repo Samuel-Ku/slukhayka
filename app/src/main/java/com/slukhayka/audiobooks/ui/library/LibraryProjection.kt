@@ -57,7 +57,10 @@ data class LibraryBooksShape(val browsing: Boolean, val gridMode: Boolean) {
 /** A positive sum is a lower bound when another primary has no known duration. */
 data class LibraryDuration(val seconds: Long, val isLowerBound: Boolean)
 
-/** One unfiltered snapshot for both the Personal Library header and Statistics. */
+/**
+ * A Work-count and duration snapshot: the whole library for Statistics, or a
+ * projection's shown cards for the Медіатека header.
+ */
 class LibraryTotals(books: List<LibraryBook>) {
     val bookCount: Int
     val duration: LibraryDuration?
@@ -121,6 +124,12 @@ class LibraryProjection internal constructor(
      * (ADR-0048) and cannot be counted twice in the header's total.
      */
     val shownBooks: List<LibraryBook> = cards.map { it.primary }
+
+    /**
+     * #1890 — the header's count and duration over the SAME filtered cards the
+     * list/grid draw, with each Work counted once through its primary narration.
+     */
+    val totals: LibraryTotals = LibraryTotals(shownBooks)
 
     /** Only matching primaries contribute. A search has a count alone. */
     val remainingDuration: LibraryDuration? =

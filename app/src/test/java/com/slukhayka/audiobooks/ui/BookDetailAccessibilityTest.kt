@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import com.slukhayka.audiobooks.data.catalog.SourceCatalog
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.player.BookListeningTime
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailIdentityHeader
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookDetailCanonicalSummary
 import com.slukhayka.audiobooks.ui.screens.BookDetailLinkOrigin
@@ -119,6 +120,40 @@ class BookDetailAccessibilityTest {
             selected = book.copy().apply { language = "uk" }
         }
         composeTestRule.onNodeWithTag("book_detail_playback_edition").assertTextEquals("Українська")
+    }
+
+    @Test
+    fun wholeBookTimeShowsKnownTotalAndSpeedAdjustedRemaining() {
+        val presentation = bookDetailPresentation(book, emptyList(), emptyList())
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                BookDetailCanonicalSummary(
+                    presentation = presentation,
+                    listeningTime = BookListeningTime(
+                        totalSeconds = 990,
+                        remainingSeconds = 530,
+                        hasUnknownChapterDurations = false
+                    )
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("book_detail_playback_edition")
+            .assertTextContains("4 розділи", substring = true)
+            .assertTextContains("16:30", substring = true)
+            .assertTextContains("Залишилось 8 хв", substring = true)
+    }
+
+    @Test
+    fun unknownWholeBookTimeIsNamedInsteadOfZero() {
+        val presentation = bookDetailPresentation(book.copy(totalDurationSeconds = 0), emptyList(), emptyList())
+        composeTestRule.setContent {
+            AudiobookTheme(darkTheme = true) {
+                BookDetailCanonicalSummary(presentation = presentation)
+            }
+        }
+        composeTestRule.onNodeWithTag("book_detail_playback_edition")
+            .assertTextContains("Тривалість невідома", substring = true)
+        composeTestRule.onAllNodesWithText("00:00", substring = true).assertCountEquals(0)
     }
 
     @Test

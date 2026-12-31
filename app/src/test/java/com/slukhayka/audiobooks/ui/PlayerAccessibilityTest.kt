@@ -125,7 +125,19 @@ class PlayerAccessibilityTest {
         composeTestRule.onNodeWithText("−05:40", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true)
             .assertIsDisplayed()
-            .assert(androidx.compose.ui.test.hasText("Книга · 46%"))
+            .assert(androidx.compose.ui.test.hasText("Книга · 46% · 33:00"))
+        composeTestRule.onNodeWithTag("book_progress_remaining", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(androidx.compose.ui.test.hasText("Залишилось 17 хв"))
+    }
+
+    @Test
+    fun wholeBookTimeShowsKnownTotalAndSpeedAdjustedRemaining() {
+        setPlayerContent(playerState = state.copy(playbackSpeed = 2f))
+        composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true)
+            .assert(androidx.compose.ui.test.hasText("Книга · 46% · 16:30"))
+        composeTestRule.onNodeWithTag("book_progress_remaining", useUnmergedTree = true)
+            .assert(androidx.compose.ui.test.hasText("Залишилось 8 хв"))
     }
 
     @Test
@@ -201,7 +213,7 @@ class PlayerAccessibilityTest {
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    "15:20 із 33:00"
+                    "15:20 із 33:00 · Залишилось 17 хв"
                 )
             )
             // The reference player has ONE seek: the chapter. The book ruler is
@@ -237,15 +249,23 @@ class PlayerAccessibilityTest {
             bookDurationSeconds = 0
         )
         setPlayerContent(
-            playerState = state.copy(currentPositionMs = 0, durationMs = 0),
+            book = book.copy(totalDurationSeconds = 0),
+            playerState = state.copy(
+                chapters = chapters.map { it.copy(durationSeconds = 0) },
+                currentPositionMs = 0,
+                durationMs = 0
+            ),
             progressUi = unknownProgress
         )
 
         composeTestRule.onNodeWithTag("book_progress_caption", useUnmergedTree = true)
             .assert(androidx.compose.ui.test.hasText("Книга"))
-        // The chapter row remains the only time block.
+        // Chapter and whole-book rows both name the unknown honestly.
         composeTestRule.onAllNodesWithText("Тривалість невідома", useUnmergedTree = true)
-            .assertCountEquals(1)
+            .assertCountEquals(2)
+        composeTestRule.onNodeWithTag("book_progress_remaining", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(androidx.compose.ui.test.hasText("Тривалість невідома"))
         composeTestRule.onAllNodesWithText("00:00  /  00:00", useUnmergedTree = true)
             .assertCountEquals(0)
         composeTestRule.onNodeWithTag("player_progress_slider")
@@ -457,6 +477,7 @@ class PlayerAccessibilityTest {
 
     private fun setPlayerContent(
         playerState: PlayerState = state,
+        book: AudiobookEntity = this.book,
         progressUi: PlayerProgressUi = progress,
         onSeek: (Float) -> Unit = {},
         onBookSeek: (Float) -> Unit = {}
@@ -466,6 +487,7 @@ class PlayerAccessibilityTest {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     PlayerContent(
                         playerState,
+                        book = book,
                         progressUi = progressUi,
                         onSeek = onSeek,
                         onBookSeek = onBookSeek
@@ -478,6 +500,7 @@ class PlayerAccessibilityTest {
     @Composable
     private fun PlayerContent(
         playerState: PlayerState = state,
+        book: AudiobookEntity = this.book,
         activeTool: PlayerQuickTool? = null,
         progressUi: PlayerProgressUi = progress,
         onSeek: (Float) -> Unit = {},

@@ -130,7 +130,7 @@ class LibraryFilteredHeaderDeviceTest {
         val viewModel = MainViewModel(app, collectiveSources = { emptyList() })
         rule.setContent {
             val base = LocalContext.current
-            val configuration = Configuration(base.resources.configuration).apply {
+            val configuration = Configuration(LocalConfiguration.current).apply {
                 setLocale(Locale.forLanguageTag("uk"))
             }
             val localized = base.createConfigurationContext(configuration)

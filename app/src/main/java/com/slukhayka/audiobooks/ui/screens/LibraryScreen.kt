@@ -449,6 +449,8 @@ fun LibraryScreen(
     } else {
         stringResource(filter.labelRes)
     }
+    // Statistics stays the WHOLE library; the header reads the projection's
+    // filtered totals below (#1890).
     val libraryTotals = remember(libraryBooks) { LibraryTotals(libraryBooks) }
     // #1284 — ONE projection owns the whole book area: the filter/sort order,
     // the Work grouping and each card's primary narration, the shape of the
@@ -553,7 +555,7 @@ fun LibraryScreen(
                 // spec-54 T06 (#873) — the root's name is the ONE resource the
                 // bottom bar also uses; a hardcoded literal could drift from it.
                 title = if (activeTab == 0) stringResource(R.string.nav_library) else sectionTitle,
-                subtitle = if (activeTab == 0 && query.isBlank()) librarySizeLabel(libraryTotals) else null,
+                subtitle = if (activeTab == 0 && query.isBlank()) librarySizeLabel(libraryProjection.totals) else null,
                 // #885 (wave 3) — wordmark on every root, per the prototype.
                 showBrandMark = activeTab == 0,
                 headingTestTag = "library_heading",

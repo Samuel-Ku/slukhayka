@@ -1,0 +1,36 @@
+name: CI Router artifact transfer probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      private-run-id:
+        description: Private Actions run ID
+        required: true
+        type: string
+      artifact-id:
+        description: Artifact ID within that run
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  transfer:
+    if: github.repository == 'Samuel-Ku/slukhayka' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'Samuel-Ku' && github.triggering_actor == 'Samuel-Ku'
+    environment: router-evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read and verify the private artifact
+        env:
+          GH_TOKEN: ${{ secrets.ROUTER_PRIVATE_ACTIONS_READ }}
+          PRIVATE_RUN_ID: ${{ inputs.private-run-id }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+        run: |
+          test -n "$GH_TOKEN"
+          python3 scripts/ci_router_transfer.py --run-id="$PRIVATE_RUN_ID" --artifact-id="$ARTIFACT_ID"

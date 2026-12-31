@@ -120,6 +120,36 @@ class ReceiverTest(unittest.TestCase):
         self.event_file.write_text(json.dumps(self.event))
         return receive_sdk36(self.env, ROOT, self.api)
 
+    def test_accepts_the_carrier_created_by_the_protected_publisher(self):
+        from ci_router_publish import prepare
+        from test_ci_router_publish import JUNIT, KOVER, Publisher, coverage
+
+        private = Publisher()
+        private.setUp()
+        self.addCleanup(private.doCleanups)
+        private.run["display_title"] = self.publisher["display_title"]
+        with ZipFile(BytesIO(self.archives[f"test-results-{GROUP}.zip"])) as junit:
+            private.supply(41, JUNIT, archive_bytes({
+                Path(name).name: junit.read(name) for name in junit.namelist()
+            }))
+        private.supply(42, KOVER, archive_bytes({"native-sdk36.ic": coverage()}))
+        prepare(
+            str(self.scope.run_id), "456", self.scope.merge_sha,
+            "\n".join(sorted(self.scope.classes)) + "\n", private.output, fetch=private.fetch,
+        )
+        receipt = json.loads((private.output / "sdk36-receipt" / "receipt.json").read_bytes())
+        self.status["description"] = receipt["description"]
+        outer = archive_bytes({
+            report.name: report.read_bytes()
+            for report in (private.output / "sdk36-evidence").glob("*.zip")
+        })
+        self.artifact["size_in_bytes"] = len(outer)
+        self.artifact["digest"] = "sha256:" + hashlib.sha256(outer).hexdigest()
+        self.responses["actions/artifacts/555/zip"] = outer
+        self.assertTrue(self.receive())
+        self.status["updated_at"] = START
+        self.assertFalse(self.receive())
+
     def test_receipt_must_be_strictly_before_the_exact_job_started(self):
         self.assertTrue(self.receive())
         for date in (START, "2026-12-31T12:05:01Z", None, "invalid"):

@@ -73,7 +73,7 @@ class RunGradleTest(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
-        (self.root / "gradlew").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.root / "gradlew").write_text("", encoding="utf-8")
 
     def test_invokes_the_init_task_with_configuration_cache_disabled(self):
         completed = subprocess.CompletedProcess(

@@ -135,7 +135,9 @@ jobs:
         run: python3 head/scripts/osv-dependencies.py --root head --output head/osv-deps.json
 
       - name: Scan base Android dependencies
+        id: scan-base
         if: steps.changes.outputs.gradle == 'true'
+        continue-on-error: true
         uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
@@ -144,13 +146,38 @@ jobs:
             --lockfile=osv-scanner:base/osv-deps.json
 
       - name: Scan pull request Android dependencies
+        id: scan-new
         if: steps.changes.outputs.gradle == 'true'
+        continue-on-error: true
         uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             --format=json
             --output=new-results.json
             --lockfile=osv-scanner:head/osv-deps.json
+
+      # osv-scanner exits 1 both when vulnerabilities are found and when the
+      # scan itself failed. The reporter below only sees a valid comparison when
+      # both JSON files exist; a failed scan that wrote no file must fail here.
+      - name: Check that both scans completed
+        if: ${{ steps.changes.outputs.gradle == 'true' && (steps.scan-base.outcome == 'failure' || steps.scan-new.outcome == 'failure') }}
+        env:
+          BASE_OUTCOME: ${{ steps.scan-base.outcome }}
+          NEW_OUTCOME: ${{ steps.scan-new.outcome }}
+        run: |
+          status=0
+          if [ "${BASE_OUTCOME}" = "failure" ] && [ ! -s "old-results.json" ]; then
+            echo "::error::OSV-Scanner failed on the base branch without writing old-results.json. See the \"Scan base Android dependencies\" step for the cause."
+            status=1
+          fi
+          if [ "${NEW_OUTCOME}" = "failure" ] && [ ! -s "new-results.json" ]; then
+            echo "::error::OSV-Scanner failed on this branch without writing new-results.json. See the \"Scan pull request Android dependencies\" step for the cause."
+            status=1
+          fi
+          if [ "${status}" -ne 0 ]; then
+            echo "::error::A scan did not complete, so the two sets of results cannot be compared. Failing the job rather than reporting no new Android vulnerabilities found."
+          fi
+          exit "${status}"
 
       - name: Report new Android vulnerabilities
         if: steps.changes.outputs.gradle == 'true'

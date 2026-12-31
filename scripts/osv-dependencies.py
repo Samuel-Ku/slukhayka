@@ -27,6 +27,7 @@ from pathlib import Path
 
 CONFIGURATION = "releaseRuntimeClasspath"
 MARKER = "OSV_DEP "
+UNRESOLVED = "OSV_UNRESOLVED "
 
 INIT_SCRIPT = """\
 gradle.projectsEvaluated {
@@ -37,8 +38,19 @@ gradle.projectsEvaluated {
   target.tasks.register('printOsvDependencies') {
     doLast {
       def cfg = project.configurations.getByName('__CONFIGURATION__')
+      def result = cfg.incoming.resolutionResult
+      def unresolved = []
+      result.allDependencies.each { dependency ->
+        if (dependency instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
+          unresolved.add("${dependency.requested.displayName}: ${dependency.failure.message}")
+        }
+      }
+      if (!unresolved.isEmpty()) {
+        unresolved.each { println "__UNRESOLVED__${it}" }
+        return
+      }
       def seen = new TreeSet<String>()
-      cfg.incoming.resolutionResult.allComponents.each { component ->
+      result.allComponents.each { component ->
         def id = component.id
         if (id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
           seen.add("${id.group}:${id.module}:${id.version}")
@@ -48,13 +60,19 @@ gradle.projectsEvaluated {
     }
   }
 }
-""".replace("__CONFIGURATION__", CONFIGURATION).replace("__MARKER__", MARKER)
+""".replace("__CONFIGURATION__", CONFIGURATION).replace("__MARKER__", MARKER).replace(
+    "__UNRESOLVED__", UNRESOLVED
+)
 
 
 def parse_components(output: str) -> list[tuple[str, str]]:
     """Turn the task's marker lines into sorted (group:artifact, version) pairs."""
+    unresolved: list[str] = []
     components: set[tuple[str, str]] = set()
     for line in output.splitlines():
+        if line.startswith(UNRESOLVED):
+            unresolved.append(line[len(UNRESOLVED):].strip())
+            continue
         if not line.startswith(MARKER):
             continue
         coordinate = line[len(MARKER):].strip()
@@ -63,6 +81,10 @@ def parse_components(output: str) -> list[tuple[str, str]]:
             raise ValueError(f"Unexpected dependency coordinate: {coordinate!r}")
         group, artifact, version = parts
         components.add((f"{group}:{artifact}", version))
+    if unresolved:
+        raise ValueError(
+            "Unresolved Gradle dependencies: " + "; ".join(unresolved)
+        )
     return sorted(components)
 
 

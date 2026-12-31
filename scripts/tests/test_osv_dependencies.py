@@ -44,6 +44,24 @@ class ParseComponentsTest(unittest.TestCase):
     def test_empty_output_is_an_empty_graph_not_a_default(self):
         self.assertEqual(osv.parse_components("BUILD SUCCESSFUL\n"), [])
 
+    def test_unresolved_marker_is_an_explicit_error(self):
+        output = (
+            "OSV_UNRESOLVED org.example:missing:1.0: Could not find "
+            "org.example:missing:1.0\n"
+            "OSV_DEP org.example:present:2.0\n"
+        )
+        with self.assertRaisesRegex(
+            ValueError, r"Unresolved Gradle dependencies: org\.example:missing:1\.0"
+        ):
+            osv.parse_components(output)
+
+    def test_init_script_checks_unresolved_dependencies_before_components(self):
+        script = osv.INIT_SCRIPT
+        self.assertIn("allDependencies", script)
+        self.assertIn("UnresolvedDependencyResult", script)
+        self.assertIn(osv.UNRESOLVED, script)
+        self.assertLess(script.index("allDependencies"), script.index("allComponents"))
+
 
 class LockfileTest(unittest.TestCase):
     def test_emits_osv_scanner_custom_lockfile_shape(self):

@@ -50,6 +50,58 @@ class SmartRetryPolicyTest {
     }
 
     @Test
+    fun `a dead local document is not a ready local address`() {
+        assertFalse(
+            SmartRetryPolicy.localAddressReady(
+                localFilePath = null,
+                url = "content://revoked/01.mp3"
+            ) { false }
+        )
+        assertTrue(
+            SmartRetryPolicy.localAddressReady(
+                localFilePath = null,
+                url = "content://tree/books/01.mp3"
+            ) { true }
+        )
+        val file = tmp.newFile("ready2.mp3")
+        file.writeBytes(ByteArray(512))
+        assertTrue(
+            SmartRetryPolicy.localAddressReady(
+                localFilePath = file.absolutePath,
+                url = "https://example.com/01.mp3"
+            ) { false }
+        )
+    }
+
+    @Test
+    fun `a dead local document offers access recovery before any re-resolve`() {
+        assertEquals(
+            SmartRetryPolicy.Decision.LocalAccessRecovery,
+            SmartRetryPolicy.decide(
+                localAddressReady = false,
+                canReResolve = true,
+                localDocumentUnreadable = true
+            )
+        )
+        assertEquals(
+            SmartRetryPolicy.Decision.LocalAccessRecovery,
+            SmartRetryPolicy.decide(
+                localAddressReady = false,
+                canReResolve = false,
+                localDocumentUnreadable = true
+            )
+        )
+        assertEquals(
+            SmartRetryPolicy.Decision.ReResolve,
+            SmartRetryPolicy.decide(
+                localAddressReady = false,
+                canReResolve = true,
+                localDocumentUnreadable = false
+            )
+        )
+    }
+
+    @Test
     fun `a missing or empty local path never counts as local`() {
         assertFalse(SmartRetryPolicy.localFileReady(null))
         assertFalse(SmartRetryPolicy.localFileReady(""))

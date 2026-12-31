@@ -2410,7 +2410,7 @@ class DeepModulesRoomTest {
     }
 
     @Test
-    fun `removeOfflineDownload clears hashes so a re-import can add the book again`() = runBlocking {
+    fun `download removal keeps a local import and its exact hash intact`() = runBlocking {
         val mods = modules()
         val bytes = ByteArray(16) { it.toByte() }
         val entries = listOf(
@@ -2422,18 +2422,15 @@ class DeepModulesRoomTest {
         assertEquals(1, imported.booksImported)
         val filesDir = File(context.filesDir, "local_imports")
         assertEquals("ADR-0061: імпорт не лишає копій", 0, filesDir.listFiles()?.size ?: 0)
+        val before = dao.getTracksForBookSync(book.id).single()
+        assertNotNull("the local import carries its exact hash", before.contentHash)
 
         mods.downloads.removeOfflineDownload(book.id)
+        mods.downloads.removeChapterDownload(book.id, 0)
+
+        assertEquals("download removal must not touch the listener's local track", before, dao.getTracksForBookSync(book.id).single())
         assertEquals(0, filesDir.listFiles()?.size ?: 0)
-
-        val reimport = mods.imports.importAudioEntries(entries)
-
-        assertEquals("re-import must NOT be blocked by a stale hash", 1, reimport.booksImported)
-        assertEquals(0, reimport.duplicateFiles)
-        assertEquals("a re-import never duplicates bytes on disk either", 0, filesDir.listFiles()?.size ?: 0)
-        // The original book survives the takedown; the re-import adds a second
-        // card that addresses the same document.
-        assertEquals(2, dao.getAllAudiobooks().first().size)
+        assertTrue("the local book stays on device", dao.getAudiobookById(book.id)?.isDownloaded == true)
     }
 
     // ---------------------------------------------------------------------

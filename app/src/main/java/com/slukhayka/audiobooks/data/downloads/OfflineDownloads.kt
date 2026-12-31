@@ -1476,9 +1476,19 @@ class OfflineDownloads(
         return entry?.downloadState == DownloadState.PAUSED
     }
 
+    /** #2062 — every `type = "local"` source of the book is the listener's own audio, never a download. */
+    private suspend fun localSourceIds(bookId: String): Set<String> =
+        dao.getSourcesForBookSync(bookId)
+            .filter { it.type == LOCAL_SOURCE_TYPE }
+            .mapTo(mutableSetOf()) { it.id }
+
     private suspend fun removeTrackCopy(bookId: String, track: SourceTrackEntity) = sharedAudioOwnership.withLock {
         val current = dao.getTrackById(track.id) ?: return@withLock
         if (current.sourceId != track.sourceId) return@withLock
+        // #2062 — download removal must not clear a local import's flag, path
+        // or exact content hash; that copy is the listener's only audio and
+        // its hash is what exact-hash access recovery relies on.
+        if (current.sourceId in localSourceIds(bookId)) return@withLock
         val path = current.localFilePath
         // A failed lookup must leave both the file and its owner intact.
         val lastCopy = path != null && dao.getTracksByFilePath(path).none { it.id != track.id }
@@ -1506,12 +1516,16 @@ class OfflineDownloads(
     private suspend fun deleteOfflineFiles(bookId: String) {
         // ADR-0007: the physical copies live on the TRACK rows.
         val tracks = dao.getTracksForBookSync(bookId)
-        tracks.forEach { track ->
+        val localIds = localSourceIds(bookId)
+        val remoteTracks = tracks.filter { it.sourceId !in localIds }
+        remoteTracks.forEach { track ->
             removeTrackCopy(bookId, track)
         }
         // The copies are gone; the hashes must not pretend they still exist,
         // otherwise a later re-import of the same files would be skipped as
         // "duplicate" and the book would stay unplayable (wayfinder #48+#50).
+        // #2062 — the DAO query excludes `type = "local"` tracks: their exact
+        // hash is the identity proof for local-access recovery.
         dao.clearTrackContentHashesForBook(bookId)
         // #899 — the destructive action must leave NO file behind. A kept
         // Range-resume partial (#387) is keyed by chapter + track url and is
@@ -1523,7 +1537,11 @@ class OfflineDownloads(
         // #394: use updateDownloadStateWithState to also reset downloadState
         // to IDLE. Without this, a PAUSED download that gets its files
         // removed would stay stuck in PAUSED state with no files on disk.
-        dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0f, state = DownloadState.IDLE)
+        // #2062 — a local-only book is not this action's business and keeps
+        // its "on device" state; a mixed Work resets only the download half.
+        if (remoteTracks.isNotEmpty()) {
+            dao.updateDownloadStateWithState(bookId, isDownloaded = false, progress = 0f, state = DownloadState.IDLE)
+        }
     }
 
     /**
@@ -1577,8 +1595,9 @@ class OfflineDownloads(
      * a partial removal leaves an honest «Офлайн (N/M)» state.
      */
     suspend fun removeChapterDownload(bookId: String, chapterIndex: Int) {
+        val localIds = localSourceIds(bookId)
         val tracks = dao.getTracksForBookSync(bookId)
-            .filter { it.trackIndex == chapterIndex && it.isDownloaded }
+            .filter { it.trackIndex == chapterIndex && it.isDownloaded && it.sourceId !in localIds }
         for (track in tracks) {
             removeTrackCopy(bookId, track)
             dao.updateTrackContentHash(track.id, null)

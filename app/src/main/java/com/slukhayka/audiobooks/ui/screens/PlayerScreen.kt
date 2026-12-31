@@ -71,6 +71,7 @@ import com.slukhayka.audiobooks.ui.adaptive.rememberIsLandscapePhoneWindow
 import com.slukhayka.audiobooks.BuildConfig
 import com.slukhayka.audiobooks.App
 import com.slukhayka.audiobooks.ui.screens.bookdetail.BookmarkDeleteConfirmation
+import com.slukhayka.audiobooks.ui.screens.bookdetail.LocalAccessRecoveryPanel
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.BookmarkEntity
@@ -79,6 +80,7 @@ import com.slukhayka.audiobooks.data.db.ChapterEntity
 import com.slukhayka.audiobooks.player.CastAvailability
 import com.slukhayka.audiobooks.player.CastPlaybackController
 import com.slukhayka.audiobooks.player.CastSessionOutcome
+import com.slukhayka.audiobooks.player.PlaybackErrorKind
 import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.player.withLiveDurationFacts
 import com.slukhayka.audiobooks.player.SeekSession
@@ -103,6 +105,7 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.components.formatSpeedForSpeech
 import com.slukhayka.audiobooks.ui.components.accessibilityModalBackground
 import com.slukhayka.audiobooks.ui.components.accessibilityPane
+import com.slukhayka.audiobooks.data.imports.LocalAccessRecovery
 import com.slukhayka.audiobooks.data.listening.effectiveChapterDurations
 import com.slukhayka.audiobooks.data.listening.knownBookTotalSeconds
 import com.slukhayka.audiobooks.ui.displayAuthor
@@ -496,11 +499,16 @@ fun PlayerScreen(
     alwaysInk: Boolean = true,
     onOpenBook: ((String) -> Unit)? = null,
     onExpand: (() -> Unit)? = null,
+    // #2062 — local-access recovery opens the SAF picker in the composition root.
+    onRecoverAccessFile: (String) -> Unit = {},
+    onRecoverAccessFolder: (String) -> Unit = {},
 ) {
     val rawPlayerState by viewModel.playerState.collectAsState()
     // ADR-0008: module flows are read directly — no forwarding StateFlow on
     // the ViewModel.
     val allBookmarks by libraryEntries.allBookmarks.collectAsState(initial = emptyList())
+    val playerLocalAccess by viewModel.playerLocalAccess.collectAsState()
+    val playerBookWatched by viewModel.playerBookWatched.collectAsState()
     val openedBook = rawPlayerState.currentBook ?: return
     // #1647 — the player state's chapters are a SNAPSHOT installed at prepare
     // time. The background chapter-duration probe writes real durations into
@@ -806,6 +814,13 @@ fun PlayerScreen(
                 viewModel.loadFallbackCandidates(book.id, failedSource)
                 viewModel.findAnotherSource(book.title)
             },
+            localAccess = playerLocalAccess,
+            bookWatched = playerBookWatched,
+            onRecoverAccessFile = { onRecoverAccessFile(book.id) },
+            onRecoverAccessFolder = { onRecoverAccessFolder(book.id) },
+            onRescanKnownFolder = { viewModel.rescanLocalFolderForBook(book.id) },
+            onWatch = { viewModel.watchBook(book.id) },
+            onStopWatching = { viewModel.stopWatchingBook(book.id) },
             fallbackCandidates = viewModel.fallbackCandidates.collectAsState().value,
             onSelectFallback = { candidate ->
                 // #530 — the listener CHOSE: open exactly that source's URL
@@ -999,6 +1014,14 @@ fun PlayerScreenContent(
     // #530 — the ordered fallback offer of #519's action; empty renders nothing.
     fallbackCandidates: List<com.slukhayka.audiobooks.data.editions.FallbackCandidate> = emptyList(),
     onSelectFallback: (com.slukhayka.audiobooks.data.editions.FallbackCandidate) -> Unit = {},
+    // #2062 — the same local-access recovery state/panel the book page uses.
+    localAccess: LocalAccessRecovery.State? = null,
+    bookWatched: Boolean = false,
+    onRecoverAccessFile: () -> Unit = {},
+    onRecoverAccessFolder: () -> Unit = {},
+    onRescanKnownFolder: () -> Unit = {},
+    onWatch: () -> Unit = {},
+    onStopWatching: () -> Unit = {},
     alwaysInk: Boolean = true,
     /** #1474 — the temporary tap-series sum, or null when no series is open. */
     seekSumLabel: String? = null,
@@ -1041,6 +1064,13 @@ fun PlayerScreenContent(
             onFindAnotherSource = onFindAnotherSource,
             fallbackCandidates = fallbackCandidates,
             onSelectFallback = onSelectFallback,
+            localAccess = localAccess,
+            bookWatched = bookWatched,
+            onRecoverAccessFile = onRecoverAccessFile,
+            onRecoverAccessFolder = onRecoverAccessFolder,
+            onRescanKnownFolder = onRescanKnownFolder,
+            onWatch = onWatch,
+            onStopWatching = onStopWatching,
             seekSumLabel = seekSumLabel,
             wideQueue = wideQueue,
         )
@@ -1101,6 +1131,14 @@ private fun PlayerScreenContentBody(
     // #530 — the ordered fallback offer of #519's action; empty renders nothing.
     fallbackCandidates: List<com.slukhayka.audiobooks.data.editions.FallbackCandidate> = emptyList(),
     onSelectFallback: (com.slukhayka.audiobooks.data.editions.FallbackCandidate) -> Unit = {},
+    // #2062 — the same local-access recovery state/panel the book page uses.
+    localAccess: LocalAccessRecovery.State? = null,
+    bookWatched: Boolean = false,
+    onRecoverAccessFile: () -> Unit = {},
+    onRecoverAccessFolder: () -> Unit = {},
+    onRescanKnownFolder: () -> Unit = {},
+    onWatch: () -> Unit = {},
+    onStopWatching: () -> Unit = {},
     /** #1474 — the temporary tap-series sum, or null when no series is open. */
     seekSumLabel: String? = null,
     onExpand: (() -> Unit)? = null,
@@ -1412,36 +1450,68 @@ private fun PlayerScreenContentBody(
                         }
                     }
 
+                    val localAccessRecovery = localAccess?.takeIf { it.recoverable }
                     if (!playerState.isBuffering && playerState.lastErrorMsg.isNotBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(AppDimens.RadiusCard),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("player_recovery_failed")
-                        ) {
+                        if (playerState.errorKind == PlaybackErrorKind.LOCAL_ACCESS) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("player_recovery_failed"),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    text = stringResource(R.string.player_recovery_failed),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                if (localAccessRecovery != null) {
+                                    LocalAccessRecoveryPanel(
+                                        state = localAccessRecovery,
+                                        bookWatched = bookWatched,
+                                        onRecoverFile = onRecoverAccessFile,
+                                        onRecoverFolder = onRecoverAccessFolder,
+                                        onRescanKnownFolder = onRescanKnownFolder,
+                                        onWatch = onWatch,
+                                        onStopWatching = onStopWatching
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.book_detail_local_access_unavailable),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                TextButton(onClick = { showProblemReport = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("player_problem_report")) {
+                                    Text(stringResource(R.string.player_problem_report_view))
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(AppDimens.RadiusCard),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("player_recovery_failed")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    TextButton(onClick = onRetryPlayback, modifier = Modifier.heightIn(min = 48.dp).testTag("player_retry")) {
-                                        Text(stringResource(R.string.player_retry))
-                                    }
-                                    TextButton(onClick = onFindAnotherSource, modifier = Modifier.heightIn(min = 48.dp).testTag("player_find_another_source")) {
-                                        Text(stringResource(R.string.player_find_another_source))
-                                    }
-                                    // #597 — a secondary diagnostic action; it never
-                                    // crowds the primary retry/source buttons.
-                                    TextButton(onClick = { showProblemReport = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("player_problem_report")) {
-                                        Text(stringResource(R.string.player_problem_report_view))
+                                    Text(
+                                        text = stringResource(R.string.player_recovery_failed),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        TextButton(onClick = onRetryPlayback, modifier = Modifier.heightIn(min = 48.dp).testTag("player_retry")) {
+                                            Text(stringResource(R.string.player_retry))
+                                        }
+                                        TextButton(onClick = onFindAnotherSource, modifier = Modifier.heightIn(min = 48.dp).testTag("player_find_another_source")) {
+                                            Text(stringResource(R.string.player_find_another_source))
+                                        }
+                                        // #597 — a secondary diagnostic action; it never
+                                        // crowds the primary retry/source buttons.
+                                        TextButton(onClick = { showProblemReport = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("player_problem_report")) {
+                                            Text(stringResource(R.string.player_problem_report_view))
+                                        }
                                     }
                                 }
                             }

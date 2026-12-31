@@ -2790,6 +2790,134 @@ class AudioPlayerManagerTest {
             assertEquals("STREAM_HEAL_FAILED", dao.savedFailures.first().errorCodeName)
         }
 
+    private fun localDocumentPlayable(
+        sourceId: String = "local",
+        url: String = "content://revoked.test/books/01.mp3"
+    ) = playable.mapIndexed { index, item ->
+        if (index == 0) {
+            item.copy(
+                sourceId = sourceId,
+                sourceUrl = "",
+                track = item.track!!.copy(
+                    url = url,
+                    localFilePath = null,
+                    isDownloaded = true
+                )
+            )
+        } else item
+    }
+
+    @Test
+    fun `a truly unreadable local document reports local access recovery without looping`() =
+        playerTest(documentReadable = { false }) { manager, factory ->
+            manager.loadAndPlayBook(
+                book, chapters, playable = localDocumentPlayable(),
+                initialChapterIndex = 0, autoPlay = true
+            )
+            val engine = factory.current
+            engine.simulateReady(90_000L)
+            engine.simulatePlayback(42_000L)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            val position = manager.playerState.value.currentPositionMs
+            assertEquals(42_000L, position)
+
+            engine.simulateError(
+                PlaybackException(
+                    "revoked document", null,
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                )
+            )
+            runCurrent()
+
+            val state = manager.playerState.value
+            assertEquals(PlaybackErrorKind.LOCAL_ACCESS, state.errorKind)
+            assertEquals("the same book stays", book.id, state.currentBook?.id)
+            assertEquals("the same chapter stays", 0, state.currentChapterIndex)
+            assertEquals("the same position stays", position, state.currentPositionMs)
+            assertEquals("the dead document is prepared once, never looped", 1, engine.prepareCount)
+            assertEquals("no network heal on a local document", 1, engine.prepareCount)
+        }
+
+    @Test
+    fun `a readable content document keeps the transient failure path`() =
+        playerTest(documentReadable = { true }) { manager, factory ->
+            manager.loadAndPlayBook(
+                book, chapters, playable = localDocumentPlayable(),
+                initialChapterIndex = 0, autoPlay = true
+            )
+            val engine = factory.current
+            engine.simulateError(
+                PlaybackException(
+                    "document decode failed", null,
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                )
+            )
+            runCurrent()
+
+            assertEquals(PlaybackErrorKind.TRANSIENT, manager.playerState.value.errorKind)
+            assertEquals(1, engine.prepareCount)
+        }
+
+    @Test
+    fun `a non-local content uri failure is never treated as a local import`() =
+        playerTest(documentReadable = { error("non-local content uri must not be probed") }) { manager, factory ->
+            manager.loadAndPlayBook(
+                book, chapters,
+                playable = localDocumentPlayable(
+                    sourceId = "soundbooks",
+                    url = "content://foreign.test/books/01.mp3"
+                ),
+                initialChapterIndex = 0, autoPlay = true
+            )
+            val engine = factory.current
+            engine.simulateError(
+                PlaybackException(
+                    "foreign document failure", null,
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                )
+            )
+            runCurrent()
+
+            assertEquals(PlaybackErrorKind.TRANSIENT, manager.playerState.value.errorKind)
+            assertEquals(1, engine.prepareCount)
+        }
+
+    @Test
+    fun `the local document access probe runs off the main thread`() =
+        playerTest(
+            documentReadable = {
+                probedOffMain.set(
+                    android.os.Looper.myLooper() != android.os.Looper.getMainLooper()
+                )
+                false
+            },
+            ioDispatcher = Dispatchers.IO
+        ) { manager, factory ->
+            probedOffMain.set(false)
+            manager.loadAndPlayBook(
+                book, chapters, playable = localDocumentPlayable(),
+                initialChapterIndex = 0, autoPlay = true
+            )
+            factory.current.simulateError(
+                PlaybackException(
+                    "revoked document", null,
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                )
+            )
+            val deadline = System.currentTimeMillis() + 5_000
+            while (manager.playerState.value.errorKind != PlaybackErrorKind.LOCAL_ACCESS &&
+                System.currentTimeMillis() < deadline
+            ) {
+                runCurrent()
+                realDelay(10)
+            }
+            assertEquals(PlaybackErrorKind.LOCAL_ACCESS, manager.playerState.value.errorKind)
+            assertTrue("SAF probe must not run on the main looper", probedOffMain.get())
+        }
+
+    private val probedOffMain = java.util.concurrent.atomic.AtomicBoolean(false)
+
     @Test
     fun `local playback never falls back`() =
         playerTest(fallback = fallbackSeam()) { manager, factory ->
@@ -2845,6 +2973,9 @@ class AudioPlayerManagerTest {
         // #701 (US45): the self-heal success door «Відновлювач» reads. Null
         // keeps the pre-award behaviour for every other test here.
         onStreamHealed: (() -> Unit)? = null,
+        // #2062: the SAF readability probe injected into the player manager.
+        documentReadable: ((String) -> Boolean)? = null,
+        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = dispatcher,
         body: suspend TestScope.(AudioPlayerManager, RecordingPlayerFactory) -> Unit
     ) = runTest(dispatcher) {
         val factory = RecordingPlayerFactory()
@@ -2864,12 +2995,13 @@ class AudioPlayerManagerTest {
             // Spec-16 T3 flake (#101): the undo-candidate restore runs on the
             // test scheduler, so runCurrent() observes it instead of a
             // wall-clock awaitTrue budget that flakes under full-suite load.
-            ioDispatcher = dispatcher,
+            ioDispatcher = ioDispatcher,
             // Spec-22 T4: widget sync is a forever-running sampled collector;
             // keep it off the test scheduler.
             widgetSyncEnabled = false,
             onBookCompleted = onBookCompleted,
-            onStreamHealed = onStreamHealed
+            onStreamHealed = onStreamHealed,
+            localDocumentReadable = documentReadable
         )
         try {
             body(manager, factory)

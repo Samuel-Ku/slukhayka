@@ -762,13 +762,13 @@ interface AudiobookDao {
      */
     @Query(
         "UPDATE source_tracks SET contentHash = NULL WHERE sourceId IN " +
-            "(SELECT id FROM sources WHERE bookId = :bookId)"
+            "(SELECT id FROM sources WHERE bookId = :bookId AND type != 'local')"
     )
     suspend fun clearTrackContentHashesForBook(bookId: String)
 
     @Query(
         "UPDATE source_tracks SET isDownloaded = 0, localFilePath = NULL WHERE sourceId IN " +
-            "(SELECT id FROM sources WHERE bookId = :bookId)"
+            "(SELECT id FROM sources WHERE bookId = :bookId AND type != 'local')"
     )
     suspend fun clearTracksDownloadStateForBook(bookId: String)
 

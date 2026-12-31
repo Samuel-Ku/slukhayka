@@ -1988,13 +1988,33 @@ class MainViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val playable = runCatching { sourceCatalog.getPlayableChapters(bookId) }.getOrDefault(emptyList())
             val freshIndex = chapterId?.let { id -> playable.indexOfFirst { it.chapter.id == id } } ?: chapterIndex
-            val track = playable.getOrNull(freshIndex)?.track
+            val playableChapter = playable.getOrNull(freshIndex)
+            val track = playableChapter?.track
+            val localImportDocument = playableChapter?.sourceId == "local" &&
+                !SmartRetryPolicy.localFileReady(track?.localFilePath) &&
+                SmartRetryPolicy.isLocalDocumentAddress(track?.url)
+            // The probe runs here on Dispatchers.IO — never on the main thread.
+            val documentReadable = if (localImportDocument) {
+                isLocalDocumentReadable(track?.url.orEmpty())
+            } else {
+                true
+            }
+            val localAddressReady = if (localImportDocument) {
+                documentReadable
+            } else {
+                SmartRetryPolicy.localAddressReady(track?.localFilePath, track?.url)
+            }
             when (
                 SmartRetryPolicy.decide(
-                    localAddressReady = SmartRetryPolicy.localAddressReady(track?.localFilePath, track?.url),
-                    canReResolve = smartRetryMemo.canAttempt(bookId)
+                    localAddressReady = localAddressReady,
+                    canReResolve = smartRetryMemo.canAttempt(bookId),
+                    localDocumentUnreadable = localImportDocument && !documentReadable
                 )
             ) {
+                SmartRetryPolicy.Decision.LocalAccessRecovery -> withContext(Dispatchers.Main) {
+                    if (stillCurrent()) playerManager.reportLocalAccessUnavailable()
+                }
+
                 SmartRetryPolicy.Decision.PlayLocal -> withContext(Dispatchers.Main) {
                     // prepare грає локальний файл (buildMediaItem) і ніколи
                     // не стукає у мертвий стрім, поки копія існує.
@@ -4939,48 +4959,55 @@ class MainViewModel @JvmOverloads constructor(
      * a revoked grant must surface here as «відновити доступ», not hide
      * behind the scheme.
      */
-    val bookLocalAccess: StateFlow<LocalAccessRecovery.State?> = combine(
-        _selectedBookId, localAccessRefresh
-    ) { bookId, _ -> bookId }
-        .flatMapLatest { bookId ->
-            if (bookId == null) flowOf(null as LocalAccessRecovery.State?)
-            else {
-                val dao = App.instance.audiobookDao
-                val refused = App.instance.sourceAudioRefusal.refusedSources
-                combine(
-                    flow { emit(dao.getAudiobookById(bookId)) },
-                    dao.getSourcesForBook(bookId),
-                    dao.getTracksForBook(bookId),
-                    refused
-                ) { book, sources, tracks, refusedSet ->
-                    val localIds = sources.filter { it.type == "local" }.map { it.id }.toSet()
-                    val localTracks = tracks.filter { it.sourceId in localIds }
-                    val alternativeIds = sources.filter {
-                        it.type != "local" && it.type !in refusedSet
-                    }.map { it.id }.toSet()
-                    LocalAccessRecovery.stateOf(
-                        localBook = localIds.isNotEmpty(),
-                        hasKnownFolder = !book?.sourceTreeUri.isNullOrBlank(),
-                        localTracks = localTracks.map {
-                            LocalAccessRecovery.LocalTrackAddress(it.localFilePath, it.url)
-                        },
-                        isLocalFileReady = SmartRetryPolicy::localFileReady,
-                        isDocumentReadable = ::isLocalDocumentReadable,
-                        alternativeSources = tracks.filter { it.sourceId in alternativeIds }
-                            .groupBy { it.sourceId }.values.map { sourceTracks ->
-                                sourceTracks.map {
-                                    LocalAccessRecovery.LocalTrackAddress(it.localFilePath, it.url)
+    private fun localAccessState(bookIdFlow: Flow<String?>): Flow<LocalAccessRecovery.State?> =
+        combine(bookIdFlow, localAccessRefresh) { bookId, _ -> bookId }
+            .flatMapLatest { bookId ->
+                if (bookId == null) flowOf(null as LocalAccessRecovery.State?)
+                else {
+                    val dao = App.instance.audiobookDao
+                    val refused = App.instance.sourceAudioRefusal.refusedSources
+                    combine(
+                        flow { emit(dao.getAudiobookById(bookId)) },
+                        dao.getSourcesForBook(bookId),
+                        dao.getTracksForBook(bookId),
+                        refused
+                    ) { book, sources, tracks, refusedSet ->
+                        val localIds = sources.filter { it.type == "local" }.map { it.id }.toSet()
+                        val localTracks = tracks.filter { it.sourceId in localIds }
+                        val alternativeIds = sources.filter {
+                            it.type != "local" && it.type !in refusedSet
+                        }.map { it.id }.toSet()
+                        LocalAccessRecovery.stateOf(
+                            localBook = localIds.isNotEmpty(),
+                            hasKnownFolder = !book?.sourceTreeUri.isNullOrBlank(),
+                            localTracks = localTracks.map {
+                                LocalAccessRecovery.LocalTrackAddress(it.localFilePath, it.url)
+                            },
+                            isLocalFileReady = SmartRetryPolicy::localFileReady,
+                            isDocumentReadable = ::isLocalDocumentReadable,
+                            alternativeSources = tracks.filter { it.sourceId in alternativeIds }
+                                .groupBy { it.sourceId }.values.map { sourceTracks ->
+                                    sourceTracks.map {
+                                        LocalAccessRecovery.LocalTrackAddress(it.localFilePath, it.url)
+                                    }
                                 }
-                            }
-                    )
+                        )
+                    }
                 }
             }
-        }
-        // The readiness probe opens every local document until one fails; on the
-        // main thread that is one binder round-trip per track per emission, so
-        // the whole transform runs on IO — only the resulting State is observed.
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+            // The readiness probe opens every local document until one fails; on the
+            // main thread that is one binder round-trip per track per emission, so
+            // the whole transform runs on IO — only the resulting State is observed.
+            .flowOn(Dispatchers.IO)
+
+    val bookLocalAccess: StateFlow<LocalAccessRecovery.State?> =
+        localAccessState(_selectedBookId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The player's current book reads the same recovery state (also off main). */
+    val playerLocalAccess: StateFlow<LocalAccessRecovery.State?> =
+        localAccessState(playerState.map { it.currentBook?.id }.distinctUntilChanged())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * #1185/T2 — does a by-reference track's SAF document really open? The
@@ -4994,20 +5021,30 @@ class MainViewModel @JvmOverloads constructor(
         false
     }
 
-    /** Whether the open book is on the Source Watch (ADR-0037 §6). */
-    val bookWatched: StateFlow<Boolean> = _selectedBookId
-        .flatMapLatest { bookId ->
-            if (bookId == null) flowOf(false)
-            else {
-                val store = App.instance.sourceWatchStore
-                combine(store.watched, _selectedBookId) { watched, id ->
-                    val book = id?.let { runCatching { App.instance.audiobookDao.getAudiobookById(it) }.getOrNull() }
-                    val key = book?.mergeKey?.takeIf { it.isNotBlank() }
-                    key != null && watched.containsKey(key)
+    private fun bookWatchedState(bookIdFlow: Flow<String?>): Flow<Boolean> =
+        bookIdFlow
+            .flatMapLatest { bookId ->
+                if (bookId == null) flowOf(false)
+                else {
+                    val store = App.instance.sourceWatchStore
+                    combine(store.watched, flowOf(bookId)) { watched, id ->
+                        val book = runCatching { App.instance.audiobookDao.getAudiobookById(id) }.getOrNull()
+                        val key = book?.mergeKey?.takeIf { it.isNotBlank() }
+                        key != null && watched.containsKey(key)
+                    }
                 }
             }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+            .flowOn(Dispatchers.IO)
+
+    /** Whether the open book is on the Source Watch (ADR-0037 §6). */
+    val bookWatched: StateFlow<Boolean> =
+        bookWatchedState(_selectedBookId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Whether the player's current book is on the Source Watch. */
+    val playerBookWatched: StateFlow<Boolean> =
+        bookWatchedState(playerState.map { it.currentBook?.id }.distinctUntilChanged())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /**
      * Spec-53 T7 — whether the open book has a PUBLISHED submission, i.e.
@@ -5022,7 +5059,11 @@ class MainViewModel @JvmOverloads constructor(
 
     /** Arms the watch for the open book (the Work behind its mergeKey). */
     fun watchCurrentBook() {
-        val bookId = _selectedBookId.value ?: return
+        _selectedBookId.value?.let(::watchBook)
+    }
+
+    /** Arms the watch for [bookId] — shared by the book page and the player. */
+    fun watchBook(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val book = App.instance.audiobookDao.getAudiobookById(bookId) ?: return@launch
@@ -5035,7 +5076,11 @@ class MainViewModel @JvmOverloads constructor(
 
     /** Drops the watch for the open book. */
     fun stopWatchingCurrentBook() {
-        val bookId = _selectedBookId.value ?: return
+        _selectedBookId.value?.let(::stopWatchingBook)
+    }
+
+    /** Drops the watch for [bookId] — shared by the book page and the player. */
+    fun stopWatchingBook(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val book = App.instance.audiobookDao.getAudiobookById(bookId) ?: return@launch
@@ -6381,14 +6426,24 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    /** #397 — chapters of the open book whose Source Tracks are on disk. */
+    /**
+     * #397 — chapters of the open book whose downloadable remote Source
+     * Tracks are on disk. #2062 — a `type = "local"` track is the listener's
+     * own file (by-reference or legacy copy), never a removable download, so
+     * it stays out of this set while a downloaded remote copy in a mixed Work
+     * remains listed.
+     */
     val selectedBookDownloadedIndices: StateFlow<Set<Int>> = _selectedBookId
         .flatMapLatest { bookId ->
             if (bookId == null) {
                 flowOf(emptySet())
             } else {
-                App.instance.audiobookDao.getTracksForBook(bookId)
-                    .map { tracks -> tracks.filter { it.isDownloaded }.map { it.trackIndex }.toSet() }
+                val dao = App.instance.audiobookDao
+                combine(dao.getSourcesForBook(bookId), dao.getTracksForBook(bookId)) { sources, tracks ->
+                    val localSourceIds = sources.filter { it.type == "local" }.map { it.id }.toSet()
+                    tracks.filter { it.isDownloaded && it.sourceId !in localSourceIds }
+                        .map { it.trackIndex }.toSet()
+                }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())

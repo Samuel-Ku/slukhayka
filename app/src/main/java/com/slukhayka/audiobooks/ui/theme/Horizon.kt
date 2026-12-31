@@ -57,7 +57,10 @@ fun Modifier.horizonBackground(accent: Color = MaterialTheme.colorScheme.primary
 }
 
 @Composable
-internal fun Modifier.horizonPanel(shape: RoundedCornerShape): Modifier {
+internal fun Modifier.horizonPanel(
+    shape: RoundedCornerShape,
+    filmOpacity: Float = 1f,
+): Modifier {
     val colors = MaterialTheme.colorScheme
     val glass = LocalHorizonGlass.current
     val edge = colors.onSurface
@@ -66,8 +69,8 @@ internal fun Modifier.horizonPanel(shape: RoundedCornerShape): Modifier {
     if (!glass) return clipped.background(film).border(1.dp, colors.outlineVariant, shape)
     return clipped
         .background(Brush.verticalGradient(listOf(
-            lerp(film, edge, .045f).copy(alpha = .94f),
-            lerp(film, colors.background, .36f).copy(alpha = .92f),
+            lerp(film, edge, .045f).copy(alpha = .94f * filmOpacity),
+            lerp(film, colors.background, .36f).copy(alpha = .92f * filmOpacity),
         )))
         .background(Brush.linearGradient(listOf(
             colors.primary.copy(alpha = .075f), Color.Transparent, colors.primary.copy(alpha = .025f),

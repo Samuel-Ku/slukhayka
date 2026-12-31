@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -207,13 +208,13 @@ internal fun BookDetailSizeText(sizeLine: BookDetailSizeLine) {
 
 @Composable
 internal fun BookDetailTopBar(actions: @Composable RowScope.() -> Unit) {
-    // The host has already consumed the status bar. The list is clipped below this row.
+    // The host has already consumed the status bar. The list can scroll behind this row.
     Box(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PaperInkDimens.SpacePage),
         contentAlignment = Alignment.CenterEnd
     ) {
         Row(
-            modifier = Modifier.horizonPanel(RoundedCornerShape(50)),
+            modifier = Modifier.horizonPanel(RoundedCornerShape(50), filmOpacity = .48f),
             verticalAlignment = Alignment.CenterVertically,
             content = actions
         )
@@ -1020,18 +1021,26 @@ fun BookDetailScreen(
             )
         }
     ) { padding ->
+        val layoutDirection = LocalLayoutDirection.current
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    bottom = padding.calculateBottomPadding(),
+                )
+                .consumeWindowInsets(padding)
                 .accessibilityPane(paneTitle)
                 .testTag("book_detail_screen"),
-            contentPadding = PaddingValues(bottom = AppDimens.SpaceAboveMiniPlayer)
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = AppDimens.SpaceAboveMiniPlayer,
+            ),
         ) {
             // Book Header Section
             item {
                 BookDetailIdentityHeader(
-                        artworkAccent = artworkAccent ?: horizonCoverAccent(currentBook.title),
                         onArtworkLoaded = { artworkAccent = extractArtworkAccent(it) },
                         playbackActions = {
                             Column(Modifier.fillMaxWidth()) {

@@ -29,13 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import com.slukhayka.audiobooks.ui.screens.contentLanguageLabel
 import androidx.compose.ui.platform.LocalDensity
@@ -133,7 +130,6 @@ fun BookDetailIdentityHeader(
     narratorBookmark: PersonBookmarkControl = PersonBookmarkControl(),
     genreFacets: List<GenreFacetOption>? = null,
     onGenreClick: ((String) -> Unit)? = null,
-    artworkAccent: Color? = null,
     onArtworkLoaded: ((android.graphics.drawable.Drawable) -> Unit)? = null,
     playbackActions: (@Composable () -> Unit)? = null,
 ) {
@@ -153,28 +149,12 @@ fun BookDetailIdentityHeader(
         var aspect by remember(book.id, book.coverImageUrl) { mutableStateOf(2f / 3f) }
         val cover: @Composable () -> Unit = {
             val shape = RoundedCornerShape(12.dp)
-            val glow = if (LocalHorizonGlass.current) artworkAccent else null
-            val intensity = if (LocalPaperInkDarkTheme.current) .52f else .16f
             BookCoverImage(
                 book = book,
                 semantics = BookCoverSemantics.Decorative,
                 modifier = Modifier
                     .width(coverWidth)
                     .aspectRatio(aspect)
-                    .drawBehind {
-                        if (glow != null) {
-                            val radius = size.maxDimension * 1.15f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0f to glow.copy(alpha = intensity),
-                                    .42f to glow.copy(alpha = intensity * .72f),
-                                    1f to glow.copy(alpha = 0f),
-                                    radius = radius,
-                                ),
-                                radius = radius,
-                            )
-                        }
-                    }
                     .shadow(18.dp, shape)
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), shape)
                     .testTag("book_detail_cover_art"),

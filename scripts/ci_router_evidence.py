@@ -25,13 +25,7 @@ def validate_sdk36_fixture(scope: JvmReceiptScope, reports: dict[str, Path]) -> 
     integrity and presence. Readability by Kover and report provenance require
     separate evidence.
     """
-    if scope.group != _GROUP or not scope.needs_worker_ids:
-        raise ValueError("fixture validation only covers Room native SDK 36 shard zero")
-    classes = set(scope.classes)
-    if _PROBE_CLASS not in classes or len(classes) != len(scope.classes):
-        raise ValueError("invalid frozen inventory for SDK 36 shard zero")
-    if any(not re.fullmatch(r"(?:[\w$]+\.)+[\w$]+", name) for name in classes):
-        raise ValueError("invalid class name in frozen inventory")
+    classes = sdk36_classes(scope)
 
     junit, kover, worker = (f"{kind}-{_GROUP}" for kind in ("test-results", "kover", "worker-ids"))
     if reports.keys() != {junit, kover, worker}:
@@ -47,12 +41,29 @@ def validate_sdk36_fixture(scope: JvmReceiptScope, reports: dict[str, Path]) -> 
         raise ValueError("fixture requires one SDK 36 framework SQLite worker row")
 
 
+def sdk36_classes(scope: JvmReceiptScope) -> set[str]:
+    if scope.group != _GROUP or not scope.needs_worker_ids:
+        raise ValueError("fixture validation only covers Room native SDK 36 shard zero")
+    classes = set(scope.classes)
+    if _PROBE_CLASS not in classes or len(classes) != len(scope.classes):
+        raise ValueError("invalid frozen inventory for SDK 36 shard zero")
+    if any(not re.fullmatch(r"(?:[\w$]+\.)+[\w$]+", name) for name in classes):
+        raise ValueError("invalid class name in frozen inventory")
+
+    return classes
+
+
 def _read_fixture_zip(path: Path, expected: set[str]) -> dict[str, bytes]:
-    # Bound both the ZIP directory input and the total expanded data. Read each
-    # member through EOF for CRC validation and never extract paths to disk.
     try:
         with path.open("rb") as source:
-            data = source.read(_FIXTURE_BYTES + 1)
+            return read_report_zip(source.read(_FIXTURE_BYTES + 1), expected)
+    except OSError as error:
+        raise ValueError("unreadable fixture ZIP") from error
+
+
+def read_report_zip(data: bytes, expected: set[str]) -> dict[str, bytes]:
+    """Read only the expected regular files without extracting private paths."""
+    try:
         if len(data) > _FIXTURE_BYTES:
             raise ValueError("ZIP exceeds the fixture size limit")
         with ZipFile(BytesIO(data)) as archive:
@@ -93,7 +104,7 @@ _CHILDREN = {
 }
 
 
-def _check_suite(content: bytes, class_name: str) -> None:
+def _check_suite(content: bytes, class_name: str) -> ET.Element:
     try:
         suite = ET.fromstring(content, parser=ET.XMLParser(target=_JUnitTreeBuilder()))
     except (ET.ParseError, LookupError) as error:
@@ -122,3 +133,17 @@ def _check_suite(content: bytes, class_name: str) -> None:
     totals = {"tests": len(cases), "skipped": skipped, "failures": 0, "errors": 0}
     if skipped == len(cases) or any(suite.get(key) != str(value) for key, value in totals.items()):
         raise ValueError("JUnit totals do not establish a successful class execution")
+    return suite
+
+
+def sanitize_junit(content: bytes, class_name: str) -> bytes:
+    """Keep class identity, successful test and skip counts."""
+    raw = _check_suite(content, class_name)
+    suite = ET.Element("testsuite", name=class_name, time="0", **{
+        key: raw.attrib[key] for key in ("tests", "skipped", "failures", "errors")
+    })
+    for index, case in enumerate(raw.findall("testcase"), start=1):
+        test = ET.SubElement(suite, "testcase", classname=class_name, name=f"test-{index}", time="0")
+        if case.find("skipped") is not None:
+            ET.SubElement(test, "skipped")
+    return ET.tostring(suite, encoding="utf-8", xml_declaration=True)

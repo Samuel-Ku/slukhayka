@@ -1,0 +1,68 @@
+name: CI Router SDK 36 evidence
+run-name: SDK 36 evidence for public run ${{ inputs.public-run }} / ${{ inputs.merge }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      public-run:
+        description: Public CI run ID (first attempt)
+        required: true
+        type: string
+      private-run:
+        description: Successful private SDK 36 run ID (first attempt)
+        required: true
+        type: string
+      merge:
+        description: Exact public merge SHA
+        required: true
+        type: string
+      classes:
+        description: Sorted SDK 36 shard-zero class inventory, one class per line
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Samuel-Ku/slukhayka' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Samuel-Ku' && github.triggering_actor == 'Samuel-Ku' &&
+      github.run_attempt == 1
+    environment: router-evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify and sanitize private evidence
+        env:
+          GH_TOKEN: ${{ secrets.ROUTER_PRIVATE_ACTIONS_READ }}
+          PUBLIC_RUN: ${{ inputs.public-run }}
+          PRIVATE_RUN: ${{ inputs.private-run }}
+          MERGE: ${{ inputs.merge }}
+          CLASSES: ${{ inputs.classes }}
+        run: python3 scripts/ci_router_publish.py --output "$RUNNER_TEMP/router-jvm-publish"
+
+      - name: Publish SDK 36 carrier
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdk36-evidence
+          path: ${{ runner.temp }}/router-jvm-publish/sdk36-evidence/*.zip
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Publish receipt metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdk36-receipt
+          path: ${{ runner.temp }}/router-jvm-publish/sdk36-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 2

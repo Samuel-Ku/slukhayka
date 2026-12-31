@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
  * — the cached chain stays untouched.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class UniverseChainValidationTest {
 
     private lateinit var context: Context

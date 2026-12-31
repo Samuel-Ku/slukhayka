@@ -33,7 +33,7 @@ import java.net.SocketTimeoutException
  * answer and a thrown transport failure stay distinct non-erasing outcomes.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class CollectiveBlockFetchTest {
 
     private lateinit var db: AudiobookDatabase

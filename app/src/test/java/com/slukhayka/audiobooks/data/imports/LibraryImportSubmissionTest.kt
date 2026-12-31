@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
  * and honest failures import nothing.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LibraryImportSubmissionTest {
 
     private lateinit var context: Context

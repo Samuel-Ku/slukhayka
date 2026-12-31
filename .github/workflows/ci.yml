@@ -263,6 +263,9 @@ jobs:
     outputs:
       android: ${{ steps.d.outputs.android }}
       web: ${{ steps.d.outputs.web }}
+      # Freeze one timing input for every matrix leg. JSON string encoding
+      # preserves multiline values when the runner writes the job output.
+      jvm-shard-durations: ${{ toJSON(vars.JVM_SHARD_DURATIONS || '') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -545,6 +548,10 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
     needs: [classify]
     if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     strategy:
@@ -630,6 +637,23 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         uses: actions/checkout@v5
 
+      # The receipt is frozen at runner start. Only accept mode stages files.
+      - name: Receive SDK 36 evidence
+        id: sdk36-receipt
+        if: >-
+          needs.classify.outputs.android == 'true' && matrix.id == 'room-native-sdk36' &&
+          matrix.cohort == 'native-sdk36' && matrix.shard == '0' && matrix.shard-count == '2' &&
+          github.event_name == 'pull_request' && vars.ROUTER_JVM_PILOT_MERGE == github.sha
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUTER_JVM_GROUP: ${{ matrix.id }}
+          ROUTER_JVM_PILOT_MERGE: ${{ vars.ROUTER_JVM_PILOT_MERGE }}
+          ROUTER_JVM_PILOT_MODE: ${{ vars.ROUTER_JVM_PILOT_MODE }}
+          JVM_SHARD_DURATIONS: ${{ fromJSON(needs.classify.outputs.jvm-shard-durations || '""') }}
+        run: python3 scripts/ci_router_jvm_receiver.py
+
       - name: Setup JDK 21 (Temurin)
         if: needs.classify.outputs.android == 'true'
         uses: actions/setup-java@v5
@@ -662,8 +686,23 @@ jobs:
           path: app/src/main/assets/models/e5
           key: e5-model-${{ hashFiles('scripts/e5-assets.sha256') }}
 
+      - name: Preflight SDK 36 candidate with Kover
+        id: sdk36-preflight
+        if: >-
+          vars.ROUTER_JVM_PILOT_MODE == 'accept' &&
+          steps.sdk36-receipt.outcome == 'success' && steps.sdk36-receipt.outputs.candidate != ''
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          ROUTER_JVM_PILOT_MERGE: ${{ vars.ROUTER_JVM_PILOT_MERGE }}
+          ROUTER_JVM_PILOT_MODE: ${{ vars.ROUTER_JVM_PILOT_MODE }}
+          ROUTER_JVM_CANDIDATE: ${{ steps.sdk36-receipt.outputs.candidate }}
+        run: python3 scripts/ci_router_kover_preflight.py
+
       - name: Cache Robolectric android-all jars
-        if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
+        if: >-
+          matrix.needs-robolectric && needs.classify.outputs.android == 'true' &&
+          (steps.sdk36-preflight.outcome != 'success' || steps.sdk36-preflight.outputs.reports == '')
         uses: actions/cache@v6
         with:
           # Every job prepares the same SDK set. Whichever finishes first
@@ -676,17 +715,24 @@ jobs:
             robolectric-androidall-v1-
 
       - name: Prepare offline Robolectric SDKs
-        if: (matrix.needs-robolectric) && needs.classify.outputs.android == 'true'
+        if: >-
+          matrix.needs-robolectric && needs.classify.outputs.android == 'true' &&
+          (steps.sdk36-preflight.outcome != 'success' || steps.sdk36-preflight.outputs.reports == '')
         timeout-minutes: 10
         run: bash .github/scripts/prepare-robolectric.sh
 
       - name: Run ${{ matrix.name }}
-        if: needs.classify.outputs.android == 'true'
+        if: >-
+          needs.classify.outputs.android == 'true' &&
+          (steps.sdk36-preflight.outcome != 'success' || steps.sdk36-preflight.outputs.reports == '')
         env:
           ROOM_COHORT: ${{ matrix.cohort }}
           ROOM_SHARD: ${{ matrix.shard }}
           ROOM_SHARD_COUNT: ${{ matrix.shard-count }}
+          # {"seconds":{"fully.qualified.TestClass":12.5},"workerStartupSeconds":5}
+          JVM_SHARD_DURATIONS: ${{ fromJSON(needs.classify.outputs.jvm-shard-durations || '""') }}
           ROOM_SHARD_ZERO_CLASS: ${{ matrix.cohort == 'native-sdk36' && 'com.slukhayka.audiobooks.data.metadata.StoredMetadataScrubRoomTest' || '' }}
+          ROOM_HOSTED_ONLY_CLASS: ${{ matrix.cohort == 'native-sdk36' && 'com.slukhayka.audiobooks.ui.WorkFeedFilterWiringTest' || '' }}
         run: |
           started_at=$(date +%s)
           mkdir -p app/build/kover/partition
@@ -710,15 +756,18 @@ jobs:
           shard_args=()
           if [ -n "$ROOM_SHARD" ]; then
             set -o pipefail
-            # Sorted disjoint stripes include new classes automatically. The
-            # SDK 36 worker identity is uploaded by shard zero.
-            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric --cohort "$ROOM_COHORT" \
-              | LC_ALL=C sort \
-              | awk -v shard="$ROOM_SHARD" -v count="$ROOM_SHARD_COUNT" -v first="$ROOM_SHARD_ZERO_CLASS" '
-                  $0 == first { if (shard == 0) print; next }
-                  (offset++) % count == shard
-                ' \
-              | paste -sd, -)
+            # Keep the native SDK 36 worker identity in its evidence-producing leg.
+            probe_args=()
+            if [ -n "$ROOM_SHARD_ZERO_CLASS" ]; then
+              probe_args+=(--shard-zero-class "$ROOM_SHARD_ZERO_CLASS")
+            fi
+            # Compose frames can vary by runner. Keep this UI + Room test on the hosted leg.
+            if [ -n "$ROOM_HOSTED_ONLY_CLASS" ]; then
+              probe_args+=(--hosted-only-class "$ROOM_HOSTED_ONLY_CLASS")
+            fi
+            classes=$(python3 scripts/test_partitions.py list --partition room-robolectric \
+              --cohort "$ROOM_COHORT" --shard "$ROOM_SHARD" --shard-count "$ROOM_SHARD_COUNT" \
+              --durations /dev/stdin "${probe_args[@]}" <<< "$JVM_SHARD_DURATIONS" | paste -sd, -)
             test -n "$classes"
             shard_args+=("-Ptest.selectedClasses=$classes")
             if [ "$ROOM_COHORT" = non-native-sdk36 ]; then
@@ -830,7 +879,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: worker-ids-${{ matrix.id }}
-          path: app/build/test-worker-identities.tsv
+          path: ${{ steps.sdk36-preflight.outcome == 'success' && steps.sdk36-preflight.outputs.reports != '' && format('{0}/test-worker-identities.tsv', steps.sdk36-preflight.outputs.reports) || 'app/build/test-worker-identities.tsv' }}
           if-no-files-found: error
           retention-days: 2
 
@@ -839,7 +888,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: kover-${{ matrix.id }}
-          path: app/build/kover/partition/
+          path: ${{ steps.sdk36-preflight.outcome == 'success' && steps.sdk36-preflight.outputs.reports != '' && format('{0}/kover/partition/', steps.sdk36-preflight.outputs.reports) || 'app/build/kover/partition/' }}
           if-no-files-found: error
           retention-days: 2
 
@@ -848,7 +897,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.id }}
-          path: app/build/test-results/
+          path: ${{ steps.sdk36-preflight.outcome == 'success' && steps.sdk36-preflight.outputs.reports != '' && format('{0}/test-results/', steps.sdk36-preflight.outputs.reports) || 'app/build/test-results/' }}
           if-no-files-found: warn
           retention-days: 14
 
@@ -898,6 +947,7 @@ jobs:
       - name: Download all partition coverage
         if: needs.classify.outputs.android == 'true'
         uses: actions/download-artifact@v8
+        # Keep the download scoped to this workflow run and its revision.
         with:
           pattern: kover-*
           path: app/build/kover/ci
@@ -911,7 +961,12 @@ jobs:
 
       - name: Require all partition reports
         if: needs.classify.outputs.android == 'true'
-        run: test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 10
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::coverage checkout differs from the workflow run revision"
+            exit 1
+          fi
+          test "$(find app/build/kover/ci -name '*.ic' | wc -l)" -eq 10
 
       - name: Require both native worker probes
         if: needs.classify.outputs.android == 'true'
@@ -952,13 +1007,12 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:koverXmlReport :app:koverHtmlReport :app:koverVerify \
+          ./gradlew :app:koverXmlReport :app:koverHtmlReport \
             -x :app:testDebugUnitTest \
             -Pkover.additionalBinaryReportsDir=build/kover/ci \
-            -Pkover.instructionThreshold=15 \
-            -Pkover.branchThreshold=9 \
             --max-workers=1 --no-daemon --stacktrace
-          python3 scripts/verify_partition_coverage.py app/build/reports/kover/report.xml
+          # The published XML already contains the aggregate counters.
+          python3 scripts/verify_partition_coverage.py app/build/reports/kover/report.xml --ci-thresholds
 
       - name: Upload Kover HTML report
         if: (always()) && needs.classify.outputs.android == 'true'

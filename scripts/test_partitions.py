@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from dataclasses import dataclass
@@ -481,6 +482,79 @@ def select(test_classes: list[TestClass], changed_files: list[str],
     return result
 
 
+def cohort_matches(test_class: TestClass, cohort: str) -> bool:
+    return {
+        "all": True,
+        "native-sdk35": test_class.room_native and test_class.sdk == 35,
+        "native-sdk36": test_class.room_native and test_class.sdk == 36,
+        "native-default": test_class.room_native and test_class.sdk is None,
+        "non-native": not test_class.room_native,
+        "non-native-sdk36": test_class.batch_sdk36,
+        "non-native-isolated": not test_class.room_native and not test_class.batch_sdk36,
+    }[cohort]
+
+
+def duration_history(path: Path | None, classes: list[str]) -> tuple[dict[str, float], float]:
+    """Use only complete, usable timing samples for this cohort."""
+    if path is not None:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            seconds = payload["seconds"]
+            startup = payload.get("workerStartupSeconds", 0)
+            durations = {name: seconds[name] for name in classes}
+            if all(
+                type(value) in (int, float) and math.isfinite(value) and value >= 0
+                for value in [*durations.values(), startup]
+            ):
+                return durations, startup
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            pass
+    return {}, 0
+
+
+def shard_classes(
+    classes: list[str], count: int, shard_zero_class: str | None,
+    durations_path: Path | None, classes_per_worker: int,
+    hosted_only_class: str | None = None,
+) -> list[list[str]]:
+    if count < 1:
+        raise ValueError("shard count must be positive")
+    if shard_zero_class and shard_zero_class not in classes:
+        raise ValueError(f"worker probe is missing from its cohort: {shard_zero_class}")
+    shards: list[list[str]] = [[] for _ in range(count)]
+    if shard_zero_class:
+        shards[0].append(shard_zero_class)
+
+    if hosted_only_class:
+        if count < 2 or hosted_only_class not in classes or hosted_only_class == shard_zero_class:
+            raise ValueError(f"cannot place hosted-only class outside shard zero: {hosted_only_class}")
+        shards[-1].append(hosted_only_class)
+
+    remaining = sorted(name for name in classes
+                       if name not in (shard_zero_class, hosted_only_class))
+    durations, startup = duration_history(durations_path, classes)
+    if durations:
+        loads = [sum(durations[name] + startup for name in shard) for shard in shards]
+
+        def projected_load(index: int) -> tuple[bool, float, int]:
+            size = len(shards[index])
+            worker_start = startup if size % classes_per_worker == 0 else 0
+            return bool(size), loads[index] + worker_start, size
+
+        for name in sorted(remaining, key=lambda name: (-durations[name], name)):
+            # Fill every shard before adding a second class to any shard, so
+            # each leg can contribute coverage even when the probe is slow.
+            index = min(range(count), key=projected_load)
+            if len(shards[index]) % classes_per_worker == 0:
+                loads[index] += startup
+            loads[index] += durations[name]
+            shards[index].append(name)
+    else:
+        for index, name in enumerate(remaining):
+            shards[index % count].append(name)
+    return [sorted(shard) for shard in shards]
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser()
     result.add_argument("--root", type=Path, default=Path.cwd())
@@ -493,6 +567,14 @@ def parser() -> argparse.ArgumentParser:
         choices=("all", "native-sdk35", "native-sdk36", "native-default", "non-native",
                  "non-native-sdk36", "non-native-isolated"),
         default="all",
+    )
+    list_parser.add_argument("--shard", type=int)
+    list_parser.add_argument("--shard-count", type=int, default=1)
+    list_parser.add_argument("--shard-zero-class")
+    list_parser.add_argument("--hosted-only-class")
+    list_parser.add_argument(
+        "--durations", type=Path,
+        help="JSON with seconds by test class and optional workerStartupSeconds",
     )
     select_parser = subparsers.add_parser("select")
     select_parser.add_argument("--changed-file", action="append", default=[])
@@ -507,18 +589,20 @@ def main() -> int:
         if args.command == "validate":
             print(json.dumps(counts, sort_keys=True))
         elif args.command == "list":
-            for test_class in test_classes:
-                cohort_match = {
-                    "all": True,
-                    "native-sdk35": test_class.room_native and test_class.sdk == 35,
-                    "native-sdk36": test_class.room_native and test_class.sdk == 36,
-                    "native-default": test_class.room_native and test_class.sdk is None,
-                    "non-native": not test_class.room_native,
-                    "non-native-sdk36": test_class.batch_sdk36,
-                    "non-native-isolated": not test_class.room_native and not test_class.batch_sdk36,
-                }[args.cohort]
-                if test_class.partition == args.partition and cohort_match:
-                    print(test_class.fqcn)
+            classes = [
+                test_class.fqcn for test_class in test_classes
+                if test_class.partition == args.partition and cohort_matches(test_class, args.cohort)
+            ]
+            if args.shard is not None:
+                if not 0 <= args.shard < args.shard_count:
+                    raise ValueError("shard index must be within shard count")
+                classes_per_worker = 4 if args.cohort == "non-native-sdk36" else 1
+                classes = shard_classes(
+                    classes, args.shard_count, args.shard_zero_class, args.durations, classes_per_worker,
+                    args.hosted_only_class,
+                )[args.shard]
+            for name in classes:
+                print(name)
         else:
             print(json.dumps(select(test_classes, args.changed_file, args.root.resolve()),
                              sort_keys=True))

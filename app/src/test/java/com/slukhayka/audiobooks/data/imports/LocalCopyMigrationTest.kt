@@ -32,7 +32,7 @@ import java.io.File
  * is the only audio there — and every boundary is counted in the report.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LocalCopyMigrationTest {
 
     private lateinit var context: Context

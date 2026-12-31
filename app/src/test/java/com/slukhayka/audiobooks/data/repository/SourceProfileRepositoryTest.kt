@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
  * degradation, and truthful description enrichment for existing entries.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class SourceProfileRepositoryTest {
 
     private lateinit var context: Context

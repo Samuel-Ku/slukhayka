@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class AuthorIndexRoomTest {
     private lateinit var db: AudiobookDatabase
     private lateinit var index: AuthorIndex

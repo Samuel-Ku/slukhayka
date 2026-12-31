@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
  * honestly (no request, no crash).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class DurationEnrichmentRepositoryTest {
 
     private lateinit var context: Context

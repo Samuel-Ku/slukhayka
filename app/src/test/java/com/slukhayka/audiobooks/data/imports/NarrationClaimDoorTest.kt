@@ -41,7 +41,7 @@ import org.robolectric.annotation.Config
  * door reads narrators only (ADR-0014).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class NarrationClaimDoorTest {
 
     private lateinit var context: Context

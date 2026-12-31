@@ -38,7 +38,7 @@ import org.robolectric.annotation.Config
  * SmartCollectionsRepositoryTest) — this layer rides beneath them.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class PopularitySeamTest {
 
     private lateinit var context: Context

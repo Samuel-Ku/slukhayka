@@ -36,7 +36,7 @@ import java.io.File
  * copies themselves). A track's only address is its SAF document URI.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LocalSourceAtomicityTest {
 
     private lateinit var context: Context

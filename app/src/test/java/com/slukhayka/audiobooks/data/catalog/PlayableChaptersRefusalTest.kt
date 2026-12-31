@@ -35,7 +35,7 @@ import java.io.File
  * download loop refuses up front with nothing to fetch.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class PlayableChaptersRefusalTest {
 
     private lateinit var context: Context

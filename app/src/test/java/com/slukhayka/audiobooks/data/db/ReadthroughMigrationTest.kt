@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * classify what the existing data proves.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class ReadthroughMigrationTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

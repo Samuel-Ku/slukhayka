@@ -53,7 +53,7 @@ import java.io.File
  *  - T7: `importLocalAudioStream` materialises a playable single-chapter book.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class DeepModulesRoomTest {
 
     private lateinit var context: Context

@@ -67,7 +67,7 @@ import androidx.test.core.app.ApplicationProvider
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w411dp-h4000dp-normal-long-notround-any-420dpi-keyshidden-nonav", sdk = [36])
+@Config(qualifiers = "w411dp-h4000dp-normal-long-notround-any-420dpi-keyshidden-nonav", sdk = [36], application = android.app.Application::class)
 class WorkFeedFilterWiringTest {
 
     @get:Rule

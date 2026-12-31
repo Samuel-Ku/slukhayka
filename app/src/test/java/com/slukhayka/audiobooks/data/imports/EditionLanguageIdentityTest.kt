@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 // sdk 36 matches the other Room tests; API 36 requires the JDK 21 toolchain
 // (CONTRIBUTING.md — run via scripts/test-changed.sh or SLUKHAYKA_JAVA_HOME).
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class EditionLanguageIdentityTest {
 
     private lateinit var context: Context

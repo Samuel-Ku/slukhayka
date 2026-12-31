@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * future browser sources; the 4read corpus is gone.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class FourReadHydrationRepositoryTest {
 
     private lateinit var context: Context

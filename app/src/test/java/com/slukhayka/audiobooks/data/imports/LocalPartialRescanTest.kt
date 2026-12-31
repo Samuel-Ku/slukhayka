@@ -22,7 +22,7 @@ import org.robolectric.shadows.ShadowContentResolver
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LocalPartialRescanTest {
     private class Documents(private val appContext: Context) : ContentProvider() {
         var visible = setOf("one", "two", "three")

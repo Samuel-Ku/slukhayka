@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
  * and an interrupted temp file is retried on the next run.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class OfflineDownloadsReliabilityTest {
 
     private lateinit var context: Context

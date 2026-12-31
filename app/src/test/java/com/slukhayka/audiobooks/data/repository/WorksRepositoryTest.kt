@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * source, idempotent re-writes.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class WorksRepositoryTest {
 
     private lateinit var context: Context

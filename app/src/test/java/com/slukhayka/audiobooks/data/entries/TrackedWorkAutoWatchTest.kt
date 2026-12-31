@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
  * a deleted identity cannot quietly start notifying.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class TrackedWorkAutoWatchTest {
 
     private lateinit var db: AudiobookDatabase

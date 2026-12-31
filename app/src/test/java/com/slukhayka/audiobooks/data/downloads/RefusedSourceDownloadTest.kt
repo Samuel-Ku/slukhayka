@@ -41,7 +41,7 @@ import java.io.File
  * and the honest zero-chapter refusal keeps the pre-ADR-0037 result shape.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class RefusedSourceDownloadTest {
 
     private lateinit var context: Context

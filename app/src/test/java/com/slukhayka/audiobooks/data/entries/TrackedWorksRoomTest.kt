@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
  * works with NO Edition row.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class TrackedWorksRoomTest {
 
     private lateinit var context: Context

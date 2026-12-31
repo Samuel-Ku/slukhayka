@@ -70,6 +70,8 @@ class LibraryFilteredHeaderDeviceTest {
     private val secondNarration = book("narr-b", "Кобзар", "Петро", 7_200L)
     private val newWork = book("new-c", "Інший твір", "Оксана", 10_800L)
 
+    private var scratchDatabase: AudiobookDatabase? = null
+
     @Before
     fun seedLibrary() {
         require(AudiobookDatabase.databaseNameOverride == IsolatedDatabaseTestRunner.TEST_DATABASE_NAME) {
@@ -77,6 +79,10 @@ class LibraryFilteredHeaderDeviceTest {
         }
         runBlocking(Dispatchers.IO) {
             val database = AudiobookDatabase.getDatabase(app)
+            require(database.openHelper.databaseName == IsolatedDatabaseTestRunner.TEST_DATABASE_NAME) {
+                "Only the instrumented scratch database may be cleared"
+            }
+            scratchDatabase = database
             database.clearAllTables()
             val dao = database.audiobookDao()
             dao.insertAudiobooks(listOf(firstNarration, secondNarration, newWork))
@@ -120,8 +126,9 @@ class LibraryFilteredHeaderDeviceTest {
 
     @After
     fun clearLibrary() {
+        val database = scratchDatabase ?: return
         runBlocking(Dispatchers.IO) {
-            AudiobookDatabase.getDatabase(app).clearAllTables()
+            database.clearAllTables()
         }
     }
 

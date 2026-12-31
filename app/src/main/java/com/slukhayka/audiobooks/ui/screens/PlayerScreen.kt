@@ -1283,6 +1283,8 @@ private fun PlayerScreenContentBody(
                     PlayerIdentity(
                         book, playerNarrator, playerContextDescription, playerContextFocusRequester,
                         largeFont, compactPane, bookmarkFocusRequester, onBookmark,
+                        lastBookmarkTarget, bookmarksFocusRequester,
+                        onJumpToBookmark, onShowAllBookmarks,
                     )
                 }
                 val primaryControls: @Composable () -> Unit = {
@@ -1674,6 +1676,10 @@ private fun PlayerIdentity(
     compact: Boolean,
     bookmarkFocus: FocusRequester,
     onBookmark: () -> Unit,
+    lastBookmarkTarget: BookmarkEntity?,
+    bookmarksFocusRequester: FocusRequester,
+    onJumpToBookmark: (BookmarkEntity) -> Unit,
+    onShowAllBookmarks: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(
@@ -1724,6 +1730,11 @@ private fun PlayerIdentity(
             modifier = Modifier.size(48.dp).focusRequester(bookmarkFocus).focusable().testTag("add_bookmark_chip"),
         ) {
             Icon(PaperInkIcons.BookmarkAdd, stringResource(R.string.a11y_player_tool_bookmark), Modifier.size(PaperInkIconSizes.Transport))
+        }
+        if (largeFont) {
+            BookmarkJumpButton(
+                lastBookmarkTarget, bookmarksFocusRequester, onJumpToBookmark, onShowAllBookmarks,
+            )
         }
     }
 }
@@ -2014,7 +2025,7 @@ private fun DualProgress(
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)
+                modifier = Modifier.weight(if (compactTypography) 0.8f else 1.2f).heightIn(min = 48.dp)
                     .focusRequester(chapterPickerFocus).focusable()
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onChapters)
@@ -2026,13 +2037,13 @@ private fun DualProgress(
                 Icon(PaperInkIcons.ChevronDown, null, Modifier.size(PaperInkIconSizes.Inline))
             }
             BookProgressLine(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(if (compactTypography) 1.2f else 1f),
                 caption = bookCaption,
-                remainingLabel = bookRemainingLabel.takeUnless { compactTypography },
+                remainingLabel = bookRemainingLabel,
                 progress = progress,
                 positionLabel = bookPositionLabel,
                 timeDescription = bookTimeDescription,
-                bookmarkTarget = bookmarkTarget,
+                bookmarkTarget = bookmarkTarget.takeUnless { compactTypography },
                 bookmarkFocusRequester = bookmarkFocusRequester,
                 onJumpToBookmark = onJumpToBookmark,
                 onShowAllBookmarks = onShowAllBookmarks,
@@ -2072,6 +2083,7 @@ private fun DualProgress(
 @Composable
 internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: String?) {
     val clock = PaperInkType.Meta.copy(fontFeatureSettings = "tnum")
+    val largeFont = LocalDensity.current.fontScale >= 1.5f
     // The slider describes both clocks and a separate announcement reads each seek.
     BoxWithConstraints(
         Modifier.fillMaxWidth().testTag("chapter_progress_visual_row")
@@ -2079,12 +2091,22 @@ internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: S
     ) {
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         fun measure(label: String) = measurer.measure(label, style = clock).size
-        val side = maxOf(measure(elapsed).width, measure(remaining).width)
+        val elapsedWidth = measure(elapsed).width
+        val remainingWidth = measure(remaining).width
+        val side = maxOf(elapsedWidth, remainingWidth)
         val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
         // Keep the transport buttons still across repeated taps and the sum timeout.
         val reserve = measure("−00:00")
         val sumWidth = maxOf(reserve.width, seekSumLabel?.let { measure(it).width } ?: 0)
         val stacked = 2 * (side + gap) + sumWidth > constraints.maxWidth
+        // At 2× an explicit unknown label is wider than half the row; without a
+        // sum to centre, let the two clocks share the row instead of wrapping
+        // the unknown into extra height that pushes the transport out of a
+        // short pane. Keep the measured split when both clocks already fit a
+        // half-row, so a later seek sum cannot change the row height.
+        val inlineWithoutSum = largeFont && seekSumLabel == null &&
+            elapsedWidth + remainingWidth + gap <= constraints.maxWidth &&
+            side + gap > constraints.maxWidth / 2
         val sum = @Composable {
             if (seekSumLabel != null) {
                 val slot = if (stacked) Modifier.fillMaxWidth() else {
@@ -2100,16 +2122,24 @@ internal fun ChapterClockRow(elapsed: String, remaining: String, seekSumLabel: S
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(elapsed, style = clock, modifier = Modifier.weight(1f))
-                if (!stacked) sum()
-                Text(remaining, style = clock, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-            }
-            if (stacked) {
-                Box(
-                    Modifier.heightIn(min = with(LocalDensity.current) { reserve.height.toDp() }),
-                    contentAlignment = Alignment.Center,
-                ) { sum() }
+            if (inlineWithoutSum) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(elapsed, style = clock)
+                    Text(remaining, style = clock, textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f))
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(elapsed, style = clock, modifier = Modifier.weight(1f))
+                    if (!stacked) sum()
+                    Text(remaining, style = clock, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
+                if (stacked) {
+                    Box(
+                        Modifier.heightIn(min = with(LocalDensity.current) { reserve.height.toDp() }),
+                        contentAlignment = Alignment.Center,
+                    ) { sum() }
+                }
             }
         }
     }
@@ -2200,7 +2230,7 @@ private fun BookProgressLine(
                 text = caption,
                 style = PaperInkType.Meta,
                 color = MaterialTheme.colorScheme.tertiary,
-                maxLines = if (LocalDensity.current.fontScale >= 1.5f) 1 else Int.MAX_VALUE,
+                maxLines = if (LocalDensity.current.fontScale >= 1.5f) 2 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("book_progress_caption").semantics { hideFromAccessibility() },
             )
@@ -2227,36 +2257,48 @@ private fun BookProgressLine(
                 }
             }
         }
-        if (bookmarkTarget != null) {
-            val bookmarkTime = MainViewModel.formatTime(bookmarkTarget.timestampSeconds)
-            val jumpDescription = stringResource(R.string.a11y_player_bookmark_jump, bookmarkTime)
-            Box(
-                modifier = Modifier
-                    .size(PaperInkDimens.TouchTarget)
-                    .focusRequester(bookmarkFocusRequester)
-                    .focusable()
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = { onJumpToBookmark(bookmarkTarget) },
-                        onLongClick = onShowAllBookmarks,
-                    )
-                    .clearAndSetSemantics {
-                        contentDescription = jumpDescription
-                        onClick {
-                            onJumpToBookmark(bookmarkTarget)
-                            true
-                        }
-                        onLongClick {
-                            onShowAllBookmarks()
-                            true
-                        }
-                    }
-                    .testTag("jump_to_last_bookmark"),
-                contentAlignment = Alignment.Center,
-            ) {
-                PaperInkIcon(PaperInkIcons.BookmarkFilled, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+        BookmarkJumpButton(
+            bookmarkTarget, bookmarkFocusRequester, onJumpToBookmark, onShowAllBookmarks,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BookmarkJumpButton(
+    bookmarkTarget: BookmarkEntity?,
+    focusRequester: FocusRequester,
+    onJumpToBookmark: (BookmarkEntity) -> Unit,
+    onShowAllBookmarks: () -> Unit,
+) {
+    val target = bookmarkTarget ?: return
+    val bookmarkTime = MainViewModel.formatTime(target.timestampSeconds)
+    val jumpDescription = stringResource(R.string.a11y_player_bookmark_jump, bookmarkTime)
+    Box(
+        modifier = Modifier
+            .size(PaperInkDimens.TouchTarget)
+            .focusRequester(focusRequester)
+            .focusable()
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = { onJumpToBookmark(target) },
+                onLongClick = onShowAllBookmarks,
+            )
+            .clearAndSetSemantics {
+                contentDescription = jumpDescription
+                onClick {
+                    onJumpToBookmark(target)
+                    true
+                }
+                onLongClick {
+                    onShowAllBookmarks()
+                    true
+                }
             }
-        }
+            .testTag("jump_to_last_bookmark"),
+        contentAlignment = Alignment.Center,
+    ) {
+        PaperInkIcon(PaperInkIcons.BookmarkFilled, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
     }
 }
 

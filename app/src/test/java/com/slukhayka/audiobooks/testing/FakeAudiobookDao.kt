@@ -582,14 +582,18 @@ class FakeAudiobookDao(
         tracksState.value.filter { it.localFilePath == path && it.isDownloaded }
 
     override suspend fun clearTrackContentHashesForBook(bookId: String) {
-        val sourceIds = sourcesState.value.filter { it.bookId == bookId }.map { it.id }.toSet()
+        val sourceIds = sourcesState.value
+            .filter { it.bookId == bookId && it.type != "local" }
+            .map { it.id }.toSet()
         tracksState.update { current ->
             current.map { tr -> if (tr.sourceId in sourceIds) tr.copy(contentHash = null) else tr }
         }
     }
 
     override suspend fun clearTracksDownloadStateForBook(bookId: String) {
-        val sourceIds = sourcesState.value.filter { it.bookId == bookId }.map { it.id }.toSet()
+        val sourceIds = sourcesState.value
+            .filter { it.bookId == bookId && it.type != "local" }
+            .map { it.id }.toSet()
         tracksState.update { current ->
             current.map { tr -> if (tr.sourceId in sourceIds) tr.copy(isDownloaded = false, localFilePath = null) else tr }
         }

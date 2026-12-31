@@ -6426,14 +6426,24 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    /** #397 — chapters of the open book whose Source Tracks are on disk. */
+    /**
+     * #397 — chapters of the open book whose downloadable remote Source
+     * Tracks are on disk. #2062 — a `type = "local"` track is the listener's
+     * own file (by-reference or legacy copy), never a removable download, so
+     * it stays out of this set while a downloaded remote copy in a mixed Work
+     * remains listed.
+     */
     val selectedBookDownloadedIndices: StateFlow<Set<Int>> = _selectedBookId
         .flatMapLatest { bookId ->
             if (bookId == null) {
                 flowOf(emptySet())
             } else {
-                App.instance.audiobookDao.getTracksForBook(bookId)
-                    .map { tracks -> tracks.filter { it.isDownloaded }.map { it.trackIndex }.toSet() }
+                val dao = App.instance.audiobookDao
+                combine(dao.getSourcesForBook(bookId), dao.getTracksForBook(bookId)) { sources, tracks ->
+                    val localSourceIds = sources.filter { it.type == "local" }.map { it.id }.toSet()
+                    tracks.filter { it.isDownloaded && it.sourceId !in localSourceIds }
+                        .map { it.trackIndex }.toSet()
+                }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())

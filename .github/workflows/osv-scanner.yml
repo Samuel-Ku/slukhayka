@@ -1,0 +1,211 @@
+# Autonomous vulnerability search for every dependency surface the repository
+# ships or builds with. The Android app has no committed Gradle lockfile, so a
+# small metadata-only Gradle task extracts the resolved release runtime graph
+# into the custom lockfile format OSV-Scanner accepts; npm lockfiles are picked
+# up by OSV-Scanner's recursive source scan.
+#
+# Policy: only pull requests fail on *new* vulnerabilities compared with the
+# base branch (the official reusable PR workflow and the Gradle job both diff
+# base against head). Pushes stay green and publish code-scanning alerts for
+# the existing debt; the weekly schedule fails while anything is still open so
+# the backlog cannot go quiet.
+name: OSV vulnerability scan
+
+on:
+  pull_request:
+    branches: [main, "release/**", "feat/**"]
+    paths:
+      - "**/package-lock.json"
+      - "**/requirements.txt"
+      - "**/gradle.lockfile"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "app/build.gradle.kts"
+      - "app/libs/**"
+      - "scripts/osv-dependencies.py"
+      - ".github/workflows/osv-scanner.yml"
+  push:
+    branches: [main, "release/**"]
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: osv-scanner-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Lockfiles OSV-Scanner understands natively (npm, Python, Gradle lockfiles).
+  scan-pr-lockfiles:
+    name: Scan PR lockfiles
+    if: github.event_name == 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.8.1
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+  # The resolved Android graph has no committed lockfile, so resolve it for
+  # both sides of the PR and fail only when the PR adds a Maven vulnerability.
+  scan-pr-gradle:
+    name: Scan PR Android dependencies
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout base
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Checkout pull request
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+
+      - name: Check whether the Android dependency graph changed
+        id: changes
+        run: |
+          set -euo pipefail
+          changed=false
+          for path in gradle app/build.gradle.kts build.gradle.kts settings.gradle.kts app/libs; do
+            if [ -e "base/$path" ] || [ -e "head/$path" ]; then
+              if ! diff -rq "base/$path" "head/$path" >/dev/null 2>&1; then
+                changed=true
+              fi
+            fi
+          done
+          echo "gradle=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JDK 21 (Temurin)
+        if: steps.changes.outputs.gradle == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        if: steps.changes.outputs.gradle == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: true
+
+      - name: Setup Android SDK
+        if: steps.changes.outputs.gradle == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-36.1 build-tools;36.0.0 platform-tools"
+
+      - name: Resolve base dependency graph
+        if: steps.changes.outputs.gradle == 'true'
+        run: python3 head/scripts/osv-dependencies.py --root base --output base/osv-deps.json
+
+      - name: Resolve pull request dependency graph
+        if: steps.changes.outputs.gradle == 'true'
+        run: python3 head/scripts/osv-dependencies.py --root head --output head/osv-deps.json
+
+      - name: Scan base Android dependencies
+        if: steps.changes.outputs.gradle == 'true'
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        with:
+          scan-args: |-
+            --format=json
+            --output=old-results.json
+            --lockfile=osv-scanner:base/osv-deps.json
+
+      - name: Scan pull request Android dependencies
+        if: steps.changes.outputs.gradle == 'true'
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        with:
+          scan-args: |-
+            --format=json
+            --output=new-results.json
+            --lockfile=osv-scanner:head/osv-deps.json
+
+      - name: Report new Android vulnerabilities
+        if: steps.changes.outputs.gradle == 'true'
+        uses: google/osv-scanner-action/osv-reporter-action@v2.8.1
+        with:
+          scan-args: |-
+            --output=results.sarif
+            --old=old-results.json
+            --new=new-results.json
+            --gh-annotations=true
+            --fail-on-vuln=true
+
+      - name: Upload Android findings to code scanning
+        if: ${{ !cancelled() && steps.changes.outputs.gradle == 'true' }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results.sarif
+          category: osv-gradle-pr
+
+  # Schedule and push: resolve the app graph once, then let the official
+  # reusable scan add the npm lockfiles and publish the SARIF report.
+  resolve-full-dependencies:
+    name: Resolve Android dependency graph
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-36.1 build-tools;36.0.0 platform-tools"
+
+      - name: Resolve dependency graph
+        run: python3 scripts/osv-dependencies.py --root . --output osv-deps.json
+
+      - name: Upload resolved dependency lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: osv-gradle-dependencies
+          path: osv-deps.json
+          if-no-files-found: error
+          retention-days: 2
+
+  scan-full:
+    name: Scan all dependencies
+    needs: resolve-full-dependencies
+    if: github.event_name != 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.8.1
+    with:
+      download-artifact: osv-gradle-dependencies
+      scan-args: |-
+        --lockfile=osv-scanner:osv-deps.json
+        --recursive
+        ./
+      fail-on-vuln: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    permissions:
+      actions: read
+      contents: read
+      security-events: write

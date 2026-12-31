@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * person, so it must never become a friend, a block, or a visible author.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class SocialStoreTest {
 
     private lateinit var context: Context

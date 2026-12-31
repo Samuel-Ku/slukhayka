@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
  * adapters — no network.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class SmartCollectionsRepositoryTest {
 
     private lateinit var context: Context

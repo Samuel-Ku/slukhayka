@@ -47,7 +47,7 @@ import org.robolectric.annotation.Config
  * result, the transport discipline stays at the caller (coordinator).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LibraryImportDirectPageTest {
 
     private lateinit var context: Context

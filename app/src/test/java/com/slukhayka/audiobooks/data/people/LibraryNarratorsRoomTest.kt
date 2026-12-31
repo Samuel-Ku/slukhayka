@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * never enters either.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LibraryNarratorsRoomTest {
 
     private lateinit var db: AudiobookDatabase

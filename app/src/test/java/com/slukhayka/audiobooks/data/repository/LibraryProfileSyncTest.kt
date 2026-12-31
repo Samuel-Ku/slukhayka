@@ -39,7 +39,7 @@ import org.robolectric.annotation.Config
  * failing profile write never breaks the import.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LibraryProfileSyncTest {
 
     private lateinit var context: Context

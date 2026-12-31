@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LocalFacetWriterTest {
     private lateinit var db: AudiobookDatabase
     private lateinit var writer: LocalFacetWriter

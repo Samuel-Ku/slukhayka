@@ -49,7 +49,7 @@ import org.robolectric.annotation.Config
  * order has its own case here, because it is the one fact the write destroys.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class AbandonedBooksRoomTest {
 
     private lateinit var context: Context

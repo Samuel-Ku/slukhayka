@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
  * writes nothing. Best-effort: a facet failure never breaks search.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class SearchGenreAssertionTest {
 
     private lateinit var context: Context

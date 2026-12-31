@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
  * fake is what the rest of the feature is written against.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class RoomListenerCollectionsStoreTest {
 
     private lateinit var db: AudiobookDatabase

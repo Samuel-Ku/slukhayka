@@ -32,7 +32,7 @@ import kotlin.random.Random
  * while an unverified item never leaves the shared base.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class SubmissionSeederEndToEndTest {
 
     private lateinit var context: Context

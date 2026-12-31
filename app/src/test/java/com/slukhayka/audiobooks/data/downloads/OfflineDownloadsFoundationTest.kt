@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** Room projections for download state before and after the library entry exists. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class OfflineDownloadsFoundationTest {
 
     private lateinit var context: Context

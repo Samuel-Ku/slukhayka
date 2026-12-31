@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * style as the DAO / migration Room tests.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class StoredMetadataScrubRoomTest {
     companion object {
         @JvmStatic

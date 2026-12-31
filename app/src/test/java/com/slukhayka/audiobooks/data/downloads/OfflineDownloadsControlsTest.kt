@@ -34,7 +34,7 @@ import java.io.File
  * #394 — TDD tests for download controls: pause, continue, cancel.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class OfflineDownloadsControlsTest {
 
     private lateinit var context: Context

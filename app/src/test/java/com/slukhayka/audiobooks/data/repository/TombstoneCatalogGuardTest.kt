@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
  * migration Room tests.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class TombstoneCatalogGuardTest {
 
     @Test

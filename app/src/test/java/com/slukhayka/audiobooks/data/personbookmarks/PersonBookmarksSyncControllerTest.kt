@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 
 /** #404 — Room local truth plus a Firebase-free wire fake. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class PersonBookmarksSyncControllerTest {
     private lateinit var database: AudiobookDatabase
     private lateinit var bookmarks: PersonBookmarks

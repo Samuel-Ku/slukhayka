@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * cache. Prior art: [SearchDurationMirrorRoomTest].
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class SearchCoverMirrorRoomTest {
 
     private lateinit var context: Context

@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
  * State survive untouched; a SOURCE tombstone removes exactly that source.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class RoomTombstoneProjectionWriterTest {
 
     private lateinit var context: Context

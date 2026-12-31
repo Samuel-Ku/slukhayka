@@ -47,7 +47,7 @@ import org.robolectric.annotation.Config
  * the award share.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class NeverAbandonAwardTest {
 
     private lateinit var database: AudiobookDatabase

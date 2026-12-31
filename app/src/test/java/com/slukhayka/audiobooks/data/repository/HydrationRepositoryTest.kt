@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * unknown source is a no-op.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class HydrationRepositoryTest {
 
     private lateinit var context: Context

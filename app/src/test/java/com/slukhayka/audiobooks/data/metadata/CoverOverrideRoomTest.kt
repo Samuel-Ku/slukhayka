@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * actually there afterwards.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class CoverOverrideRoomTest {
 
     private lateinit var context: Context

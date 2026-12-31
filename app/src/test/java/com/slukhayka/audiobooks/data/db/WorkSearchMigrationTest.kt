@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * skipped; replay is idempotent.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class WorkSearchMigrationTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 

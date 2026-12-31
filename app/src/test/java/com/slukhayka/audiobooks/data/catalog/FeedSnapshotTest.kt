@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * the snapshot-served homepage upsert path.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class FeedSnapshotTest {
 
     // ------------------------------------------------------------------

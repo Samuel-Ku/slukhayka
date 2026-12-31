@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
  * resolution stays hidden until the next retry.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class UniverseReportTest {
 
     private lateinit var context: Context

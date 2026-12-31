@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
  * fabricate a blank Work when its FK parent is absent.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class WorkSourceFkRegressionTest {
 
     private lateinit var context: Context

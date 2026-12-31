@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * books, and its Дзеркало neighbours are the known-but-not-owned Works.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LibrarySeriesIndexRoomTest {
 
     private lateinit var db: AudiobookDatabase

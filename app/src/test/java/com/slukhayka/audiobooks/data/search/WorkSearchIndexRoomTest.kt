@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * materialize; a repeated enumeration is idempotent.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class WorkSearchIndexRoomTest {
 
     private lateinit var context: Context

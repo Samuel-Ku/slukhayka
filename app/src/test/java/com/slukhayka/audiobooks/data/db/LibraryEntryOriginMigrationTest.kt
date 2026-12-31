@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  * auto-seed by guesswork; those rows wait in «Імпортоване».
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class LibraryEntryOriginMigrationTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

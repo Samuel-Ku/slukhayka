@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
  * Library Import modules directly — never the god module.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = android.app.Application::class)
 class CatalogDownloadRepositoryTest {
 
     private lateinit var context: Context

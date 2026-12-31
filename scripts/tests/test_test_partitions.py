@@ -55,6 +55,105 @@ class TestPartitionsCliTest(unittest.TestCase):
         self.assertCountEqual(self.run_cli(*args, "non-native-isolated").stdout.splitlines(),
                               ["example.AppTest", "example.ImplicitTest", "example.OtherTest", "example.MixedTest"])
 
+    def read_shard(self, cohort, index, history, *args):
+        return self.run_cli(
+            "list", "--partition", "room-robolectric", "--cohort", cohort,
+            "--shard", str(index), "--shard-count", "2", "--durations", str(history), *args,
+        ).stdout.splitlines()
+
+    def test_balanced_inventory_keeps_compatibility_and_native_probe(self):
+        runner = "import org.robolectric.RobolectricTestRunner\n"
+        app = "application = android.app.Application::class"
+        fixtures = {
+            "non-native-sdk36": {
+                "BatchOneTest": f"@Config({app}, sdk = [36])",
+                "BatchTwoTest": f"@Config({app}, sdk = [36])",
+            },
+            "non-native-isolated": {
+                "ImplicitApplicationTest": "@Config(sdk = [36])",
+                "MixedSdkTest": f"@Config({app}, sdk = [36, 35])",
+                "Sdk35Test": f"@Config({app}, sdk = [35])",
+            },
+            "native-sdk36": {
+                name: "import androidx.room.Room\n@Config(sdk = [36])"
+                for name in ("ANativeTest", "BNativeTest", "ZWorkerProbeTest")
+            },
+        }
+        for classes in fixtures.values():
+            for name, config in classes.items():
+                self.write_test("example", name, runner + config)
+        self.seed_three_partitions()
+
+        history = self.root / "durations.json"
+        for state, seconds in (
+            ("cold", {}),
+            ("partial", {"example.MixedSdkTest": 50}),
+            ("full", {f"example.{name}": index
+                      for classes in fixtures.values() for index, name in enumerate(classes, 1)}),
+        ):
+            history.write_text(json.dumps({"seconds": seconds}), encoding="utf-8")
+            for cohort, classes in fixtures.items():
+                with self.subTest(state=state, cohort=cohort):
+                    pin = ("--shard-zero-class", "example.ZWorkerProbeTest") if cohort == "native-sdk36" else ()
+                    shards = [self.read_shard(cohort, index, history, *pin) for index in range(2)]
+                    self.assertTrue(all(shards))
+                    self.assertCountEqual(shards[0] + shards[1], [f"example.{name}" for name in classes])
+                    if pin:
+                        self.assertIn("example.ZWorkerProbeTest", shards[0])
+                    if state in ("cold", "partial"):
+                        if pin:
+                            self.assertEqual(shards, [
+                                ["example.ANativeTest", "example.ZWorkerProbeTest"], ["example.BNativeTest"],
+                            ])
+                        else:
+                            ordered = [f"example.{name}" for name in sorted(classes)]
+                            self.assertEqual(shards, [ordered[::2], ordered[1::2]])
+
+    def test_balance_duration_reduces_the_longest_shard(self):
+        names = ["example.ATest", "example.BTest", "example.CTest", "example.DTest"]
+        minutes = dict(zip(names, (9, 1, 8, 2)))
+        for name in names:
+            self.write_test(
+                "example", name.split(".")[-1],
+                "import org.robolectric.RobolectricTestRunner\n"
+                "@Config(application = android.app.Application::class, sdk = [36])",
+            )
+        history = self.root / "durations.json"
+
+        def longest_shard():
+            return max(
+                sum(minutes[name] for name in self.read_shard("non-native-sdk36", index, history))
+                for index in range(2)
+            )
+
+        self.assertEqual(longest_shard(), 17)
+        history.write_text(json.dumps({"seconds": {name: 60 * minutes[name] for name in names}}))
+        self.assertEqual(longest_shard(), 10)
+
+    def test_balance_duration_accounts_for_worker_startup_per_cohort(self):
+        names = [f"example.{letter}Test" for letter in "ABCDEF"]
+        seconds = dict(zip(names, (3, 1, 1, 1, 1, 1)))
+        history = self.root / "durations.json"
+        history.write_text(json.dumps({"seconds": seconds, "workerStartupSeconds": 5}), encoding="utf-8")
+
+        for application, cohort, classes_per_worker, expected in (
+            ("", "non-native-isolated", 1, 20),
+            ("application = android.app.Application::class, ", "non-native-sdk36", 4, 9),
+        ):
+            with self.subTest(cohort=cohort):
+                for name in names:
+                    self.write_test(
+                        "example", name.split(".")[-1],
+                        "import org.robolectric.RobolectricTestRunner\n"
+                        f"@Config({application}sdk = [36])",
+                    )
+                shards = [self.read_shard(cohort, index, history) for index in range(2)]
+                self.assertEqual(max(
+                    sum(seconds[name] for name in shard)
+                    + 5 * ((len(shard) + classes_per_worker - 1) // classes_per_worker)
+                    for shard in shards
+                ), expected)
+
     def seed_three_partitions(self) -> None:
         self.write_test("com.slukhayka.audiobooks.player", "SmartRewindTest")
         self.write_test(

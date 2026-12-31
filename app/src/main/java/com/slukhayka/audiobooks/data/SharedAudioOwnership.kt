@@ -15,6 +15,7 @@ internal suspend fun AudiobookDao.adoptSharedAudio(
     track: SourceTrackEntity,
     candidate: SourceTrackEntity,
     releasePrevious: Boolean = false,
+    afterCommit: (String) -> Unit = {},
     beforeCommit: suspend () -> Unit
 ): Boolean = sharedAudioOwnership.withLock {
     val path = candidate.localFilePath ?: return@withLock false
@@ -29,6 +30,9 @@ internal suspend fun AudiobookDao.adoptSharedAudio(
     if (!file.isFile || !file.canRead() || file.length() <= 100L) return@withLock false
     beforeCommit()
     updateTrackDownloadState(track.id, true, path)
+    // Publish while still inside the ownership lock so removal cannot clear
+    // Room and the in-memory hint between the commit and this notification.
+    afterCommit(path)
     val previous = track.localFilePath
     if (releasePrevious && previous != null && previous != path && getTracksByFilePath(previous).isEmpty()) {
         File(previous).delete()

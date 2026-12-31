@@ -726,7 +726,13 @@ class OfflineDownloads(
                                 } else {
                                     // Check URL-based reuse before network (spec-37 T2).
                                     val existingByUrl = dao.getDownloadedTrackByUrl(track.url)
-                                    if (existingByUrl != null && dao.adoptSharedAudio(track, existingByUrl) {
+                                    if (existingByUrl != null && dao.adoptSharedAudio(
+                                            track,
+                                            existingByUrl,
+                                            afterCommit = { path ->
+                                                LocalCopyFreshness.record(bookId, track.id, path)
+                                            }
+                                        ) {
                                             ensureCurrentRun()
                                             ensureDownloadPermitted(playableChapter.sourceId ?: sourceId, playableChapter)
                                         }) {
@@ -893,7 +899,13 @@ class OfflineDownloads(
                                                         ensureCurrentRun()
                                                         ensureDownloadPermitted(trackSourceId, playableChapter)
                                                         if (duplicate != null && duplicate.localFilePath != targetFile.absolutePath &&
-                                                            dao.adoptSharedAudio(track, duplicate) {
+                                                            dao.adoptSharedAudio(
+                                                                track,
+                                                                duplicate,
+                                                                afterCommit = { path ->
+                                                                    LocalCopyFreshness.record(bookId, track.id, path)
+                                                                }
+                                                            ) {
                                                                 ensureCurrentRun()
                                                                 ensureDownloadPermitted(trackSourceId, playableChapter)
                                                             }) {
@@ -1008,6 +1020,15 @@ class OfflineDownloads(
                                     chapterOk = chapterOk && targetFile.isFile && targetFile.canRead() &&
                                         targetFile.length() > READY_FILE_MIN_BYTES
                                     dao.updateTrackDownloadState(track.id, chapterOk, if (chapterOk) targetFile.absolutePath else null)
+                                    // #2062 — publish the committed local copy inside the
+                                    // ownership transition so a concurrent removal cannot be
+                                    // overtaken by a late hint. Reused/shared copies publish
+                                    // through adoptSharedAudio's afterCommit for the same reason.
+                                    if (chapterOk) {
+                                        LocalCopyFreshness.record(bookId, track.id, targetFile.absolutePath)
+                                    } else {
+                                        LocalCopyFreshness.invalidate(bookId, track.id)
+                                    }
                                 }
                             }
                             if (chapterOk && !isReused && track != null) {
@@ -1086,7 +1107,14 @@ class OfflineDownloads(
                     val duplicate = dao.getTrackByContentHash(hash) ?: continue
                     if (duplicate.id == myTrack.id) continue
                     if (duplicate.localFilePath == null || duplicate.localFilePath == myTrack.localFilePath) continue
-                    dao.adoptSharedAudio(myTrack, duplicate, releasePrevious = true) { ensureCurrentRun() }
+                    dao.adoptSharedAudio(
+                        myTrack,
+                        duplicate,
+                        releasePrevious = true,
+                        afterCommit = { path ->
+                            LocalCopyFreshness.record(bookId, myTrack.id, path)
+                        }
+                    ) { ensureCurrentRun() }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1448,13 +1476,14 @@ class OfflineDownloads(
         return entry?.downloadState == DownloadState.PAUSED
     }
 
-    private suspend fun removeTrackCopy(track: SourceTrackEntity) = sharedAudioOwnership.withLock {
+    private suspend fun removeTrackCopy(bookId: String, track: SourceTrackEntity) = sharedAudioOwnership.withLock {
         val current = dao.getTrackById(track.id) ?: return@withLock
         if (current.sourceId != track.sourceId) return@withLock
         val path = current.localFilePath
         // A failed lookup must leave both the file and its owner intact.
         val lastCopy = path != null && dao.getTracksByFilePath(path).none { it.id != track.id }
         dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
+        LocalCopyFreshness.invalidate(bookId, track.id)
         if (lastCopy) File(path).delete()
     }
 
@@ -1478,7 +1507,7 @@ class OfflineDownloads(
         // ADR-0007: the physical copies live on the TRACK rows.
         val tracks = dao.getTracksForBookSync(bookId)
         tracks.forEach { track ->
-            removeTrackCopy(track)
+            removeTrackCopy(bookId, track)
         }
         // The copies are gone; the hashes must not pretend they still exist,
         // otherwise a later re-import of the same files would be skipped as
@@ -1551,7 +1580,7 @@ class OfflineDownloads(
         val tracks = dao.getTracksForBookSync(bookId)
             .filter { it.trackIndex == chapterIndex && it.isDownloaded }
         for (track in tracks) {
-            removeTrackCopy(track)
+            removeTrackCopy(bookId, track)
             dao.updateTrackContentHash(track.id, null)
         }
         recomputeBookDownloadState(bookId)
@@ -1699,6 +1728,7 @@ class OfflineDownloads(
                         // state even when it shares the book with source tracks.
                         if (track.sourceId in localSourceIds) continue
                         dao.updateTrackDownloadState(track.id, isDownloaded = false, filePath = null)
+                        LocalCopyFreshness.invalidate(book.id, track.id)
                     }
                     // A LOCAL-ONLY book is not this action's business at all. Every
                     // other book is reset — including one whose download flag was

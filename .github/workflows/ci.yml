@@ -544,6 +544,19 @@ jobs:
   # Gradle-cache hypothesis was measured and REFUTED — `compileDebugUnitTestKotlin`
   # really executes on the fast release run too), so this is a mitigation, not
   # a diagnosis. #1115 keeps the investigation.
+  # Isolated proof branch. Do not merge this hold into main.
+  router-live-proof:
+    name: Hold the live proof until its receipt is published
+    if: >-
+      github.event_name == 'pull_request' && github.actor == 'Samuel-Ku' &&
+      github.head_ref == 'ci/router-jvm-live-proof' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment: router-jvm-live-proof
+    steps:
+      - run: echo "Live proof released"
+
   jvm-partitions:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -552,7 +565,7 @@ jobs:
       contents: read
       actions: read
       statuses: read
-    needs: [classify]
+    needs: [classify, router-live-proof]
     if: needs.classify.outputs.android == 'true' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
     strategy:
       fail-fast: false

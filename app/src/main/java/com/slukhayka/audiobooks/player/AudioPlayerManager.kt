@@ -2045,23 +2045,32 @@ class AudioPlayerManager(
         // #2062 — a local copy that arrived after loadAndPlayBook (auto or
         // manual download) is published by OfflineDownloads; pick it up at
         // this resolution boundary so next/seek/auto-advance never sends the
-        // stale remote URL to the engine.
+        // stale remote URL to the engine. Resolve locally without rewriting
+        // the load-time queue: a later removal invalidates the hint (or the
+        // already-local snapshot) and the next prepare must drop that path.
         val track = queued?.track?.let { queuedTrack ->
             val bookId = _playerState.value.currentBook?.id
             val freshPath = bookId?.let { LocalCopyFreshness.pathFor(it, queuedTrack.id) }
-            if (freshPath != null && SmartRetryPolicy.localFileReady(freshPath) &&
-                (queuedTrack.localFilePath != freshPath || !queuedTrack.isDownloaded)) {
-                val refreshed = queuedTrack.copy(localFilePath = freshPath, isDownloaded = true)
-                playableChapters = playableChapters.mapIndexed { index, pair ->
-                    if (index == chapterIndex && pair.track?.id == queuedTrack.id) {
-                        pair.copy(track = refreshed)
+            when {
+                freshPath != null -> {
+                    if (SmartRetryPolicy.localFileReady(freshPath)) {
+                        if (queuedTrack.localFilePath != freshPath || !queuedTrack.isDownloaded) {
+                            queuedTrack.copy(localFilePath = freshPath, isDownloaded = true)
+                        } else {
+                            queuedTrack
+                        }
                     } else {
-                        pair
+                        queuedTrack.copy(localFilePath = null, isDownloaded = false)
                     }
                 }
-                refreshed
-            } else {
-                queuedTrack
+                bookId != null && LocalCopyFreshness.isInvalidated(bookId, queuedTrack.id) -> {
+                    if (queuedTrack.localFilePath != null || queuedTrack.isDownloaded) {
+                        queuedTrack.copy(localFilePath = null, isDownloaded = false)
+                    } else {
+                        queuedTrack
+                    }
+                }
+                else -> queuedTrack
             }
         }
         val chapterSourceId = queued?.sourceId

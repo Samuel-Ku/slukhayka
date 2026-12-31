@@ -37,6 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -286,6 +287,114 @@ class NextChapterOfflineQueueTest {
                 assertTrue(manager.playerState.value.isPlaying)
                 assertEquals(expectedUri, engine.lastMediaItemUri)
                 assertEquals(1, factory.engines.size)
+            } finally {
+                manager.release()
+            }
+        }
+
+    @Test
+    fun `shared local copy is not replayed after its owner removes the chapter and reprepare`() =
+        runTest(dispatcher) {
+            val bookId = "book-shared-refreshed"
+            val otherBookId = "book-shared-refreshed-owner"
+            val chapters = seedBook(bookId, count = 2)
+            seedBook(otherBookId, count = 1)
+            val shared = File(audioDir, "${chapters[1].id}.mp3")
+            audioDir.mkdirs()
+            shared.writeBytes(audioBytes())
+            val otherTrack = dao.getTracksForBookSync(otherBookId).single()
+            dao.updateTrackDownloadState(otherTrack.id, isDownloaded = true, filePath = shared.absolutePath)
+
+            val nextUrl = "https://fixtures.invalid/$bookId/chapter-1.mp3"
+            val downloads = downloads(FakeFetcher())
+            val factory = RecordingPlayerFactory()
+            val manager = manager(factory)
+            try {
+                loadRemotePlayback(bookId, factory, manager)
+                val engine = factory.current
+                downloads.triggerNextChapterAutoDownload(bookId, chapters[1].id, this) { true }!!.join()
+                assertEquals(
+                    shared.absolutePath,
+                    dao.getTracksForBookSync(bookId).first { it.trackIndex == 1 }.localFilePath
+                )
+
+                manager.nextChapter()
+                runCurrent()
+                val sharedUri = Uri.fromFile(shared).toString()
+                assertEquals("prepare picks the fresh local copy", sharedUri, engine.lastMediaItemUri)
+                assertEquals(1, manager.playerState.value.currentChapterIndex)
+                val queuedAfterPrepare = manager.playableTracksForCast().first { it.chapter.id == chapters[1].id }
+                assertNull("prepare must not rewrite the load-time queue snapshot", queuedAfterPrepare.track?.localFilePath)
+
+                downloads.removeChapterDownload(bookId, 1)
+                val removed = dao.getTracksForBookSync(bookId).first { it.trackIndex == 1 }
+                assertFalse("removed owner no longer has a local copy", removed.isDownloaded)
+                assertNull(removed.localFilePath)
+                assertTrue("the other book still owns the shared file", shared.isFile)
+                assertTrue(dao.getTracksForBookSync(otherBookId).single().isDownloaded)
+
+                manager.prepareChapter(1, startPositionMs = 0L, autoPlay = false)
+                runCurrent()
+                assertNotEquals(
+                    "a removed shared copy must not be replayed",
+                    sharedUri,
+                    engine.lastMediaItemUri
+                )
+                assertEquals(nextUrl, engine.lastMediaItemUri)
+            } finally {
+                manager.release()
+            }
+        }
+
+    @Test
+    fun `already local snapshot stops using a shared copy after its owner removes it`() =
+        runTest(dispatcher) {
+            val bookId = "book-shared-snapshot"
+            val otherBookId = "book-shared-snapshot-owner"
+            val chapters = seedBook(bookId, count = 1)
+            seedBook(otherBookId, count = 1)
+            val shared = File(audioDir, "${chapters[0].id}.mp3")
+            audioDir.mkdirs()
+            shared.writeBytes(audioBytes())
+            val ownTrack = dao.getTracksForBookSync(bookId).single()
+            dao.updateTrackDownloadState(ownTrack.id, isDownloaded = true, filePath = shared.absolutePath)
+            val otherTrack = dao.getTracksForBookSync(otherBookId).single()
+            dao.updateTrackDownloadState(otherTrack.id, isDownloaded = true, filePath = shared.absolutePath)
+
+            val downloads = downloads(FakeFetcher())
+            val factory = RecordingPlayerFactory()
+            val manager = manager(factory)
+            try {
+                val playable = catalog.getPlayableChapters(bookId)
+                assertEquals(shared.absolutePath, playable.single().track?.localFilePath)
+                manager.loadAndPlayBook(
+                    requireNotNull(dao.getAudiobookById(bookId)).toAudiobookEntity(),
+                    playable.map { it.chapter },
+                    playable = playable,
+                    initialChapterIndex = 0,
+                    autoPlay = true
+                )
+                val engine = factory.current
+                val sharedUri = Uri.fromFile(shared).toString()
+                assertEquals(sharedUri, engine.lastMediaItemUri)
+                engine.simulateReady(60_000L)
+                engine.simulatePlayback(9_000L)
+                advanceTimeBy(1_000L)
+                runCurrent()
+
+                downloads.removeChapterDownload(bookId, 0)
+                assertFalse(dao.getTracksForBookSync(bookId).single().isDownloaded)
+                assertTrue("the other book still owns the shared file", shared.isFile)
+                assertTrue(dao.getTracksForBookSync(otherBookId).single().isDownloaded)
+
+                manager.prepareChapter(0, startPositionMs = 0L, autoPlay = false)
+                runCurrent()
+                assertNotEquals(
+                    "a removed shared copy must not be replayed from the snapshot",
+                    sharedUri,
+                    engine.lastMediaItemUri
+                )
+                assertEquals("https://fixtures.invalid/$bookId/chapter-0.mp3", engine.lastMediaItemUri)
             } finally {
                 manager.release()
             }

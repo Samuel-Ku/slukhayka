@@ -61,17 +61,19 @@ def _read_fixture_zip(path: Path, expected: set[str]) -> dict[str, bytes]:
         raise ValueError("unreadable fixture ZIP") from error
 
 
-def read_report_zip(data: bytes, expected: set[str]) -> dict[str, bytes]:
+def read_report_zip(
+    data: bytes, expected: set[str], limit: int = _FIXTURE_BYTES,
+) -> dict[str, bytes]:
     """Read only the expected regular files without extracting private paths."""
     try:
-        if len(data) > _FIXTURE_BYTES:
+        if len(data) > limit:
             raise ValueError("ZIP exceeds the fixture size limit")
         with ZipFile(BytesIO(data)) as archive:
             members = archive.infolist()
             names = {member.orig_filename for member in members}
             if names != expected or len(members) != len(expected):
                 raise ValueError("ZIP members differ from the fixture inventory")
-            if sum(member.file_size for member in members) > _FIXTURE_BYTES:
+            if sum(member.file_size for member in members) > limit:
                 raise ValueError("ZIP exceeds the expanded fixture size limit")
             contents = {}
             for member in members:

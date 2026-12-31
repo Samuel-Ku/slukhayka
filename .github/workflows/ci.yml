@@ -645,13 +645,13 @@ jobs:
         if: >-
           needs.classify.outputs.android == 'true' && matrix.id == 'room-native-sdk36' &&
           matrix.cohort == 'native-sdk36' && matrix.shard == '0' && matrix.shard-count == '2' &&
-          github.event_name == 'pull_request' && vars.ROUTER_JVM_PILOT_MERGE == github.sha
+          github.event_name == 'pull_request' && vars.ROUTER_JVM_PILOT_HEAD == github.event.pull_request.head.sha
         continue-on-error: true
         timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
           ROUTER_JVM_GROUP: ${{ matrix.id }}
-          ROUTER_JVM_PILOT_MERGE: ${{ vars.ROUTER_JVM_PILOT_MERGE }}
+          ROUTER_JVM_PILOT_HEAD: ${{ vars.ROUTER_JVM_PILOT_HEAD }}
           ROUTER_JVM_PILOT_MODE: ${{ vars.ROUTER_JVM_PILOT_MODE }}
           JVM_SHARD_DURATIONS: ${{ fromJSON(needs.classify.outputs.jvm-shard-durations || '""') }}
         run: python3 scripts/ci_router_jvm_receiver.py
@@ -696,7 +696,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         env:
-          ROUTER_JVM_PILOT_MERGE: ${{ vars.ROUTER_JVM_PILOT_MERGE }}
+          ROUTER_JVM_PILOT_MERGE: ${{ steps.sdk36-receipt.outputs.merge }}
           ROUTER_JVM_PILOT_MODE: ${{ vars.ROUTER_JVM_PILOT_MODE }}
           ROUTER_JVM_CANDIDATE: ${{ steps.sdk36-receipt.outputs.candidate }}
         run: python3 scripts/ci_router_kover_preflight.py

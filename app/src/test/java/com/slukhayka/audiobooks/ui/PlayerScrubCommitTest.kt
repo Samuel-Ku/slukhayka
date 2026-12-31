@@ -108,7 +108,7 @@ class PlayerScrubCommitTest {
      */
     private val playerChapterTime = "05:20"
     private val bookTime = "15:20"
-    private val bookTimeDescription = "15:20 із 33:00"
+    private val bookTimeDescription = "15:20 із 33:00 · Залишилось 17 хв"
 
     @Test
     fun dragThatIsStillDownPreviewsTheFingerTimeAndSeeksNothing() {

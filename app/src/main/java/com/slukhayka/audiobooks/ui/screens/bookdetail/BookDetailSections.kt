@@ -70,6 +70,7 @@ import com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarks
 import com.slukhayka.audiobooks.data.source.sourceDisplayName
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
 import com.slukhayka.audiobooks.data.source.streamOnlyFor
+import com.slukhayka.audiobooks.player.BookListeningTime
 import com.slukhayka.audiobooks.R
 import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.ui.icons.PaperInkIconSizes
@@ -81,6 +82,8 @@ import com.slukhayka.audiobooks.ui.screens.NarrationRatingRow
 import com.slukhayka.audiobooks.ui.screens.ReviewStarsRow
 import com.slukhayka.audiobooks.ui.screens.PersonBookmarkButton
 import com.slukhayka.audiobooks.ui.library.siblingNarrations
+import com.slukhayka.audiobooks.ui.library.formatRemainingTime
+import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.data.reviews.ReviewSaveResult
 import com.slukhayka.audiobooks.ui.bookPersonPath
@@ -108,6 +111,7 @@ import com.slukhayka.audiobooks.ui.theme.*
 fun BookDetailIdentityHeader(
     book: AudiobookEntity,
     presentation: BookDetailPresentation,
+    listeningTime: BookListeningTime? = null,
     universeName: String? = null,
     narrationAverage: Double? = null,
     narrationVoteCount: Int = 0,
@@ -171,6 +175,7 @@ fun BookDetailIdentityHeader(
         Column(Modifier.fillMaxWidth()) {
             BookDetailCanonicalSummary(
                 presentation = presentation,
+                listeningTime = listeningTime,
                 startAligned = true,
                 entryFocusKey = book.id,
                 universeName = universeName,
@@ -208,6 +213,7 @@ fun BookDetailIdentityHeader(
 @Composable
 fun BookDetailCanonicalSummary(
     presentation: BookDetailPresentation,
+    listeningTime: BookListeningTime? = null,
     // F31 — the compact hero puts this summary BESIDE the cover, so its text
     // reads from the start edge instead of being centred. Standalone callers
     // (snapshots, tests) keep the centred default.
@@ -412,13 +418,25 @@ fun BookDetailCanonicalSummary(
                 }
             }
         }
+        val resolvedTime = listeningTime ?: BookListeningTime(
+            totalSeconds = presentation.totalDurationSeconds.takeIf { it > 0L },
+            remainingSeconds = null,
+            hasUnknownChapterDurations = false,
+        )
         val chaptersKnown = presentation.totalChapters > 0
-        val durationKnown = presentation.totalDurationSeconds > 0L
         val facts = buildList {
             if (chaptersKnown) add(pluralStringResource(
                 R.plurals.chapter_count, presentation.totalChapters, presentation.totalChapters
             ))
-            if (durationKnown) add(MainViewModel.formatTime(presentation.totalDurationSeconds))
+            val total = resolvedTime.totalSeconds
+            if (total != null) add(MainViewModel.formatTime(total))
+            else add(stringResource(R.string.a11y_player_duration_unknown))
+            resolvedTime.remainingSeconds?.let { remaining ->
+                add(stringResource(
+                    R.string.library_remaining,
+                    formatRemainingTime(remaining, stringRemainingTimeUnits())
+                ))
+            }
         }
         if (facts.isNotEmpty()) {
             Text(

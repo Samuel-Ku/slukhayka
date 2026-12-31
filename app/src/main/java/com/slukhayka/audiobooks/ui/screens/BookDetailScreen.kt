@@ -70,6 +70,7 @@ import com.slukhayka.audiobooks.data.entries.LibraryEntries
 import com.slukhayka.audiobooks.data.imports.NarrationClaimPolicy
 import com.slukhayka.audiobooks.data.listening.ListeningStateStore
 import com.slukhayka.audiobooks.data.listening.bookProgress
+import com.slukhayka.audiobooks.player.calculateBookListeningTime
 import com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarks
 import com.slukhayka.audiobooks.data.source.sourceDisplayName
 import com.slukhayka.audiobooks.data.source.sourceIdForUrl
@@ -718,6 +719,41 @@ fun BookDetailScreen(
         progress = progress,
         bookTotalDurationSeconds = currentBook.totalDurationSeconds
     )
+    val bookListeningTime = remember(
+        chapters,
+        currentBook.id,
+        currentBook.totalDurationSeconds,
+        currentBook.totalChapters,
+        currentBook.preferredSpeed,
+        progress?.currentChapterIndex,
+        progress?.currentPositionSeconds,
+        playerState.currentBook?.id,
+        playerState.currentChapterIndex,
+        playerState.currentPositionMs,
+        playerState.durationMs,
+        playerState.playbackSpeed,
+    ) {
+        val loaded = playerState.currentBook?.id == currentBook.id
+        val chapterIndex = if (loaded) playerState.currentChapterIndex
+            else progress?.currentChapterIndex ?: 0
+        val positionMs = if (loaded) playerState.currentPositionMs
+            else (progress?.currentPositionSeconds ?: 0L) * 1_000L
+        val chapterDurationMs = if (loaded) playerState.durationMs else 0L
+        val speed = when {
+            loaded -> playerState.playbackSpeed
+            currentBook.preferredSpeed != null -> currentBook.preferredSpeed!!
+            else -> 1f
+        }
+        calculateBookListeningTime(
+            chapters = chapters,
+            currentChapterIndex = chapterIndex,
+            currentPositionMs = positionMs,
+            currentChapterDurationMs = chapterDurationMs,
+            bookTotalDurationSeconds = currentBook.totalDurationSeconds,
+            playbackSpeed = speed,
+            expectedChapterCount = currentBook.totalChapters.takeIf { it > 0 } ?: chapters.size,
+        )
+    }
     val playState = bookPlayState(
         // "Playing" means the audio is ACTUALLY playing, not merely that the
         // player has this book loaded: a restored-but-paused session must read
@@ -1041,6 +1077,7 @@ fun BookDetailScreen(
             // Book Header Section
             item {
                 BookDetailIdentityHeader(
+                        listeningTime = bookListeningTime,
                         onArtworkLoaded = { artworkAccent = extractArtworkAccent(it) },
                         playbackActions = {
                             Column(Modifier.fillMaxWidth()) {

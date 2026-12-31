@@ -83,6 +83,10 @@ import com.slukhayka.audiobooks.player.PlayerState
 import com.slukhayka.audiobooks.player.withLiveDurationFacts
 import com.slukhayka.audiobooks.player.SeekSession
 import com.slukhayka.audiobooks.player.SleepTimerNotice
+import com.slukhayka.audiobooks.player.BookListeningTime
+import com.slukhayka.audiobooks.player.calculateBookListeningTime
+import com.slukhayka.audiobooks.ui.library.formatRemainingTime
+import com.slukhayka.audiobooks.ui.library.stringRemainingTimeUnits
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.components.playerChapterTitle
 import com.slukhayka.audiobooks.ui.components.BookCoverImage
@@ -1106,6 +1110,25 @@ private fun PlayerScreenContentBody(
     val tint = if (LocalHorizonGlass.current) artworkAccent ?: horizonCoverAccent(book.title) else background
     val dark = LocalPaperInkDarkTheme.current
     val largeFont = LocalDensity.current.fontScale >= 1.5f
+    val bookListeningTime = remember(
+        playerState.chapters,
+        playerState.currentChapterIndex,
+        playerState.currentPositionMs,
+        playerState.durationMs,
+        playerState.playbackSpeed,
+        book.totalDurationSeconds,
+        book.totalChapters,
+    ) {
+        calculateBookListeningTime(
+            chapters = playerState.chapters,
+            currentChapterIndex = playerState.currentChapterIndex,
+            currentPositionMs = playerState.currentPositionMs,
+            currentChapterDurationMs = playerState.durationMs,
+            bookTotalDurationSeconds = book.totalDurationSeconds,
+            playbackSpeed = playerState.playbackSpeed,
+            expectedChapterCount = book.totalChapters.takeIf { it > 0 } ?: playerState.chapters.size,
+        )
+    }
     // #962 — a wide-but-SHORT window (a phone in landscape: 905 × 411 dp on
     // the device this was found on) cannot fit the portrait column. The cover
     // slot is the flexible element there, and there is no leftover height to
@@ -1265,6 +1288,7 @@ private fun PlayerScreenContentBody(
                 val primaryControls: @Composable () -> Unit = {
                     DualProgress(
                         progress = progress,
+                        bookListeningTime = bookListeningTime,
                         chapterPositionSeconds = playerState.currentPositionMs / 1000L,
                         chapterDurationMs = playerState.durationMs,
                         onSeek = onSeek,
@@ -1859,6 +1883,7 @@ private fun PlayerTopBar(
 @Composable
 private fun DualProgress(
     progress: PlayerProgressUi,
+    bookListeningTime: BookListeningTime,
     chapterPositionSeconds: Long,
     chapterDurationMs: Long,
     onSeek: (Float) -> Unit,
@@ -1939,7 +1964,7 @@ private fun DualProgress(
     } else {
         unknownDuration
     }
-    val bookTimeDescription = if (progress.bookDurationSeconds > 0L) {
+    val bookTimeDescriptionBase = if (progress.bookDurationSeconds > 0L) {
         stringResource(
             R.string.a11y_player_time_of,
             MainViewModel.formatTime(progress.bookPositionSeconds),
@@ -1947,6 +1972,19 @@ private fun DualProgress(
         )
     } else {
         unknownDuration
+    }
+    val remainingUnits = stringRemainingTimeUnits()
+    val bookRemainingLabel = bookListeningTime.remainingSeconds?.let { remaining ->
+        stringResource(R.string.library_remaining, formatRemainingTime(remaining, remainingUnits))
+    } ?: if (bookListeningTime.totalSeconds == null || bookListeningTime.hasUnknownChapterDurations) {
+        unknownDuration
+    } else null
+    val bookTimeDescription = if (bookRemainingLabel == null ||
+        bookRemainingLabel == bookTimeDescriptionBase
+    ) {
+        bookTimeDescriptionBase
+    } else {
+        bookTimeDescriptionBase + " · " + bookRemainingLabel
     }
     val hasBookDuration = progress.bookDurationSeconds > 0L
     val hasChapterDuration = chapterDurationSeconds > 0L
@@ -1966,7 +2004,10 @@ private fun DualProgress(
         val bookCaption = if (hasBookDuration) {
             val percent = (progress.bookPositionSeconds.coerceIn(0L, progress.bookDurationSeconds) * 100.0 /
                 progress.bookDurationSeconds).toInt()
-            stringResource(R.string.player_book_progress_caption, percent)
+            val base = stringResource(R.string.player_book_progress_caption, percent)
+            bookListeningTime.totalSeconds?.let { total ->
+                base + " · " + MainViewModel.formatTime(total)
+            } ?: base
         } else {
             stringResource(R.string.player_book_progress_caption_unknown)
         }
@@ -1986,6 +2027,7 @@ private fun DualProgress(
             BookProgressLine(
                 modifier = Modifier.weight(1f),
                 caption = bookCaption,
+                remainingLabel = bookRemainingLabel,
                 progress = progress,
                 positionLabel = bookPositionLabel,
                 timeDescription = bookTimeDescription,
@@ -2133,6 +2175,7 @@ private fun SilentlySeekChapter(
 private fun BookProgressLine(
     modifier: Modifier,
     caption: String,
+    remainingLabel: String?,
     progress: PlayerProgressUi,
     positionLabel: String,
     timeDescription: String,
@@ -2158,6 +2201,17 @@ private fun BookProgressLine(
                 color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.testTag("book_progress_caption").semantics { hideFromAccessibility() },
             )
+            remainingLabel?.let { label ->
+                Text(
+                    text = label,
+                    style = PaperInkType.Meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("book_progress_remaining")
+                        .semantics { hideFromAccessibility() },
+                )
+            }
             if (progress.bookmarkMarkers.isNotEmpty()) Canvas(
                 modifier = Modifier.width(64.dp).height(8.dp)
                     .testTag("book_progress_markers")

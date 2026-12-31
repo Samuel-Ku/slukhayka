@@ -7,6 +7,8 @@ import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.slukhayka.audiobooks.data.db.AudiobookDao
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
+import com.slukhayka.audiobooks.data.db.AudiobookEntity
+import com.slukhayka.audiobooks.data.db.LibraryEntryEntity
 import com.slukhayka.audiobooks.data.db.TombstoneEntity
 import com.slukhayka.audiobooks.data.db.WorkSourceEntity
 import com.slukhayka.audiobooks.data.facets.WorkFacetFilter
@@ -20,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -79,6 +82,57 @@ class CatalogMirrorWriteThroughTest {
         sourceId: String,
         url: String = "https://$sourceId.example/$title"
     ) = SourceBook(title = title, author = author, url = url, sourceId = sourceId)
+
+    @Test
+    fun `catalog write does not capture an unrelated book-only entry`() = runBlocking {
+        assertBookOnlyEntryIsNotCaptured(snapshot = false)
+    }
+
+    @Test
+    fun `catalog snapshot does not capture an unrelated book-only entry`() = runBlocking {
+        assertBookOnlyEntryIsNotCaptured(snapshot = true)
+    }
+
+    private suspend fun assertBookOnlyEntryIsNotCaptured(snapshot: Boolean) {
+        val title = "Collision Title"
+        val author = "Collision Author"
+        val workId = MergeKey.catalogKeyFor(title, author, null)
+        val oldBook = AudiobookEntity(
+            id = workId,
+            title = "Unrelated local book",
+            author = "",
+            narrator = "",
+            description = "",
+            coverDrawableRes = 0,
+            genre = "",
+            sourceUrl = "file:///local/other",
+        )
+        val entry = LibraryEntryEntity(id = workId, workId = workId, origin = "EXPLICIT_SAVE", isFavorite = true)
+        dao.insertAudiobooks(listOf(oldBook))
+        dao.storeLibraryEntry(entry)
+        assertNull(dao.getAudiobookById(workId)?.workId)
+
+        val result = runCatching {
+            catalog().writeWorkEdition(
+                sourceId = "soundbooks",
+                title = title,
+                author = author,
+                narrator = "New reader",
+                sourceUrl = "https://soundbooks.example/new",
+                language = "uk",
+                snapshotMissingIds = if (snapshot) setOf(workId) else null,
+            )
+        }
+
+        assertNull("the personal book must not resolve to the unrelated catalog Work", dao.getAudiobookById(workId)?.workId)
+        assertTrue("the catalog write must report the conflict", result.exceptionOrNull() is IllegalStateException)
+        assertEquals(entry, dao.libraryEntryById(workId))
+        assertEquals(oldBook.title, dao.getAudiobookById(workId)?.title)
+        assertNull(dao.getWorkById(workId))
+        assertTrue(dao.getWorkSourcesForWorkSync(workId).isEmpty())
+        assertTrue(dao.catalogEditionMetadataForKeys(listOf(workId)).isEmpty())
+        assertTrue(dao.workSearchDocuments(listOf(workId)).isEmpty())
+    }
 
     @Test
     fun `confirmed series volume writes preserve four works and repeated sources`() = runBlocking {

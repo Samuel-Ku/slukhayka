@@ -692,6 +692,7 @@ jobs:
           # {"seconds":{"fully.qualified.TestClass":12.5},"workerStartupSeconds":5}
           JVM_SHARD_DURATIONS: ${{ fromJSON(needs.classify.outputs.jvm-shard-durations || '""') }}
           ROOM_SHARD_ZERO_CLASS: ${{ matrix.cohort == 'native-sdk36' && 'com.slukhayka.audiobooks.data.metadata.StoredMetadataScrubRoomTest' || '' }}
+          ROOM_HOSTED_ONLY_CLASS: ${{ matrix.cohort == 'native-sdk36' && 'com.slukhayka.audiobooks.ui.WorkFeedFilterWiringTest' || '' }}
         run: |
           started_at=$(date +%s)
           mkdir -p app/build/kover/partition
@@ -719,6 +720,10 @@ jobs:
             probe_args=()
             if [ -n "$ROOM_SHARD_ZERO_CLASS" ]; then
               probe_args+=(--shard-zero-class "$ROOM_SHARD_ZERO_CLASS")
+            fi
+            # Compose frames can vary by runner. Keep this UI + Room test on the hosted leg.
+            if [ -n "$ROOM_HOSTED_ONLY_CLASS" ]; then
+              probe_args+=(--hosted-only-class "$ROOM_HOSTED_ONLY_CLASS")
             fi
             classes=$(python3 scripts/test_partitions.py list --partition room-robolectric \
               --cohort "$ROOM_COHORT" --shard "$ROOM_SHARD" --shard-count "$ROOM_SHARD_COUNT" \

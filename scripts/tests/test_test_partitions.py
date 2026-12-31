@@ -109,6 +109,22 @@ class TestPartitionsCliTest(unittest.TestCase):
                             ordered = [f"example.{name}" for name in sorted(classes)]
                             self.assertEqual(shards, [ordered[::2], ordered[1::2]])
 
+    def test_hosted_only_class_is_kept_out_of_the_pilot_shard(self):
+        names = ("AComposeTest", "BRoomTest", "ZWorkerProbeTest")
+        for name in names:
+            self.write_test("example", name, "import org.robolectric.RobolectricTestRunner\n"
+                            "import androidx.room.Room\n@Config(sdk = [36])")
+        self.seed_three_partitions()
+        history = self.root / "durations.json"
+        for timings in ({}, {f"example.{name}": 10 for name in names}):
+            history.write_text(json.dumps({"seconds": timings}), encoding="utf-8")
+            pins = ("--shard-zero-class", "example.ZWorkerProbeTest",
+                    "--hosted-only-class", "example.AComposeTest")
+            shards = [self.read_shard("native-sdk36", i, history, *pins) for i in range(2)]
+            self.assertIn("example.ZWorkerProbeTest", shards[0])
+            self.assertIn("example.AComposeTest", shards[1])
+            self.assertCountEqual(shards[0] + shards[1], [f"example.{name}" for name in names])
+
     def test_balance_duration_reduces_the_longest_shard(self):
         names = ["example.ATest", "example.BTest", "example.CTest", "example.DTest"]
         minutes = dict(zip(names, (9, 1, 8, 2)))

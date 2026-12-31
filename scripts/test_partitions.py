@@ -515,6 +515,7 @@ def duration_history(path: Path | None, classes: list[str]) -> tuple[dict[str, f
 def shard_classes(
     classes: list[str], count: int, shard_zero_class: str | None,
     durations_path: Path | None, classes_per_worker: int,
+    hosted_only_class: str | None = None,
 ) -> list[list[str]]:
     if count < 1:
         raise ValueError("shard count must be positive")
@@ -524,7 +525,13 @@ def shard_classes(
     if shard_zero_class:
         shards[0].append(shard_zero_class)
 
-    remaining = sorted(name for name in classes if name != shard_zero_class)
+    if hosted_only_class:
+        if count < 2 or hosted_only_class not in classes or hosted_only_class == shard_zero_class:
+            raise ValueError(f"cannot place hosted-only class outside shard zero: {hosted_only_class}")
+        shards[-1].append(hosted_only_class)
+
+    remaining = sorted(name for name in classes
+                       if name not in (shard_zero_class, hosted_only_class))
     durations, startup = duration_history(durations_path, classes)
     if durations:
         loads = [sum(durations[name] + startup for name in shard) for shard in shards]
@@ -564,6 +571,7 @@ def parser() -> argparse.ArgumentParser:
     list_parser.add_argument("--shard", type=int)
     list_parser.add_argument("--shard-count", type=int, default=1)
     list_parser.add_argument("--shard-zero-class")
+    list_parser.add_argument("--hosted-only-class")
     list_parser.add_argument(
         "--durations", type=Path,
         help="JSON with seconds by test class and optional workerStartupSeconds",
@@ -591,6 +599,7 @@ def main() -> int:
                 classes_per_worker = 4 if args.cohort == "non-native-sdk36" else 1
                 classes = shard_classes(
                     classes, args.shard_count, args.shard_zero_class, args.durations, classes_per_worker,
+                    args.hosted_only_class,
                 )[args.shard]
             for name in classes:
                 print(name)

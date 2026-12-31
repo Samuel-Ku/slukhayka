@@ -6070,6 +6070,7 @@ class MainViewModel @JvmOverloads constructor(
             android.widget.Toast.makeText(getApplication(), "Вже завантажується інша книга", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+        offlineDownloads.cancelAutoDownload()
         if (cardKey != null) _catalogDownloadingKeys.update { it + cardKey }
         if (bookId != null) {
             _downloadingBookId.value = bookId
@@ -6187,7 +6188,7 @@ class MainViewModel @JvmOverloads constructor(
     fun pauseDownload(bookId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             offlineDownloads.pauseDownload(bookId)
-            if (!offlineDownloads.hasActiveDownload()) {
+            if (!offlineDownloads.hasActiveManualDownload()) {
                 com.slukhayka.audiobooks.data.downloads.DownloadNotificationService.notifyPaused(getApplication(), bookId)
             }
             refreshCacheSize()

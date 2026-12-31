@@ -46,6 +46,7 @@ import com.slukhayka.audiobooks.ui.icons.PaperInkIcons
 import com.slukhayka.audiobooks.data.downloads.DownloadQueue
 import com.slukhayka.audiobooks.data.downloads.DownloadQueueItem
 import com.slukhayka.audiobooks.data.downloads.DownloadQueueStatus
+import com.slukhayka.audiobooks.data.downloads.NextChapterDownloadPrefs
 import com.slukhayka.audiobooks.ui.MainViewModel
 import com.slukhayka.audiobooks.ui.components.EmptyState
 import com.slukhayka.audiobooks.ui.components.accessibilityModalBackground
@@ -71,8 +72,10 @@ import com.slukhayka.audiobooks.ui.library.removeCompletedConfirmText
 @Composable
 fun DownloadManagerScreen(
     viewModel: MainViewModel,
+    autoDownloadPrefs: NextChapterDownloadPrefs,
     onBackClick: () -> Unit
 ) {
+    val autoDownloadNextChapter by autoDownloadPrefs.enabled.collectAsState()
     val libraryBooks by viewModel.libraryBooks.collectAsState()
     val queue by viewModel.downloadQueue.collectAsState()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsState()
@@ -121,6 +124,8 @@ fun DownloadManagerScreen(
             onRescan = { viewModel.rescanLocalFolders() },
             onDeleteAllConfirmed = viewModel::clearAllAudioCache,
             onStorageDialogVisibilityChange = { storageDialogVisible = it },
+            autoDownloadNextChapter = autoDownloadNextChapter,
+            onAutoDownloadNextChapterChange = autoDownloadPrefs::setEnabled,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -157,7 +162,9 @@ fun DownloadManagerPane(
     onRescan: () -> Unit,
     onDeleteAllConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
-    onStorageDialogVisibilityChange: (Boolean) -> Unit = {}
+    onStorageDialogVisibilityChange: (Boolean) -> Unit = {},
+    autoDownloadNextChapter: Boolean = false,
+    onAutoDownloadNextChapterChange: (Boolean) -> Unit = {}
 ) {
     var pendingRemoval by remember { mutableStateOf<DownloadQueueItem?>(null) }
     var removeCompletedVisible by remember { mutableStateOf(false) }
@@ -165,6 +172,19 @@ fun DownloadManagerPane(
     val managerDialogVisible = pendingRemoval != null || removeCompletedVisible
 
     Column(modifier = modifier.accessibilityModalBackground(managerDialogVisible)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+        ) {
+            SettingsSwitchRow(
+                title = stringResource(R.string.download_manager_auto_next_title),
+                description = stringResource(R.string.download_manager_auto_next_description),
+                checked = autoDownloadNextChapter,
+                onCheckedChange = onAutoDownloadNextChapterChange,
+                testTag = "download_manager_auto_next"
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)

@@ -24,8 +24,12 @@ import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.SocialDao
 import com.slukhayka.audiobooks.data.social.SocialStore
 import com.slukhayka.audiobooks.data.notifications.NotificationPreferences
+import com.slukhayka.audiobooks.data.downloads.AndroidAutoDownloadNetworkGate
+import com.slukhayka.audiobooks.data.downloads.AutoDownloadNetworkGate
 import com.slukhayka.audiobooks.data.downloads.DownloadNotificationActionCoordinator
 import com.slukhayka.audiobooks.data.downloads.DownloadNotificationService
+import com.slukhayka.audiobooks.data.downloads.NextChapterAutoDownloadPolicy
+import com.slukhayka.audiobooks.data.downloads.NextChapterDownloadPrefs
 import com.slukhayka.audiobooks.data.downloads.NotificationAction
 import com.slukhayka.audiobooks.data.downloads.OfflineDownloads
 import com.slukhayka.audiobooks.data.diagnostics.AndroidProcessExitHistory
@@ -135,6 +139,7 @@ import com.slukhayka.audiobooks.player.CastPlaybackController
 import com.slukhayka.audiobooks.player.StreamCookieCache
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -1407,6 +1412,15 @@ open class App : Application(), ImageLoaderFactory {
         NotificationPreferences(this)
     }
 
+    /** #2062 — voluntary, default-off next-chapter Wi-Fi auto-download opt-in. */
+    val nextChapterDownloadPrefs: NextChapterDownloadPrefs by lazy {
+        NextChapterDownloadPrefs(this)
+    }
+
+    internal val nextChapterNetworkGate: AutoDownloadNetworkGate by lazy {
+        AndroidAutoDownloadNetworkGate(this)
+    }
+
     /**
      * #504 — the same-narration direct fallback resolver behind the
      * player's [chapterFallback] seam: sibling editions (Room rows),
@@ -1561,6 +1575,7 @@ open class App : Application(), ImageLoaderFactory {
      * bridge at the application composition root for that lifecycle.
      */
     private val downloadNotificationActionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val nextChapterAutoDownloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal val downloadNotificationActions: DownloadNotificationActionCoordinator by lazy {
         DownloadNotificationActionCoordinator(downloadNotificationActionScope, ::executeDownloadNotificationAction)
     }
@@ -1582,7 +1597,9 @@ open class App : Application(), ImageLoaderFactory {
     private suspend fun continueDownloadFromNotification(bookId: String) = coroutineScope {
         // The app supports one active download. A notification action cannot
         // surface the UI toast, so it safely leaves the existing job alone.
-        if (offlineDownloads.hasActiveDownload()) return@coroutineScope
+        // Auto next-chapter work yields to this explicit manual action.
+        offlineDownloads.cancelAutoDownload()
+        if (offlineDownloads.hasActiveManualDownload()) return@coroutineScope
 
         val book = audiobookDao.getAudiobookById(bookId) ?: return@coroutineScope
         DownloadNotificationService.start(this@App, bookId, book.title, book.author)
@@ -1905,6 +1922,27 @@ open class App : Application(), ImageLoaderFactory {
                             castActive = manager.isCasting
                         )
                     )
+                }
+            }
+            nextChapterAutoDownloadScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                manager.playbackStarted.collect { started ->
+                    if (!manager.ownsPlayback(started)) return@collect
+                    val chapters = manager.playerState.value.chapters
+                    val nextChapterId = NextChapterAutoDownloadPolicy.triggerChapterId(
+                        chapters = chapters,
+                        currentChapterIndex = started.chapterIndex,
+                        currentChapterId = started.chapterId,
+                        enabled = nextChapterDownloadPrefs.enabled.value,
+                        network = nextChapterNetworkGate.current()
+                    ) ?: return@collect
+                    offlineDownloads.triggerNextChapterAutoDownload(
+                        bookId = started.bookId,
+                        chapterId = nextChapterId,
+                        scope = nextChapterAutoDownloadScope
+                    ) {
+                        nextChapterDownloadPrefs.enabled.value &&
+                            NextChapterAutoDownloadPolicy.networkAllows(nextChapterNetworkGate.current())
+                    }
                 }
             }
         }

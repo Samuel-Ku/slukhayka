@@ -526,6 +526,12 @@ CASES = (
         programs=(Program("Fixture.write_gh: self.gh", "FAKE_GH_FIXTURES"),),
     ),
     StandIn(
+        name="підставний gh фікстури test_ci_android_timing",
+        where=("scripts/tests/test_ci_android_timing.py",),
+        prefix="FAKE_GH_",
+        programs=(Program("CliFixture.write_gh: self.gh", "FAKE_GH_FIXTURES"),),
+    ),
+    StandIn(
         name="підставний gh фікстури test_new_lane",
         where=("scripts/tests/test_new_lane.py",),
         prefix="NEW_LANE_TEST_",
@@ -962,6 +968,7 @@ class RegistryTest(unittest.TestCase):
             ["scripts/tests/test_android_emulator_readiness.py",
              "scripts/tests/test_app_dependency_licenses.py",
              "scripts/tests/test_branch_hygiene.py",
+             "scripts/tests/test_ci_android_timing.py",
              "scripts/tests/test_ci_job_time.py",
              "scripts/tests/test_defensive_tool_clis.py",
              "scripts/tests/test_empty_shape_mutants.py",

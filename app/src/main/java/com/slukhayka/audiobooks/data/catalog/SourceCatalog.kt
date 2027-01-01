@@ -2382,9 +2382,6 @@ class SourceCatalog(
         }
         if (dao.isBookTombstoned(work.id)) throw TombstonedWork()
         val workSourceId = "${work.id}|$sourceId|${stableIdOf(sourceUrl)}"
-        // Every persisted Work immediately participates in the canonical
-        // cross-Source author index. This is idempotent and entirely local.
-        authorIndex.indexWorks(listOf(work), sourceId)
         val previousSource = dao.getWorkSourceById(workSourceId)?.takeIf {
             it.workId == work.id && it.sourceId == sourceId && it.sourceUrl == sourceUrl
         }
@@ -2414,6 +2411,8 @@ class SourceCatalog(
             val stored = dao.safeUpsertWorkSource(workSource)
             check(stored) { "Catalog source not stored" }
         }
+        // Only index a Work after its catalog write has been accepted.
+        authorIndex.indexWorks(listOf(work), sourceId)
         dao.reconcileCatalogVolume(work, sourceId, sourceUrl)
         if (genreTexts != null) {
             val facetObservedAt = System.currentTimeMillis()

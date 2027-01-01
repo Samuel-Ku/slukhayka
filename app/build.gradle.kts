@@ -665,15 +665,23 @@ kover {
   reports {
     providers.gradleProperty("kover.additionalBinaryReportsDir").orNull?.let { reportsDir ->
       val binaryReports = fileTree(reportsDir) { include("**/*.ic") }
-      if (sdk36PreflightXml == null) {
-        total {
-          additionalBinaryReports.addAll(binaryReports)
-        }
-      } else {
+      if (sdk36PreflightXml != null) {
         // The SDK 36 tests instrument Debug. The preflight does not need
         // compilation for Release or MinifiedDebug to read that report.
         variant("debug") {
           xml { xmlFile.set(file(sdk36PreflightXml)) }
+          additionalBinaryReports.addAll(binaryReports)
+        }
+      } else {
+        // Every partition IC comes from testDebugUnitTest, so the aggregate
+        // report is the Debug variant. The total report also builds the
+        // MinifiedDebug and Release variants: measured 2027-01-01, the two
+        // report tasks take ~9 s while that extra compilation fills most of
+        // the coverage job's 7m47s. Pin the canonical paths the CI step and
+        // verify_partition_coverage.py read.
+        variant("debug") {
+          xml { xmlFile.set(layout.buildDirectory.file("reports/kover/report.xml")) }
+          html { htmlDir.set(layout.buildDirectory.dir("reports/kover/html")) }
           additionalBinaryReports.addAll(binaryReports)
         }
       }

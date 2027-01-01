@@ -156,6 +156,23 @@ class JvmReceipt(unittest.TestCase):
         self.assertIn("Require all partition reports", coverage)
         self.assertIn("Require both native worker probes", coverage)
         self.assertIn("verify_partition_coverage.py app/build/reports/kover/report.xml --ci-thresholds", coverage)
+        # #2352: partition ICs are Debug-instrumented. The Debug report avoids
+        # compiling Release/MinifiedDebug just to aggregate them.
+        self.assertIn(":app:koverXmlReportDebug", coverage)
+        self.assertIn(":app:koverHtmlReportDebug", coverage)
+        self.assertNotIn(":app:koverXmlReport :app:koverHtmlReport", coverage)
+
+    def test_aggregate_binary_reports_route_to_debug_variant(self):
+        build = (Path(__file__).resolve().parents[2] / "app/build.gradle.kts").read_text()
+        # The aggregate branch pins the canonical paths the CI gate reads.
+        self.assertIn('reports/kover/report.xml', build)
+        self.assertIn('reports/kover/html', build)
+        # The aggregate IC set is Debug-only; attaching it to the all-variant
+        # total is what forced the Release/MinifiedDebug compilation (#2352).
+        self.assertNotIn(
+            "total {\n          additionalBinaryReports.addAll(binaryReports)\n        }",
+            build,
+        )
 
 
 class Receipt(unittest.TestCase):

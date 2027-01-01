@@ -1137,6 +1137,9 @@ class FakeAudiobookDao(
         workSourcesState.update { current -> current.filterNot { it.id == workSource.id } + workSource }
     }
 
+    override suspend fun hasBookOnlyEntryForCatalogWork(workId: String): Boolean =
+        libraryEntriesState.value.any { it.workId == workId } && worksState.value.none { it.id == workId }
+
     override suspend fun upsertWorkWithSource(work: WorkEntity, workSource: WorkSourceEntity) {
         upsertWork(work)
         upsertWorkSource(workSource)

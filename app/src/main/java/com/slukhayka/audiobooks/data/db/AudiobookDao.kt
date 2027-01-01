@@ -1073,9 +1073,18 @@ interface AudiobookDao {
         storeWorkWithSource(work, workSource, indexRowAbsent = true)
     }
 
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM library_entries WHERE workId = :workId)
+           AND NOT EXISTS(SELECT 1 FROM works WHERE id = :workId)
+    """)
+    suspend fun hasBookOnlyEntryForCatalogWork(workId: String): Boolean
+
     private suspend fun storeWorkWithSource(
         work: WorkEntity, workSource: WorkSourceEntity, indexRowAbsent: Boolean
     ) {
+        // A Book-only anchor may use its Book ID without a matching Work.
+        // Creating a Work at that ID would reattach the entry through the join.
+        check(!hasBookOnlyEntryForCatalogWork(work.id)) { "Catalog Work conflicts with an existing library entry" }
         upsertWork(work)
         upsertWorkSource(workSource)
         // #823 — the new Work joins the search index in the same transaction.

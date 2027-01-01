@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Замір повного Android CI PR за даними GitHub Actions (етап 1 CI 2×).
+"""Замір повного Android CI PR за даними GitHub Actions (етап 1 CI вдвічі швидше).
 
 Інструмент лише читає GitHub API через `gh api` (жодних записів у GitHub, змін
 workflow, налаштувань чи оплачуваних раннерів). Він будує відтворюваний звіт:

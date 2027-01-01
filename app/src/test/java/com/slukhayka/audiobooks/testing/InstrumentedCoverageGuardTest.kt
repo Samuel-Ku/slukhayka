@@ -213,6 +213,10 @@ class InstrumentedCoverageGuardTest {
             "LiveChapter" + "Focus",
             "RecommendationCover" + "Failure",
             "SearchReturn" + "Navigation",
+            // ci/oneplus8pro/
+            // #2062 — manual opt-in revocation of a real persisted SAF grant on
+            // the dedicated OnePlus CI package; never part of ordinary suites.
+            "SafGrant" + "Revocation",
             // audio/
             // #2048 requires a host to stop the dedicated CI process between two runs.
             "Cold" + "Resume",

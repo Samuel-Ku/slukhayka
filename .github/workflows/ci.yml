@@ -1010,7 +1010,9 @@ jobs:
         if: needs.classify.outputs.android == 'true'
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:koverXmlReport :app:koverHtmlReport \
+          # Partition ICs are Debug-instrumented; the Debug report avoids
+          # compiling MinifiedDebug/Release just to aggregate them (#2352).
+          ./gradlew :app:koverXmlReportDebug :app:koverHtmlReportDebug \
             -x :app:testDebugUnitTest \
             -Pkover.additionalBinaryReportsDir=build/kover/ci \
             --max-workers=1 --no-daemon --stacktrace

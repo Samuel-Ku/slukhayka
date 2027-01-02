@@ -1,0 +1,776 @@
+{
+  "comparison": {
+    "coverageReportThresholdsMatch": false,
+    "differingClasses": [
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalAccessRecoveryRelinkTest",
+        "pilot": null,
+        "standard": [
+          2,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalCopyMigrationTest",
+        "pilot": [
+          14,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalFolderMemoryReparentTest",
+        "pilot": null,
+        "standard": [
+          2,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalPartialRescanTest",
+        "pilot": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalSourceAppendTest",
+        "pilot": null,
+        "standard": [
+          9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalSourceAtomicityTest",
+        "pilot": [
+          13,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.LocalSourceRescanGuardTest",
+        "pilot": null,
+        "standard": [
+          15,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.NarrationClaimDoorTest",
+        "pilot": [
+          10,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.imports.StreamHealDoorTest",
+        "pilot": null,
+        "standard": [
+          16,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.ingest.SubmissionSeederEndToEndTest",
+        "pilot": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.ingest.SubmissionStateStoreTest",
+        "pilot": null,
+        "standard": [
+          3,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.listening.OrphanListeningStatePurgeTest",
+        "pilot": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.merge.DuplicateWorkMergerRoomTest",
+        "pilot": null,
+        "standard": [
+          14,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.metadata.CoverOverrideRoomTest",
+        "pilot": [
+          5,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.metadata.LibraryCoverResolverRoomTest",
+        "pilot": null,
+        "standard": [
+          10,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.metadata.SearchCoverMirrorRoomTest",
+        "pilot": [
+          6,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.metadata.SearchDurationMirrorRoomTest",
+        "pilot": null,
+        "standard": [
+          6,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.people.LibraryNarratorsRoomTest",
+        "pilot": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarksDaoTest",
+        "pilot": null,
+        "standard": [
+          15,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarksSyncControllerTest",
+        "pilot": [
+          10,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.AcceptanceGateTest",
+        "pilot": null,
+        "standard": [
+          3,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.CatalogDownloadRepositoryTest",
+        "pilot": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.ChapterDurationProbeRepositoryTest",
+        "pilot": null,
+        "standard": [
+          24,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.ContentLanguageCatalogReopenTest",
+        "pilot": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.ContentLanguageSurfacesTest",
+        "pilot": null,
+        "standard": [
+          7,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.DeepModulesRoomTest",
+        "pilot": [
+          73,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.DiscoveryContentLanguageRestartTest",
+        "pilot": null,
+        "standard": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.DurationEnrichmentRepositoryTest",
+        "pilot": [
+          22,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.EditionLanguageWriteThroughTest",
+        "pilot": null,
+        "standard": [
+          5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.FourReadHydrationRepositoryTest",
+        "pilot": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.GlobalSearchRepositoryTest",
+        "pilot": null,
+        "standard": [
+          35,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.HydrationRepositoryTest",
+        "pilot": [
+          8,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.LibraryEntriesCoverRefreshTest",
+        "pilot": null,
+        "standard": [
+          5,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.LibraryProfileSyncTest",
+        "pilot": [
+          14,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.PlaybackEventsRepositoryTest",
+        "pilot": null,
+        "standard": [
+          8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.PopularitySeamTest",
+        "pilot": [
+          6,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.SeriesUniversesRoomTest",
+        "pilot": null,
+        "standard": [
+          26,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.SmartCollectionsRepositoryTest",
+        "pilot": [
+          8,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.SourceFeedsRepositoryTest",
+        "pilot": null,
+        "standard": [
+          9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.SourceProfileRepositoryTest",
+        "pilot": [
+          5,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.TitleScrubWritePathTest",
+        "pilot": null,
+        "standard": [
+          9,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.TombstoneCatalogGuardTest",
+        "pilot": [
+          12,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.UnifiedCatalogRepositoryTest",
+        "pilot": null,
+        "standard": [
+          8,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.UniverseChainValidationTest",
+        "pilot": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.UniverseRefreshPassTest",
+        "pilot": null,
+        "standard": [
+          4,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.UniverseReportTest",
+        "pilot": [
+          5,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.WorkFeedPagingTest",
+        "pilot": null,
+        "standard": [
+          45,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.WorkSourceFkRegressionTest",
+        "pilot": [
+          3,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.WorkSourcesRepositoryTest",
+        "pilot": null,
+        "standard": [
+          12,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.repository.WorksRepositoryTest",
+        "pilot": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.search.LocalSearchRoomTest",
+        "pilot": null,
+        "standard": [
+          58,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.search.WorkSearchIndexRoomTest",
+        "pilot": [
+          15,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.search.WorkSearchSloTest",
+        "pilot": null,
+        "standard": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.series.SeriesGapSubscriptionsTest",
+        "pilot": [
+          9,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.series.SeriesNarratorSubscriptionsTest",
+        "pilot": null,
+        "standard": [
+          14,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.social.SocialStoreTest",
+        "pilot": [
+          11,
+          0,
+          0,
+          0
+        ],
+        "standard": null
+      },
+      {
+        "class": "com.slukhayka.audiobooks.data.source.ScamSourcePurgeRoomTest",
+        "pilot": null,
+        "standard": [
+          4,
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "junitVerdictsMatch": false,
+    "koverCompatible": true,
+    "pilotReceiptVerified": true,
+    "sameAttempt": true,
+    "sameBaseSha": false,
+    "sameClassSet": false,
+    "sameCoverageCounters": false,
+    "sameGroup": true,
+    "sameHeadSha": false,
+    "sameMergeSha": false,
+    "samePerClassCounts": false,
+    "samePrNumber": false,
+    "workerIdentitiesMatch": true
+  },
+  "expansionAction": "stop",
+  "issuesMergeVerdict": false,
+  "kind": "ci-router-sdk36-comparison",
+  "outcome": "blocked",
+  "pilotRun": 53031571051,
+  "reasons": [
+    "base SHA differs: standard=bc8d968048478765cab49c2730c6ad6ece243d26 pilot=80262afff59434686149b4da2efda3911e41011a",
+    "head SHA differs: standard=25c13073b7cc5ddbf8ad4e95af9a791606fbb06b pilot=8b3df1fda92636bbaf619da4ced82e4d8d498d40",
+    "merge SHA differs: standard=d80bd6cb797a888aaab5dcdde23d44735308b988 pilot=96fafde43f96713d1785206d617bf163228bcf7b",
+    "PR number differs: standard=2349 pilot=2281",
+    "class inventory differs: only standard=com.slukhayka.audiobooks.data.imports.LocalAccessRecoveryRelinkTest, com.slukhayka.audiobooks.data.imports.LocalFolderMemoryReparentTest, com.slukhayka.audiobooks.data.imports.LocalSourceAppendTest, com.slukhayka.audiobooks.data.imports.LocalSourceRescanGuardTest, com.slukhayka.audiobooks.data.imports.StreamHealDoorTest, com.slukhayka.audiobooks.data.ingest.SubmissionStateStoreTest, com.slukhayka.audiobooks.data.merge.DuplicateWorkMergerRoomTest, com.slukhayka.audiobooks.data.metadata.LibraryCoverResolverRoomTest, com.slukhayka.audiobooks.data.metadata.SearchDurationMirrorRoomTest, com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarksDaoTest; only pilot=com.slukhayka.audiobooks.data.imports.LocalCopyMigrationTest, com.slukhayka.audiobooks.data.imports.LocalPartialRescanTest, com.slukhayka.audiobooks.data.imports.LocalSourceAtomicityTest, com.slukhayka.audiobooks.data.imports.NarrationClaimDoorTest, com.slukhayka.audiobooks.data.ingest.SubmissionSeederEndToEndTest, com.slukhayka.audiobooks.data.listening.OrphanListeningStatePurgeTest, com.slukhayka.audiobooks.data.metadata.CoverOverrideRoomTest, com.slukhayka.audiobooks.data.metadata.SearchCoverMirrorRoomTest, com.slukhayka.audiobooks.data.people.LibraryNarratorsRoomTest, com.slukhayka.audiobooks.data.personbookmarks.PersonBookmarksSyncControllerTest"
+  ],
+  "runs": {
+    "pilot": {
+      "artifacts": {
+        "checked": 14,
+        "required": 14
+      },
+      "attempt": 1,
+      "baseSha": "80262afff59434686149b4da2efda3911e41011a",
+      "conclusion": "success",
+      "coverage": {
+        "counters": {
+          "BRANCH": [
+            30006,
+            14875
+          ],
+          "CLASS": [
+            2611,
+            558
+          ],
+          "INSTRUCTION": [
+            626092,
+            110434
+          ],
+          "LINE": [
+            69021,
+            10526
+          ],
+          "METHOD": [
+            9186,
+            2095
+          ]
+        },
+        "partitionArtifacts": 10,
+        "thresholdsPassed": true
+      },
+      "event": "pull_request",
+      "groupJobId": 164213630082,
+      "headBranch": "ci/router-jvm-live-proof",
+      "headSha": "8b3df1fda92636bbaf619da4ced82e4d8d498d40",
+      "id": 53031571051,
+      "junit": {
+        "classCount": 65,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0,
+        "tests": 563
+      },
+      "kover": {
+        "bytes": 3440837,
+        "compatible": true,
+        "member": "native-sdk36.ic",
+        "sanitizedBytes": 3440837,
+        "shard1Bytes": 5484384
+      },
+      "mergeSha": "96fafde43f96713d1785206d617bf163228bcf7b",
+      "prNumber": 2281,
+      "problems": [],
+      "receipt": {
+        "carrierArtifactId": 18357761731,
+        "carrierDigest": "sha256:7a471843cf8aad35e654a686340abc7b4e4a8c634810798dc2bae06fdfcf74ca",
+        "carrierSize": 954223,
+        "context": "router-v5/53031571051/1/room-native-sdk36",
+        "description": "sha256:27770c7bc4287afcf7cc0d8cde19d38291f84889cc4138c0aff668b839bd4b4f",
+        "publisherRunId": 53032876118
+      },
+      "role": "pilot",
+      "steps": {
+        "Preflight SDK 36 candidate with Kover": "success",
+        "Receive SDK 36 evidence": "success",
+        "Run Room native SDK 36": "skipped",
+        "Upload partition coverage": "success",
+        "Upload test results": "success",
+        "Upload worker-identity fragment": "success"
+      },
+      "timings": {
+        "groupJobS": 202,
+        "groupQueueS": 624,
+        "koverJobS": 422,
+        "runWallS": 1940,
+        "secondShardJobS": 890
+      },
+      "workers": {
+        "distinctLabels": true,
+        "distinctPids": true,
+        "sdk35": "3456\tsdk=35;sqlite=framework",
+        "sdk36": "1541222\tsdk=36;sqlite=framework"
+      },
+      "workflowPath": ".github/workflows/ci.yml"
+    },
+    "standard": {
+      "artifacts": {
+        "checked": 14,
+        "required": 14
+      },
+      "attempt": 1,
+      "baseSha": "bc8d968048478765cab49c2730c6ad6ece243d26",
+      "conclusion": "success",
+      "coverage": {
+        "counters": {
+          "BRANCH": [
+            30189,
+            14848
+          ],
+          "CLASS": [
+            2620,
+            555
+          ],
+          "INSTRUCTION": [
+            629825,
+            108942
+          ],
+          "LINE": [
+            69317,
+            10379
+          ],
+          "METHOD": [
+            9227,
+            2083
+          ]
+        },
+        "partitionArtifacts": 10,
+        "thresholdsPassed": true
+      },
+      "event": "pull_request",
+      "groupJobId": 164656137771,
+      "headBranch": "t968-catalog-anchor",
+      "headSha": "25c13073b7cc5ddbf8ad4e95af9a791606fbb06b",
+      "id": 53172012010,
+      "junit": {
+        "classCount": 66,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0,
+        "tests": 657
+      },
+      "kover": {
+        "bytes": 3515736,
+        "compatible": true,
+        "member": "native-sdk36.ic",
+        "sanitizedBytes": 3515736,
+        "shard1Bytes": 5453219
+      },
+      "mergeSha": "d80bd6cb797a888aaab5dcdde23d44735308b988",
+      "prNumber": 2349,
+      "problems": [],
+      "receipt": null,
+      "role": "standard",
+      "steps": {
+        "Preflight SDK 36 candidate with Kover": "skipped",
+        "Receive SDK 36 evidence": "skipped",
+        "Run Room native SDK 36": "success",
+        "Upload partition coverage": "success",
+        "Upload test results": "success",
+        "Upload worker-identity fragment": "success"
+      },
+      "timings": {
+        "groupJobS": 858,
+        "groupQueueS": 9,
+        "koverJobS": 498,
+        "runWallS": 1742,
+        "secondShardJobS": 942
+      },
+      "workers": {
+        "distinctLabels": true,
+        "distinctPids": true,
+        "sdk35": "3492\tsdk=35;sqlite=framework",
+        "sdk36": "5161\tsdk=36;sqlite=framework"
+      },
+      "workflowPath": ".github/workflows/ci.yml"
+    }
+  },
+  "schema": 1,
+  "standardRun": 53172012010,
+  "timingComparison": null
+}

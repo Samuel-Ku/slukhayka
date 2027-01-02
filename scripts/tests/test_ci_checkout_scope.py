@@ -33,7 +33,7 @@ class CheckoutScopeTest(unittest.TestCase):
             "base-sync": ["/scripts/check-base-sync.sh"],
             "test-count-guard": ["/scripts/test_count_guard.py"],
             "adr-numbers": ["/.github/workflows/ci.yml"],
-            "classify": ["/.github/workflows/ci.yml"],
+            "classify": ["/.github/workflows/ci.yml", "/scripts/full_functional_gate.py"],
         }.items():
             with self.subTest(job=job):
                 checkout = WORKFLOW.split(f"\n  {job}:\n", 1)[1].split("uses: actions/checkout@", 1)[1]
@@ -41,3 +41,21 @@ class CheckoutScopeTest(unittest.TestCase):
                 self.assertIn("fetch-depth: 0", checkout)
                 self.assertIn("sparse-checkout-cone-mode: false", checkout)
                 self.assertEqual(re.findall(r"^            (/\S+)$", checkout, re.M), paths)
+
+    def test_report_evidence_stays_before_the_signed_build_and_keeps_its_apk_check(self):
+        classify = WORKFLOW.split("\n  classify:\n", 1)[1].split("\n  lint:\n", 1)[0]
+        self.assertIn("      actions: read", classify)
+        self.assertIn("      evidence: ${{ steps.d.outputs.evidence }}", classify)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", classify)
+        self.assertIn("--release-evidence", classify)
+        self.assertIn("docs/releases/full-functional-gate.json", classify)
+        signed = WORKFLOW.split("\n  signed-smoke-apk:\n", 1)[1]
+        needs = signed.split("\n    runs-on:", 1)[0]
+        for job in ("classify", "jvm-partitions", "accessibility-api35"):
+            self.assertIn(job, needs)
+        self.assertIn("Show Android verification evidence", signed)
+        self.assertIn("needs.classify.outputs.evidence", signed)
+        self.assertIn("./gradlew :app:assembleRelease", signed)
+        self.assertIn("if-no-files-found: error", signed)
+        r8 = WORKFLOW.split("\n  r8-minified-apk:\n", 1)[1].split("\n  jvm-partitions:\n", 1)[0]
+        self.assertIn("Verify the canary is a non-debuggable .debug build", r8)

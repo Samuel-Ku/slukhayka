@@ -10,14 +10,17 @@ device-gate.md) whose report is committed to the release lane.
     python3 scripts/full_functional_gate.py            # validate the committed report
     python3 scripts/full_functional_gate.py --apk app/build/outputs/renamed_apks/release/slukhayka-vX.apk
     python3 scripts/full_functional_gate.py --scaffold # print a fresh report skeleton
+    python3 scripts/full_functional_gate.py --release-evidence --commit <sha>
 
 Exit codes: 0 = gate passes; 1 = gate does not pass (missing/stale/incomplete
-report); 2 = cannot judge (checklist/sources unreadable or inconsistent).
+report or no reusable full Android run); 2 = cannot judge (checklist/sources
+unreadable, inconsistent or GitHub API unavailable).
 """
 
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -33,10 +36,42 @@ UNTESTED = "не прогнано"
 VERDICTS = ("pass", "fail", "blocked")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
+REPORT_PATH = DEFAULT_REPORT.relative_to(REPO).as_posix()
+WORKFLOW_PATH = ".github/workflows/ci.yml"
+FULL_RUN_EVENTS = ("push", "workflow_dispatch")
+
+# A "full" Android run must actually execute every verification job and its
+# core step; a release push with android=false leaves green jobs whose only
+# executed step is the skip message. R8's canary verification is included so
+# reusing parent evidence never drops the mandatory APK check.
+REQUIRED_ANDROID_STEPS = {
+    "Android Lint": ("Run Android Lint",),
+    "R8 minified APK": (
+        "Build the R8 canary (minifiedDebug)",
+        "Verify the canary is a non-debuggable .debug build",
+    ),
+    "Pure JVM": ("Run Pure JVM",),
+    "Room native SDK 35": ("Run Room native SDK 35",),
+    "Room native SDK 36": ("Run Room native SDK 36",),
+    "Room native SDK 36 (2/2)": ("Run Room native SDK 36 (2/2)",),
+    "Room native default SDK": ("Run Room native default SDK",),
+    "Room Robolectric-only": ("Run Room Robolectric-only",),
+    "Room Robolectric-only (2/4)": ("Run Room Robolectric-only (2/4)",),
+    "Room Robolectric-only (3/4)": ("Run Room Robolectric-only (3/4)",),
+    "Room Robolectric-only (4/4)": ("Run Room Robolectric-only (4/4)",),
+    "Compose + Roborazzi": ("Run Compose + Roborazzi",),
+    "Kover aggregate gate": ("Generate merged reports and enforce thresholds",),
+    "Recommendation eval": ("Recommendation eval gate (real ONNX model)",),
+    "Accessibility journey (API 35)": ("Run the seeded MainActivity accessibility journey",),
+}
 
 
 class GateToolError(Exception):
     """Checklist/sources cannot be judged against (exit 2)."""
+
+
+class EvidenceError(Exception):
+    """No verified full Android run proves a report-only revision (exit 1)."""
 
 
 def load_json(path: Path, what: str):
@@ -206,21 +241,158 @@ def head_commit(repo: Path) -> str:
     return commit
 
 
-def candidate_commit(repo: Path, head: str) -> str:
-    """Only a single-parent commit changing just the report may follow testing."""
+def report_only_parent(repo: Path, commit: str):
+    """Return the immediate parent when `commit` changes only the report file."""
     try:
         output = subprocess.run(
             ["git", "-C", str(repo), "show", "--format=%P", "--name-only",
-             "--no-renames", "--no-ext-diff", head],
+             "--no-renames", "--no-ext-diff", commit],
             capture_output=True, text=True, timeout=30, check=True,
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise GateToolError(f"cannot inspect report commit: {error}") from error
     lines = output.stdout.splitlines()
     if (len(lines) == 3 and COMMIT.fullmatch(lines[0])
-            and lines[1:] == ["", DEFAULT_REPORT.relative_to(REPO).as_posix()]):
+            and lines[1:] == ["", REPORT_PATH]):
         return lines[0]
-    return head
+    return None
+
+
+def candidate_commit(repo: Path, head: str) -> str:
+    """Only a single-parent commit changing just the report may follow testing."""
+    return report_only_parent(repo, head) or head
+
+
+def _gh_api_json(path: str):
+    try:
+        completed = subprocess.run(
+            ["gh", "api", path],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise GateToolError(f"cannot query GitHub API ({path}): {error}") from error
+    if completed.returncode:
+        detail = (completed.stderr or completed.stdout).strip().splitlines()
+        reason = detail[-1][:200] if detail else f"exit {completed.returncode}"
+        raise GateToolError(f"cannot query GitHub API ({path}): {reason}")
+    try:
+        return json.loads(completed.stdout)
+    except ValueError as error:
+        raise GateToolError(f"GitHub API returned no JSON for {path}: {error}") from error
+
+
+def _github_runs(repo_slug: str, sha: str, api) -> list:
+    runs = []
+    page = 1
+    while True:
+        payload = api(
+            f"repos/{repo_slug}/actions/workflows/ci.yml/runs"
+            f"?head_sha={sha}&per_page=100&page={page}"
+        )
+        chunk = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        if not isinstance(chunk, list):
+            raise GateToolError(f"GitHub API returned no workflow_runs for {sha[:12]}")
+        runs.extend(chunk)
+        total = payload.get("total_count")
+        if len(chunk) < 100 or (isinstance(total, int) and len(runs) >= total) or page >= 10:
+            break
+        page += 1
+    return runs
+
+
+def _github_jobs(repo_slug: str, run_id: int, api) -> list:
+    jobs = []
+    page = 1
+    while True:
+        payload = api(
+            f"repos/{repo_slug}/actions/runs/{run_id}/jobs"
+            f"?per_page=100&page={page}"
+        )
+        chunk = payload.get("jobs") if isinstance(payload, dict) else None
+        if not isinstance(chunk, list):
+            raise GateToolError(f"GitHub API returned no jobs for run {run_id}")
+        jobs.extend(chunk)
+        total = payload.get("total_count")
+        if len(chunk) < 100 or (isinstance(total, int) and len(jobs) >= total) or page >= 10:
+            break
+        page += 1
+    return jobs
+
+
+def _eligible_run(run, repo_slug: str, sha: str) -> bool:
+    if not isinstance(run, dict):
+        return False
+    return (
+        run.get("head_sha") == sha
+        and run.get("status") == "completed"
+        and run.get("conclusion") == "success"
+        and run.get("event") in FULL_RUN_EVENTS
+        and run.get("path") == WORKFLOW_PATH
+        and str(run.get("head_branch") or "").startswith("release/")
+        and ((run.get("head_repository") or {}).get("full_name") == repo_slug)
+        and isinstance(run.get("html_url"), str)
+        and run["html_url"].startswith("https://")
+        and isinstance(run.get("id"), int)
+    )
+
+
+def _job_executed_steps(job, required_steps) -> bool:
+    if not isinstance(job, dict) or job.get("conclusion") != "success":
+        return False
+    steps = job.get("steps")
+    if not isinstance(steps, list):
+        return False
+    succeeded = {
+        step.get("name") for step in steps
+        if isinstance(step, dict) and step.get("conclusion") == "success"
+    }
+    return all(name in succeeded for name in required_steps)
+
+
+def _run_is_full(jobs) -> bool:
+    if not isinstance(jobs, list):
+        return False
+    by_name = {}
+    for job in jobs:
+        if isinstance(job, dict) and isinstance(job.get("name"), str):
+            by_name.setdefault(job["name"], []).append(job)
+    for name, required_steps in REQUIRED_ANDROID_STEPS.items():
+        if not any(_job_executed_steps(job, required_steps) for job in by_name.get(name, [])):
+            return False
+    return True
+
+
+def _full_run_for(repo_slug: str, sha: str, api):
+    for run in _github_runs(repo_slug, sha, api):
+        if not _eligible_run(run, repo_slug, sha):
+            continue
+        if _run_is_full(_github_jobs(repo_slug, run["id"], api)):
+            return run
+    return None
+
+
+def release_evidence(repo: Path, head: str, repo_slug: str, *, api=None) -> dict:
+    """Find a verified full Android run for this report-only revision or parent."""
+    if api is None:
+        api = _gh_api_json
+    parent = report_only_parent(repo, head)
+    if parent is None:
+        raise EvidenceError(
+            f"{head[:12]} is not a single-parent commit changing only {REPORT_PATH}; "
+            "a real verification run is required"
+        )
+    for source, sha in (("revision", head), ("parent", parent)):
+        run = _full_run_for(repo_slug, sha, api)
+        if run is not None:
+            return {"source": source, "sha": sha, "run_url": run["html_url"]}
+    raise EvidenceError(
+        f"no successful full Android run for {head[:12]} or its immediate parent "
+        f"{parent[:12]} (same code); a real verification run is required"
+    )
+
+
+def format_evidence(evidence: dict) -> str:
+    return f"{evidence['source']} sha={evidence['sha']} run={evidence['run_url']}"
 
 
 def scaffold(checklist, expected_ids, commit) -> dict:
@@ -266,7 +438,24 @@ def main(argv=None) -> int:
     parser.add_argument("--commit", default=None, help="expected candidate commit")
     parser.add_argument("--apk", default=None, help="APK whose SHA-256 the report must match")
     parser.add_argument("--scaffold", action="store_true", help="print a fresh report skeleton and exit")
+    parser.add_argument("--release-evidence", action="store_true",
+                        help="verify a full Android run for a report-only revision or its immediate parent")
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "Samuel-Ku/slukhayka"),
+                        help="GitHub repository owner/name for --release-evidence")
     args = parser.parse_args(argv)
+
+    if args.release_evidence:
+        try:
+            head = args.commit or head_commit(REPO)
+            evidence = release_evidence(REPO, head, args.repo)
+        except EvidenceError as error:
+            print(f"NO EVIDENCE: {error}", file=sys.stderr)
+            return 1
+        except GateToolError as error:
+            print(f"UNKNOWN: {error}", file=sys.stderr)
+            return 2
+        print(format_evidence(evidence))
+        return 0
 
     try:
         checklist = load_json(Path(args.checklist), "checklist")

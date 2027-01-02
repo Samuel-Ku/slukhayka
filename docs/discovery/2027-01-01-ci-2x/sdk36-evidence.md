@@ -113,4 +113,14 @@ python3 scripts/ci_router_sdk36_comparison.py compare \
 
 ## Мутації
 
-MUTATIONS_PLACEHOLDER
+П'ять мутацій через `scripts/mutate.sh --python` на чистому дереві; усі
+`killed`, патчі застосовано й відкочено з однаковим sha256
+`2128504b…` (записи — у `.mutations/runs.jsonl`):
+
+| мутація | ціль | вердикт | тестів / падінь |
+|---|---|---|---|
+| `sdk36-merge-sha-ignored` — вважати merge SHA завжди однаковим | `RevisionsAndReceiptTest` | killed | 6 / 1 |
+| `sdk36-incomplete-evidence-ignored` — не рахувати проблеми прогону блокером | `IncompleteEvidenceTest` | killed | 10 / 10 |
+| `sdk36-pilot-fallback-accepted` — приймати пілотний fallback як штатний шлях | `FallbackAndVerdictTest` | killed | 7 / 6 |
+| `sdk36-kover-compat-bypassed` — не відхиляти несумісний Kover-бінарник | `IncompleteEvidenceTest` | killed | 10 / 1 |
+| `sdk36-receipt-description-not-checked` — не звіряти опис квитанції з класами й carrier | `RevisionsAndReceiptTest` | killed | 6 / 1 |

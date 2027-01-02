@@ -95,11 +95,42 @@
 
 ## Збірка з джерел
 
+Для debug-збірки з чистого клону не потрібні приватні ключі чи закомічений
+`local.properties` — достатньо поставити:
+
+- **JDK 21** — повний JDK із компілятором (`javac`), не JRE; `JAVA_HOME` мусить
+  указувати на нього;
+- **Android SDK** — `platforms;android-36.1`, `build-tools;36.0.0` і
+  `platform-tools`; шлях до SDK підкажи через `ANDROID_HOME` або створи
+  git-ігнорований `local.properties` із `sdk.dir=<шлях до SDK>`;
+- **Python 3.14** — команда `python3.14` у `PATH` потрібна Chaquopy, щоб
+  зібрати байткод Python; для скриптів і тестів достатньо Python 3.12+;
+- **Node.js 22** — не нижче `22.22.1` (вимога `lint-staged`; CI використовує
+  Node 22); для перевірок веба JDK і Android SDK не потрібні.
+
+Звичайний запуск розробника — без обгорток воркера (`.worktrees/gt`,
+офлайн-прапорців і спільного build slot): вони описані в
+`docs/agents/local-environment.md` і потрібні лише на спільній машині. Повний
+рецепт і версії, на яких його перевірено, — у
+[CONTRIBUTING.md](CONTRIBUTING.md#перший-запуск-у-чистій-копії).
+
 ```bash
 git clone https://github.com/Samuel-Ku/slukhayka.git
 cd slukhayka
+export ANDROID_HOME="$HOME/Library/Android/sdk"   # macOS; Linux: "$HOME/Android/Sdk"
 ./gradlew :app:assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+Перший запуск Gradle завантажує Gradle 9.3.1 і залежності з мережі.
+
+Перевірки веба:
+
+```bash
+cd web
+npm ci
+npx tsc --noEmit
+npx vitest run
 ```
 
 Debug-збірка має окрему назву **«Слухайка Debug»** і встановлюється поруч із

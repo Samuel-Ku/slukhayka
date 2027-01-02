@@ -40,7 +40,8 @@ class CIPathScopeTest(unittest.TestCase):
         self.git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "test")
         return self.git("rev-parse", "HEAD")
 
-    def classify(self, head, event="pull_request", before=None):
+    def classify(self, head, event="pull_request", before=None, ref="refs/heads/main",
+                 env_extra=None):
         workflow = WORKFLOW.read_text()
         section = workflow.split("\n  classify:\n", 1)[1].split("\n  lint:\n", 1)[0]
         script = "\n".join(line[10:] for line in section.split("        run: |\n", 1)[1].splitlines())
@@ -54,9 +55,38 @@ class CIPathScopeTest(unittest.TestCase):
         for key, value in replacements.items():
             script = script.replace("${{ " + key + " }}", value)
         output = self.root / ".git" / "classification"
-        subprocess.run(["bash", "-c", script], cwd=self.root,
-                       env={**self.env, "GITHUB_OUTPUT": str(output)}, check=True)
+        summary = self.root / ".git" / "classification-summary"
+        env = {**self.env,
+               "GITHUB_OUTPUT": str(output),
+               "GITHUB_STEP_SUMMARY": str(summary),
+               "GITHUB_REF": ref,
+               "GITHUB_REPOSITORY": "Samuel-Ku/slukhayka",
+               "GITHUB_SERVER_URL": "https://github.com",
+               "GITHUB_RUN_ID": "999",
+               **(env_extra or {})}
+        subprocess.run(["bash", "-c", script], cwd=self.root, env=env, check=True)
+        self.summary = summary.read_text() if summary.exists() else ""
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def report_release_commit(self, extra=None):
+        self.write("scripts/full_functional_gate.py",
+                   "import os, sys\n"
+                   "args = os.environ.get('GATE_ARGS')\n"
+                   "if args:\n"
+                   "    open(args, 'w').write(' '.join(sys.argv[1:]))\n"
+                   "evidence = os.environ.get('GATE_EVIDENCE')\n"
+                   "if evidence:\n"
+                   "    print(evidence)\n"
+                   "    sys.exit(0)\n"
+                   "print('NO EVIDENCE: fake failure', file=sys.stderr)\n"
+                   "sys.exit(1)\n")
+        self.write("docs/releases/full-functional-gate.json", '{"version": 0}')
+        parent = self.commit()
+        self.write("docs/releases/full-functional-gate.json", '{"version": 1}')
+        if extra:
+            self.write(extra, "changed too")
+        head = self.commit()
+        return parent, head
 
     def test_only_the_approved_candidate_workflow_skips_android(self):
         self.write(RELEASE, "release")
@@ -167,3 +197,61 @@ class CIPathScopeTest(unittest.TestCase):
     def test_quoted_path_keeps_both_checks(self):
         self.write("web/src/tab\tname.ts", "book")
         self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))
+
+    def test_report_only_release_push_reuses_verified_parent_evidence(self):
+        parent, head = self.report_release_commit()
+        args = self.root / ".git" / "gate-args"
+        evidence = f"parent sha={parent} run=https://github.com/Samuel-Ku/slukhayka/actions/runs/555"
+        result = self.classify(
+            head, event="push", before=parent, ref="refs/heads/release/v1.9",
+            env_extra={"GATE_ARGS": str(args), "GATE_EVIDENCE": evidence},
+        )
+        self.assertEqual({"android": "false", "web": "false", "evidence": evidence}, result)
+        self.assertEqual(
+            f"--release-evidence --commit {head} --repo Samuel-Ku/slukhayka",
+            args.read_text(),
+        )
+        self.assertIn(parent, self.summary)
+        self.assertIn("actions/runs/555", self.summary)
+
+    def test_report_only_release_push_without_evidence_runs_real_checks(self):
+        parent, head = self.report_release_commit()
+        result = self.classify(head, event="push", before=parent, ref="refs/heads/release/v1.9")
+        self.assertEqual(
+            {"android": "true", "web": "false",
+             "evidence": f"revision sha={head} run=https://github.com/Samuel-Ku/slukhayka/actions/runs/999"},
+            result,
+        )
+        self.assertIn(head, self.summary)
+        self.assertIn("actions/runs/999", self.summary)
+
+    def test_report_push_with_another_file_runs_real_checks(self):
+        self.write("scripts/full_functional_gate.py", "raise SystemExit(0)\n")
+        for index, extra in enumerate(("docs/notes.md", "app/AndroidManifest.xml")):
+            with self.subTest(extra=extra):
+                self.write("docs/releases/full-functional-gate.json", f'{{"base": {index}}}')
+                self.write("app/AndroidManifest.xml", f"manifest {index}")
+                parent = self.commit()
+                self.write("docs/releases/full-functional-gate.json", f'{{"report": {index}}}')
+                self.write(extra, f"changed {index}")
+                head = self.commit()
+                result = self.classify(head, event="push", before=parent,
+                                       ref="refs/heads/release/v1.9",
+                                       env_extra={"GATE_EVIDENCE": "should not be used"})
+                self.assertEqual("true", result["android"])
+                self.assertIn(f"revision sha={head}", result["evidence"])
+
+    def test_report_only_main_push_is_not_release_evidence(self):
+        parent, head = self.report_release_commit()
+        result = self.classify(head, event="push", before=parent, ref="refs/heads/main")
+        self.assertEqual({"android": "false", "web": "false"}, result)
+
+    def test_manual_dispatch_runs_real_checks_for_a_report_commit(self):
+        _parent, head = self.report_release_commit()
+        args = self.root / ".git" / "gate-args"
+        result = self.classify(
+            head, event="workflow_dispatch", before="", ref="refs/heads/release/v1.9",
+            env_extra={"GATE_ARGS": str(args), "GATE_EVIDENCE": "should not be used"},
+        )
+        self.assertEqual({"android": "true", "web": "true"}, result)
+        self.assertFalse(args.exists())

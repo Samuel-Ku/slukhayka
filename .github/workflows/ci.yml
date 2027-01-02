@@ -260,9 +260,13 @@ jobs:
   classify:
     name: Classify changed paths
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       android: ${{ steps.d.outputs.android }}
       web: ${{ steps.d.outputs.web }}
+      evidence: ${{ steps.d.outputs.evidence }}
       # Freeze one timing input for every matrix leg. JSON string encoding
       # preserves multiline values when the runner writes the job output.
       jvm-shard-durations: ${{ toJSON(vars.JVM_SHARD_DURATIONS || '') }}
@@ -273,8 +277,11 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/workflows/ci.yml
+            /scripts/full_functional_gate.py
       - id: d
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         # Fail-safe: будь-яка невдача визначення -> усе біжить, як доти.
         # Мета — не пропустити нічого, а зекономити Android-ноги на правках,
         # які не змінюють Android-збірку, зокрема окремий workflow публікації
@@ -303,6 +310,34 @@ jobs:
             echo "android=false" >> "$GITHUB_OUTPUT"
           fi
           if grep -qE '^web/' <<< "$changed"; then echo "web=true" >> "$GITHUB_OUTPUT"; else echo "web=false" >> "$GITHUB_OUTPUT"; fi
+          # #2266: a release push that changes the device-gate report must
+          # show a successful full Android run for this revision or its
+          # immediate parent with the same code. Only a report-only commit
+          # may reuse parent evidence; a missing/stale run or any other file
+          # changed wakes real verification.
+          if [ "${{ github.event_name }}" = "push" ] &&
+             [[ "${GITHUB_REF:-}" == refs/heads/release/* ]] &&
+             grep -qx 'docs/releases/full-functional-gate.json' <<< "$changed"; then
+            if [ "$changed" = "docs/releases/full-functional-gate.json" ] &&
+               grep -qx 'android=false' "$GITHUB_OUTPUT"; then
+              if result=$(python3 scripts/full_functional_gate.py --release-evidence --commit "$head" --repo "${GITHUB_REPOSITORY:-}" 2>&1); then
+                evidence=$(printf '%s\n' "$result" | tail -n 1)
+              else
+                echo "Evidence check: $result"
+                echo "android=true" >> "$GITHUB_OUTPUT"
+                evidence="revision sha=$head run=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
+              fi
+            else
+              echo "android=true" >> "$GITHUB_OUTPUT"
+              evidence="revision sha=$head run=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
+            fi
+            echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
+            echo "$evidence"
+            echo "::notice title=Android evidence::$evidence"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '### Android verification evidence\n\n%s\n' "$evidence" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
 
   lint:
     name: Android Lint
@@ -1265,7 +1300,7 @@ jobs:
   # no edits here.
   signed-smoke-apk:
     name: Signed smoke APK
-    needs: [jvm-partitions, accessibility-api35]
+    needs: [classify, jvm-partitions, accessibility-api35]
     # Release lanes get the smoke on push; a manual dispatch builds it on any
     # branch (e.g. a fix lane needs a production-signed install for on-device
     # verification — the artifact stays private, nothing publishes).
@@ -1278,6 +1313,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Show Android verification evidence
+        if: needs.classify.outputs.evidence != ''
+        env:
+          ANDROID_EVIDENCE: ${{ needs.classify.outputs.evidence }}
+        run: |
+          echo "$ANDROID_EVIDENCE"
+          echo "### Android verification evidence" >> "$GITHUB_STEP_SUMMARY"
+          echo "$ANDROID_EVIDENCE" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup JDK 21 (Temurin)
         uses: actions/setup-java@v5

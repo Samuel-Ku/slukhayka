@@ -6,8 +6,10 @@
 цей коміт реліз не проходить; fail/blocked одного пункту валить увесь гейт.
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -369,6 +371,210 @@ class ProcessTest(unittest.TestCase):
         proc = run_gate("--report", str(report), "--commit", COMMIT, "--checklist", str(bad))
         self.assertEqual(2, proc.returncode)
         self.assertIn("play-lihtar", proc.stderr)
+
+
+REPO_SLUG = "Samuel-Ku/slukhayka"
+RUN_URL = "https://github.com/Samuel-Ku/slukhayka/actions/runs/555"
+
+
+def full_android_jobs():
+    return [
+        {"name": name, "conclusion": "success",
+         "steps": [{"name": step, "conclusion": "success"} for step in steps]}
+        for name, steps in gate.REQUIRED_ANDROID_STEPS.items()
+    ]
+
+
+def eligible_run(sha, **overrides):
+    run = {
+        "id": 555,
+        "head_sha": sha,
+        "status": "completed",
+        "conclusion": "success",
+        "event": "push",
+        "head_branch": "release/v1.9",
+        "path": ".github/workflows/ci.yml",
+        "head_repository": {"full_name": REPO_SLUG},
+        "html_url": RUN_URL,
+    }
+    run.update(overrides)
+    return run
+
+
+class EvidenceTest(unittest.TestCase):
+    @isolated_git
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        self.git("init")
+        self.report = self.repo / gate.DEFAULT_REPORT.relative_to(gate.REPO)
+        self.report.parent.mkdir(parents=True)
+        (self.repo / "app.kt").write_text("original")
+        self.report.write_text("{}")
+        self.git("add", ".")
+        self.git("commit", "-qm", "candidate")
+        self.candidate = gate.head_commit(self.repo)
+        self.report.write_text('{"run": 1}')
+        self.git("add", ".")
+        self.git("commit", "-qm", "report")
+        self.head = gate.head_commit(self.repo)
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-C", str(self.repo), "-c", "user.name=Test",
+             "-c", "user.email=test@example.invalid", *args],
+            text=True, stderr=subprocess.STDOUT,
+        )
+
+    def api(self, runs=None, jobs=None):
+        runs = runs or {}
+        jobs = jobs or {}
+
+        def call(path):
+            if "/actions/workflows/ci.yml/runs" in path:
+                sha = path.split("head_sha=", 1)[1].split("&", 1)[0]
+                chunk = runs.get(sha, [])
+                return {"total_count": len(chunk), "workflow_runs": chunk}
+            if "/actions/runs/" in path and "/jobs" in path:
+                run_id = int(path.split("/actions/runs/", 1)[1].split("/jobs", 1)[0])
+                chunk = jobs.get(run_id, [])
+                return {"total_count": len(chunk), "jobs": chunk}
+            raise AssertionError(path)
+
+        return call
+
+    @isolated_git
+    def test_report_only_commit_exposes_its_immediate_parent(self):
+        self.assertEqual(self.candidate, gate.report_only_parent(self.repo, self.head))
+        (self.repo / "app.kt").write_text("changed")
+        self.report.write_text('{"run": 2}')
+        self.git("commit", "-am", "mixed")
+        mixed = gate.head_commit(self.repo)
+        self.assertIsNone(gate.report_only_parent(self.repo, mixed))
+        self.assertEqual(mixed, gate.candidate_commit(self.repo, mixed))
+
+    @isolated_git
+    def test_merge_commit_never_counts_as_report_only(self):
+        tree = self.git("rev-parse", f"{self.head}^{{tree}}").strip()
+        merge = subprocess.check_output(
+            ["git", "-C", str(self.repo), "-c", "user.name=Test",
+             "-c", "user.email=test@example.invalid", "commit-tree", tree,
+             "-p", self.candidate, "-p", self.head, "-m", "merge"],
+            text=True,
+        ).strip()
+        self.assertIsNone(gate.report_only_parent(self.repo, merge))
+
+    @isolated_git
+    def test_parent_evidence_is_reused_for_a_report_only_commit(self):
+        evidence = gate.release_evidence(
+            self.repo, self.head, REPO_SLUG,
+            api=self.api(runs={self.candidate: [eligible_run(self.candidate)]},
+                         jobs={555: full_android_jobs()}),
+        )
+        self.assertEqual({"source": "parent", "sha": self.candidate, "run_url": RUN_URL}, evidence)
+        self.assertEqual(f"parent sha={self.candidate} run={RUN_URL}", gate.format_evidence(evidence))
+
+    @isolated_git
+    def test_this_revisions_own_full_run_is_preferred(self):
+        evidence = gate.release_evidence(
+            self.repo, self.head, REPO_SLUG,
+            api=self.api(
+                runs={self.head: [eligible_run(self.head, id=777)],
+                      self.candidate: [eligible_run(self.candidate)]},
+                jobs={777: full_android_jobs()},
+            ),
+        )
+        self.assertEqual({"source": "revision", "sha": self.head, "run_url": RUN_URL}, evidence)
+
+    @isolated_git
+    def test_missing_stale_or_incomplete_evidence_requires_a_real_run(self):
+        def assert_no_evidence(runs, jobs):
+            with self.assertRaises(gate.EvidenceError):
+                gate.release_evidence(self.repo, self.head, REPO_SLUG,
+                                      api=self.api(runs=runs, jobs=jobs))
+
+        good = [eligible_run(self.candidate)]
+        jobs = full_android_jobs()
+        # No run at all.
+        assert_no_evidence({}, {})
+        # The run does not belong to this exact revision.
+        assert_no_evidence({self.candidate: [eligible_run(self.head)]}, {555: jobs})
+        for field, value in (
+            ("status", "in_progress"),
+            ("conclusion", "failure"),
+            ("conclusion", "cancelled"),
+            ("event", "pull_request"),
+            ("head_branch", "main"),
+            ("path", ".github/workflows/release.yml"),
+            ("head_repository", {"full_name": "someone/fork"}),
+            ("html_url", ""),
+        ):
+            with self.subTest(field=field, value=value):
+                bad = [eligible_run(self.candidate, **{field: value})]
+                assert_no_evidence({self.candidate: bad}, {555: jobs})
+        # Every Android job must exist and execute its core step; a release
+        # android=false run leaves green jobs whose only step was the skip.
+        for removed in ("Accessibility journey (API 35)", "R8 minified APK", "Pure JVM"):
+            with self.subTest(missing_job=removed):
+                partial = [job for job in jobs if job["name"] != removed]
+                assert_no_evidence({self.candidate: good}, {555: partial})
+        skipped_job = [dict(job) for job in jobs]
+        for job in skipped_job:
+            if job["name"] == "Pure JVM":
+                job["conclusion"] = "skipped"
+                job["steps"] = []
+        assert_no_evidence({self.candidate: good}, {555: skipped_job})
+        skipped_step = [dict(job) for job in jobs]
+        for job in skipped_step:
+            if job["name"] == "Pure JVM":
+                job["steps"] = [dict(step, conclusion="skipped") for step in job["steps"]]
+        assert_no_evidence({self.candidate: good}, {555: skipped_step})
+        # The mandatory APK check includes the canary verification step.
+        no_canary_check = []
+        for job in jobs:
+            if job["name"] == "R8 minified APK":
+                job = dict(job, steps=[step for step in job["steps"]
+                                       if step["name"] != "Verify the canary is a non-debuggable .debug build"])
+            no_canary_check.append(job)
+        assert_no_evidence({self.candidate: good}, {555: no_canary_check})
+
+    @isolated_git
+    def test_changed_code_or_another_file_cannot_reuse_parent_evidence(self):
+        (self.repo / "app.kt").write_text("changed")
+        self.report.write_text('{"run": 2}')
+        self.git("commit", "-am", "report plus code")
+        head = gate.head_commit(self.repo)
+        with self.assertRaises(gate.EvidenceError):
+            gate.release_evidence(
+                self.repo, head, REPO_SLUG,
+                api=self.api(runs={self.candidate: [eligible_run(self.candidate)]},
+                             jobs={555: full_android_jobs()}),
+            )
+
+    @isolated_git
+    def test_cli_prints_the_evidence_sha_and_run_link(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(gate, "report_only_parent", return_value=self.candidate), \
+                patch.object(gate, "_gh_api_json", side_effect=self.api(
+                    runs={self.candidate: [eligible_run(self.candidate)]},
+                    jobs={555: full_android_jobs()})):
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = gate.main(["--release-evidence", "--commit", self.head,
+                                  "--repo", REPO_SLUG])
+        self.assertEqual(0, code, stderr.getvalue())
+        self.assertEqual(f"parent sha={self.candidate} run={RUN_URL}", stdout.getvalue().strip())
+
+    @isolated_git
+    def test_cli_returns_one_when_no_evidence_exists(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(gate, "report_only_parent", return_value=self.candidate), \
+                patch.object(gate, "_gh_api_json", side_effect=self.api()):
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = gate.main(["--release-evidence", "--commit", self.head,
+                                  "--repo", REPO_SLUG])
+        self.assertEqual(1, code)
+        self.assertIn("NO EVIDENCE", stderr.getvalue())
 
 
 if __name__ == "__main__":

@@ -32,7 +32,14 @@ import org.junit.Assert.assertTrue
 import com.slukhayka.audiobooks.data.db.AudiobookDatabase
 import com.slukhayka.audiobooks.data.db.AudiobookEntity
 import com.slukhayka.audiobooks.data.db.ChapterEntity
+import com.slukhayka.audiobooks.player.AudioPlayerManager
+import com.slukhayka.audiobooks.player.PlaybackStarted
 import com.slukhayka.audiobooks.ui.MainViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -282,7 +289,7 @@ class AudioPlaybackEspressoTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun taps_library_to_player_and_asserts_isPlaying_within_three_seconds() {
+    fun taps_library_to_player_and_asserts_isPlaying_within_fifteen_seconds() {
         openFixtureChapterFromLibrary()
 
         // #765 — separate (a) the tap never reaches onPlayClick from (b)
@@ -316,15 +323,39 @@ class AudioPlaybackEspressoTest {
     @OptIn(ExperimentalTestApi::class)
     fun dead_chapter_tries_same_language_and_voice_sibling() {
         seedSiblingFallback("uk")
-        openFixtureChapterFromLibrary()
-        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
-        composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
-            val state = vm.playerState.value
-            state.isPlaying || state.lastErrorMsg.isNotBlank()
+        val manager = (app as com.slukhayka.audiobooks.App).playerManager
+        val observedPlaybackStarts = java.util.concurrent.ConcurrentLinkedQueue<PlaybackStarted>()
+        val collectorScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val collectorJob = collectorScope.launch {
+            manager.playbackStarted.collect { observedPlaybackStarts.add(it) }
         }
-        assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
-        assertTrue("A failed stream should continue with the same-language, same-voice sibling", currentIsPlaying())
-        composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
+        try {
+            openFixtureChapterFromLibrary()
+            val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
+            composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
+                val state = vm.playerState.value
+                state.isPlaying || state.lastErrorMsg.isNotBlank()
+            }
+            assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
+            // Engine-level proof: wait for the engine's factual playbackStarted
+            // for the sibling's media before trusting the optimistic isPlaying flag.
+            composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
+                observedPlaybackStarts.any { it.mediaUrl.contains("fixture_short") }
+            }
+            assertTrue("Engine must have reported playbackStarted for the sibling track",
+                observedPlaybackStarts.any { it.mediaUrl.contains("fixture_short") })
+            assertTrue("A failed stream should continue with the same-language, same-voice sibling", currentIsPlaying())
+            // Position growth across two ticks proves real playback, not a stalled flag.
+            val firstPosition = vm.playerState.value.currentPositionMs
+            Thread.sleep(1200L)
+            val secondPosition = vm.playerState.value.currentPositionMs
+            assertTrue("Playback position must grow between two ticks ($firstPosition -> $secondPosition)",
+                secondPosition > firstPosition)
+            composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
+        } finally {
+            collectorJob.cancel()
+            collectorScope.cancel()
+        }
     }
 
     @Test
@@ -335,6 +366,24 @@ class AudioPlaybackEspressoTest {
     @Test
     fun dead_chapter_does_not_switch_to_an_unknown_language() {
         assertSiblingLanguageIsRefused("")
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun dead_chapter_fails_when_both_addresses_return_an_error() {
+        seedSiblingFallback("uk", siblingAudioFails = true)
+        openFixtureChapterFromLibrary()
+        val vm = ViewModelProvider(composeTestRule.activity).get(MainViewModel::class.java)
+        composeTestRule.waitUntil(PLAY_TIMEOUT_MS) {
+            val state = vm.playerState.value
+            state.isPlaying || state.lastErrorMsg.isNotBlank()
+        }
+        assertTrue("The real player requested the failing primary audio", failedAudioRequests.get() > 0)
+        assertTrue("Playback must not start when both addresses fail", !currentIsPlaying())
+        composeTestRule.waitUntilExactlyOneExists(hasTestTag("player_recovery_failed"), timeoutMillis = NAV_TIMEOUT_MS)
+        composeTestRule.onNodeWithTag("player_recovery_failed").assertIsDisplayed()
+        assertTrue("Recovery must keep playback stopped", !currentIsPlaying())
+        composeTestRule.onNodeWithTag("full_player_screen").assertIsDisplayed()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -416,7 +465,7 @@ class AudioPlaybackEspressoTest {
 
     }
 
-    private fun seedSiblingFallback(language: String) {
+    private fun seedSiblingFallback(language: String, siblingAudioFails: Boolean = false) {
         failedAudioRequests.set(0)
         val server = object : NanoHTTPD("127.0.0.1", 0) {
             override fun serve(session: IHTTPSession): Response {
@@ -459,8 +508,10 @@ class AudioPlaybackEspressoTest {
             ))
             dao.insertTracks(listOf(
                 SourceTrackEntity("soundbooks-" + primaryEdition + "-tr-1", primarySource, 0, primaryAudio),
-                SourceTrackEntity(siblingTrackId, siblingSource, 0, "asset:///fixture_short.mp3",
-                    localFilePath = fixtureAudio.absolutePath, isDownloaded = true),
+                SourceTrackEntity(siblingTrackId, siblingSource, 0,
+                    if (siblingAudioFails) primaryAudio else "asset:///fixture_short.mp3",
+                    localFilePath = if (siblingAudioFails) null else fixtureAudio.absolutePath,
+                    isDownloaded = !siblingAudioFails),
             ))
             val selected = (app as App).sourceCatalog.getPlayableChapters(fixtureBookId)
             assertTrue("The selected UK rendition starts on the remote primary, not the sibling", selected.single().sourceId == "soundbooks" && selected.single().track?.localFilePath == null)

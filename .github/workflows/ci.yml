@@ -292,8 +292,11 @@ jobs:
           if [ -z "$changed" ] || grep -q '^"' <<< "$changed"; then
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          # GenreSourceClaimTest reads a fixture from the worker tree.
-          if grep -qE '^(web/src/worker/|scripts/e5-assets\.(sh|sha256)$)' <<< "$changed" ||
+          # GenreSourceClaimTest reads a fixture from the worker tree. The
+          # partition selector, coverage gate and device-package wait script are
+          # themselves inputs to the Android matrix, so name them explicitly:
+          # the broad scripts/ exclusion below would otherwise skip them.
+          if grep -qE '^(web/src/worker/|scripts/e5-assets\.(sh|sha256)$|scripts/test_partitions\.py$|scripts/verify_partition_coverage\.py$|scripts/wait-for-android-package-service\.sh$)' <<< "$changed" ||
              grep -qvE '^(web/|docs/|.*\.md$|scripts/|\.github/workflows/release-approved-candidate\.yml$)' <<< "$changed"; then
             echo "android=true" >> "$GITHUB_OUTPUT"
           else

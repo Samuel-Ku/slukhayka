@@ -8,6 +8,14 @@ import unittest
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 RELEASE = ".github/workflows/release-approved-candidate.yml"
 
+# Scripts that execute the Android CI matrix itself. A change to any of them
+# has to wake the Android jobs even though the broad scripts/ rule excludes it.
+ANDROID_MATRIX_SCRIPTS = (
+    "scripts/test_partitions.py",
+    "scripts/verify_partition_coverage.py",
+    "scripts/wait-for-android-package-service.sh",
+)
+
 
 class CIPathScopeTest(unittest.TestCase):
     def setUp(self):
@@ -32,13 +40,17 @@ class CIPathScopeTest(unittest.TestCase):
         self.git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "test")
         return self.git("rev-parse", "HEAD")
 
-    def classify(self, head):
+    def classify(self, head, event="pull_request", before=None):
         workflow = WORKFLOW.read_text()
         section = workflow.split("\n  classify:\n", 1)[1].split("\n  lint:\n", 1)[0]
         script = "\n".join(line[10:] for line in section.split("        run: |\n", 1)[1].splitlines())
-        replacements = {"github.event_name": "pull_request",
+        # PR fields and push fields are all substituted; the event name decides
+        # which branch the extracted bash actually reads.
+        replacements = {"github.event_name": event,
                         "github.event.pull_request.base.sha": self.base,
-                        "github.event.pull_request.head.sha": head}
+                        "github.event.pull_request.head.sha": head,
+                        "github.event.before": self.base if before is None else before,
+                        "github.sha": head}
         for key, value in replacements.items():
             script = script.replace("${{ " + key + " }}", value)
         output = self.root / ".git" / "classification"
@@ -74,6 +86,69 @@ class CIPathScopeTest(unittest.TestCase):
             self.assertEqual({"android": "true", "web": "false"}, self.classify(self.commit()))
             self.base = self.git("rev-parse", "HEAD")
 
+    def test_android_matrix_scripts_trigger_android_on_pr_and_push(self):
+        for path in ANDROID_MATRIX_SCRIPTS:
+            with self.subTest(path=path):
+                self.write(path, "matrix input")
+                head = self.commit()
+                for event in ("pull_request", "push"):
+                    with self.subTest(event=event):
+                        self.assertEqual(
+                            {"android": "true", "web": "false"},
+                            self.classify(head, event=event),
+                        )
+                self.base = head
+
+    def test_deleting_an_android_matrix_script_keeps_android_on_pr_and_push(self):
+        for path in ANDROID_MATRIX_SCRIPTS:
+            self.write(path, "matrix input")
+        self.base = self.commit()
+        for path in ANDROID_MATRIX_SCRIPTS:
+            with self.subTest(path=path):
+                (self.root / path).unlink()
+                head = self.commit()
+                for event in ("pull_request", "push"):
+                    with self.subTest(event=event):
+                        self.assertEqual(
+                            {"android": "true", "web": "false"},
+                            self.classify(head, event=event),
+                        )
+                self.base = head
+
+    def test_renaming_an_android_matrix_script_to_docs_keeps_android(self):
+        (self.root / "docs").mkdir(parents=True)
+        for path in ANDROID_MATRIX_SCRIPTS:
+            self.write(path, "matrix input")
+        self.base = self.commit()
+        for index, path in enumerate(ANDROID_MATRIX_SCRIPTS):
+            with self.subTest(path=path):
+                # --no-renames splits this into the old script path (deleted)
+                # and the new docs path (added); only the old one forces Android.
+                destination = f"docs/moved-matrix-{index}.md"
+                (self.root / path).rename(self.root / destination)
+                head = self.commit()
+                for event in ("pull_request", "push"):
+                    with self.subTest(event=event):
+                        self.assertEqual(
+                            {"android": "true", "web": "false"},
+                            self.classify(head, event=event),
+                        )
+                self.base = head
+
+    def test_android_script_with_a_web_change_runs_both_suites(self):
+        self.write("scripts/test_partitions.py", "matrix input")
+        self.write("web/src/main.ts", "console.log(1)")
+        self.assertEqual({"android": "true", "web": "true"}, self.classify(self.commit()))
+
+    def test_root_readme_only_change_skips_both_suites(self):
+        self.write("README.md", "# Слухайка")
+        self.assertEqual({"android": "false", "web": "false"}, self.classify(self.commit()))
+
+    def test_docs_only_non_markdown_change_skips_both_suites(self):
+        # A non-.md file pins the docs/ prefix rule itself, not the markdown one.
+        self.write("docs/guide.txt", "guide")
+        self.assertEqual({"android": "false", "web": "false"}, self.classify(self.commit()))
+
     def test_move_from_android_to_web_still_checks_both(self):
         (self.root / "web").mkdir()
         (self.root / "app/AndroidManifest.xml").rename(self.root / "web/index.html")
@@ -81,6 +156,9 @@ class CIPathScopeTest(unittest.TestCase):
 
     def test_empty_diff_fails_open_to_both_suites(self):
         self.assertEqual({"android": "true", "web": "true"}, self.classify(self.base))
+        # The push branch resolves base/head from before/sha; equal SHAs are empty.
+        self.assertEqual({"android": "true", "web": "true"},
+                         self.classify(self.base, event="push"))
 
     def test_unicode_frontend_path_runs_web(self):
         self.write("web/src/книга.ts", "book")

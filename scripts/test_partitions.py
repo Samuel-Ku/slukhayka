@@ -35,14 +35,24 @@ ROOM_NATIVE_MARKERS = (
 SHARED_PREFIXES = (
     ".github/",
     "app/schemas/",
+    "app/src/androidTest/",
+    "app/src/test/resources/",
     "buildSrc/",
     "gradle/",
+    # Штатний classify у ci.yml тримає Android-матрицю для цих входів, бо
+    # Android-тести читають фікстури з worker-дерева (`GenreSourceClaimTest`).
+    # Без цього шляху `select` вибрав би лише web-перевірку й пропустив JVM.
+    "web/src/worker/",
 )
 SHARED_FILES = {
     "app/build.gradle.kts",
     "build.gradle.kts",
     "gradle.properties",
     "settings.gradle.kts",
+    # Ці два файли — вхід Android-тесту e5, який classify теж тримає в
+    # Android-матриці, тож вибірка лише script-tests їх би не покрила.
+    "scripts/e5-assets.sh",
+    "scripts/e5-assets.sha256",
 }
 # A diff path that ships documentation and nothing a test can run (#1493).
 # Without this, a docs-only commit fell through to "unmapped changed path" and

@@ -1,0 +1,115 @@
+name: Test selection shadow report
+
+# Тіньовий звіт читає наявні артефакти штатного CI й не запускає тести.
+# Окремий workflow, не job у ci.yml: він не додає перевірку на PR-ревізію і
+# не змінює жодної чинної перевірки. `workflow_run` працює на default branch,
+# тож merge gate PR його не бачить; `workflow_dispatch` дозволяє відтворити
+# звіт на історичному прогоні за його run-id.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: Completed CI workflow run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  shadow-report:
+    name: Shadow JVM test selection (report only)
+    if: >-
+      github.repository == 'Samuel-Ku/slukhayka' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout trusted reporter
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Identify source run and tested revision
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            run_id="${{ inputs.run-id }}"
+          else
+            run_id="${{ github.event.workflow_run.id }}"
+          fi
+          python3 scripts/ci_test_selection_shadow.py resolve \
+            --run-id "$run_id" \
+            --repo "$GITHUB_REPOSITORY" \
+            --github-output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Download standard JVM test-result artifacts
+        if: steps.source.outputs.applicable == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.source.outputs.run-id }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'test-results-*' --dir "$RUNNER_TEMP/artifacts" || {
+              echo "::warning::artifact download failed; the report will mark missing evidence unknown"
+            }
+
+      - name: Materialize tested merge tree
+        if: steps.source.outputs.applicable == 'true'
+        env:
+          BASE_SHA: ${{ steps.source.outputs.base-sha }}
+          HEAD_SHA: ${{ steps.source.outputs.head-sha }}
+          MERGE_SHA: ${{ steps.source.outputs.merge-sha }}
+        run: |
+          set -eu
+          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA" "$MERGE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/merge-tree" "$MERGE_SHA"
+
+      - name: Build read-only shadow report
+        id: report
+        if: steps.source.outputs.applicable == 'true'
+        env:
+          BASE_SHA: ${{ steps.source.outputs.base-sha }}
+          HEAD_SHA: ${{ steps.source.outputs.head-sha }}
+          MERGE_SHA: ${{ steps.source.outputs.merge-sha }}
+          RUN_ID: ${{ steps.source.outputs.run-id }}
+          RUN_ATTEMPT: ${{ steps.source.outputs.run-attempt }}
+        run: |
+          set +e
+          python3 scripts/ci_test_selection_shadow.py report \
+            --root "$RUNNER_TEMP/merge-tree" \
+            --artifacts "$RUNNER_TEMP/artifacts" \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --merge-sha "$MERGE_SHA" \
+            --run-id "$RUN_ID" \
+            --run-attempt "$RUN_ATTEMPT" \
+            --output "$RUNNER_TEMP/shadow-report.json" \
+            --summary "$GITHUB_STEP_SUMMARY"
+          status=$?
+          echo "exit-status=$status" >> "$GITHUB_OUTPUT"
+          echo "Код виходу звіту: $status (0 — докази повні, 1 — збій поза виборкою, 2 — невідомо). Це не merge verdict." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::shadow report is not matches (exit $status); see the uploaded JSON artifact and job summary"
+          fi
+          exit 0
+
+      - name: Upload shadow report
+        if: always() && steps.source.outputs.applicable == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-selection-shadow-${{ steps.source.outputs.run-id }}-${{ steps.source.outputs.run-attempt }}
+          path: ${{ runner.temp }}/shadow-report.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -1062,11 +1062,6 @@ class AudioPlayerManager(
     /** Guards the end-of-book completion so the trail records it exactly once. */
     private var completionLogged = false
 
-    // ADR-0007: source-switch tracking is gone — progress/bookmarks are keyed
-    // by the Edition, so loading the same book from another source is not a
-    // listening-state transition anymore (no SOURCE_SWITCH event).
-    private var lastLoadedBookId: String? = null
-
     /** Position history for the "Повернутися" undo action (wayfinder #25). */
     private val seekHistory = SeekHistory()
 
@@ -1768,7 +1763,6 @@ class AudioPlayerManager(
         // ADR-0007: no source-switch detection — listening identity is the
         // Edition, not the source that happens to play it. (The old code
         // recorded a SOURCE_SWITCH transition here.)
-        lastLoadedBookId = book.id
         // A fresh paused load must cancel the previous engine's play request.
         if (!autoPlay) {
             try { mediaPlayer?.pause() } catch (e: Exception) {
@@ -1907,7 +1901,6 @@ class AudioPlayerManager(
         playbackSegmentStartMs = null
         lastPreparedChapterIndex = null
         completionLogged = false
-        lastLoadedBookId = null
         _playerState.value = _playerState.value.copy(
             currentBook = book,
             chapters = emptyList(),
@@ -3413,7 +3406,6 @@ class AudioPlayerManager(
         playbackSegmentStartMs = null
         lastPreparedChapterIndex = null
         completionLogged = false
-        lastLoadedBookId = null
         _playerState.value = PlayerState()
         // #1173 (T9): the engine is stopped, not paused — the open session
         // ends at the interval flushed at the top of this method.

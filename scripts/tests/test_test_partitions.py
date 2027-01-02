@@ -509,6 +509,35 @@ class TestPartitionsCliTest(unittest.TestCase):
                 result = self.run_cli("select", "--changed-file", changed_file)
                 self.assertTrue(json.loads(result.stdout)["fullSuite"])
 
+    def test_changed_android_shared_inputs_fall_back_to_full_suite(self):
+        self.seed_three_partitions()
+        cases = (
+            (".github/workflows/ci.yml", None),
+            ("app/build.gradle.kts", None),
+            ("gradle/libs.versions.toml", None),
+            ("app/schemas/16.json", None),
+            ("app/src/test/resources/fixtures/googlebooks-volumes-empty.json", None),
+            ("app/src/androidTest/assets/sample.txt", None),
+            ("web/src/worker/fixtures/soundbooks-categories.html", ["web"]),
+            ("scripts/e5-assets.sh", ["script-tests"]),
+            ("scripts/e5-assets.sha256", ["script-tests"]),
+        )
+        for changed_file, checks in cases:
+            with self.subTest(changed_file=changed_file):
+                payload = json.loads(self.run_cli(
+                    "select", "--changed-file", changed_file).stdout)
+                self.assertTrue(payload["fullSuite"], payload)
+                self.assertEqual("shared infrastructure changed", payload["reason"])
+                if checks is not None:
+                    self.assertEqual(checks, payload.get("checks"))
+
+    def test_unknown_path_still_falls_back_to_full_suite(self):
+        self.seed_three_partitions()
+        payload = json.loads(self.run_cli(
+            "select", "--changed-file", "unknown/new.txt").stdout)
+        self.assertTrue(payload["fullSuite"])
+        self.assertEqual("unmapped changed path", payload["reason"])
+
     def test_no_changed_files_falls_back_to_full_suite(self):
         self.seed_three_partitions()
 

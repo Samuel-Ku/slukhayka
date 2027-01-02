@@ -50,13 +50,18 @@ data class AudiobookEntity(
     val sourceTreeUri: String? = null
 ) {
     // --- ADR-0009 projections (columns left in the v15 contract step) -----
-    // The audiobooks ROW no longer carries these columns; every DAO read of
-    // this entity joins the owning tables (`works`, `library_entries`,
-    // `playback_progress`) and fills these @Ignore `var` projections, so the
-    // UI keeps reading one shaped row. They are never persisted here — Room
-    // needs them settable (var) to hydrate them from the join, and they are
-    // excluded from data-class equality/copy by design (they are projections,
-    // not identity).
+    // The audiobooks ROW no longer carries these columns. Room does NOT
+    // hydrate @Ignore properties from a result set — not even mutable `var`s:
+    // a JOINed read returns BookRow, whose constructor declares those columns,
+    // and BookRow.toAudiobookEntity() fills the fields below at the read
+    // boundary. A query that returns AudiobookEntity directly (for example
+    // narrationsForWork, #2275) selects only a.* and therefore leaves these at
+    // their defaults; code needing the joined values reads BookRow or the
+    // owning tables (`works`, `library_entries`, `playback_progress`,
+    // `editions`). The fields stay on the class so in-memory code and the fake
+    // DAO can still carry a shaped row. They are never persisted here and are
+    // excluded from data-class equality/copy by design (projections, not
+    // identity).
 
     /** 4read series (cycle) metadata (spec-9 T1) — read from `works`. */
     @Ignore var seriesTitle: String? = null

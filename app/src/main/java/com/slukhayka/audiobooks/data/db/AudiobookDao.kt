@@ -2685,8 +2685,27 @@ interface AudiobookDao {
      * shows inside a Work's row. The author branch of that page needs them: a
      * Work it knows about (`worksForAuthor`) may have several renditions, and
      * each keeps its own progress, bookmarks, downloads and speed.
+     *
+     * #2275 — this returns the bare [AudiobookEntity], whose only columns are
+     * the 14 persisted `a.*` fields. The shared [BOOK_SELECT] additionally
+     * projects the joined `series*`, `workId`, `mergeKey`, `isFavorite`,
+     * `createdAt`, `downloadProgress`/`downloadState`, `preferredSpeed` and
+     * `language`; all of them are `@Ignore` body properties that Room never
+     * hydrates for an entity result (the full JOIN maps to [BookRow]), so that
+     * constant made Room compute the correlated speed/language subqueries for
+     * nothing and emitted the QUERY_MISMATCH warning. Selecting `a.*` keeps
+     * the same joins, predicate and order — the joins still carry the
+     * `w.id = :workId` filter. Every consumer reads only persisted columns:
+     * language lives in `editions`, library flags/downloads in
+     * `library_entries`, and `preferredSpeed`/progress in `playback_progress`
+     * (the person page gets those through [narrationsForWorks] -> [BookRow]).
      */
-    @Query(BOOK_SELECT + " WHERE w.id = :workId ORDER BY a.title COLLATE NOCASE ASC, a.id ASC")
+    @Query(
+        "SELECT a.* FROM audiobooks a " +
+            "LEFT JOIN library_entries le ON le.id = a.id " +
+            "LEFT JOIN works w ON w.id = le.workId " +
+            "WHERE w.id = :workId ORDER BY a.title COLLATE NOCASE ASC, a.id ASC"
+    )
     suspend fun narrationsForWork(workId: String): List<AudiobookEntity>
 
     /**

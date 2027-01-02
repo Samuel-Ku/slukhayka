@@ -807,6 +807,11 @@ def resolve_run(run_id: int, repo: str, gh: str = "gh") -> ResolvedRun:
             False, f"source run event is {run.get('event')!r}, not pull_request",
             run_id, attempt,
         )
+    if attempt != 1:
+        return ResolvedRun(
+            False, "artifact names cannot identify the attempt of a rerun",
+            run_id, attempt,
+        )
     if run.get("status") != "completed":
         raise ShadowError(f"source run is not completed: {run.get('status')!r}")
     jobs_payload = _gh(

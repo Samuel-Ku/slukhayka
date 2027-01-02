@@ -630,6 +630,15 @@ class ResolveTest(unittest.TestCase):
         self.assertFalse(result.applicable)
         self.assertIn("not pull_request", result.reason)
 
+        with unittest.mock.patch.object(shadow, "_gh", return_value=dict(
+            run, run_attempt=2
+        )) as api:
+            result = shadow.resolve_run(123, "Samuel-Ku/slukhayka")
+        self.assertFalse(result.applicable)
+        self.assertEqual(2, result.run_attempt)
+        self.assertIn("cannot identify the attempt", result.reason)
+        self.assertEqual(1, api.call_count)
+
         bad_run = dict(run, head_sha="d" * 40)
         def mismatch_gh(gh, endpoint, raw=False):
             if endpoint.endswith("/jobs/42/logs"):

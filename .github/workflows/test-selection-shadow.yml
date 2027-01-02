@@ -39,15 +39,11 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.run-id || github.event.workflow_run.id }}
         run: |
           set -eu
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            run_id="${{ inputs.run-id }}"
-          else
-            run_id="${{ github.event.workflow_run.id }}"
-          fi
           python3 scripts/ci_test_selection_shadow.py resolve \
-            --run-id "$run_id" \
+            --run-id "$SOURCE_RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --github-output "$GITHUB_OUTPUT" \
             --summary "$GITHUB_STEP_SUMMARY"
@@ -64,6 +60,13 @@ jobs:
             --pattern 'test-results-*' --dir "$RUNNER_TEMP/artifacts" || {
               echo "::warning::artifact download failed; the report will mark missing evidence unknown"
             }
+          # Artifact names are scoped to a run, not to an attempt.
+          if ! attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .run_attempt) ||
+             [ "$attempt" != 1 ]; then
+            echo "::warning::source attempt changed or could not be verified"
+            mv "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/unverified-artifacts"
+            mkdir "$RUNNER_TEMP/artifacts"
+          fi
 
       - name: Materialize tested merge tree
         if: steps.source.outputs.applicable == 'true'

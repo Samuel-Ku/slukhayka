@@ -9,6 +9,10 @@
 - `.github/workflows/test-selection-shadow.yml` — окремий report-only workflow (`workflow_run` для CI на PR і `workflow_dispatch` за run-id). Він не має `pull_request`/`push` тригера, не додає PR-чека, має лише `contents: read` та `actions: read`, не викликає Gradle й не запускає Android-набір удруге. `ci.yml` не змінено.
 - `scripts/tests/test_ci_test_selection_shadow.py` (15 тестів) і два нові тести в `scripts/tests/test_test_partitions.py`: Gradle/CI/схема БД/спільні фікстури/невідомий шлях, перейменування, падіння в межах і поза виборкою, відсутні/неповні/неоднозначні XML, розбіжність ревізій, zip-артефакти, resolve job log, контракт workflow.
 
+Автоматичний звіт бере лише першу спробу. Назви JUnit-артефактів
+прив’язані до прогону, і в них немає номера спроби. Якщо під час
+завантаження почався повтор, звіт позначає докази як неповні.
+
 ## Межі й контракт
 
 - План будується з `git diff --no-renames base..merge` і виклику чинного `scripts/test_partitions.py select`; перейменування лишає обидва шляхи, тож старий Android-шлях не зникає.

@@ -2,9 +2,61 @@
 
 Дякуємо за інтерес до «Слухайки»! Це маленький проєкт, тому правила прості.
 
+## Перший запуск у чистій копії
+
+Це шлях звичайного розробника: `./gradlew` і `npm` напряму, без обгорток
+воркера. Чистий клон не містить приватних ключів (`my-upload-key.jks`,
+`keystore.properties`) чи `local.properties`, і для debug-збірки вони не
+потрібні.
+
+| інструмент | вимога | перевірено 2027-01-02 |
+|---|---|---|
+| JDK | 21 із компілятором (`javac`), не JRE; `JAVA_HOME` указує на нього | OpenJDK 21.0.13.1 (Homebrew) |
+| Android SDK | `platforms;android-36.1`, `build-tools;36.0.0`, `platform-tools`; шлях через `ANDROID_HOME` або git-ігнорований `local.properties` із `sdk.dir=…` | android-36.1, build-tools 36.0.0 |
+| Python | 3.14 для Chaquopy (`python3.14` у `PATH`); 3.12+ для скриптів (у CI — 3.12) | 3.14.11 (Chaquopy), 3.15.2 (скрипти) |
+| Node.js | 22 LTS, не нижче `22.22.1` (вимога `lint-staged`; CI — Node 22) | 22.24.0, npm 10.9.9 |
+
+Потрібні ресурси: мережа на перший запуск (Gradle 9.3.1 і залежності), близько
+2.5 GiB під кеш Gradle і близько 1 GiB на `app/build` (заміряно на macOS arm64;
+на інших ОС цифри інші). Node 26.13.1 на цій перевірці дав один червоний тест
+`web/src/ui/settings.test.tsx`, тому для веба тримайся Node 22, як і CI.
+
+Android:
+
+```bash
+git clone https://github.com/Samuel-Ku/slukhayka.git
+cd slukhayka
+export ANDROID_HOME="$HOME/Library/Android/sdk"   # macOS; Linux: "$HOME/Android/Sdk"
+./gradlew :app:assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+Якщо Gradle пише, що знайшов Java без компілятора, `JAVA_HOME` указує на JRE:
+перевір `"$JAVA_HOME/bin/javac" -version` і підстав JDK 21. `SLUKHAYKA_JAVA_HOME`
+потрібен лише скриптам `scripts/test-all.sh` і `scripts/test-changed.sh`;
+звичайний `./gradlew` читає `JAVA_HOME`. Якщо немає `python3.14`, Chaquopy
+попереджає `Failed to compile to .pyc format` і збірка йде без байткоду — для
+повної збірки постав Python 3.14. Debug-підпис AGP створює сам у
+`~/.android/debug.keystore`; release-ключ для debug-збірки не потрібен.
+
+Веб (JDK і Android SDK не потрібні):
+
+```bash
+cd web
+npm ci
+npx tsc --noEmit
+npx vitest run
+```
+
+Локальні обгортки воркера (`.worktrees/gt`, спільний `.worktrees/.build-slot`,
+офлайн-прапорці Robolectric, `scripts/new-lane.sh`) у звичайному клоні не
+потрібні й не налаштовуються; вони описані в
+`docs/agents/local-environment.md`. Не коміть `local.properties`,
+`keystore.properties`, `my-upload-key.jks` чи `.env` — вони в `.gitignore`.
+
 ## Код і збірка
 
-- Kotlin + Jetpack Compose, єдиний модуль `app`, Gradle 9.3.1, AGP 9.1.1, Java 21
+- Kotlin + Jetpack Compose, єдиний модуль `app`, Gradle 9.3.1, AGP 9.1.1, JDK 21 (`javac`, не JRE)
 - `scripts/test-changed.sh` — тести логічних модулів, змінених відносно `origin/main`;
   іншу базу можна передати через `--base`
 - `scripts/test-all.sh` — повний локальний набір JVM-тестів на JDK 21 і в чистому

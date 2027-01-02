@@ -3,6 +3,24 @@
 The facts a lane needs on this machine. Commands are the source of truth; this
 file says which ones exist and why they are shaped that way.
 
+## Normal developer run vs worker wrapper
+
+Two paths share this repository; keep them apart.
+
+- **Clean clone, normal developer**: follow the recipe and verified versions in
+  `CONTRIBUTING.md` ("Перший запуск у чистій копії", also summarized in
+  `README.md`). Run `./gradlew` directly with a full JDK 21 (`javac`),
+  `ANDROID_HOME` or an untracked `local.properties`, `python3.14` on `PATH` for
+  Chaquopy, Python 3.12+ for the scripts, and Node 22 `>=22.22.1` for `web/`.
+  No wrapper, no build slot, no offline flags, no release key.
+- **Worker lane on this shared machine**: everything below about
+  `.worktrees/gt`, `.worktrees/.build-slot`, `--offline`, the memory guard and
+  `.robolectric-jars` is local worker tooling. It is not a prerequisite of a
+  clean clone and does not belong in developer instructions.
+
+A clean clone has no `local.properties` and no keys; Gradle finds the SDK
+through `ANDROID_HOME` or a developer-created untracked `local.properties`.
+
 ## At a glance
 
 The rules that decide whether a command runs at all. Each one has cost a run;
@@ -15,11 +33,11 @@ each links to the section that explains it.
 | run anything heavy | **kill the idle Gradle daemon first, by PID**: `jps -l \| grep GradleDaemon`, then `kill <pid>`. **Never `pkill -f 'GradleDaemon'`** — that pattern also matches the shell invoking it and kills the caller | [Mutations](#mutations) |
 | run a mutation | **lower the daemon's heap, not the client's**: `GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx3g"`. `GRADLE_OPTS="-Xmx3g"` leaves the build at `-Xmx4g` and only raises the client ceiling | [Mutations](#mutations) |
 | check a build's result | **write the exit code to a file**, not through a pipe: `(cmd > log 2>&1; echo $? > exit)`. `cmd \| tail` reports `tail`'s status, so `exit 0` can sit beside `BUILD FAILED` | [Mutations](#mutations) |
-| compile anything | a lane **inherits** `local.properties` from the copy that created it — a stale `sdk.dir` (this machine has seen `/opt/android-sdk`, which does not exist) makes Gradle answer `SDK location not found`. The SDK here is `/home/stealth/android-sdk`, or set `ANDROID_HOME` | [Worktrees](#worktrees) |
+| compile anything | set up the prerequisites from [Normal developer run vs worker wrapper](#normal-developer-run-vs-worker-wrapper): full JDK 21 (`javac`), Android SDK `platforms;android-36.1` + `build-tools;36.0.0`, `python3.14` for Chaquopy, Node 22 `>=22.22.1` for `web/`. A lane **inherits** `local.properties` from the copy that created it — a stale `sdk.dir` makes Gradle answer `SDK location not found`; point `ANDROID_HOME` at the SDK or fix the untracked file | [Worktrees](#worktrees) |
 | trust a mutation | `outcome: killed` is caught; `no-verdict` and `interrupted` are **not** verdicts | [Mutations](#mutations) |
 | run `script-tests` | it needs a **git-writable `.git`** and **Linux**; off the worker its red is an unrun check, not a verdict | [CI](#ci) |
 | begin in a copy that may lag | `scripts/branch-sync.py sync` advances `main` and every clean lane of this copy, then prunes what is already in `main` | [Branch hygiene](../runbooks/branch-hygiene.md) |
-| run Gradle | only through `.worktrees/gt` — **a file**, not a directory, not on `PATH` | [The build slot](#the-build-slot) |
+| run Gradle | on the worker, only through `.worktrees/gt` — **a file**, not a directory, not on `PATH`; a normal developer checkout runs `./gradlew` directly | [The build slot](#the-build-slot) |
 | trust `AGENTS.md` / `docs/agents/` in this copy | run `scripts/check_guidance_freshness.py` — it fetches `origin/main` and names every covered guidance file that differs | [Guidance freshness](#guidance-freshness) |
 
 ## Worktrees

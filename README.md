@@ -79,13 +79,17 @@
 
 ## Встановлення
 
-1. Відкрийте сторінку [Releases](https://github.com/Samuel-Ku/slukhayka/releases).
-2. Завантажте `slukhayka-v1.3.apk` з останнього релізу.
+1. Відкрийте [останній реліз](https://github.com/Samuel-Ku/slukhayka/releases/latest)
+   (або всю сторінку [Releases](https://github.com/Samuel-Ku/slukhayka/releases)).
+2. Завантажте APK з назвою `slukhayka-v<версія>.apk`, де `<версія>` — номер
+   зі сторінки цього релізу. Ім’я файлу не прив’язане до версії інструкції:
+   для релізу з тегом `vX.Y.Z` артефакт називається `slukhayka-vX.Y.Z.apk`.
 3. Відкрийте файл на телефоні. Android може один раз попросити дозволити
    встановлення з цього джерела.
 
 Цілісність APK можна перевірити за файлом
-`slukhayka-v1.3.apk.sha256`, опублікованим поруч.
+`slukhayka-v<версія>.apk.sha256`, опублікованим поруч із тим самим номером
+версії.
 
 > Потрібен Android 7 або новіший. Версії для iOS немає.
 
@@ -106,8 +110,12 @@ Release-збірка потребує власного keystore:
 ```bash
 bash scripts/generate-keystore.sh
 ./gradlew :app:assembleRelease
-# APK: app/build/outputs/renamed_apks/release/slukhayka-v1.3.apk
+# APK: app/build/outputs/renamed_apks/release/slukhayka-v<versionName>.apk
 ```
+
+Локальне збирання підставляє `versionName` з `app/build.gradle.kts`; релізний
+workflow називає артефакт `slukhayka-<tag>.apk`, а тег релізу починається з `v`,
+тому імена збігаються за схемою `slukhayka-vX.Y.Z.apk`.
 
 Keystore і паролі потрібно зберегти в надійному місці: без того самого ключа
 Android не дозволить оновити вже встановлену release-версію.

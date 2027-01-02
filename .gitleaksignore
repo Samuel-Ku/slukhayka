@@ -43,3 +43,8 @@ bbac32443593297e6ab86ac3a4b9e5f3d5b75105:scripts/diagnostics/r1-one-call/source-
 
 # SHA-256 файлу tokenizer.json для перевірки локальної копії multilingual-e5-small.
 dcabb2c7ca25f776d1c43d9aca022110396bb4fe:scripts/recommend/build_e5_experiment.py:generic-api-key:20
+
+# ХИБНЕ СПРАЦЮВАННЯ: назва метрики `runner_minutes_api35` і змінна
+# `api35_seconds` у звіті про тривалість CI. Це число хвилин для Android API 35,
+# а не ключ; generic-api-key сприйняв `api35_seconds` як секрет.
+44d5d3ef12b1f0a55c5808dcdbf4e5bc964fff6d:scripts/ci_android_timing.py:generic-api-key:588
